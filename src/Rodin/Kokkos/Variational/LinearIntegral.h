@@ -258,25 +258,24 @@ namespace Rodin::Kokkos::Variational
               using Shape = decltype(shape);
               constexpr Index N =
                 Rodin::Kokkos::Geometry::StaticBasis<Shape::Value>::Count;
-              if constexpr (DOFsType::getCapacity(N) <= IntegrationPointView::Capacity)
+              // The capacity of the space is not bounded by the P1 basis
+              // cached by the point, so that P2 on tetrahedra takes these
+              // kernels too. Spaces binding their capacity on every polytope
+              // of the geometry, such as H1 on simplices, have a static bound
+              // too.
+              if constexpr (!p1 && Internal::isFullGeometry<
+                typename FESType::DOFsType, Shape::Value, N>())
               {
-                // Spaces binding their capacity on every polytope of the
-                // geometry, such as H1 on simplices, have a static bound too.
-                if constexpr (!p1 && Internal::isFullGeometry<
-                  typename FESType::DOFsType, Shape::Value, N>())
+                if (vdim == VectorCapacity)
                 {
-                  if (vdim == VectorCapacity)
-                  {
-                    integratePolytopes<N, true, Shape>(fes.getMesh(), m_polytopes, test,
-                      dofs, vdim, values, offset, sign, accumulate, indices);
-                    return true;
-                  }
+                  integratePolytopes<N, true, Shape>(fes.getMesh(), m_polytopes, test,
+                    dofs, vdim, values, offset, sign, accumulate, indices);
+                  return true;
                 }
-                integratePolytopes<N, p1, Shape>(fes.getMesh(), m_polytopes, test, dofs,
-                  vdim, values, offset, sign, accumulate, indices);
-                return true;
               }
-              return false;
+              integratePolytopes<N, p1, Shape>(fes.getMesh(), m_polytopes, test, dofs,
+                vdim, values, offset, sign, accumulate, indices);
+              return true;
             }))
           return;
         if constexpr (p1)

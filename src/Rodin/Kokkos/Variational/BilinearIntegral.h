@@ -328,31 +328,27 @@ namespace Rodin::Kokkos::Variational
           quadrature.visitStaticGeometry(mesh.getSpaceDimension(), [&](auto shape) {
             using Shape = decltype(shape);
             constexpr Index N = Rodin::Kokkos::Geometry::StaticBasis<Shape::Value>::Count;
-            constexpr Index Capacity = IntegrationPointView::Capacity;
-            if constexpr (TrialDOFsType::getCapacity(N) <= Capacity &&
-              TestDOFsType::getCapacity(N) <= Capacity)
+            // The capacity of the spaces is not bounded by the P1 basis cached
+            // by the point, so that P2 on tetrahedra takes these kernels too.
+            // Spaces binding their capacity on every polytope of the
+            // geometry, such as H1 on simplices, have static bounds too.
+            constexpr bool full = Internal::isFullGeometry<
+              typename TrialFESType::DOFsType, Shape::Value, N>() &&
+              Internal::isFullGeometry<typename TestFESType::DOFsType, Shape::Value, N>();
+            if constexpr (!p1 && full)
             {
-              // Spaces binding their capacity on every polytope of the
-              // geometry, such as H1 on simplices, have static bounds too.
-              constexpr bool full = Internal::isFullGeometry<
-                typename TrialFESType::DOFsType, Shape::Value, N>() &&
-                Internal::isFullGeometry<typename TestFESType::DOFsType, Shape::Value, N>();
-              if constexpr (!p1 && full)
+              if (maximal)
               {
-                if (maximal)
-                {
-                  integratePolytopes<N, true, Shape>(mesh, m_polytopes, trial, test,
-                    trialDOFs, trialVDim, testDOFs, testVDim, values, offset, sign,
-                    accumulate, compact, rows, cols);
-                  return true;
-                }
+                integratePolytopes<N, true, Shape>(mesh, m_polytopes, trial, test,
+                  trialDOFs, trialVDim, testDOFs, testVDim, values, offset, sign,
+                  accumulate, compact, rows, cols);
+                return true;
               }
-              integratePolytopes<N, p1, Shape>(mesh, m_polytopes, trial, test, trialDOFs,
-                trialVDim, testDOFs, testVDim, values, offset, sign, accumulate, compact,
-                rows, cols);
-              return true;
             }
-            return false;
+            integratePolytopes<N, p1, Shape>(mesh, m_polytopes, trial, test, trialDOFs,
+              trialVDim, testDOFs, testVDim, values, offset, sign, accumulate, compact,
+              rows, cols);
+            return true;
           }))
           return;
         if constexpr (p1)
