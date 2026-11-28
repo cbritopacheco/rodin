@@ -84,6 +84,7 @@ namespace Rodin::Kokkos::Variational
           m_orders[g] = order(polytope);
           const auto& qf =
             QF::QuadratureFormula::get(m_orders[g], polytope.getGeometry());
+          m_size = std::max<Index>(m_size, qf.getSize());
           for (size_t qp = 0; qp < qf.getSize(); ++qp)
           {
             weights.push_back(qf.getWeight(qp));
@@ -138,6 +139,15 @@ namespace Rodin::Kokkos::Variational
       Index getMinimumVertexCount() const
       {
         return m_minimum;
+      }
+
+      /**
+       * @brief Gets the largest number of quadrature points of a geometry.
+       * @return Point count, zero on an empty mesh.
+       */
+      Index getMaximumPointCount() const
+      {
+        return m_size;
       }
 
       /// @param g Reference geometry. @return First quadrature point of the geometry.
@@ -348,6 +358,7 @@ namespace Rodin::Kokkos::Variational
       std::array<size_t, GeometryCount> m_orders{};
       Index m_vertices = 0;
       Index m_minimum = 0;
+      Index m_size = 0;
   };
 }
 
