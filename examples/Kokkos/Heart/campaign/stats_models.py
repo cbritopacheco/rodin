@@ -26,6 +26,12 @@ Entre corridas:
   ruido con n ciclos; señal/ruido > 2 indica efecto, no muestreo.
 Escalares por ciclo: comparación pareada ciclo a ciclo (prueba t pareada): las
 corridas que parten del mismo estado comparten la deriva, que así se cancela.
+Error de I y de la energía de fluctuación E' = rho/2 <||u'||^2> entre corridas:
+jackknife sobre los ciclos (se repite el cálculo dejando fuera un ciclo a la vez,
+lo mismo en ambas corridas). Con el error se estima cuántos ciclos harían falta,
+n_req = n (2.8 ee / |efecto|)^2 (5 % de significancia, 80 % de potencia). Se
+calcula desde las matrices de Gram <u_i, u_j> de los ciclos en cada fase, sin
+releer los campos. Escribe además <out>_jack.csv.
 
 Una corrida retomada tras una falla queda en varias partes (prefijo, prefijo_r1,
 ...), listadas en <prefijo>.parts: se leen juntas, y la parte posterior manda
@@ -181,6 +187,13 @@ def sq(w, mask=None):
     return float(np.sum(wl[:, None] * w * w))
 
 
+def gram(Um, mask=None):
+    """Matriz <u_i, u_j> (masa concentrada) de los ciclos en una fase."""
+    wl = lump if mask is None else lump * mask
+    W = (Um * np.sqrt(wl)[None, :, None]).reshape(len(Um), -1)
+    return W @ W.T
+
+
 def shear(u):
     J = np.einsum("cin,cnk->cki", G, u[T])
     D = 0.5 * (J + J.transpose(0, 2, 1))
@@ -192,6 +205,8 @@ dof = n - 2 if DETREND else n - 1
 rec = []
 fluct = {m: np.zeros(n) for m in MODELS}
 low = {(m, s, z): np.zeros(n) for m in MODELS for s in (1.0, 10.0) for z in ("total", "región")}
+ZONES = ["atrio"] + (["región"] if REGION is not None else [])
+GR = {(m, z): [] for m in MODELS for z in ZONES}
 for ph in phases:
     U = {m: np.stack([load(m, c, ph) for c in cycles]) for m in MODELS}
     r = {"fase": ph}
@@ -202,6 +217,9 @@ for ph in phases:
         if DETREND:
             slope = np.tensordot(kc, dev, axes=1) / np.sum(kc * kc)
             dev = dev - kc[:, None, None] * slope
+        GR[(m, "atrio")].append(gram(U[m]))
+        if REGION is not None:
+            GR[(m, "región")].append(gram(U[m], REGION[0]))
         e = np.array([sq(dev[i]) for i in range(n)]) * n / dof
         fluct[m] += 0.5 * RHO * e / len(phases)
         var[m] = e.mean()
@@ -229,6 +247,45 @@ for s in (1.0, 10.0):
     if REGION is not None:
         SC[f"Región: volumen con gamma < {s:g} 1/s (%)"] = {m: 100 * low[(m, s, "región")] for m in MODELS}
 
+
+
+# ---------------------------------------------------------------- jackknife sobre ciclos
+def from_gram(Gs, S):
+    """(I, E') medios en el ciclo con los ciclos S (índices en 0..n-1)."""
+    S = np.asarray(S)
+    k = S - S.mean()
+    detr = DETREND and len(S) >= 4
+    P = np.eye(len(S)) - 1.0 / len(S)
+    if detr:
+        P -= np.outer(k, k) / (k @ k)
+    d = len(S) - (2 if detr else 1)
+    I = E = 0.0
+    for M in Gs:
+        Ms = M[np.ix_(S, S)]
+        var = np.trace(P @ Ms) / d
+        I += np.sqrt(var / Ms.mean())        # Ms.mean() = ||ubar||^2
+        E += 0.5 * RHO * var
+    return I / len(Gs), 1e6 * E / len(Gs)    # E' en uJ
+
+
+JK = {}
+for (m, z), Gs in GR.items():
+    JK[(m, z)] = (from_gram(Gs, range(n)), [from_gram(Gs, [j for j in range(n) if j != i]) for i in range(n)])
+for m in MODELS:                             # control: misma I que el cálculo directo
+    Id = np.mean([r[f"I_{m}"] for r in rec])
+    if abs(JK[(m, "atrio")][0][0] / Id - 1) > 1e-6:
+        print(f"AVISO: I de {m} por Gram {JK[(m, 'atrio')][0][0]:.6g} distinta de la directa {Id:.6g}")
+jack = []
+if n >= (5 if DETREND else 3):
+    for a, b in PAIRS:
+        for z in ZONES:
+            for q, qname in ((0, "I"), (1, "E'")):
+                R = JK[(a, z)][0][q] / JK[(b, z)][0][q] - 1
+                Ri = np.array([JK[(a, z)][1][i][q] / JK[(b, z)][1][i][q] - 1 for i in range(n)])
+                se = np.sqrt((n - 1) / n * np.sum((Ri - Ri.mean()) ** 2))
+                jack.append({"par": f"{a}/{b}", "zona": z, "medida": qname, "n": n, "efecto": R, "ee": se,
+                             "t": R / se if se > 0 else 1e6,
+                             "n_req": min(n * (2.8 * se / R) ** 2, 1e6) if R != 0 else 1e6})
 # ---------------------------------------------------------------- resumen
 col = lambda key: np.array([r[key] for r in rec])
 say("\n=== Variabilidad entre latidos: I = sqrt(<||u'||^2>) / ||ubar||, media en el ciclo")
@@ -239,6 +296,16 @@ for a, b in PAIRS:
     ia, ib = col(f"I_{a}"), col(f"I_{b}")
     say(f"    {label(a, b)}: {100 * (ia.mean() / ib.mean() - 1):+6.1f}%, {a} menor en "
         f"{np.sum(ia < ib)} de {len(ia)} fases")
+
+if jack:
+    say("\n=== I y E' entre corridas: efecto ± error jackknife sobre ciclos; n_req = ciclos para 80 % de potencia")
+    for j in jack:
+        say(f"    {j['par']:>9s} {j['zona']:>6s} {j['medida']:>2s}: {100 * j['efecto']:+6.1f} ± {100 * j['ee']:4.1f}%  "
+            f"(t = {j['t']:5.2f}, n_req = {min(j['n_req'], 999):5.0f}, n = {n})")
+    with open(OUT + "_jack.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(jack[0].keys()))
+        w.writeheader()
+        w.writerows(jack)
 
 say("\n=== Medias de fase: diferencia entre corridas contra el ruido de n ciclos")
 for a, b in PAIRS:
@@ -253,16 +320,16 @@ for name, v in SC.items():
 
 say("\n=== Comparación pareada ciclo a ciclo: diferencia media ± error estándar (prueba t pareada)")
 for name, v in SC.items():
-    parts = []
+    cells = []
     for a, b in PAIRS:
         if np.any(v[b] == 0):
-            parts.append(f"{a}/{b}      -")
+            cells.append(f"{a}/{b}      -")
             continue
         rel = 100 * (v[a] - v[b]) / np.abs(v[b])
         se = rel.std(ddof=1) / np.sqrt(n)
         p = ttest_rel(v[a], v[b]).pvalue if ttest_rel is not None else float("nan")
-        parts.append(f"{a}/{b} {rel.mean():+6.1f}±{se:4.1f}% (p={p:.2g})")
-    say(f"    {name:42s} " + "   ".join(parts))
+        cells.append(f"{a}/{b} {rel.mean():+6.1f}±{se:4.1f}% (p={p:.2g})")
+    say(f"    {name:42s} " + "   ".join(cells))
 
 say("\n=== Valores por ciclo (deriva)")
 for name in ("Energía cinética media (mJ)", "Q mitral máximo (mL/s)", "Energía de fluctuación media (uJ)"):
@@ -277,7 +344,7 @@ with open(OUT + "_phase.csv", "w", newline="") as f:
     w.writeheader()
     w.writerows(rec)
 open(OUT + "_summary.txt", "w").write("\n".join(lines) + "\n")
-print(f"\nEscrito: {OUT}_summary.txt, {OUT}_phase.csv")
+print(f"\nEscrito: {OUT}_summary.txt, {OUT}_phase.csv" + (f", {OUT}_jack.csv" if jack else ""))
 
 try:
     import matplotlib
