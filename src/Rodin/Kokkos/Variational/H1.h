@@ -148,14 +148,13 @@ namespace Rodin::Kokkos::Variational
         Geometry::Vector result(gi.size());
         if (i == j)
         {
-          for (Index c = 0; c < gi.size(); ++c)
-            result(c) = (4 * li - 1) * gi(c);
+          Math::forEachIndex(gi.size(), [&](Index c) { result(c) = (4 * li - 1) * gi(c); });
           return result;
         }
         const Real lj = ip.getBasis(j);
         const auto& gj = ip.getGradient(j);
-        for (Index c = 0; c < gi.size(); ++c)
-          result(c) = 4 * (lj * gi(c) + li * gj(c));
+        Math::forEachIndex(
+          gi.size(), [&](Index c) { result(c) = 4 * (lj * gi(c) + li * gj(c)); });
         return result;
       }
 
@@ -172,8 +171,8 @@ namespace Rodin::Kokkos::Variational
         KOKKOS_ASSERT(q < getCount(d));
         Geometry::Vector result = getReferenceVertex(polytope, m_first[d][q]);
         const Geometry::Vector other = getReferenceVertex(polytope, m_second[d][q]);
-        for (Index k = 0; k < result.size(); ++k)
-          result(k) = (result(k) + other(k)) / 2;
+        Math::forEachIndex(
+          result.size(), [&](Index k) { result(k) = (result(k) + other(k)) / 2; });
         return result;
       }
 
@@ -564,14 +563,17 @@ namespace Rodin::Kokkos::Variational
         // The P1 basis reproduces the reference coordinates.
         const Index sdim = ip.getGradient(0).size();
         Geometry::Vector result(sdim);
-        for (Index a = 0; a < ip.getCount(); ++a)
+        for (Index a = 0;
+             a < Math::getLoopBound(ip.getCount(), std::remove_cvref_t<Point>::Capacity); ++a)
         {
+          if (a >= ip.getCount())
+            continue;
           Real weight = 0;
-          for (Index k = 0; k < rdim; ++k)
+          Math::forEachIndex(rdim, [&](Index k) {
             weight += reference[k] * Geometry::getReferenceVertexCoordinate(type, a, k);
-          const Geometry::Vector& gradient = ip.getGradient(a);
-          for (Index s = 0; s < sdim; ++s)
-            result(s) += weight * gradient(s);
+          });
+          const Geometry::Vector gradient = ip.getGradient(a);
+          Math::forEachIndex(sdim, [&](Index s) { result(s) += weight * gradient(s); });
         }
         return result;
       }
@@ -617,12 +619,11 @@ namespace Rodin::Kokkos::Variational
       KOKKOS_INLINE_FUNCTION static Powers getPowers(const Geometry::Vector& r)
       {
         Powers powers;
-        for (Index k = 0; k < r.size(); ++k)
-        {
+        Math::forEachIndex(r.size(), [&](Index k) {
           powers[k][0] = 1;
           for (Index p = 1; p <= K; ++p)
             powers[k][p] = powers[k][p - 1] * r(k);
-        }
+        });
         return powers;
       }
 

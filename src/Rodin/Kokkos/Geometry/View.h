@@ -689,8 +689,7 @@ namespace Rodin::Kokkos
         Geometry::Matrix result(mesh.spatialDimension, m_reference.size());
         if (mesh.geometryKinds[entity] == Geometry::GeometryKind::Identity)
         {
-          for (Index d = 0; d < m_reference.size(); ++d)
-            result(d, d) = 1;
+          Math::forEachIndex(m_reference.size(), [&](Index d) { result(d, d) = 1; });
           return result;
         }
         const bool vertexMap =
@@ -704,15 +703,14 @@ namespace Rodin::Kokkos
           Real value;
           Geometry::Vector gradient(m_reference.size());
           evaluate(a, value, gradient);
-          for (Index c = 0; c < mesh.spatialDimension; ++c)
-          {
+          Math::forEachIndex(mesh.spatialDimension, [&](Index c) {
             const Real control = vertexMap
               ? mesh
                   .coordinates[mesh.vertexIndices[begin + a] * mesh.spatialDimension + c]
               : mesh.controls[(begin + a) * mesh.spatialDimension + c];
-            for (Index d = 0; d < m_reference.size(); ++d)
-              result(c, d) += control * gradient(d);
-          }
+            Math::forEachIndex(m_reference.size(),
+              [&](Index d) { result(c, d) += control * gradient(d); });
+          });
         }
         return result;
       }
@@ -725,14 +723,12 @@ namespace Rodin::Kokkos
       {
         const Geometry::Matrix jacobian = getJacobian();
         Geometry::Matrix result(jacobian.cols(), jacobian.cols());
-        for (Index i = 0; i < result.rows(); ++i)
-        {
-          for (Index j = 0; j < result.cols(); ++j)
-          {
-            for (Index c = 0; c < jacobian.rows(); ++c)
-              result(i, j) += jacobian(c, i) * jacobian(c, j);
-          }
-        }
+        Math::forEachIndex(result.rows(), [&](Index i) {
+          Math::forEachIndex(result.cols(), [&](Index j) {
+            Math::forEachIndex(jacobian.rows(),
+              [&](Index c) { result(i, j) += jacobian(c, i) * jacobian(c, j); });
+          });
+        });
         return result;
       }
 
@@ -750,14 +746,12 @@ namespace Rodin::Kokkos
           return jacobian.inverse();
         const Geometry::Matrix inverseMetric = getMetric().inverse();
         Geometry::Matrix result(jacobian.cols(), jacobian.rows());
-        for (Index i = 0; i < result.rows(); ++i)
-        {
-          for (Index j = 0; j < result.cols(); ++j)
-          {
-            for (Index k = 0; k < jacobian.cols(); ++k)
-              result(i, j) += inverseMetric(i, k) * jacobian(j, k);
-          }
-        }
+        Math::forEachIndex(result.rows(), [&](Index i) {
+          Math::forEachIndex(result.cols(), [&](Index j) {
+            Math::forEachIndex(jacobian.cols(),
+              [&](Index k) { result(i, j) += inverseMetric(i, k) * jacobian(j, k); });
+          });
+        });
         return result;
       }
 
@@ -789,8 +783,8 @@ namespace Rodin::Kokkos
         if (d == 1)
         {
           Real norm = 0;
-          for (Index i = 0; i < jacobian.rows(); ++i)
-            norm += jacobian(i, 0) * jacobian(i, 0);
+          Math::forEachIndex(jacobian.rows(),
+            [&](Index i) { norm += jacobian(i, 0) * jacobian(i, 0); });
           return ::Kokkos::sqrt(norm);
         }
         if (d == 2 && jacobian.rows() == 3)
@@ -835,8 +829,7 @@ namespace Rodin::Kokkos
         {
           KOKKOS_ASSERT(a <= dimension);
           value = a == 0 ? Real(1) : m_reference(a - 1);
-          for (Index d = 0; d < dimension; ++d)
-          {
+          Math::forEachIndex(dimension, [&](Index d) {
             if (a == 0)
             {
               value -= m_reference(d);
@@ -844,7 +837,7 @@ namespace Rodin::Kokkos
             }
             else
               gradient(d) = a == d + 1 ? Real(1) : Real(0);
-          }
+          });
           return;
         }
         if (type == Type::Quadrilateral || type == Type::Hexahedron)
@@ -855,17 +848,15 @@ namespace Rodin::Kokkos
           const bool upperZ = a >= 4;
           const ::Kokkos::Array<bool, 3> upper{upperX, upperY, upperZ};
           value = 1;
-          for (Index d = 0; d < dimension; ++d)
-            value *= upper[d] ? m_reference(d) : 1 - m_reference(d);
-          for (Index d = 0; d < dimension; ++d)
-          {
+          Math::forEachIndex(dimension,
+            [&](Index d) { value *= upper[d] ? m_reference(d) : 1 - m_reference(d); });
+          Math::forEachIndex(dimension, [&](Index d) {
             gradient(d) = upper[d] ? Real(1) : Real(-1);
-            for (Index k = 0; k < dimension; ++k)
-            {
+            Math::forEachIndex(dimension, [&](Index k) {
               if (k != d)
                 gradient(d) *= upper[k] ? m_reference(k) : 1 - m_reference(k);
-            }
-          }
+            });
+          });
           return;
         }
         if (type == Type::Wedge)
@@ -932,8 +923,7 @@ namespace Rodin::Kokkos
           Real value;
           Geometry::Vector gradient(m_reference.size());
           evaluate(a, value, gradient);
-          for (Index c = 0; c < mesh.spatialDimension; ++c)
-          {
+          Math::forEachIndex(mesh.spatialDimension, [&](Index c) {
             result(c) +=
               (vertexMap
                   ? mesh
@@ -941,7 +931,7 @@ namespace Rodin::Kokkos
                         c]
                   : mesh.controls[(begin + a) * mesh.spatialDimension + c]) *
               value;
-          }
+          });
         }
         return result;
       }

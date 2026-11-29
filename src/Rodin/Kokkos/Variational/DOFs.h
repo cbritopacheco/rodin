@@ -106,7 +106,7 @@ namespace Rodin::Kokkos::Variational
 
     /// @param ip Integration point. @param q Local vertex index. @return Physical gradient.
     template <class Point>
-    KOKKOS_INLINE_FUNCTION const Geometry::Vector& getGradient(
+    KOKKOS_INLINE_FUNCTION decltype(auto) getGradient(
       const Point& ip, Index q) const
     {
       return ip.getGradient(q);

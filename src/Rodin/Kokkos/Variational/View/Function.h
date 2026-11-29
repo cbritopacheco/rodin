@@ -604,12 +604,11 @@ namespace Rodin::Kokkos::Variational
       for (Index a = 0; a < vertices.size(); ++a)
         centroid = add(centroid, mesh.getVertexCoordinates(vertices[a]));
       Real side = 0;
-      for (Index c = 0; c < sdim; ++c)
-        side += normal(c) * (centroid(c) / vertices.size() - x(c));
+      forEachIndex(
+        sdim, [&](Index c) { side += normal(c) * (centroid(c) / vertices.size() - x(c)); });
       const Real norm = ::Kokkos::sqrt(dot(normal, normal));
       const Real scale = (side > 0 ? Real(-1) : Real(1)) / norm;
-      for (Index c = 0; c < sdim; ++c)
-        normal(c) *= scale;
+      forEachIndex(sdim, [&](Index c) { normal(c) *= scale; });
       return normal;
     }
   };

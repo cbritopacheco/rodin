@@ -77,6 +77,8 @@ namespace Rodin::FormLanguage
 
 namespace Rodin::Kokkos::Variational
 {
+  using ::Rodin::Kokkos::Math::forEachIndex;
+
   /// @brief P1 space of the given range on a resident mesh with the given backend.
   template <class Range, class Backend>
   using KokkosP1Space = ::Rodin::Variational::P1<Range,
@@ -119,8 +121,7 @@ namespace Rodin::Kokkos::Variational
   KOKKOS_INLINE_FUNCTION Geometry::Vector mult(Real s, const Geometry::Vector& v)
   {
     Geometry::Vector result(v.size());
-    for (Index i = 0; i < v.size(); ++i)
-      result(i) = s * v(i);
+    forEachIndex(v.size(), [&](Index i) { result(i) = s * v(i); });
     return result;
   }
 
@@ -144,11 +145,9 @@ namespace Rodin::Kokkos::Variational
   KOKKOS_INLINE_FUNCTION Geometry::Matrix mult(Real s, const Geometry::Matrix& m)
   {
     Geometry::Matrix result(m.rows(), m.cols());
-    for (Index i = 0; i < m.rows(); ++i)
-    {
-      for (Index j = 0; j < m.cols(); ++j)
-        result(i, j) = s * m(i, j);
-    }
+    forEachIndex(m.rows(), [&](Index i) {
+      forEachIndex(m.cols(), [&](Index j) { result(i, j) = s * m(i, j); });
+    });
     return result;
   }
 
@@ -174,11 +173,9 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(m.cols() == v.size());
     Geometry::Vector result(m.rows());
-    for (Index i = 0; i < m.rows(); ++i)
-    {
-      for (Index j = 0; j < m.cols(); ++j)
-        result(i) += m(i, j) * v(j);
-    }
+    forEachIndex(m.rows(), [&](Index i) {
+      forEachIndex(m.cols(), [&](Index j) { result(i) += m(i, j) * v(j); });
+    });
     return result;
   }
 
@@ -193,14 +190,11 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.cols() == b.rows());
     Geometry::Matrix result(a.rows(), b.cols());
-    for (Index i = 0; i < a.rows(); ++i)
-    {
-      for (Index j = 0; j < b.cols(); ++j)
-      {
-        for (Index k = 0; k < a.cols(); ++k)
-          result(i, j) += a(i, k) * b(k, j);
-      }
-    }
+    forEachIndex(a.rows(), [&](Index i) {
+      forEachIndex(b.cols(), [&](Index j) {
+        forEachIndex(a.cols(), [&](Index k) { result(i, j) += a(i, k) * b(k, j); });
+      });
+    });
     return result;
   }
 
@@ -226,8 +220,7 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.size() == b.size());
     Geometry::Vector result(a.size());
-    for (Index i = 0; i < a.size(); ++i)
-      result(i) = a(i) + b(i);
+    forEachIndex(a.size(), [&](Index i) { result(i) = a(i) + b(i); });
     return result;
   }
 
@@ -242,11 +235,9 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.rows() == b.rows() && a.cols() == b.cols());
     Geometry::Matrix result(a.rows(), a.cols());
-    for (Index i = 0; i < a.rows(); ++i)
-    {
-      for (Index j = 0; j < a.cols(); ++j)
-        result(i, j) = a(i, j) + b(i, j);
-    }
+    forEachIndex(a.rows(), [&](Index i) {
+      forEachIndex(a.cols(), [&](Index j) { result(i, j) = a(i, j) + b(i, j); });
+    });
     return result;
   }
 
@@ -258,11 +249,9 @@ namespace Rodin::Kokkos::Variational
   KOKKOS_INLINE_FUNCTION Geometry::Matrix transpose(const Geometry::Matrix& m)
   {
     Geometry::Matrix result(m.cols(), m.rows());
-    for (Index i = 0; i < m.rows(); ++i)
-    {
-      for (Index j = 0; j < m.cols(); ++j)
-        result(j, i) = m(i, j);
-    }
+    forEachIndex(m.rows(), [&](Index i) {
+      forEachIndex(m.cols(), [&](Index j) { result(j, i) = m(i, j); });
+    });
     return result;
   }
 
@@ -287,8 +276,7 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.size() == b.size());
     Real result = 0;
-    for (Index i = 0; i < a.size(); ++i)
-      result += a(i) * b(i);
+    forEachIndex(a.size(), [&](Index i) { result += a(i) * b(i); });
     return result;
   }
 
@@ -302,11 +290,9 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.rows() == b.rows() && a.cols() == b.cols());
     Real result = 0;
-    for (Index i = 0; i < a.rows(); ++i)
-    {
-      for (Index j = 0; j < a.cols(); ++j)
-        result += a(i, j) * b(i, j);
-    }
+    forEachIndex(a.rows(), [&](Index i) {
+      forEachIndex(a.cols(), [&](Index j) { result += a(i, j) * b(i, j); });
+    });
     return result;
   }
 
@@ -322,7 +308,11 @@ namespace Rodin::Kokkos::Variational
     KOKKOS_INLINE_FUNCTION operator Geometry::Vector() const
     {
       Geometry::Vector result(size);
-      result(component) = value;
+      // Compared rather than indexed, see forEachIndex().
+      forEachIndex(size, [&](Index i) {
+        if (i == component)
+          result(i) = value;
+      });
       return result;
     }
 
@@ -349,8 +339,11 @@ namespace Rodin::Kokkos::Variational
     KOKKOS_INLINE_FUNCTION operator Geometry::Matrix() const
     {
       Geometry::Matrix result(rows, values.size());
-      for (Index c = 0; c < values.size(); ++c)
-        result(row, c) = values(c);
+      // Compared rather than indexed, see forEachIndex().
+      forEachIndex(rows, [&](Index r) {
+        if (r == row)
+          forEachIndex(values.size(), [&](Index c) { result(r, c) = values(c); });
+      });
       return result;
     }
 
@@ -431,8 +424,7 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.rows() == b.rows && a.cols() == b.values.size());
     Real result = 0;
-    for (Index c = 0; c < b.values.size(); ++c)
-      result += a(b.row, c) * b.values(c);
+    forEachIndex(b.values.size(), [&](Index c) { result += a(b.row, c) * b.values(c); });
     return result;
   }
 

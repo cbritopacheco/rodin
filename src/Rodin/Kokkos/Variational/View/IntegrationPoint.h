@@ -117,8 +117,11 @@ namespace Rodin::Kokkos::Variational
           return;
         }
         Geometry::Vector reference(point.getReferenceCoordinates().size());
-        for (Index a = 0; a < m_count; ++a)
-          point.evaluate(a, m_basis[a], reference);
+        for (Index a = 0; a < Math::getLoopBound(m_count, Capacity); ++a)
+        {
+          if (a < m_count)
+            point.evaluate(a, m_basis[a], reference);
+        }
       }
 
       /**
@@ -177,18 +180,39 @@ namespace Rodin::Kokkos::Variational
       KOKKOS_INLINE_FUNCTION Real getBasis(Index local) const
       {
         KOKKOS_ASSERT(local < m_count);
-        return m_basis[local];
+        // Selected rather than indexed on the device, so that the local index
+        // of a P2 node, read from a table, does not keep the point in scratch
+        // memory.
+        KOKKOS_IF_ON_DEVICE((
+          Real result = m_basis[0];
+          for (Index a = 1; a < Capacity; ++a)
+          {
+            if (a < m_count && a == local)
+              result = m_basis[a];
+          }
+          return result;))
+        KOKKOS_IF_ON_HOST((return m_basis[local];))
       }
 
       /**
        * @brief Returns a physical basis gradient.
        * @param local Local vertex index.
-       * @return Gradient @f$ \nabla \phi_a @f$.
+       * @return Gradient @f$ \nabla \phi_a @f$: a reference on the host, a
+       * copy on the device, where it is selected rather than indexed.
        */
-      KOKKOS_INLINE_FUNCTION const Geometry::Vector& getGradient(Index local) const
+      KOKKOS_INLINE_FUNCTION decltype(auto) getGradient(Index local) const
       {
         KOKKOS_ASSERT(local < m_count);
-        return m_gradients[local];
+        // Selected rather than indexed on the device, see getBasis().
+        KOKKOS_IF_ON_DEVICE((
+          Geometry::Vector result = m_gradients[0];
+          for (Index a = 1; a < Capacity; ++a)
+          {
+            if (a < m_count && a == local)
+              result = m_gradients[a];
+          }
+          return result;))
+        KOKKOS_IF_ON_HOST((return (m_gradients[local]);))
       }
 
     private:
@@ -214,16 +238,17 @@ namespace Rodin::Kokkos::Variational
         }
         const Index rdim = inverse.rows();
         const Index sdim = inverse.cols();
-        for (Index a = 0; a < m_count; ++a)
+        for (Index a = 0; a < Math::getLoopBound(m_count, Capacity); ++a)
         {
+          if (a >= m_count)
+            continue;
           Geometry::Vector reference(rdim);
           point.evaluate(a, m_basis[a], reference);
           Geometry::Vector gradient(sdim);
-          for (Index c = 0; c < sdim; ++c)
-          {
-            for (Index k = 0; k < rdim; ++k)
-              gradient(c) += inverse(k, c) * reference(k);
-          }
+          Math::forEachIndex(sdim, [&](Index c) {
+            Math::forEachIndex(
+              rdim, [&](Index k) { gradient(c) += inverse(k, c) * reference(k); });
+          });
           m_gradients[a] = gradient;
         }
       }

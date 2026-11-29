@@ -179,8 +179,8 @@ namespace Rodin::Kokkos::Variational
       {
         const Index rdim = cell.getDimension();
         Rodin::Kokkos::Geometry::Vector reference(rdim);
-        for (Index k = 0; k < rdim; ++k)
-          reference(k) = m_points(q * ReferenceStride + k);
+        Rodin::Kokkos::Math::forEachIndex(
+          rdim, [&](Index k) { reference(k) = m_points(q * ReferenceStride + k); });
         return reference;
       }
 
