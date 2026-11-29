@@ -612,7 +612,9 @@ namespace Rodin::Kokkos::Variational
         // level, before the bound points.
         const size_t valueScratch =
           Kernel::P * Kernel::PointBytes + 3 * Kernel::Alignment;
-        const size_t bindScratch = batch * stride * BindBytes + 5 * Kernel::Alignment;
+        // The team copies of the operators come with the bound points.
+        const size_t bindScratch = batch * stride * BindBytes + 5 * Kernel::Alignment +
+          sizeof(Test) + alignof(Test) + sizeof(Trial) + alignof(Trial);
         const size_t fast = Policy::scratch_size_max(0);
         const int level = valueScratch <= fast ? 0 : 1;
         const int bindLevel = level == 0 && valueScratch + bindScratch <= fast ? 0 : 1;
@@ -1084,6 +1086,19 @@ namespace Rodin::Kokkos::Variational
           auto* const psi =
             static_cast<TrialValue*>(team.team_scratch(level).get_shmem_aligned(
               P * TrialCapacity * sizeof(TrialValue), Alignment));
+          // The bound operators keep references to the operators and are read
+          // by other threads. The kernel object may be a private copy of each
+          // thread, so the operators are bound from a copy of the team.
+          auto* const testCopy = static_cast<Test*>(
+            team.team_scratch(bindLevel).get_shmem_aligned(sizeof(Test), alignof(Test)));
+          auto* const trialCopy = static_cast<Trial*>(
+            team.team_scratch(bindLevel).get_shmem_aligned(sizeof(Trial), alignof(Trial)));
+          if (rank == 0)
+          {
+            new (testCopy) Test(test);
+            new (trialCopy) Trial(trial);
+          }
+          team.team_barrier();
           // The functions of the operators are evaluated once per point, and
           // the points of all the polytopes of the team are bound together so
           // that these evaluations occupy the team.
@@ -1101,9 +1116,9 @@ namespace Rodin::Kokkos::Variational
               PointType(polytope, quadrature.getReference(polytope, q), Shape{});
             weights[i] = quadrature.getWeight(q) * points[i].getDistortion();
             new (testBases + i)
-              TestBasis(Rodin::Kokkos::Variational::bindBasis(test, points[i]));
+              TestBasis(Rodin::Kokkos::Variational::bindBasis(*testCopy, points[i]));
             new (trialBases + i)
-              TrialBasis(Rodin::Kokkos::Variational::bindBasis(trial, points[i]));
+              TrialBasis(Rodin::Kokkos::Variational::bindBasis(*trialCopy, points[i]));
           }
           for (Index m = 0; m < n; ++m)
           {
