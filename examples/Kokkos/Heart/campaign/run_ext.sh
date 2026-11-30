@@ -8,8 +8,9 @@
 #   confirmado: en todos los pares, n_req <= n (el efecto ya es significativo);
 #   descartado: en todos los pares, n_req > NMAX (haría falta demasiado);
 #   si no, otro bloque, hasta TOTAL ciclos usados en la estadística.
-# Se puede relanzar: salta los bloques hechos. Para detenerlo tras el bloque en
-# curso: touch $DIR/STOP.
+# Se puede relanzar: salta los bloques hechos y retoma un bloque cortado (apagón,
+# reinicio, kill) desde su último punto de reinicio (cada CK pasos). Para
+# detenerlo tras el bloque en curso: touch $DIR/STOP.
 # Variables: DIR ($HOME/runs/fa), FLUIDS ("CY VE VEd"), BLOCK (4), TOTAL (16),
 # NMAX (40), SKIP (2), PAIRS (cada fluido contra CY), REGION (orejuela),
 # EXTRA ("p_in=900"), KILL (0: espera a que la GPU se libere; 1: detiene lo que corra).
@@ -58,7 +59,7 @@ if [ "$KILL" = 1 ]; then
 fi
 while pgrep -f "Kokkos""AtriumRheology" > /dev/null; do log "GPU ocupada; espero"; sleep 600; done
 
-run() {   # igual que en run_fa.sh
+run() {   # como en run_fa.sh, pero retoma un bloque cortado
   local n=$1; shift
   [ -f "$n.done" ] && return 0
   local base=() cycles=0 from="" at=0 a
@@ -69,8 +70,21 @@ run() {   # igual que en run_fa.sh
       *) base+=("$a") ;;
     esac
   done
-  local end=$((at + cycles * STEPS)) part=$n try=0 limit=("cycles=$cycles")
-  echo "$n" > "$n.parts"
+  local end=$((at + cycles * STEPS)) part=$n try=0 limit=("cycles=$cycles") q
+  if [ -s "$n.parts" ]; then   # bloque cortado: sigue desde el reinicio más avanzado
+    for q in $(tac "$n.parts"); do
+      if [ -f "$q.restart" ] && [ "$(ckstep "$q.restart")" -gt "$at" ]; then
+        from=$q.restart; at=$(ckstep "$from"); break
+      fi
+    done
+    [ "$at" -lt "$end" ] || { touch "$n.done"; return 0; }
+    limit=("cycles=$(((end - at + STEPS - 1) / STEPS))" "t_end=$(awk -v r="$((end - at))" -v p="$PERIOD" -v s="$STEPS" 'BEGIN {printf "%.9f", r * p / s}')")
+    part=${n}_r$(wc -l < "$n.parts")
+    echo "$part" >> "$n.parts"
+    log "$n: retomo desde el paso $at ($from)"
+  else
+    echo "$n" > "$n.parts"
+  fi
   while :; do
     log "$part (pasos $((at + 1))-$end)"
     # shellcheck disable=SC2086
@@ -87,7 +101,7 @@ run() {   # igual que en run_fa.sh
     local rem=$((end - at))
     [ "$rem" -gt 0 ] || { touch "$n.done"; return 0; }
     limit=("cycles=$(((rem + STEPS - 1) / STEPS))" "t_end=$(awk -v r="$rem" -v p="$PERIOD" -v s="$STEPS" 'BEGIN {printf "%.9f", r * p / s}')")
-    part=${n}_r$try
+    part=${n}_r$(wc -l < "$n.parts")
     echo "$part" >> "$n.parts"
     sleep 30
   done
