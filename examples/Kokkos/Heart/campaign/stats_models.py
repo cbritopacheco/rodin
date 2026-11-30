@@ -23,7 +23,9 @@ En cada fase del ciclo (cada instante escrito):
   intensidad      I = sqrt(<||u'||^2>) / ||ubar||.
 Entre corridas:
   diferencia de las medias de fase ||ubar_a - ubar_b|| / ||ubar_b|| contra su
-  ruido con n ciclos; señal/ruido > 2 indica efecto, no muestreo.
+  ruido con n ciclos; señal/ruido > 2 indica efecto, no muestreo (sin efecto
+  da ~1). Con region, también con las normas restringidas a la región: la
+  norma de todo el atrio la dominan los chorros.
 Escalares por ciclo: comparación pareada ciclo a ciclo (prueba t pareada): las
 corridas que parten del mismo estado comparten la deriva, que así se cancela.
 Error de I y de la energía de fluctuación E' = rho/2 <||u'||^2> entre corridas:
@@ -210,7 +212,7 @@ GR = {(m, z): [] for m in MODELS for z in ZONES}
 for ph in phases:
     U = {m: np.stack([load(m, c, ph) for c in cycles]) for m in MODELS}
     r = {"fase": ph}
-    mean, var = {}, {}
+    mean, var, varr = {}, {}, {}
     for m in MODELS:
         mean[m] = U[m].mean(axis=0)
         dev = U[m] - mean[m]
@@ -226,6 +228,7 @@ for ph in phases:
         r[f"I_{m}"] = np.sqrt(var[m] / sq(mean[m]))
         if REGION is not None:
             vr = np.mean([sq(dev[i], REGION[0]) for i in range(n)]) * n / dof
+            varr[m] = vr
             r[f"Ireg_{m}"] = np.sqrt(vr / sq(mean[m], REGION[0]))
         for i in range(n):
             g = shear(U[m][i])
@@ -238,6 +241,10 @@ for ph in phases:
         d = np.sqrt(sq(mean[a] - mean[b]) / sq(mean[b]))
         noise = np.sqrt((var[a] + var[b]) / n / sq(mean[b]))
         r[f"D_{a}_{b}"], r[f"ruido_{a}_{b}"] = d, noise
+        if REGION is not None:
+            w = REGION[0]
+            r[f"Dreg_{a}_{b}"] = np.sqrt(sq(mean[a] - mean[b], w) / sq(mean[b], w))
+            r[f"ruidoreg_{a}_{b}"] = np.sqrt((varr[a] + varr[b]) / n / sq(mean[b], w))
     rec.append(r)
     print(f"  fase {ph:.3f} s lista", flush=True)
 
@@ -312,6 +319,12 @@ for a, b in PAIRS:
     d, z = col(f"D_{a}_{b}"), col(f"ruido_{a}_{b}")
     say(f"    {label(a, b)}: diferencia {100 * d.mean():5.1f}%, ruido {100 * z.mean():5.1f}%, "
         f"señal/ruido {np.mean(d / z):4.2f} (> 2 en {np.sum(d > 2 * z)} de {len(d)} fases)")
+if REGION is not None:
+    say("    región (normalizada con ||ubar_b|| en la región):")
+    for a, b in PAIRS:
+        d, z = col(f"Dreg_{a}_{b}"), col(f"ruidoreg_{a}_{b}")
+        say(f"    {label(a, b)}: diferencia {100 * d.mean():5.1f}%, ruido {100 * z.mean():5.1f}%, "
+            f"señal/ruido {np.mean(d / z):4.2f} (> 2 en {np.sum(d > 2 * z)} de {len(d)} fases)")
 
 say("\n=== Escalares por ciclo: media ± desviación entre ciclos")
 say(f"    {'':42s}" + "".join(f"{m:>18s}" for m in MODELS))

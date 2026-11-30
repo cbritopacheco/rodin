@@ -106,6 +106,23 @@
  * rho/(2 dt) |u^{n+1} - u^n|^2), to be set against the viscous and polymer
  * dissipation.
  *
+ * Tracers (tracers=1): three scalars carried by the blood, advected as psi and
+ * n (step 2, with u^{n+1/2}) and updated at the end of the step,
+ *   age            D a/Dt = 1                       (residence time),
+ *   accumulation   D A/Dt = tau_s                   (stress accumulation),
+ *   maximum        M = max(M at the foot, tau_s)    (peak stress on the path),
+ * with tau_s = (tau':tau'/2)^(1/2), tau' the deviatoric part of the stress of
+ * the fluid (2 mu D, 2 eta_CY D, or 2 eta_plasma D + tau_p; not the DEVSS
+ * terms), so that tau_s is the shear stress in a simple shear. Blood from the
+ * veins enters with zero; a backflow on the mitral plane carries the values
+ * found there. The vertices of the wall are not transported (u = 0), so their
+ * age grows with the run: the means of the CSV are over the other vertices.
+ * The tracers go into the checkpoint and come back on restart. With
+ * region=x,y,z,r (mm, coordinates of the mesh file) the CSV also gives the
+ * means in that sphere (e.g. the appendage) and the fraction of its volume
+ * older than age_threshold (3 periods); outflow* are the means weighted by the
+ * flow through the mitral plane, while it flows out.
+ *
  * Openings, lumped ventricle and mesh: as AtriumFlow.cpp. The vertex kernels
  * (steps 1-3, 5 and the stresses) are Kokkos kernels of this file; the flow
  * problem is a PETSc matrix of the Kokkos type solved by PETSc.
@@ -120,7 +137,8 @@
  * (2), ptt (0), eta_plasma (0.0012), lambda_h (0.005), output (AtriumRheology),
  * output_every (17), tolerance (1e-8), max_iterations (5000), pc_lag (1:
  * steps between two set-ups of the preconditioner), restart (none),
- * checkpoint_every (steps per cycle).
+ * checkpoint_every (steps per cycle), tracers (0), region (none),
+ * age_threshold (3 periods).
  *
  * Checkpoints: every checkpoint_every steps (by default, at the end of every
  * cycle) and at its last step, the run writes <output>.restart
@@ -145,7 +163,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <cstdint>
@@ -230,6 +250,9 @@ namespace
       Real tolerance = 1e-8;
       size_t maxIterations = 5000;
       size_t preconditionerLag = 1;
+      bool tracers = false;
+      std::array<Real, 4> region{0, 0, 0, -1}; ///< Centre and radius, mesh units.
+      Real ageThreshold = -1;                  ///< -1: three periods.
   };
 
   /**
@@ -593,6 +616,9 @@ namespace
       RealView stress; ///< Frobenius norm of tau_p.
       RealView extra0, extra1, extra2; ///< Rows of the explicit stress E.
       RealView density; ///< Four diagnostic densities per vertex.
+      RealView tracer; ///< Age, accumulation, maximum at i + k nodes.
+      RealView tracerAdvected;
+      RealView scalarStress; ///< tau_s.
   };
 
   /// @brief Volume integrals and maxima of the vertex fields.
@@ -921,6 +947,81 @@ namespace
   }
 
   /**
+   * @brief Locates the foot X of a characteristic by walking from the cell c
+   *        across the face of the most negative barycentric coordinate. When
+   *        the walk meets the boundary the foot is brought back to that face.
+   * @param[in,out] c Starting cell; the cell of the foot.
+   * @param[out] b Barycentric coordinates of the foot in c.
+   * @return Whether the walk left through an opening.
+   */
+  template <class Ints, class Reals>
+  KOKKOS_INLINE_FUNCTION bool locateFoot(const Real X[3], int& c, Real b[4],
+    const Ints& cv, const Ints& neighbours, const Reals& x, int nodes)
+  {
+    bool opening = false;
+    for (int walk = 0; walk < 512; ++walk)
+    {
+      // Barycentric coordinates of X in the cell c.
+      Real P[4][3];
+      for (int a = 0; a < 4; ++a)
+      {
+        for (int k = 0; k < 3; ++k)
+          P[a][k] = x(cv(4 * c + a) + k * nodes);
+      }
+      Real J[3][3], r[3];
+      for (int k = 0; k < 3; ++k)
+      {
+        for (int a = 1; a < 4; ++a)
+          J[k][a - 1] = P[a][k] - P[0][k];
+        r[k] = X[k] - P[0][k];
+      }
+      const Real det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
+        J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
+        J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+      b[1] = (r[0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
+               J[0][1] * (r[1] * J[2][2] - J[1][2] * r[2]) +
+               J[0][2] * (r[1] * J[2][1] - J[1][1] * r[2])) /
+        det;
+      b[2] = (J[0][0] * (r[1] * J[2][2] - J[1][2] * r[2]) -
+               r[0] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
+               J[0][2] * (J[1][0] * r[2] - r[1] * J[2][0])) /
+        det;
+      b[3] = (J[0][0] * (J[1][1] * r[2] - r[1] * J[2][1]) -
+               J[0][1] * (J[1][0] * r[2] - r[1] * J[2][0]) +
+               r[0] * (J[1][0] * J[2][1] - J[1][1] * J[2][0])) /
+        det;
+      b[0] = 1 - b[1] - b[2] - b[3];
+      int out = 0;
+      for (int a = 1; a < 4; ++a)
+      {
+        if (b[a] < b[out])
+          out = a;
+      }
+      if (b[out] >= -1e-12)
+        break;
+      const int next = neighbours(4 * c + out);
+      if (next >= 0 && walk < 511)
+      {
+        c = next;
+        continue;
+      }
+      // Beyond the boundary (or a walk that does not end): back to the cell.
+      opening = next == -2;
+      Real sum = 0;
+      for (int a = 0; a < 4; ++a)
+      {
+        if (b[a] < 0)
+          b[a] = 0;
+        sum += b[a];
+      }
+      for (int a = 0; a < 4; ++a)
+        b[a] /= sum;
+      break;
+    }
+    return opening;
+  }
+
+  /**
    * @brief Step 2: psi and n at the feet of the characteristics.
    *
    * For every vertex the foot X = x - dt u, u the velocity of Nodal::velocity
@@ -968,66 +1069,7 @@ namespace
         }
         int c = incident(offsets(i));
         Real b[4];
-        bool opening = false;
-        for (int walk = 0; walk < 512; ++walk)
-        {
-          // Barycentric coordinates of X in the cell c.
-          Real P[4][3];
-          for (int a = 0; a < 4; ++a)
-          {
-            for (int k = 0; k < 3; ++k)
-              P[a][k] = x(cv(4 * c + a) + k * nodes);
-          }
-          Real J[3][3], r[3];
-          for (int k = 0; k < 3; ++k)
-          {
-            for (int a = 1; a < 4; ++a)
-              J[k][a - 1] = P[a][k] - P[0][k];
-            r[k] = X[k] - P[0][k];
-          }
-          const Real det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-            J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-            J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
-          b[1] = (r[0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-                   J[0][1] * (r[1] * J[2][2] - J[1][2] * r[2]) +
-                   J[0][2] * (r[1] * J[2][1] - J[1][1] * r[2])) /
-            det;
-          b[2] = (J[0][0] * (r[1] * J[2][2] - J[1][2] * r[2]) -
-                   r[0] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-                   J[0][2] * (J[1][0] * r[2] - r[1] * J[2][0])) /
-            det;
-          b[3] = (J[0][0] * (J[1][1] * r[2] - r[1] * J[2][1]) -
-                   J[0][1] * (J[1][0] * r[2] - r[1] * J[2][0]) +
-                   r[0] * (J[1][0] * J[2][1] - J[1][1] * J[2][0])) /
-            det;
-          b[0] = 1 - b[1] - b[2] - b[3];
-          int out = 0;
-          for (int a = 1; a < 4; ++a)
-          {
-            if (b[a] < b[out])
-              out = a;
-          }
-          if (b[out] >= -1e-12)
-            break;
-          const int next = neighbours(4 * c + out);
-          if (next >= 0 && walk < 511)
-          {
-            c = next;
-            continue;
-          }
-          // Beyond the boundary (or a walk that does not end): back to the cell.
-          opening = next == -2;
-          Real sum = 0;
-          for (int a = 0; a < 4; ++a)
-          {
-            if (b[a] < 0)
-              b[a] = 0;
-            sum += b[a];
-          }
-          for (int a = 0; a < 4; ++a)
-            b[a] /= sum;
-          break;
-        }
+        const bool opening = locateFoot(X, c, b, cv, neighbours, x, nodes);
         int v[4];
         for (int a = 0; a < 4; ++a)
           v[a] = cv(4 * c + a);
@@ -1044,6 +1086,123 @@ namespace
         for (int a = 0; a < 4; ++a)
           value += b[a] * (opening ? sizeIn(v[a]) : size(v[a]));
         sizeTo(i) = value;
+      });
+  }
+
+  /**
+   * @brief Tracers at the feet of the characteristics, as advect(): zero for
+   *        a foot beyond a vein, the current values beyond the mitral plane
+   *        or the wall.
+   * @param d Vertex data; tracer is read, tracerAdvected is written.
+   * @param dt Time step.
+   */
+  void advectTracers(const Nodal& d, Real dt)
+  {
+    const int nodes = d.nodes;
+    const auto cv = d.cellVertices;
+    const auto neighbours = d.cellNeighbours;
+    const auto x = d.coordinates;
+    const auto offsets = d.nodeOffsets;
+    const auto incident = d.nodeCells;
+    const auto u = d.velocity;
+    const auto vein = d.veinNormal;
+    const auto from = d.tracer;
+    const auto to = d.tracerAdvected;
+    ::Kokkos::parallel_for(
+      "AtriumRheology::advectTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        Real X[3], move2 = 0;
+        for (int k = 0; k < 3; ++k)
+        {
+          const Real step = dt * u(i + k * nodes);
+          X[k] = x(i + k * nodes) - step;
+          move2 += step * step;
+        }
+        if (move2 == 0)
+        {
+          for (int k = 0; k < 3; ++k)
+            to(i + k * nodes) = from(i + k * nodes);
+          return;
+        }
+        int c = incident(offsets(i));
+        Real b[4];
+        const bool opening = locateFoot(X, c, b, cv, neighbours, x, nodes);
+        Real value[3] = {0, 0, 0};
+        for (int a = 0; a < 4; ++a)
+        {
+          const int v = cv(4 * c + a);
+          const bool fromVein = opening &&
+            vein(v) * vein(v) + vein(v + nodes) * vein(v + nodes) +
+                vein(v + 2 * nodes) * vein(v + 2 * nodes) >=
+              0.5;
+          if (fromVein)
+            continue;
+          for (int k = 0; k < 3; ++k)
+            value[k] += b[a] * from(v + k * nodes);
+        }
+        for (int k = 0; k < 3; ++k)
+          to(i + k * nodes) = value[k];
+      });
+  }
+
+  /**
+   * @brief tau_s and the tracers at the end of the step, from the advected
+   *        tracers, the vertex gradient of recoverGradient() and, for the
+   *        elastic fluids, psi.
+   * @param d Vertex data; tracer and scalarStress are written.
+   * @param model Fluid constants.
+   * @param fluid Fluid model.
+   * @param mu Viscosity of the Newtonian fluid.
+   * @param dt Time step.
+   */
+  void updateTracers(const Nodal& d, const Rheology& model, Fluid fluid, Real mu, Real dt)
+  {
+    const int nodes = d.nodes;
+    const auto gradient = d.gradient;
+    const auto viscosity = d.viscosity;
+    const auto psi = d.psi;
+    const auto from = d.tracerAdvected;
+    const auto to = d.tracer;
+    const auto scalar = d.scalarStress;
+    const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
+    const bool newtonian = fluid == Fluid::Newtonian;
+    ::Kokkos::parallel_for(
+      "AtriumRheology::updateTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        const Real eta = elastic ? model.etaPlasma : (newtonian ? mu : viscosity(i));
+        Real t[3][3];
+        for (int a = 0; a < 3; ++a)
+        {
+          for (int b = 0; b < 3; ++b)
+            t[a][b] = eta * (gradient(9 * i + 3 * a + b) + gradient(9 * i + 3 * b + a));
+        }
+        if (elastic)
+        {
+          Real s[6];
+          for (int k = 0; k < 6; ++k)
+            s[k] = psi(i + k * nodes);
+          const Tensor c = conformation(s);
+          for (int a = 0; a < 3; ++a)
+          {
+            for (int b = 0; b < 3; ++b)
+              t[a][b] += model.modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0)));
+          }
+        }
+        const Real third = (t[0][0] + t[1][1] + t[2][2]) / 3;
+        Real j2 = 0;
+        for (int a = 0; a < 3; ++a)
+        {
+          for (int b = 0; b < 3; ++b)
+          {
+            const Real dev = t[a][b] - (a == b ? third : Real(0));
+            j2 += dev * dev;
+          }
+        }
+        const Real ts = ::Kokkos::sqrt(0.5 * j2);
+        scalar(i) = ts;
+        to(i) = from(i) + dt;
+        to(i + nodes) = from(i + nodes) + dt * ts;
+        to(i + 2 * nodes) = from(i + 2 * nodes) > ts ? from(i + 2 * nodes) : ts;
       });
   }
 
@@ -1373,6 +1532,20 @@ namespace
     count("pc_lag", P.preconditionerLag);
     count("checkpoint_every", P.checkpointEvery);
     count("output_every", P.outputEvery);
+    real("age_threshold", P.ageThreshold);
+    if (kv.count("tracers"))
+      P.tracers = kv["tracers"] != "0";
+    if (kv.count("region"))
+    {
+      std::string r = kv["region"];
+      std::replace(r.begin(), r.end(), ',', ' ');
+      std::istringstream in(r);
+      for (auto& v : P.region)
+      {
+        if (!(in >> v))
+          throw std::invalid_argument("region is x,y,z,r.");
+      }
+    }
     choice("stab", "asgs", "split", P.residual);
     choice("inlet", "developed", "relaxed", P.developedInlet);
     if (kv.count("lv"))
@@ -1640,6 +1813,7 @@ int main(int argc, char** argv)
     // which is numbered by cell and is not the index of the vertex.
     Nodal nodal;
     HostVector lumpedVolume = HostVector::Zero(nodes);
+    std::vector<char> interiorMask(nodes, 1), regionMask(nodes, 0);
     {
       std::vector<int> dof(nodes);
       {
@@ -1831,10 +2005,29 @@ int main(int argc, char** argv)
         veinNodes);
       nodal.wallNormal =
         upload("AtriumRheology::wallNormal", wallNormal.data(), wallNormal.size());
+      for (size_t i = 0; i < nodes; ++i)
+      {
+        interiorMask[i] = wallNormal[i] == 0 && wallNormal[i + nodes] == 0 &&
+          wallNormal[i + 2 * nodes] == 0;
+        Real r2 = 0;
+        for (int k = 0; k < 3; ++k)
+        {
+          const Real dx = x[i + k * nodes] - P.scale * P.region[k];
+          r2 += dx * dx;
+        }
+        regionMask[i] = P.region[3] > 0 && r2 < P.scale * P.scale * P.region[3] * P.region[3];
+      }
       nodal.veinNormal =
         upload("AtriumRheology::veinNormal", veinNormal.data(), veinNormal.size());
       nodal.psiIn = RealView("AtriumRheology::psiIn", 6 * nodes);
       nodal.sizeIn = RealView("AtriumRheology::sizeIn", nodes);
+      if (P.tracers && P.region[3] > 0)
+      {
+        size_t inside = 0;
+        for (size_t i = 0; i < nodes; ++i)
+          inside += regionMask[i] ? 1 : 0;
+        std::cout << "[tracers] region: " << inside << " vertices" << std::endl;
+      }
       std::cout << "[mesh] wall vertices = " << wallNodes
                 << "  vein vertices = " << veinNodes << std::endl;
       nodal.cellGradient = RealView("AtriumRheology::cellGradient", 10 * cells);
@@ -1856,6 +2049,12 @@ int main(int argc, char** argv)
       nodal.extra1 = RealView("AtriumRheology::extra1", 3 * nodes);
       nodal.extra2 = RealView("AtriumRheology::extra2", 3 * nodes);
       nodal.density = RealView("AtriumRheology::density", 4 * nodes);
+      if (P.tracers)
+      {
+        nodal.tracer = RealView("AtriumRheology::tracer", 3 * nodes);
+        nodal.tracerAdvected = RealView("AtriumRheology::tracerAdvected", 3 * nodes);
+        nodal.scalarStress = RealView("AtriumRheology::scalarStress", nodes);
+      }
       ::Kokkos::deep_copy(nodal.size, initialSize);
       ::Kokkos::deep_copy(nodal.relaxation, model.steadyRelaxation(0));
     }
@@ -1974,6 +2173,32 @@ int main(int argc, char** argv)
         std::cerr << "The checkpoint " << P.restart << " is incomplete" << std::endl;
         return EXIT_FAILURE;
       }
+      // Tracers, appended to the checkpoints of runs with tracers=1.
+      bool tracersRead = false;
+      {
+        char tag[4] = {};
+        f.read(tag, 4);
+        if (f && std::string(tag, 4) == "TRC1")
+        {
+          HostVector tr(3 * nodes);
+          if (!Checkpoint::getVector(f, tr.data(), 3 * nodes))
+          {
+            std::cerr << "The tracers of the checkpoint " << P.restart
+                      << " are incomplete" << std::endl;
+            return EXIT_FAILURE;
+          }
+          if (P.tracers)
+          {
+            toDevice(tr.data(), nodal.tracer);
+            tracersRead = true;
+          }
+        }
+      }
+      if (P.tracers)
+      {
+        std::cout << "[restart] tracers "
+                  << (tracersRead ? "from the file" : "start at zero") << std::endl;
+      }
       velocity.setData(un);
       ventricle.restore(state, history, x, ventricle.getReport());
       atrialPressure = savedPressure;
@@ -2019,10 +2244,29 @@ int main(int argc, char** argv)
         Checkpoint::put(f, static_cast<std::uint64_t>(x.size()));
         f.write(reinterpret_cast<const char*>(x.data()),
           static_cast<std::streamsize>(x.size() * sizeof(Real)));
+        if (P.tracers)
+        {
+          const HostVector tr = toHost(nodal.tracer);
+          f.write("TRC1", 4);
+          Checkpoint::putVector(f, tr.data(), 3 * nodes);
+        }
       }
       std::rename((name + ".tmp").c_str(), name.c_str());
     };
 
+    GridFunction age(qh);
+    GridFunction accumulation(qh);
+    GridFunction peakStress(qh);
+    GridFunction scalarStress(qh);
+    if (P.tracers)
+    {
+      const auto zero = HostVector(HostVector::Zero(nodes));
+      age.setData(zero);
+      accumulation.setData(zero);
+      peakStress.setData(zero);
+      scalarStress.setData(zero);
+    }
+    const Real ageThreshold = P.ageThreshold > 0 ? P.ageThreshold : 3 * P.period;
     IO::XDMF xdmf(P.output);
     {
       auto grid = xdmf.grid();
@@ -2037,6 +2281,13 @@ int main(int argc, char** argv)
           .add("psi_diagonal", psiDiagonal)
           .add("psi_off_diagonal", psiOffDiagonal);
       }
+      if (P.tracers)
+      {
+        grid.add("age", age)
+          .add("stress_accumulation", accumulation)
+          .add("max_stress", peakStress)
+          .add("scalar_stress", scalarStress);
+      }
     }
     xdmf.write(stepOffset * dt).flush();
     std::ofstream csv(P.output + ".csv");
@@ -2044,7 +2295,15 @@ int main(int argc, char** argv)
            "maxSpeedComponent,kineticEnergy,timeDissipation,viscousDissipation,"
            "polymerPower,"
            "elasticEnergy,maxWeissenberg,maxTraceConformation,meanAggregateSize,"
-           "rheology,assembly,solve,iterations\n";
+           "rheology,assembly,solve,iterations";
+    if (P.tracers)
+    {
+      csv << ",meanAge,regionMeanAge,regionAgeAbove,meanAccumulation,"
+             "regionMeanAccumulation,meanMaxStress,regionMeanMaxStress,"
+             "meanScalarStress,maxScalarStress,outflowAge,outflowAccumulation,"
+             "outflowMaxStress";
+    }
+    csv << '\n';
 
     // Flow problem and solver; the sparsity pattern is the same at every step.
     Problem flow(u, p, v, q);
@@ -2155,6 +2414,16 @@ int main(int argc, char** argv)
         recoverGradient(nodal);
         momentumStress(nodal, nodal.psi, model, fluid, P.mu, dt, P.devss, P.implicit);
         diagnostics = diagnose(nodal, model, false);
+      }
+      if (P.tracers)
+      {
+        // Tracers at the feet, with u^{n+1/2} as psi and n.
+        if (!elastic)
+        {
+          const HostVector uHalf = second ? HostVector(1.5 * un - 0.5 * previousVelocity) : un;
+          toDevice(uHalf.data(), nodal.velocity);
+        }
+        advectTracers(nodal, dt);
       }
       viscosity.setData(toHost(nodal.viscosity));
       increment.setData(toHost(nodal.increment));
@@ -2354,6 +2623,8 @@ int main(int argc, char** argv)
         advanceStructure(nodal, nodal.psi, nodal.size, model, thixotropic, dt, P.ptt);
         diagnostics = diagnose(nodal, model, true);
       }
+      if (P.tracers)
+        updateTracers(nodal, model, fluid, P.mu, dt);
       const auto r3 = std::chrono::steady_clock::now();
       const double rheologySeconds =
         std::chrono::duration<double>((r1 - r0) + (r3 - r2)).count();
@@ -2408,7 +2679,51 @@ int main(int argc, char** argv)
           << ',' << diagnostics.solventDissipation << ',' << diagnostics.polymerPower
           << ',' << diagnostics.elasticEnergy << ',' << diagnostics.maxWeissenberg << ','
           << diagnostics.maxTrace << ',' << diagnostics.meanSize << ',' << rheologySeconds
-          << ',' << assemblySeconds << ',' << solveSeconds << ',' << iterations << '\n';
+          << ',' << assemblySeconds << ',' << solveSeconds << ',' << iterations;
+      if (P.tracers)
+      {
+        const HostVector tr = toHost(nodal.tracer);
+        const HostVector ts = toHost(nodal.scalarStress);
+        Real v = 0, vr = 0, above = 0, flow = 0, maxTs = 0;
+        Real m[4] = {0, 0, 0, 0}, mr[3] = {0, 0, 0}, out[3] = {0, 0, 0};
+        for (size_t i = 0; i < nodes; ++i)
+        {
+          maxTs = std::max(maxTs, ts(i));
+          Real f = 0;
+          for (size_t c = 0; c < 3; ++c)
+            f += mitralFluxHost(i + c * nodes) * uh(i + c * nodes);
+          if (f != 0)
+          {
+            flow += f;
+            for (int k = 0; k < 3; ++k)
+              out[k] += f * tr(i + k * nodes);
+          }
+          if (!interiorMask[i])
+            continue;
+          const Real w = lumpedVolume(i);
+          v += w;
+          for (int k = 0; k < 3; ++k)
+            m[k] += w * tr(i + k * nodes);
+          m[3] += w * ts(i);
+          if (regionMask[i])
+          {
+            vr += w;
+            for (int k = 0; k < 3; ++k)
+              mr[k] += w * tr(i + k * nodes);
+            if (tr(i) > ageThreshold)
+              above += w;
+          }
+        }
+        const Real nan = std::numeric_limits<Real>::quiet_NaN();
+        const auto ratio = [&](Real a, Real b) { return b > 0 ? a / b : nan; };
+        const bool outflow = flow > 1e-7; // 0.1 mL/s
+        csv << ',' << ratio(m[0], v) << ',' << ratio(mr[0], vr) << ',' << ratio(above, vr)
+            << ',' << ratio(m[1], v) << ',' << ratio(mr[1], vr) << ',' << ratio(m[2], v)
+            << ',' << ratio(mr[2], vr) << ',' << ratio(m[3], v) << ',' << maxTs << ','
+            << (outflow ? out[0] / flow : nan) << ',' << (outflow ? out[1] / flow : nan)
+            << ',' << (outflow ? out[2] / flow : nan);
+      }
+      csv << '\n';
       if (step % checkpointEvery == 0 || step == last)
         writeCheckpoint(step, uh);
       if (step % P.outputEvery == 0 || step == last)
@@ -2423,6 +2738,14 @@ int main(int argc, char** argv)
           const HostVector psi = toHost(nodal.psi);
           psiDiagonal.setData(HostVector(psi.head(3 * nodes)));
           psiOffDiagonal.setData(HostVector(psi.tail(3 * nodes)));
+        }
+        if (P.tracers)
+        {
+          const HostVector tr = toHost(nodal.tracer);
+          age.setData(HostVector(tr.head(nodes)));
+          accumulation.setData(HostVector(tr.segment(nodes, nodes)));
+          peakStress.setData(HostVector(tr.tail(nodes)));
+          scalarStress.setData(toHost(nodal.scalarStress));
         }
         xdmf.write(time).flush();
         csv.flush();
