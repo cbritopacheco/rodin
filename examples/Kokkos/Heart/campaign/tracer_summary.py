@@ -7,7 +7,12 @@ tracer_summary.py -- resumen de las corridas con trazadores (tracers=1 del drive
 
 runs   etiqueta:prefijo; un prefijo con <prefijo>.parts se lee como sus partes
        en orden (la posterior manda donde se superponen).
-last   ciclos completos finales que se promedian (régimen periódico).
+last   ciclos que se promedian: los últimos ciclos comunes a todas las corridas,
+       contados desde el inicio de los trazadores (mismo tiempo transcurrido).
+
+Tiempo de recambio: ajuste de la edad media por ciclo de la región (y del atrio)
+a la de un volumen bien mezclado que parte en cero, a(t) = tau (1 - exp(-t/tau)),
+con la constante de recambio tau; sirve antes de llegar al régimen periódico.
 
 Por ciclo: medias en el tiempo de las columnas de trazadores del CSV; las
 de salida (outflow*) pesadas con el caudal mitral mientras sale. Entre
@@ -23,8 +28,9 @@ import numpy as np
 
 try:
     from scipy.stats import ttest_ind
+    from scipy.optimize import curve_fit
 except ImportError:
-    ttest_ind = None
+    ttest_ind = curve_fit = None
 
 args = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
 RUNS = dict(x.split(":", 1) for x in args.get("runs", "N:trc_N,CY:trc_CY,VE:trc_VE,TVE:trc_TVE").split(","))
@@ -78,7 +84,7 @@ for m in MODELS:
     cyc = S["cycle"].astype(int)
     steps = max(np.sum(cyc == c) for c in np.unique(cyc))
     full = [c for c in np.unique(cyc) if np.sum(cyc == c) == steps]
-    per = {}
+    per = {"_t": np.array([S["t"][cyc == c].mean() - (S["t"][0] - (S["t"][1] - S["t"][0])) for c in full])}
     for col, _, f, kind in COLS:
         if col not in S:
             continue
@@ -96,14 +102,37 @@ for m in MODELS:
         per[col] = np.array(vals)
     data[m] = (full, per)
 
+K = min(len(data[m][0]) for m in MODELS)
+W = slice(max(K - LAST, 0), K)
 say("Corridas: " + ", ".join(f"{m}={RUNS[m]} ({len(data[m][0])} ciclos)" for m in MODELS))
-say(f"Se promedian los últimos {LAST} ciclos de cada corrida.\n")
+say(f"Se comparan los ciclos {W.start + 1}-{K} desde el inicio de los trazadores, comunes a todas.")
+say("Mientras la edad crece de ciclo en ciclo, la desviación y p miden esa deriva, no ruido.\n")
 say("=== Convergencia: edad media en la orejuela por ciclo (s), últimos 6")
 for m in MODELS:
     v = data[m][1].get("regionMeanAge", np.array([]))
     say(f"    {m:>4s}: " + "  ".join(f"{x:5.2f}" for x in v[-6:]))
 
-say("\n=== Media ± desviación entre los últimos ciclos")
+def turnover(t, a):
+    if curve_fit is None or len(a) < 3 or not np.all(np.isfinite(a)):
+        return np.nan, np.nan
+    try:
+        (tau,), cov = curve_fit(lambda t, tau: tau * (1 - np.exp(-t / tau)), t, a, p0=[5 * a[-1]], maxfev=10000)
+        return tau, np.sqrt(cov[0, 0])
+    except Exception:
+        return np.nan, np.nan
+
+
+say("\n=== Tiempo de recambio tau (s; ajuste a(t) = tau (1 - exp(-t/tau)) con todos los ciclos)")
+for m in MODELS:
+    per = data[m][1]
+    cells = []
+    for col, zone in (("regionMeanAge", "orejuela"), ("meanAge", "atrio")):
+        if col in per:
+            tau, e = turnover(per["_t"], per[col])
+            cells.append(f"{zone} {tau:7.1f} ± {e:5.1f}")
+    say(f"    {m:>4s}: " + "   ".join(cells))
+
+say("\n=== Media ± desviación en los ciclos comparados")
 say(f"    {'':52s}" + "".join(f"{m:>18s}" for m in MODELS))
 for col, name, _, _ in COLS:
     if not all(col in data[m][1] for m in MODELS):
@@ -112,20 +141,20 @@ for col, name, _, _ in COLS:
         continue
     cells = []
     for m in MODELS:
-        v = data[m][1][col][-LAST:]
+        v = data[m][1][col][W]
         if col == "meanAggregateSize" and m not in ("VE", "TVE"):
             cells.append(f"{'-':>18s}")
             continue
         cells.append(f"{np.nanmean(v):10.4g} ±{np.nanstd(v, ddof=1) if len(v) > 1 else 0:7.2g}")
     say(f"    {name:52s}" + "".join(cells))
 
-say("\n=== Cocientes entre fluidos (últimos ciclos; prueba t de Welch por ciclo)")
+say("\n=== Cocientes entre fluidos (ciclos comparados; prueba t de Welch por ciclo)")
 for col, name, _, _ in COLS:
     if col == "meanAggregateSize" or not all(col in data[m][1] for m in MODELS):
         continue
     cells = []
     for a, b in PAIRS:
-        va, vb = data[a][1][col][-LAST:], data[b][1][col][-LAST:]
+        va, vb = data[a][1][col][W], data[b][1][col][W]
         r = 100 * (np.nanmean(va) / np.nanmean(vb) - 1)
         p = ttest_ind(va, vb, equal_var=False).pvalue if ttest_ind is not None and len(va) > 1 else float("nan")
         cells.append(f"{a}/{b} {r:+6.1f}% (p={p:.2g})")
