@@ -144,10 +144,10 @@ namespace Rodin::Adaptation::SWIFT
         const auto n = rows(), rank = m_factor.cols();
         std::vector<Math::SparseTriplet<Scalar>> entries;
         entries.reserve(m_core.nonZeros() + 2 * n * rank + rank);
+        using Iterator = typename Math::SparseMatrix<Scalar>::InnerIterator;
         for (Eigen::Index column = 0; column < m_core.outerSize(); ++column)
         {
-          for (typename Math::SparseMatrix<Scalar>::InnerIterator entry(m_core, column);
-            entry; ++entry)
+          for (Iterator entry(m_core, column); entry; ++entry)
             entries.emplace_back(entry.row(), entry.col(), entry.value());
         }
         for (Eigen::Index k = 0; k < rank; ++k)

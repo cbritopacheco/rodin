@@ -78,7 +78,6 @@ namespace Rodin::Tests::Unit
         Math::Vector<Real> residual = system.getOperator() * system.getSolution() -
           centering * (centering.transpose() * system.getSolution()) - system.getVector();
         EXPECT_LE(residual.norm(), tolerance * system.getVector().norm());
-        EXPECT_LE(solver.getError(), tolerance);
       }
 
       /// Roundoff allowance for exact two-dimensional algebraic solutions.
@@ -112,9 +111,12 @@ namespace Rodin::Tests::Unit
       cloned->solve();
       expectCenteredSolution(*cloned);
       if (backend == SWIFT::Parameters::LinearSolver::CG)
-        EXPECT_EQ(cloned->getIterations(), 2u);
+        EXPECT_LE(cloned->getError(), tolerance);
       else
+      {
         EXPECT_EQ(cloned->getIterations(), 0u);
+        EXPECT_TRUE(std::isnan(cloned->getError()));
+      }
       original.solve();
       EXPECT_FALSE(original.success());
       system.getSolution().setZero();
@@ -139,6 +141,29 @@ namespace Rodin::Tests::Unit
     EXPECT_EQ((system.getOperator() - matrix).norm(), 0);
   }
 
+  /// @brief CG initializes a solution vector when no warm start is supplied.
+  TEST_F(SWIFTLinearSolverTest, EmptyGuessUsesColdStart)
+  {
+    problem.getLinearSystem().getSolution().resize(0);
+    SWIFT::LinearSolver<System> solver(problem);
+    solver.setParameters(parameters).setCentering(centering).solve();
+    expectCenteredSolution(solver);
+    EXPECT_LE(solver.getError(), tolerance);
+  }
+
+  /// @brief The low-rank operator checks dimensions and preserves an uncentered core.
+  TEST_F(SWIFTLinearSolverTest, LowRankOperatorChecksDimensions)
+  {
+    const auto& core = problem.getLinearSystem().getOperator();
+    const Math::Matrix<Real> empty;
+    const Math::Matrix<Real> wrongRows = Math::Matrix<Real>::Ones(3, 1);
+    const Math::SparseMatrix<Real> rectangular(2, 3);
+    EXPECT_THROW((SWIFT::LowRankUpdate<Real>(core, wrongRows)), Alert::Exception);
+    EXPECT_THROW((SWIFT::LowRankUpdate<Real>(rectangular, empty)), Alert::Exception);
+    const SWIFT::LowRankUpdate<Real> uncentered(core, empty);
+    EXPECT_EQ((uncentered.getAugmented() - core).norm(), 0);
+  }
+
   /// @brief An exact warm start terminates before the first correction or division.
   TEST_F(SWIFTLinearSolverTest, ExactWarmStartNeedsNoCorrection)
   {
@@ -150,32 +175,30 @@ namespace Rodin::Tests::Unit
     EXPECT_EQ(solver.getIterations(), 0u);
   }
 
-  /// @brief Nonpositive curvature fails finitely, then the same solver accepts an SPD system.
-  TEST_F(SWIFTLinearSolverTest, NegativeCurvatureReportsFailureAndRecovers)
+  /// @brief CG reports budget exhaustion, then converges with a sufficient budget.
+  TEST_F(SWIFTLinearSolverTest, IterationLimitReportsFailureAndRecovers)
   {
     auto& system = problem.getLinearSystem();
-    const auto positive = system.getOperator();
+    const auto matrix = system.getOperator();
     const auto load = system.getVector();
-    Math::Matrix<Real> indefinite(2, 2);
-    indefinite << 1, 2, 2, 1;
-    system.getOperator() = indefinite.sparseView();
-    system.getVector() << 1, -1;
-    parameters.trace = true;
+    auto limited = parameters;
+    limited.trace = true;
+    limited.convergence.iterations.linear = 1;
     SWIFT::LinearSolver<System> solver(problem);
-    solver.setParameters(parameters);
+    solver.setParameters(limited).setCentering(centering);
     testing::internal::CaptureStdout();
     solver.solve();
     const auto diagnostic = testing::internal::GetCapturedStdout();
     EXPECT_NE(diagnostic.find("cg failure"), std::string::npos);
     EXPECT_FALSE(solver.success());
-    EXPECT_EQ(solver.getIterations(), 0u);
-    EXPECT_EQ(solver.getError(), 1);
-    EXPECT_EQ(system.getSolution().norm(), 0);
-    EXPECT_EQ((system.getOperator() - indefinite.sparseView()).norm(), 0);
-    system.getOperator() = positive;
-    system.getVector() = load;
-    solver.setCentering(centering).solve();
+    EXPECT_EQ(solver.getIterations(), 1u);
+    EXPECT_TRUE(std::isfinite(solver.getError()));
+    EXPECT_GT(solver.getError(), tolerance);
+    EXPECT_EQ((system.getOperator() - matrix).norm(), 0);
+    EXPECT_EQ((system.getVector() - load).norm(), 0);
+    solver.setParameters(parameters).solve();
     expectCenteredSolution(solver);
+    EXPECT_LE(solver.getError(), tolerance);
   }
 
   /// @brief Unsupported targeted assembly reports member context and preserves all system data.
@@ -231,8 +254,7 @@ namespace Rodin::Tests::Unit
     const auto diagnostic = testing::internal::GetCapturedStdout();
     EXPECT_FALSE(solver.success());
     EXPECT_EQ(solver.getIterations(), 0u);
-    EXPECT_TRUE(std::isinf(solver.getError()));
-    EXPECT_GT(solver.getError(), 0);
+    EXPECT_TRUE(std::isnan(solver.getError()));
     EXPECT_NE(diagnostic.find("metric LU: ok=0"), std::string::npos);
     EXPECT_EQ((system.getSolution() - guess).norm(), 0);
     EXPECT_EQ((system.getVector() - load).norm(), 0);

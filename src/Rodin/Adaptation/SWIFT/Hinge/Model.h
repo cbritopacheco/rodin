@@ -40,6 +40,11 @@ namespace Rodin::Adaptation::SWIFT::Hinge
       friend class Model;
       using Storage = std::variant<std::reference_wrapper<const Weights>, Weights>;
 
+      /**
+       * @brief Constructs the hinge data for a cell.
+       * @param witnesses Quality witness points on the cell.
+       * @param weights Owned or borrowed adaptive weights at those witnesses.
+       */
       Cell(const Witnesses& witnesses, Storage weights)
         : m_witnesses(witnesses),
           m_weights(std::move(weights))
@@ -201,6 +206,11 @@ namespace Rodin::Adaptation::SWIFT::Hinge
     private:
       using Table = std::vector<std::optional<std::pair<Witnesses, Weights>>>;
 
+      /**
+       * @brief Determines the degree used to select the cell's witnesses.
+       * @param cell Cell whose displacement finite element is inspected.
+       * @returns The finite element degree, or twice its order if unspecified.
+       */
       size_t getDegree(const Geometry::Polytope& cell) const
       {
         const auto& fe = m_current.getFiniteElementSpace().getFiniteElement(
