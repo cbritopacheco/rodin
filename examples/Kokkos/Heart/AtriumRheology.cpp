@@ -115,8 +115,12 @@
  * the fluid (2 mu D, 2 eta_CY D, or 2 eta_plasma D + tau_p; not the DEVSS
  * terms), so that tau_s is the shear stress in a simple shear. Blood from the
  * veins enters with zero; a backflow on the mitral plane carries the values
- * found there. The vertices of the wall are not transported (u = 0), so their
- * age grows with the run: the means of the CSV are over the other vertices.
+ * found there. The vertices of the wall are not transported (u = 0): left
+ * alone they would accumulate for the whole run (and the corners of the
+ * openings, where the stress is singular, without bound) and leak into the
+ * flow through the interpolation at the feet. Instead each takes, after every
+ * step, the mean of its neighbours off the wall (a zero normal derivative).
+ * The means and the maximum of the CSV are over the vertices off the wall.
  * The tracers go into the checkpoint and come back on restart. With
  * region=x,y,z,r (mm, coordinates of the mesh file) the CSV also gives the
  * means in that sphere (e.g. the appendage) and the fraction of its volume
@@ -1206,6 +1210,53 @@ namespace
       });
   }
 
+  /// Whether the vertex v has a wall normal.
+  template <class Reals>
+  KOKKOS_INLINE_FUNCTION bool onWall(const Reals& wall, int v, int nodes)
+  {
+    return wall(v) != 0 || wall(v + nodes) != 0 || wall(v + 2 * nodes) != 0;
+  }
+
+  /**
+   * @brief Tracers on the wall: the mean of the neighbours off the wall, after
+   *        updateTracers().
+   * @param d Vertex data; tracer is read off the wall and written on it.
+   */
+  void wallTracers(const Nodal& d)
+  {
+    const int nodes = d.nodes;
+    const auto cv = d.cellVertices;
+    const auto offsets = d.nodeOffsets;
+    const auto incident = d.nodeCells;
+    const auto wall = d.wallNormal;
+    const auto tracer = d.tracer;
+    ::Kokkos::parallel_for(
+      "AtriumRheology::wallTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        if (!onWall(wall, i, nodes))
+          return;
+        Real sum[3] = {0, 0, 0};
+        int count = 0;
+        for (int j = offsets(i); j < offsets(i + 1); ++j)
+        {
+          for (int a = 0; a < 4; ++a)
+          {
+            const int v = cv(4 * incident(j) + a);
+            if (onWall(wall, v, nodes))
+              continue;
+            for (int k = 0; k < 3; ++k)
+              sum[k] += tracer(v + k * nodes);
+            ++count;
+          }
+        }
+        if (count > 0)
+        {
+          for (int k = 0; k < 3; ++k)
+            tracer(i + k * nodes) = sum[k] / count;
+        }
+      });
+  }
+
   /**
    * @brief Viscosity and explicit stress E of the momentum equation, from
    *        the gradient of recoverGradient() and psi.
@@ -2028,6 +2079,11 @@ int main(int argc, char** argv)
           inside += regionMask[i] ? 1 : 0;
         std::cout << "[tracers] region: " << inside << " vertices" << std::endl;
       }
+      if (P.tracers)
+      {
+        std::cout << "[tracers] wall vertices take the mean of their neighbours off the wall"
+                  << std::endl;
+      }
       std::cout << "[mesh] wall vertices = " << wallNodes
                 << "  vein vertices = " << veinNodes << std::endl;
       nodal.cellGradient = RealView("AtriumRheology::cellGradient", 10 * cells);
@@ -2624,7 +2680,10 @@ int main(int argc, char** argv)
         diagnostics = diagnose(nodal, model, true);
       }
       if (P.tracers)
+      {
         updateTracers(nodal, model, fluid, P.mu, dt);
+        wallTracers(nodal);
+      }
       const auto r3 = std::chrono::steady_clock::now();
       const double rheologySeconds =
         std::chrono::duration<double>((r1 - r0) + (r3 - r2)).count();
@@ -2688,7 +2747,6 @@ int main(int argc, char** argv)
         Real m[4] = {0, 0, 0, 0}, mr[3] = {0, 0, 0}, out[3] = {0, 0, 0};
         for (size_t i = 0; i < nodes; ++i)
         {
-          maxTs = std::max(maxTs, ts(i));
           Real f = 0;
           for (size_t c = 0; c < 3; ++c)
             f += mitralFluxHost(i + c * nodes) * uh(i + c * nodes);
@@ -2705,6 +2763,7 @@ int main(int argc, char** argv)
           for (int k = 0; k < 3; ++k)
             m[k] += w * tr(i + k * nodes);
           m[3] += w * ts(i);
+          maxTs = std::max(maxTs, ts(i));
           if (regionMask[i])
           {
             vr += w;

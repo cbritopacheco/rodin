@@ -39,11 +39,11 @@ ckstep() { od -An -t u8 -j 16 -N 8 "$1" | tr -d ' '; }
 
 if [ "$KILL" = 1 ]; then pkill -f run_ext.sh; pkill -f "Kokkos""AtriumRheology"; fi
 while pgrep -f "Kokkos""AtriumRheology" > /dev/null; do log "GPU ocupada; espero"; sleep 600; done
-if ! grep -aq 'stress_accumulation' "$BIN"; then
-  log "recompilando Rodin (el driver no tiene trazadores)"
+if ! grep -aq 'neighbours off the wall' "$BIN"; then
+  log "recompilando Rodin (el driver no tiene los trazadores actuales)"
   SKIP_TEST=1 bash "$HOME/install_rodin_gpu.sh" build > build_tracers.log 2>&1 || { log "la compilación falló: ver $DIR/build_tracers.log"; exit 1; }
   source "$HOME/gpu/env.sh"
-  grep -aq 'stress_accumulation' "$BIN" || { log "el driver sigue sin trazadores: ¿git pull en ~/gpu/rodin?"; exit 1; }
+  grep -aq 'neighbours off the wall' "$BIN" || { log "el driver sigue sin los trazadores actuales: ¿git pull en ~/gpu/rodin?"; exit 1; }
 fi
 [ -f "$MESH" ] || { log "no encuentro $DIR/$MESH"; exit 1; }
 EXTRA="$EXTRA tracers=1 region=$REGION"
