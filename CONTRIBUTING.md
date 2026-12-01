@@ -68,6 +68,8 @@ line, offending source, and suggested fix.
   Document every parameter and non-void return, including unused inputs,
   deduction guides, and internal helpers. The Doxygen check audits the generated
   XML to enforce coverage beyond Doxygen's ordinary warnings.
+  Follow the [scientific writing guide](doc/agents/writing.md) for the prose
+  in API descriptions, examples, and tutorials.
 - **Boundaries**: PETSc calls only under `src/Rodin/PETSc/`
   (`assert(ierr == PETSC_SUCCESS)` after each call — no checking macros);
   third-party integrations stay in their own directories; the core never
