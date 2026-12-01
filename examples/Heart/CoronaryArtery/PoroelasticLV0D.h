@@ -150,10 +150,13 @@ namespace Rodin::Examples::Heart::ZeroD
   /// Baseline factors of the healthy reference (see the file header).
   Factors calibration(const std::string& name)
   {
-    if (name == "paper")
-      return {};
+    // The defaults of PoroelasticLV.h are the physiological set (also used by
+    // the 3D drivers); "paper" restores the previous set (EF ~23 %).
     if (name == "physiological")
-      return {{"contractility", 1.9}, {"Rd", 0.47}, {"Rp", 0.47}, {"Cp", 1.6}, {"Kar", 6.0}};
+      return {};
+    if (name == "paper")
+      return {{"contractility", 1.0 / 1.9}, {"Rd", 1.0 / 0.47}, {"Rp", 1.0 / 0.47},
+              {"Cp", 1.0 / 1.6}, {"Kar", 1.0 / 6.0}};
     throw std::runtime_error("calibration must be paper or physiological.");
   }
 

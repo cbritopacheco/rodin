@@ -40,7 +40,7 @@ same BDF1 interface rate, so the fixed point has `u_f = v_Γ` and
 | name | change | path to the 3D model |
 |---|---|---|
 | `healthy` | reference | — |
-| `aortic_stenosis` | aortic valve conductance ×0.2 | higher LV pressure → higher `p̃` (pv/2 term) and lower `p_ar` at the ostium |
+| `aortic_stenosis` | aortic valve conductance ×0.05 (severe, gradient ~61 mmHg) | higher LV pressure → higher `p̃` (pv/2 term) and lower `p_ar` at the ostium |
 | `hyperviscosity` | blood viscosity ×1.6 (both plateaus) | 3D stresses/WSS, outlet χ, pore drainage `ν_eff`, Windkessel |
 | `lvh` | `h0` ×1.35, `c0` ×2.5, `C0` ×0.6, `K` ×0.5 | stiffer, thicker wall: `p̃`, storage and attachment motion |
 

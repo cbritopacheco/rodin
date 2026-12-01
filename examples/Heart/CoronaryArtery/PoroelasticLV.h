@@ -76,7 +76,8 @@ namespace Rodin::Examples::Heart
           return s;
         if (name == "aortic_stenosis")
         {
-          s.aorticConductance = 0.2;
+          // Severe: mean gradient ~61 mmHg (0D study, Kar x 0.05).
+          s.aorticConductance = 0.05;
           return s;
         }
         if (name == "hyperviscosity")
@@ -196,8 +197,11 @@ namespace Rodin::Examples::Heart
     in.eta = 70.0;
     in.alpha = 1.5;
     in.alphaR = 0.12;
-    in.k0 = 1.0e5;
-    in.sigma0 = 1.25e5;
+    // Healthy beat: SV 70 mL, 120/80 mmHg, gradient < 5 mmHg, EF 60 %
+    // (previous set: k0 1.0e5, sigma0 1.25e5, Rp 5e7 / L 0.35 m,
+    // Rd 1e8 / L 0.55 m, Cp 6e-9, Kar 1e-7; calibration=paper in the 0D tools).
+    in.k0 = 1.9e5;
+    in.sigma0 = 2.375e5;
 
     // Passive Usyk-type energy (fitted to the former reduced-invariant law).
     {
@@ -231,9 +235,9 @@ namespace Rodin::Examples::Heart
     }
 
     // Systemic Windkessel (Cross rheology of the proximal and distal tubes).
-    in.Rp = 5.0e7;
-    in.Cp = 6e-9;
-    in.Rd = 1.0e8;
+    in.Rp = 2.35e7;
+    in.Cp = 9.6e-9;
+    in.Rd = 4.7e7;
     in.Cd = 1.0e-9;
     in.mu_0 = 5.35 * scenario.bloodViscosity;
     in.mu_Inf = 0.0033 * scenario.bloodViscosity;
@@ -246,15 +250,15 @@ namespace Rodin::Examples::Heart
     in.gamma_c = 10.2754;
     in.k_Inf = 1.5352;
     in.proximalRadius = 0.0125;
-    in.proximalLength = 0.35;
+    in.proximalLength = 0.1645;
     in.distalRadius = 0.002;
-    in.distalLength = 0.55;
+    in.distalLength = 0.2585;
     in.windkesselRheology = Rodin::Heart::CCMLC2014::Model::WindkesselRheology::Cross;
 
     // Valves.
     in.Kat = 6.0e-7;
     in.Kp = 5.0e-11;
-    in.Kar = 1.0e-7 * scenario.aorticConductance;
+    in.Kar = 6.0e-7 * scenario.aorticConductance;
     in.cavityCapacity = 5.0e-12;
 
     in.absRegularization = 1e-14;
