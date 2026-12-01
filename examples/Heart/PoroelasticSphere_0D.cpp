@@ -46,6 +46,14 @@
  *   supply=compartment: load=poro|prop, alpha (0.508), rscale (1),
  *                       qtarget [mL/min] (90), fit=<mean inflow, mL/min>
  *                       (finds rscale by secant iterations)
+ *                       storage=fixed pPfix=<mmHg>: poroelastic load with the
+ *                       storage term frozen, p_ext = p_P,fix - lambda_bar
+ *                       (the mechanical term still evolves)
+ *   Operating-point fit (closed loop, any supply):
+ *     target_grad=<mmHg>  mean valve gradient during ejection, by the factor Kar
+ *     target_map=<mmHg>   mean aortic pressure, by the factor Rd
+ *     (Newton on the logarithms with finite differences; the fitted factors
+ *     are reported as Kar_factor and Rd_factor and multiply those given on the line)
  *   summary=<csv>  appends one line of last-cycle metrics;  label=<name>.
  */
 #include <algorithm>
@@ -61,17 +69,15 @@
 #include <string>
 #include <vector>
 
-#include "CoronaryArtery/PoroelasticLV.h"
+#include "CoronaryArtery/PoroelasticLV0D.h"
 
 using Real = Rodin::Real;
 using namespace Rodin::Examples::Heart;
 using Model = PoroelasticLV;
+using namespace Rodin::Examples::Heart::ZeroD;
 
 namespace
 {
-  constexpr Real T = 0.85; // Cardiac period of the activation and atrial forcings.
-  constexpr Real mmHg = 133.322;
-  constexpr Real mLmin = 6.0e7; // m^3/s -> mL/min.
 
   struct Options
   {
@@ -184,120 +190,6 @@ namespace
       }
   };
 
-  /// Apparent viscosity mu_ap(nominal wall shear rate) of Carreau-Yasuda tube
-  /// flow (Weissenberg-Rabinowitsch-Mooney-Schofield), as in the 3D drivers.
-  struct WRMSTable
-  {
-      std::vector<Real> logGamma, logMu;
-
-      explicit WRMSTable(const BloodRheology& cy)
-      {
-        const Real delta = cy.mu0 - cy.muInf;
-        auto mu = [&](Real g) { return cy(g); };
-        auto dmu = [&](Real g) {
-          const Real base = 1.0 + std::pow(cy.lambda * g, cy.yasuda);
-          return delta * (cy.n - 1.0) * std::pow(base, (cy.n - 1.0 - cy.yasuda) / cy.yasuda) *
-            std::pow(cy.lambda, cy.yasuda) * std::pow(g, cy.yasuda - 1.0);
-        };
-        auto shearAt = [&](Real tauW) {
-          Real lo = std::log(1e-14), hi = std::log(std::max<Real>(tauW / cy.muInf, 1e-12)) + 1.0;
-          Real s = 0.5 * (lo + hi);
-          for (int it = 0; it < 200; ++it)
-          {
-            const Real g = std::exp(s);
-            const Real f = mu(g) * g - tauW;
-            (f < 0.0 ? lo : hi) = s;
-            const Real df = (mu(g) + g * dmu(g)) * g;
-            Real sNext = (std::abs(df) > 0.0) ? s - f / df : 0.5 * (lo + hi);
-            if (!(sNext > lo && sNext < hi))
-              sNext = 0.5 * (lo + hi);
-            const Real step = std::abs(sNext - s);
-            s = sNext;
-            if (step < 1e-12)
-              break;
-          }
-          return std::exp(s);
-        };
-        auto integral = [&](Real gammaW) {
-          const int m = 2000;
-          const Real h = gammaW / m;
-          auto f = [&](Real g) {
-            if (g <= 0.0)
-              return Real(0);
-            const Real mg = mu(g);
-            return g * g * g * mg * mg * (mg + g * dmu(g));
-          };
-          Real sum = f(0.0) + f(gammaW);
-          for (int i = 1; i < m; ++i)
-            sum += ((i % 2 == 1) ? 4.0 : 2.0) * f(i * h);
-          return sum * h / 3.0;
-        };
-        const int nodes = 241;
-        const Real a = std::log(1e-6), b = std::log(1e4);
-        for (int i = 0; i < nodes; ++i)
-        {
-          const Real tauW = std::exp(a + (b - a) * i / (nodes - 1));
-          const Real I = integral(shearAt(tauW));
-          if (!(I > 0.0) || !std::isfinite(I))
-            continue;
-          const Real muAp = std::pow(tauW, 4.0) / (4.0 * I);
-          const Real lg = std::log(tauW / muAp);
-          if (!logGamma.empty() && lg <= logGamma.back())
-            continue;
-          logGamma.push_back(lg);
-          logMu.push_back(std::log(muAp));
-        }
-      }
-
-      Real operator()(Real gamma) const
-      {
-        const Real lg = std::log(std::max(gamma, 1e-300));
-        if (lg <= logGamma.front())
-          return std::exp(logMu.front());
-        if (lg >= logGamma.back())
-          return std::exp(logMu.back());
-        const auto it = std::upper_bound(logGamma.begin(), logGamma.end(), lg);
-        const size_t i = static_cast<size_t>(it - logGamma.begin()) - 1;
-        const Real w = (lg - logGamma[i]) / (logGamma[i + 1] - logGamma[i]);
-        return std::exp(logMu[i] + w * (logMu[i + 1] - logMu[i]));
-      }
-  };
-
-  /// Terminal compartment of the 3D coupling, fed by p_ar (see file header).
-  struct Compartment
-  {
-      Real Ra = 0, Rv = 0, C = 0, q0 = 0;
-      Real gammaA = 0, gammaV = 0, muN = 0.0035;
-      Real ptm = 0, Q = 0, qv = 0, chiA = 1, chiV = 1;
-
-      void update(const WRMSTable& wrms, Real par, Real pext, Real dt)
-      {
-        auto chi = [&](Real gamma0, Real q) {
-          return wrms(std::max<Real>(gamma0 * std::abs(q) / q0, 1e-16)) / muN;
-        };
-        chiA = chi(gammaA, Q); // Lagged, as the implicit outlet impedance of the 3D form.
-        const Real Ga = 1.0 / (Ra * chiA);
-        const Real ptmOld = ptm;
-        for (int it = 0; it < 50; ++it)
-        {
-          chiV = chi(gammaV, qv);
-          const Real Gv = 1.0 / (Rv * chiV);
-          const bool open = ptm > 0.0;
-          qv = open ? ptm * Gv : 0.0;
-          Q = Ga * (par - pext - ptm);
-          const Real R = C * (ptm - ptmOld) / dt - Q + qv;
-          const Real J = C / dt + Ga + (open ? Gv : 0.0);
-          const Real d = -R / J;
-          ptm += d;
-          if (std::abs(d) < 1e-9 * (1.0 + std::abs(ptm)))
-            break;
-        }
-        chiV = chi(gammaV, qv);
-        qv = (ptm > 0.0) ? ptm / (Rv * chiV) : 0.0;
-        Q = Ga * (par - pext - ptm);
-      }
-  };
-
   struct Metrics
   {
       std::map<std::string, Real> v;
@@ -317,46 +209,6 @@ namespace
       .setRelativeTolerance(1e-8)
       .setStepTolerance(1e-10)
       .setDampingFactor(1.0);
-  }
-
-  using Factors = std::map<std::string, Real>;
-
-  /// Baseline factors of the healthy reference (see the file header).
-  Factors calibration(const std::string& name)
-  {
-    if (name == "paper")
-      return {};
-    if (name == "physiological")
-      return {{"contractility", 1.9}, {"Rd", 0.47}, {"Rp", 0.47}, {"Cp", 1.6}, {"Kar", 6.0}};
-    throw std::runtime_error("calibration must be paper or physiological.");
-  }
-
-  /// Model input of a scenario with multiplicative factors (missing keys = 1).
-  Model::Input makeInput(Scenario scenario, Real gammaAr, const Factors& f)
-  {
-    auto k = [&](const char* key) {
-      const auto it = f.find(key);
-      return (it == f.end()) ? Real(1) : it->second;
-    };
-    scenario.aorticConductance *= k("Kar");
-    scenario.bloodViscosity *= k("viscosity");
-    scenario.wallThickness *= k("h0");
-    scenario.passiveStiffness *= k("stiffness");
-    scenario.storageCompliance *= k("C0");
-    scenario.permeability *= k("K");
-    Model::Input in = makePoroelasticLVInput(scenario, gammaAr);
-    in.sigma0 *= k("contractility");
-    in.k0 *= k("contractility");
-    in.Rd *= k("Rd");
-    in.distalLength *= k("Rd"); // Cross tube: resistance ~ length.
-    in.Rp *= k("Rp");
-    in.proximalLength *= k("Rp");
-    in.Cp *= k("Cp");
-    in.Cd *= k("Cd");
-    in.venousConductance *= k("Gven");
-    const Real preload = k("preload");
-    in.pAt = [preload](Real t) { return preload * atrialPressure(t); };
-    return in;
   }
 
   /// Healthy hand-off budget (p_ar, p~) of the 3D drivers: two cycles with the
@@ -392,6 +244,13 @@ namespace
       throw std::runtime_error("supply must be lumped, wave or compartment.");
     const bool prop = opt.str("load", "poro") == "prop";
     const Real alpha = opt.num("alpha", 0.508);
+    const std::string storage = opt.str("storage", "evolving");
+    if (storage != "evolving" && storage != "fixed")
+      throw std::runtime_error("storage must be evolving or fixed.");
+    const bool frozen = storage == "fixed";
+    if (frozen && (prop || !opt.has("pPfix")))
+      throw std::runtime_error("storage=fixed needs load=poro and pPfix=<mmHg>.");
+    const Real pPfix = opt.num("pPfix", 0.0) * mmHg;
 
     // Baseline factors times the factors of this case.
     const Factors base = calibration(opt.str("calibration", "paper"));
@@ -472,7 +331,7 @@ namespace
         throw std::runtime_error("0D step " + std::to_string(i) + " did not converge (t = " +
           std::to_string(model.getState().t) + ").");
       const auto& s = model.getState();
-      const Real pext = prop ? alpha * s.pv : s.pf;
+      const Real pext = prop ? alpha * s.pv : (frozen ? pPfix - s.lambdaBar : s.pf);
       Real qCor = s.qArterial; // Inflow drawn from the aorta.
       if (comp)
       {
@@ -529,6 +388,11 @@ namespace
     Real vMax = -1e300, vMin = 1e300, pvMax = -1e300, parMax = -1e300, parMin = 1e300;
     Real phiMax = -1e300, phiMin = 1e300, fwd = 0, rev = 0, qSys = 0, qDia = 0, grad = 0;
     Real pfSys = 0, pfDia = 0, qvenSys = 0;
+    // Diastole of the TAVI comparison: aortic closure to the next activation
+    // (onset of the activation drive, tau = 0.15 s; earlier rows of the cycle
+    // close the previous diastole, which is the same one in a periodic state).
+    Real vNet = 0, vDia = 0, vEj = 0, fwdPost = 0;
+    constexpr Real tActivation = 0.15;
     int nSys = 0, nDia = 0, nEj = 0;
     for (int k = 0; k < n; ++k)
     {
@@ -559,7 +423,14 @@ namespace
       {
         grad += x.pv - x.par;
         ++nEj;
+        vEj += x.Qcor * dt;
       }
+      vNet += x.Qcor * dt;
+      const Real tau = x.t - T * std::floor(x.t / T + 1e-9);
+      if (k > kEjEnd || tau < tActivation - 0.5 * dt)
+        vDia += x.Qcor * dt;
+      if (k > kEjEnd)
+        fwdPost += std::max<Real>(x.Qcor, 0.0) * dt;
     }
     Metrics m;
     const Real sv = vMax - vMin;
@@ -571,6 +442,7 @@ namespace
     m.set("par_sys_mmHg", parMax / mmHg);
     m.set("par_dia_mmHg", parMin / mmHg);
     m.set("valve_grad_mmHg", nEj ? grad / nEj / mmHg : 0.0);
+    m.set("par_mean_mmHg", mean(last, [](const Row& x) { return x.par; }) / mmHg);
     m.set("pf_mean_mmHg", mean(last, [](const Row& x) { return x.pf; }) / mmHg);
     m.set("pf_sys_mmHg", nSys ? pfSys / nSys / mmHg : 0.0);
     m.set("pf_dia_mmHg", nDia ? pfDia / nDia / mmHg : 0.0);
@@ -585,6 +457,10 @@ namespace
       (qSys + qDia != 0.0) ? 100.0 * qSys / (qSys + qDia) : 0.0);
     m.set("fwd_uL", fwd * 1e9);
     m.set("rev_uL", rev * 1e9);
+    m.set("fwd_post_uL", fwdPost * 1e9);   // Forward volume after aortic closure.
+    m.set("Vnet_uL", vNet * 1e9);          // Net coronary volume of the beat.
+    m.set("Vdia_uL", vDia * 1e9);          // Net volume, closure to next activation.
+    m.set("ej_share_pct", vNet != 0.0 ? 100.0 * vEj / vNet : 0.0); // During ejection.
     m.set("Qven_sys_frac",
       qvenSys / std::max<Real>(mean(last, [](const Row& x) { return x.Qven; }) * T, 1e-30));
     m.set("nu_eff_mPas", 1e3 * mean(last, [](const Row& x) { return x.nu; }));
@@ -601,6 +477,8 @@ namespace
     const Real qv = mean(last, [](const Row& x) { return x.Qven; });
     m.set("storage_drift_pct", 100.0 * std::abs(qa - qv) / std::max(std::abs(qa), 1e-30));
     m.set("rscale", rscale);
+    m.set("bed_Ra", bed.Ra); // Pa s/m^3; input of PoroelasticWall_Radial.
+    m.set("bed_Rv", bed.Rv);
     return m;
   }
 }
@@ -651,8 +529,89 @@ int main(int argc, char** argv)
       rscale = r1;
     }
 
-    const Metrics m = simulate(opt, rscale, true);
-    std::cout << std::setprecision(5) << "[" << label << "]";
+    // Optional fit of the operating point (Kar for the valve gradient, Rd for
+    // the mean aortic pressure); Newton on log factors, finite differences.
+    std::vector<std::pair<std::string, std::string>> knobs; // factor, metric
+    std::vector<Real> targets;
+    if (opt.has("target_grad"))
+    {
+      knobs.push_back({"Kar", "valve_grad_mmHg"});
+      targets.push_back(opt.num("target_grad", 0.0));
+    }
+    if (opt.has("target_map"))
+    {
+      knobs.push_back({"Rd", "par_mean_mmHg"});
+      targets.push_back(opt.num("target_map", 0.0));
+    }
+    std::vector<Real> fitted(knobs.size(), 1.0);
+    if (!knobs.empty())
+    {
+      const size_t nk = knobs.size();
+      std::vector<Real> given(nk);
+      for (size_t i = 0; i < nk; ++i)
+        given[i] = opt.num(knobs[i].first, 1.0);
+      auto eval = [&](const std::vector<Real>& lx) {
+        Options o = opt;
+        for (size_t i = 0; i < nk; ++i)
+        {
+          std::ostringstream v;
+          v << std::setprecision(17) << given[i] * std::exp(lx[i]);
+          o.kv[knobs[i].first] = v.str();
+        }
+        const Metrics r = simulate(o, rscale, false);
+        std::vector<Real> f(nk);
+        for (size_t i = 0; i < nk; ++i)
+          f[i] = std::log(std::max<Real>(r.v.at(knobs[i].second), 1e-6) / targets[i]);
+        return f;
+      };
+      std::vector<Real> lx(nk, 0.0);
+      for (int it = 0; it < 15; ++it)
+      {
+        const auto f = eval(lx);
+        Real err = 0.0;
+        for (Real v : f)
+          err = std::max(err, std::abs(v));
+        std::cerr << "[fit] it " << it << "  max|log(m/target)| = " << err << '\n';
+        if (err < 2e-4)
+          break;
+        // Jacobian by forward differences (2x2 at most), then a damped step.
+        std::vector<Real> J(nk * nk);
+        const Real h = 0.02;
+        for (size_t j = 0; j < nk; ++j)
+        {
+          auto lp = lx;
+          lp[j] += h;
+          const auto fp = eval(lp);
+          for (size_t i = 0; i < nk; ++i)
+            J[i * nk + j] = (fp[i] - f[i]) / h;
+        }
+        std::vector<Real> d(nk);
+        if (nk == 1)
+          d[0] = -f[0] / J[0];
+        else
+        {
+          const Real det = J[0] * J[3] - J[1] * J[2];
+          d[0] = -(J[3] * f[0] - J[1] * f[1]) / det;
+          d[1] = -(-J[2] * f[0] + J[0] * f[1]) / det;
+        }
+        for (size_t i = 0; i < nk; ++i)
+          lx[i] += std::clamp<Real>(d[i], -1.0, 1.0);
+      }
+      for (size_t i = 0; i < nk; ++i)
+      {
+        fitted[i] = std::exp(lx[i]);
+        std::ostringstream v;
+        v << std::setprecision(17) << given[i] * fitted[i];
+        opt.kv[knobs[i].first] = v.str();
+      }
+    }
+
+    Metrics m = simulate(opt, rscale, true);
+    // Factors on the calibration baseline (fitted or given), always reported
+    // so that summaries of fitted and plain runs share one header.
+    m.set("Kar_factor", opt.num("Kar", 1.0));
+    m.set("Rd_factor", opt.num("Rd", 1.0));
+    std::cout << std::setprecision(8) << "[" << label << "]";
     for (const auto& k : m.order)
       std::cout << "  " << k << "=" << m.v.at(k);
     std::cout << '\n';
