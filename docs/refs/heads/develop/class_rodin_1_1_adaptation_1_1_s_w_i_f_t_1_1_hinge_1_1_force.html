@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Rodin::Adaptation::SWIFT::HingeForce class | Rodin</title>
+  <title>Rodin::Adaptation::SWIFT::Hinge::Force class | Rodin</title>
   <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
   <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
   <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
@@ -70,10 +70,10 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a></div><h1>HingeForce <span class="m-label m-flat m-warning">final</span></h1><p class="rodin-reference-brief">Hinge contribution to the next primal Newton iterate.</p><p class="rodin-reference-include">Defined in <a href="_hinge_force_8h.html"><code>Rodin/Adaptation/SWIFT/HingeForce.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a><span>›</span>Hinge</div><h1>Force <span class="m-label m-flat m-warning">final</span></h1><p class="rodin-reference-brief">Hinge contribution to the next primal Newton iterate.</p><p class="rodin-reference-include">Defined in <a href="_force_8h.html"><code>Rodin/Adaptation/SWIFT/Hinge/Force.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">TestFunction</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Displacement</span><span class="o">&gt;</span>
-<span class="k">class</span><span class="w"> </span><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_force.html#a898f2b095698f06d27e5dc76d7097322"><span class="nc">HingeForce</span></a><span class="w"> </span><span class="k">final</span><span class="p">;</span>
+<span class="k">class</span><span class="w"> </span><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_force.html#ad7baf309a04678e822998f9102d40457"><span class="nc">Force</span></a><span class="w"> </span><span class="k">final</span><span class="p">;</span>
 </pre>
         <nav class="m-block m-default">
           <h3>Contents</h3>
@@ -89,8 +89,8 @@
             </li>
           </ul>
         </nav>
-        <figure class="rodin-inheritance"><figcaption>Direct inheritance by class family</figcaption><ul class="rodin-inheritance-row"><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html" title="Variational::LinearFormIntegratorBase&lt; TestFunction::ScalarType &gt;">Variational::LinearFormIntegratorBase</a></li></ul><div class="rodin-inheritance-arrow" aria-label="Inherited by">↓</div><div class="rodin-inheritance-current">HingeForce</div></figure><section id="base-classes"><h2><a href="#base-classes">Inherits from</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Base class</th><th>Responsibility</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html"><code>Variational::LinearFormIntegratorBase&lt;…&gt;</code></a><span class="rodin-inheritance-qualifiers">public</span><details><summary>Full type</summary><pre class="m-code rodin-declaration"><span class="n">Variational</span><span class="o">::</span><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html"><span class="nc">LinearFormIntegratorBase</span></a><span class="o">&lt;</span><span class="w"> </span><span class="nc">TestFunction</span><span class="o">::</span><span class="nc">ScalarType</span><span class="w"> </span><span class="o">&gt;</span>
-</pre></details></td><td>Base class for linear form integrators.</td></tr></tbody></table></section><section id="rodin-overrides"><h2><a href="#rodin-overrides">Overrides</a></h2><table class="m-table m-fullwidth"><thead><tr><th>Member</th><th>Base declaration</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_force.html#a07a0ed42183d01cb7d7a5e5edf3caba3"><code>getPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a3e2cc56a785ee8329807d7407fd76401">LinearFormIntegratorBase::getPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_force.html#a0faa0b49281b9fbf75e5c080ab32b55d"><code>setPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a22832b479c9c755896c4b79b8cf40730">LinearFormIntegratorBase::setPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_force.html#aba6371885ea424dd84df03d85fcb0706"><code>getRegion()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#ac16226cca266745ac414468db3235c17">LinearFormIntegratorBase::getRegion</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_force.html#af684b4d7d13c4fc05c7abf1bb0dbcbd1"><code>copy()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a15f41d8777010696597317c9083b7fc1">LinearFormIntegratorBase::copy</a></td></tr></tbody></table></section><section id="rodin-inherited"><h2><a href="#rodin-inherited">Inherited interface</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Declared in</th><th>Members</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html"><code>Variational::LinearFormIntegratorBase</code></a></td><td><details><summary>7 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#ac76cd4c95442baa6361dfa9a0e9ba4a9"><code>getAttributes()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a863fc883c7ede3985157c5897e777024"><code>getTestDOFIndices()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a3319ca4dc61343f68e2f5ac7721b00ba"><code>getTestFunction()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a58d2c9eed0f2d47891079548f1a6d7d9"><code>getType()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a8679f07ef842cba7327119d748501eab"><code>integrate()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#acdd90257d932f2691107f8b8b036770e"><code>over()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#ae4fa921a8e67b4666830521dee9d15c0"><code>setDOFIndices()</code></a> <span class="rodin-inheritance-qualifiers">protected</span></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_form_language_1_1_base.html"><code>FormLanguage::Base</code></a></td><td><details><summary>3 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_form_language_1_1_base.html#a14046f65e816a05cc213985b9b649796"><code>getName()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#afbd6d41bc117ed42754035369b67dd56"><code>operator=()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#a9ae44b0112922779cf419ad36fe3aff4"><code>operator=()</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_variational_1_1_integrator.html"><code>Variational::Integrator</code></a></td><td><details><summary>7 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a350edea67dfa070881b66ed34db4c27c"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4fbdb76097cac108edbb0f49e74bfa11"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#adea5ccfd57d26e8af9eb776fdf191b04"><code>OrderType</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a779c5028c546fddc461a6d6b10dcb299"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4c4c2ddfd3edbd42d18604bd674784a2"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a503b6171d3423d1daad5ac38b42b55bc"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a1d1cfd8ffb84e947f82999c682b666a7"><code>Type</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_identifiable.html"><code>Identifiable</code></a></td><td><details><summary>2 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_identifiable.html#af6bc2718108274fb930c8d16aef9e17f"><code>getUUID()</code></a></li><li><a href="class_rodin_1_1_identifiable.html#a36b32316c418ee977c27453e7e37658d"><code>UUID</code></a></li></ul></details></td></tr></tbody></table></section>
+        <figure class="rodin-inheritance"><figcaption>Direct inheritance by class family</figcaption><ul class="rodin-inheritance-row"><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html" title="Variational::LinearFormIntegratorBase&lt; TestFunction::ScalarType &gt;">Variational::LinearFormIntegratorBase</a></li></ul><div class="rodin-inheritance-arrow" aria-label="Inherited by">↓</div><div class="rodin-inheritance-current">Force</div></figure><section id="base-classes"><h2><a href="#base-classes">Inherits from</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Base class</th><th>Responsibility</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html"><code>Variational::LinearFormIntegratorBase&lt;…&gt;</code></a><span class="rodin-inheritance-qualifiers">public</span><details><summary>Full type</summary><pre class="m-code rodin-declaration"><span class="n">Variational</span><span class="o">::</span><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html"><span class="nc">LinearFormIntegratorBase</span></a><span class="o">&lt;</span><span class="w"> </span><span class="nc">TestFunction</span><span class="o">::</span><span class="nc">ScalarType</span><span class="w"> </span><span class="o">&gt;</span>
+</pre></details></td><td>Base class for linear form integrators.</td></tr></tbody></table></section><section id="rodin-overrides"><h2><a href="#rodin-overrides">Overrides</a></h2><table class="m-table m-fullwidth"><thead><tr><th>Member</th><th>Base declaration</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_force.html#a07a0ed42183d01cb7d7a5e5edf3caba3"><code>getPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a3e2cc56a785ee8329807d7407fd76401">LinearFormIntegratorBase::getPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_force.html#a620380b2c3ed08bac1a722f1eba7a336"><code>setPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a22832b479c9c755896c4b79b8cf40730">LinearFormIntegratorBase::setPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_force.html#aba6371885ea424dd84df03d85fcb0706"><code>getRegion()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#ac16226cca266745ac414468db3235c17">LinearFormIntegratorBase::getRegion</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_force.html#a7f78bc9e5ef3614a2ab6f7bbc8525868"><code>copy()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a15f41d8777010696597317c9083b7fc1">LinearFormIntegratorBase::copy</a></td></tr></tbody></table></section><section id="rodin-inherited"><h2><a href="#rodin-inherited">Inherited interface</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Declared in</th><th>Members</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html"><code>Variational::LinearFormIntegratorBase</code></a></td><td><details><summary>7 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#ac76cd4c95442baa6361dfa9a0e9ba4a9"><code>getAttributes()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a863fc883c7ede3985157c5897e777024"><code>getTestDOFIndices()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a3319ca4dc61343f68e2f5ac7721b00ba"><code>getTestFunction()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a58d2c9eed0f2d47891079548f1a6d7d9"><code>getType()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#a8679f07ef842cba7327119d748501eab"><code>integrate()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#acdd90257d932f2691107f8b8b036770e"><code>over()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_linear_form_integrator_base.html#ae4fa921a8e67b4666830521dee9d15c0"><code>setDOFIndices()</code></a> <span class="rodin-inheritance-qualifiers">protected</span></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_form_language_1_1_base.html"><code>FormLanguage::Base</code></a></td><td><details><summary>3 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_form_language_1_1_base.html#a14046f65e816a05cc213985b9b649796"><code>getName()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#afbd6d41bc117ed42754035369b67dd56"><code>operator=()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#a9ae44b0112922779cf419ad36fe3aff4"><code>operator=()</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_variational_1_1_integrator.html"><code>Variational::Integrator</code></a></td><td><details><summary>7 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a350edea67dfa070881b66ed34db4c27c"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4fbdb76097cac108edbb0f49e74bfa11"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#adea5ccfd57d26e8af9eb776fdf191b04"><code>OrderType</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a779c5028c546fddc461a6d6b10dcb299"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4c4c2ddfd3edbd42d18604bd674784a2"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a503b6171d3423d1daad5ac38b42b55bc"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a1d1cfd8ffb84e947f82999c682b666a7"><code>Type</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_identifiable.html"><code>Identifiable</code></a></td><td><details><summary>2 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_identifiable.html#af6bc2718108274fb930c8d16aef9e17f"><code>getUUID()</code></a></li><li><a href="class_rodin_1_1_identifiable.html#a36b32316c418ee977c27453e7e37658d"><code>UUID</code></a></li></ul></details></td></tr></tbody></table></section>
         <section id="pub-types">
           <h2><a href="#pub-types">Public types</a></h2>
           <dl class="m-doc">
@@ -107,16 +107,14 @@
         <section id="typeless-methods">
           <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
           <dl class="m-doc">
-            <dt><a href="#a898f2b095698f06d27e5dc76d7097322" class="m-doc">HingeForce</a></dt><dd>Constructs the affine quadratic hinge load.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <span class="m-doc-wrap-bumper"><a href="#a898f2b095698f06d27e5dc76d7097322" class="m-doc">HingeForce</a>(</span><span class="m-doc-wrap">const TestFunction&amp; z,
-              const Displacement&amp; current,
-              const Displacement&amp; inner,
-              const Displacement&amp; predictor,
-              const <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_parameters.html" class="m-doc">Parameters</a>&amp; parameters,
-              <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> hingeCoefficient)</span>
-            </div></details></dd>
             <dt>
-              <span class="m-doc-wrap-bumper"><a href="#abc5f58fd69f6be8811225d73f4a5fadd" class="m-doc">HingeForce</a>(</span><span class="m-doc-wrap">const HingeForce&amp; other) <span class="m-label m-flat m-info">defaulted</span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ad7baf309a04678e822998f9102d40457" class="m-doc">Force</a>(</span><span class="m-doc-wrap">const TestFunction&amp; z,
+              const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_model.html" class="m-doc">Model</a>&lt;Displacement&gt;&amp; model,
+              const Displacement&amp; inner)</span>
+            </dt>
+            <dd>Constructs the affine quadratic hinge load.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper"><a href="#a70c04af4c2424fba274368e6ee238a97" class="m-doc">Force</a>(</span><span class="m-doc-wrap">const Force&amp; other) <span class="m-label m-flat m-info">defaulted</span></span>
             </dt>
             <dd>Copy constructor.</dd>
           </dl>
@@ -129,7 +127,7 @@
             </dt>
             <dd>Returns the current polytope.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#a0faa0b49281b9fbf75e5c080ab32b55d" class="m-doc">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) -&gt; <a href="#a898f2b095698f06d27e5dc76d7097322" class="m-doc">HingeForce</a>&amp; <span class="m-label m-flat m-warning">final</span></span>
+              <span class="m-doc-wrap-bumper">auto <a href="#a620380b2c3ed08bac1a722f1eba7a336" class="m-doc">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) -&gt; <a href="#ad7baf309a04678e822998f9102d40457" class="m-doc">Force</a>&amp; <span class="m-label m-flat m-warning">final</span></span>
             </dt>
             <dd>Binds to a polytope and assembles the local load.</dd>
             <dt>
@@ -141,22 +139,19 @@
             </dt>
             <dd>Returns the integration region.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#af684b4d7d13c4fc05c7abf1bb0dbcbd1" class="m-doc">copy</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="#a898f2b095698f06d27e5dc76d7097322" class="m-doc">HingeForce</a>* <span class="m-label m-flat m-warning">final</span> <span class="m-label m-flat m-success">noexcept</span></span>
+              <span class="m-doc-wrap-bumper">auto <a href="#a7f78bc9e5ef3614a2ab6f7bbc8525868" class="m-doc">copy</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="#ad7baf309a04678e822998f9102d40457" class="m-doc">Force</a>* <span class="m-label m-flat m-warning">final</span> <span class="m-label m-flat m-success">noexcept</span></span>
             </dt>
             <dd>Clones this integrator.</dd>
           </dl>
         </section>
         <section>
           <h2>Function documentation</h2>
-          <section class="m-doc-details" id="a898f2b095698f06d27e5dc76d7097322"><div>
+          <section class="m-doc-details" id="ad7baf309a04678e822998f9102d40457"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a898f2b095698f06d27e5dc76d7097322" class="m-doc-self">HingeForce</a>(</span><span class="m-doc-wrap">const TestFunction&amp; z,
-              const Displacement&amp; current,
-              const Displacement&amp; inner,
-              const Displacement&amp; predictor,
-              const <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_parameters.html" class="m-doc">Parameters</a>&amp; parameters,
-              <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> hingeCoefficient)</span></span>
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ad7baf309a04678e822998f9102d40457" class="m-doc-self">Force</a>(</span><span class="m-doc-wrap">const TestFunction&amp; z,
+              const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_model.html" class="m-doc">Model</a>&lt;Displacement&gt;&amp; model,
+              const Displacement&amp; inner)</span></span>
             </h3>
             <p>Constructs the affine quadratic hinge load.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -169,32 +164,20 @@
                   <td>Test function for the displacement increment.</td>
                 </tr>
                 <tr>
-                  <td>current</td>
-                  <td>Frozen outer displacement.</td>
+                  <td>model</td>
+                  <td>Frozen outer hinge model, shared with merit evaluation.</td>
                 </tr>
                 <tr>
                   <td>inner</td>
-                  <td>Current inner displacement increment.</td>
-                </tr>
-                <tr>
-                  <td>predictor</td>
-                  <td>Frozen directionally scaled predictor.</td>
-                </tr>
-                <tr>
-                  <td>parameters</td>
-                  <td>Quality budgets and hinge activation weights.</td>
-                </tr>
-                <tr>
-                  <td>hingeCoefficient</td>
-                  <td>Predicted decrease per volume, before constraint strengths.</td>
+                  <td>Increment at which to evaluate the hinges.</td>
                 </tr>
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="abc5f58fd69f6be8811225d73f4a5fadd"><div>
+          <section class="m-doc-details" id="a70c04af4c2424fba274368e6ee238a97"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#abc5f58fd69f6be8811225d73f4a5fadd" class="m-doc-self">HingeForce</a>(</span><span class="m-doc-wrap">const HingeForce&amp; other) <span class="m-label m-info">defaulted</span></span></span>
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a70c04af4c2424fba274368e6ee238a97" class="m-doc-self">Force</a>(</span><span class="m-doc-wrap">const Force&amp; other) <span class="m-label m-info">defaulted</span></span></span>
             </h3>
             <p>Copy constructor.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -224,10 +207,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a0faa0b49281b9fbf75e5c080ab32b55d"><div>
+          <section class="m-doc-details" id="a620380b2c3ed08bac1a722f1eba7a336"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#a898f2b095698f06d27e5dc76d7097322" class="m-doc">HingeForce</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a0faa0b49281b9fbf75e5c080ab32b55d" class="m-doc-self">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) <span class="m-label m-warning">final</span></span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ad7baf309a04678e822998f9102d40457" class="m-doc">Force</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a620380b2c3ed08bac1a722f1eba7a336" class="m-doc-self">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) <span class="m-label m-warning">final</span></span></span>
             </h3>
             <p>Binds to a polytope and assembles the local load.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -287,10 +270,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="af684b4d7d13c4fc05c7abf1bb0dbcbd1"><div>
+          <section class="m-doc-details" id="a7f78bc9e5ef3614a2ab6f7bbc8525868"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#a898f2b095698f06d27e5dc76d7097322" class="m-doc">HingeForce</a>* </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#af684b4d7d13c4fc05c7abf1bb0dbcbd1" class="m-doc-self">copy</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-warning">final</span> <span class="m-label m-success">noexcept</span></span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ad7baf309a04678e822998f9102d40457" class="m-doc">Force</a>* </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a7f78bc9e5ef3614a2ab6f7bbc8525868" class="m-doc-self">copy</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-warning">final</span> <span class="m-label m-success">noexcept</span></span></span>
             </h3>
             <p>Clones this integrator.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -341,7 +324,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

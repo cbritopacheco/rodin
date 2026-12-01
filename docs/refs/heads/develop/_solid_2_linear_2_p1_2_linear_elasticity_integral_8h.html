@@ -77,8 +77,8 @@
         <nav class="m-block m-default">
           <h3>Contents</h3>
           <ul>
-            <li><a href="#autotoc_md268">Bilinear Form</a></li>
-            <li><a href="#autotoc_md269">Usage</a></li>
+            <li><a href="#autotoc_md270">Bilinear Form</a></li>
+            <li><a href="#autotoc_md271">Usage</a></li>
             <li>
               Reference
               <ul>
@@ -88,7 +88,7 @@
             </li>
           </ul>
         </nav>
-<p>This file provides an optimized implementation of the linear elasticity integrator for P1 vector finite element spaces.</p><section id="autotoc_md268"><h2><a href="#autotoc_md268">Bilinear Form</a></h2><p>The integrator assembles the elasticity bilinear form.</p><div class="m-math"><svg style="width: 25.289em; height: 2.819em;" viewBox="72.885432 -27.065451 242.772107 27.065451">
+<p>This file provides an optimized implementation of the linear elasticity integrator for P1 vector finite element spaces.</p><section id="autotoc_md270"><h2><a href="#autotoc_md270">Bilinear Form</a></h2><p>The integrator assembles the elasticity bilinear form.</p><div class="m-math"><svg style="width: 25.289em; height: 2.819em;" viewBox="72.885432 -27.065451 242.772107 27.065451">
 <title>
 \[  a(\mathbf{u}, \mathbf{v}) = \int_\Omega 2\mu \, \boldsymbol{\varepsilon}(\mathbf{u}) : \boldsymbol{\varepsilon}(\mathbf{v}) + \lambda (\nabla \cdot \mathbf{u})(\nabla \cdot \mathbf{v}) \, dx
 \]
@@ -150,7 +150,7 @@
 <use x='302.922759' y='-10.793007' xlink:href='#eq1-g4-100'/>
 <use x='309.005452' y='-10.793007' xlink:href='#eq1-g4-120'/>
 </g>
-</svg></div><p>For P1 elements, this uses centroid quadrature (exact for the bilinear form) and exploits the constant gradient property of P1 basis functions.</p></section><section id="autotoc_md269"><h2><a href="#autotoc_md269">Usage</a></h2><pre class="m-code"><span class="nc">P1</span><span class="w"> </span><span class="nf">Vh</span><span class="p">(</span><span class="n">mesh</span><span class="p">,</span><span class="w"> </span><span class="n">spaceDim</span><span class="p">);</span><span class="w">  </span><span class="c1">// Vector P1 space</span>
+</svg></div><p>For P1 elements, this uses centroid quadrature (exact for the bilinear form) and exploits the constant gradient property of P1 basis functions.</p></section><section id="autotoc_md271"><h2><a href="#autotoc_md271">Usage</a></h2><pre class="m-code"><span class="nc">P1</span><span class="w"> </span><span class="nf">Vh</span><span class="p">(</span><span class="n">mesh</span><span class="p">,</span><span class="w"> </span><span class="n">spaceDim</span><span class="p">);</span><span class="w">  </span><span class="c1">// Vector P1 space</span>
 <span class="nc">TrialFunction</span><span class="w"> </span><span class="nf">u</span><span class="p">(</span><span class="n">Vh</span><span class="p">);</span>
 <span class="nc">TestFunction</span><span class="w"> </span><span class="nf">v</span><span class="p">(</span><span class="n">Vh</span><span class="p">);</span>
 
@@ -214,7 +214,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

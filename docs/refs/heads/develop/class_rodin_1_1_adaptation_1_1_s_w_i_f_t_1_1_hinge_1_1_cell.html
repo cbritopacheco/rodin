@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Rodin/Adaptation/SWIFT/Hinge.h file | Rodin</title>
+  <title>Rodin::Adaptation::SWIFT::Hinge::Cell class | Rodin</title>
   <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
   <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
   <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
@@ -70,41 +70,60 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <h1>
-          <span class="m-breadcrumb"><a href="dir_a76ff2fd046c37f043d49e701a9434a5.html">Rodin</a>/</span><span class="m-breadcrumb"><a href="dir_adca38a4953a271205c64f60191ec00a.html">Adaptation</a>/</span><span class="m-breadcrumb"><a href="dir_96b13168bdc1c9890dac65eb51e7bf70.html">SWIFT</a>/</span>Hinge.h <span class="m-thin">file</span>
-        </h1>
-        <p>Declarations in Hinge.h.</p>
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a><span>›</span>Hinge</div><h1>Cell</h1><p class="rodin-reference-brief">Cell-local hinge evaluation with its weights in the covering&#x27;s own order.</p><p class="rodin-reference-include">Defined in <a href="_model_8h.html"><code>Rodin/Adaptation/SWIFT/Hinge/Model.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">class</span><span class="w"> </span><span class="nc">Cell</span><span class="p">;</span>
+</pre>
         <nav class="m-block m-default">
           <h3>Contents</h3>
           <ul>
             <li>
               Reference
               <ul>
-                <li><a href="#namespaces">Namespaces</a></li>
-                <li><a href="#nested-classes">Classes</a></li>
+                <li><a href="#pub-methods">Public functions</a></li>
               </ul>
             </li>
           </ul>
         </nav>
-        <section id="namespaces">
-          <h2><a href="#namespaces">Namespaces</a></h2>
-          <dl class="m-doc">
-            <dt>namespace <a href="namespace_rodin.html" class="m-doc">Rodin</a></dt>
-            <dd>The Rodin library for finite element methods and shape optimization.</dd>
-            <dt>namespace <a href="namespace_rodin_1_1_adaptation.html" class="m-doc">Rodin::Adaptation</a></dt>
-            <dd>Mesh adaptation and deformation operations.</dd>
-            <dt>namespace <a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html" class="m-doc">Rodin::Adaptation::SWIFT</a></dt>
-            <dd>Strain-distributed Welsch implicit-interface fitting.</dd>
-          </dl>
-        </section>
-        <section id="nested-classes">
-          <h2><a href="#nested-classes">Classes</a></h2>
+        <section id="pub-methods">
+          <h2><a href="#pub-methods">Public functions</a></h2>
           <dl class="m-doc">
             <dt>
-              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_state.html" class="m-doc">Rodin::Adaptation::SWIFT::HingeState</a>
+              <span class="m-doc-wrap-bumper">auto <a href="#a21b075c68909b6f76688140a6db84685" class="m-doc">getWitnesses</a>(</span><span class="m-doc-wrap">) const -&gt; const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_witnesses.html" class="m-doc">Witnesses</a>&amp;</span>
             </dt>
-            <dd>Pointwise slacks and Newton coefficients of the affine quadratic hinges.</dd>
+            <dd></dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#a24877e024f8276833d853410fa253dd2" class="m-doc">getWeights</a>(</span><span class="m-doc-wrap">) const -&gt; const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_weights.html" class="m-doc">Weights</a>&amp;</span>
+            </dt>
+            <dd></dd>
           </dl>
+        </section>
+        <section>
+          <h2>Function documentation</h2>
+          <section class="m-doc-details" id="a21b075c68909b6f76688140a6db84685"><div>
+            <h3>
+              <span class="m-doc-wrap-bumper">const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_witnesses.html" class="m-doc">Witnesses</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a21b075c68909b6f76688140a6db84685" class="m-doc-self">getWitnesses</a>(</span><span class="m-doc-wrap">) const</span></span>
+            </h3>
+            <table class="m-table m-fullwidth m-flat">
+              <tfoot>
+                <tr>
+                  <th style="width: 1%">Returns</th>
+                  <td>The same geometric witnesses used for unweighted admissibility.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a24877e024f8276833d853410fa253dd2"><div>
+            <h3>
+              <span class="m-doc-wrap-bumper">const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_weights.html" class="m-doc">Weights</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a24877e024f8276833d853410fa253dd2" class="m-doc-self">getWeights</a>(</span><span class="m-doc-wrap">) const</span></span>
+            </h3>
+            <table class="m-table m-fullwidth m-flat">
+              <tfoot>
+                <tr>
+                  <th style="width: 1%">Returns</th>
+                  <td>Frozen measures for these witnesses.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
         </section>
       </div>
     </div>
@@ -144,7 +163,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

@@ -81,7 +81,7 @@
             <li>
               <a href="#"></a>
               <ul>
-                <li><a href="#autotoc_md181">Architecture</a></li>
+                <li><a href="#autotoc_md183">Architecture</a></li>
               </ul>
             </li>
             <li>
@@ -94,7 +94,7 @@
             </li>
           </ul>
         </nav>
-<p>Sparse matrix in compressed row storage, resident in the memory space of a Kokkos backend.</p><section id="autotoc_md181_1s1"><section id="autotoc_md181"><h3><a href="#autotoc_md181">Architecture</a></h3><p>The owner holds a native KokkosSparse::CrsMatrix and a writable handle to its row offsets for reassembly. Both handles refer to the same allocation. getView() exposes the native matrix without copying it. The device assembly of a Problem builds it without copying the matrix to the host, so that a solver running on the device reads it in place. The columns of a row are sorted and unique. Copies are deep, as for Rodin::Math::SparseMatrix; moves keep the storage.</p></section></section>
+<p>Sparse matrix in compressed row storage, resident in the memory space of a Kokkos backend.</p><section id="autotoc_md183_1s1"><section id="autotoc_md183"><h3><a href="#autotoc_md183">Architecture</a></h3><p>The owner holds a native KokkosSparse::CrsMatrix and a writable handle to its row offsets for reassembly. Both handles refer to the same allocation. getView() exposes the native matrix without copying it. The device assembly of a Problem builds it without copying the matrix to the host, so that a solver running on the device reads it in place. The columns of a row are sorted and unique. Copies are deep, as for Rodin::Math::SparseMatrix; moves keep the storage.</p></section></section>
         <section id="pub-types">
           <h2><a href="#pub-types">Public types</a></h2>
           <dl class="m-doc">
@@ -745,7 +745,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

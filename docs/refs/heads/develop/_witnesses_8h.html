@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Rodin::Adaptation::SWIFT::QualitySamples class | Rodin</title>
+  <title>Rodin/Adaptation/SWIFT/Witnesses.h file | Rodin</title>
   <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
   <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
   <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
@@ -70,128 +70,41 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a></div><h1>QualitySamples</h1><p class="rodin-reference-brief">Common witnesses for affine hinges and actual quality checks.</p><p class="rodin-reference-include">Defined in <a href="_quality_samples_8h.html"><code>Rodin/Adaptation/SWIFT/QualitySamples.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">class</span><span class="w"> </span><span class="nc">QualitySamples</span><span class="p">;</span>
-</pre>
+        <h1>
+          <span class="m-breadcrumb"><a href="dir_a76ff2fd046c37f043d49e701a9434a5.html">Rodin</a>/</span><span class="m-breadcrumb"><a href="dir_adca38a4953a271205c64f60191ec00a.html">Adaptation</a>/</span><span class="m-breadcrumb"><a href="dir_96b13168bdc1c9890dac65eb51e7bf70.html">SWIFT</a>/</span>Witnesses.h <span class="m-thin">file</span>
+        </h1>
+        <p>Declarations in Witnesses.h.</p>
         <nav class="m-block m-default">
           <h3>Contents</h3>
           <ul>
             <li>
               Reference
               <ul>
-                <li><a href="#typeless-methods">Constructors, destructors, conversion operators</a></li>
-                <li><a href="#pub-methods">Public functions</a></li>
+                <li><a href="#namespaces">Namespaces</a></li>
+                <li><a href="#nested-classes">Classes</a></li>
               </ul>
             </li>
           </ul>
         </nav>
-<p>Closed-form reference coverings need not include vertices. Hinges and actual quality checks use the same points. Equal positive reference weights determine mapped cell mass; adaptive hinge weights redistribute that mass. These witnesses are not degree-exact integration rules.</p>
-        <section id="typeless-methods">
-          <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
+        <section id="namespaces">
+          <h2><a href="#namespaces">Namespaces</a></h2>
           <dl class="m-doc">
-            <dt>
-              <span class="m-doc-wrap-bumper"><a href="#ad31219fb19130482bc7bb1a86da05ccf" class="m-doc">QualitySamples</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; cell,
-              size_t order,
-              const <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_parameters.html" class="m-doc">Parameters</a>&amp; parameters)</span>
-            </dt>
-            <dd>Constructs the cell quality sampling policy.</dd>
+            <dt>namespace <a href="namespace_rodin.html" class="m-doc">Rodin</a></dt>
+            <dd>The Rodin library for finite element methods and shape optimization.</dd>
+            <dt>namespace <a href="namespace_rodin_1_1_adaptation.html" class="m-doc">Rodin::Adaptation</a></dt>
+            <dd>Mesh adaptation and deformation operations.</dd>
+            <dt>namespace <a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html" class="m-doc">Rodin::Adaptation::SWIFT</a></dt>
+            <dd>Strain-distributed Welsch implicit-interface fitting.</dd>
           </dl>
         </section>
-        <section id="pub-methods">
-          <h2><a href="#pub-methods">Public functions</a></h2>
+        <section id="nested-classes">
+          <h2><a href="#nested-classes">Classes</a></h2>
           <dl class="m-doc">
             <dt>
-              <div class="m-doc-template">template&lt;class Evaluate&gt;</div>
-              <span class="m-doc-wrap-bumper">void <a href="#a6c2e9371e16a5197e810a9f5bcd626ec" class="m-doc">forEach</a>(</span><span class="m-doc-wrap">Evaluate&amp;&amp; evaluate) const</span>
+              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_witnesses.html" class="m-doc">Rodin::Adaptation::SWIFT::Witnesses</a>
             </dt>
-            <dd>Visits each quality witness and its positive penalty weight.</dd>
-            <dt><a href="#a249b9026c6d61e11886f9f4b4d9d4eae" class="m-doc">forEachHinge</a></dt><dd>Visits the frozen, constraint-specific adaptive hinge measures.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <div class="m-doc-template">template&lt;class Jacobian, class Evaluate&gt;</div>
-              <span class="m-doc-wrap-bumper">void <a href="#a249b9026c6d61e11886f9f4b4d9d4eae" class="m-doc">forEachHinge</a>(</span><span class="m-doc-wrap">const Jacobian&amp; currentJacobian,
-              const Jacobian&amp; predictorJacobian,
-              Evaluate&amp;&amp; evaluate) const</span>
-            </div></details></dd>
+            <dd>Geometric witnesses on a background cell or interface face.</dd>
           </dl>
-        </section>
-        <section>
-          <h2>Function documentation</h2>
-          <section class="m-doc-details" id="ad31219fb19130482bc7bb1a86da05ccf"><div>
-            <h3>
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ad31219fb19130482bc7bb1a86da05ccf" class="m-doc-self">QualitySamples</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; cell,
-              size_t order,
-              const <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_parameters.html" class="m-doc">Parameters</a>&amp; parameters)</span></span>
-            </h3>
-            <p>Constructs the cell quality sampling policy.</p>
-            <table class="m-table m-fullwidth m-flat">
-              <thead>
-                <tr><th colspan="2">Parameters</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="width: 1%">cell</td>
-                  <td>Reference cell.</td>
-                </tr>
-                <tr>
-                  <td>order</td>
-                  <td>Displacement finite-element order.</td>
-                </tr>
-                <tr>
-                  <td>parameters</td>
-                  <td>Quality sampling policy.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div></section>
-          <section class="m-doc-details" id="a6c2e9371e16a5197e810a9f5bcd626ec"><div>
-            <h3>
-              <div class="m-doc-template">
-                template&lt;class Evaluate&gt;
-              </div>
-              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a6c2e9371e16a5197e810a9f5bcd626ec" class="m-doc-self">forEach</a>(</span><span class="m-doc-wrap">Evaluate&amp;&amp; evaluate) const</span></span>
-            </h3>
-            <p>Visits each quality witness and its positive penalty weight.</p>
-            <table class="m-table m-fullwidth m-flat">
-              <thead>
-                <tr><th colspan="2">Parameters</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="width: 1%">evaluate</td>
-                  <td>Callable accepting an IntegrationPoint and a weight.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div></section>
-          <section class="m-doc-details" id="a249b9026c6d61e11886f9f4b4d9d4eae"><div>
-            <h3>
-              <div class="m-doc-template">
-                template&lt;class Jacobian, class Evaluate&gt;
-              </div>
-              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a249b9026c6d61e11886f9f4b4d9d4eae" class="m-doc-self">forEachHinge</a>(</span><span class="m-doc-wrap">const Jacobian&amp; currentJacobian,
-              const Jacobian&amp; predictorJacobian,
-              Evaluate&amp;&amp; evaluate) const</span></span>
-            </h3>
-            <p>Visits the frozen, constraint-specific adaptive hinge measures.</p>
-            <table class="m-table m-fullwidth m-flat">
-              <thead>
-                <tr><th colspan="2">Parameters</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="width: 1%">currentJacobian</td>
-                  <td>Frozen outer displacement gradient.</td>
-                </tr>
-                <tr>
-                  <td>predictorJacobian</td>
-                  <td>Frozen directionally scaled predictor gradient.</td>
-                </tr>
-                <tr>
-                  <td>evaluate</td>
-                  <td>Callable accepting a point, Jacobian weight and distortion weight.</td>
-                </tr>
-              </tbody>
-            </table>
-<p>Each measure mixes equal weights with normalized guard penetration at the current and full-predictor geometries. Both are strictly positive and preserve mapped cell mass. No weight depends on the inner iterate.</p>
-          </div></section>
         </section>
       </div>
     </div>
@@ -231,7 +144,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

@@ -797,13 +797,13 @@
           <h3>Contents</h3>
           <ul>
             <li>
-              <a href="#autotoc_md59">Common Trait Members</a>
+              <a href="#autotoc_md61">Common Trait Members</a>
               <ul>
-                <li><a href="#autotoc_md60">Type Members</a></li>
-                <li><a href="#autotoc_md61">Static Constants</a></li>
+                <li><a href="#autotoc_md62">Type Members</a></li>
+                <li><a href="#autotoc_md63">Static Constants</a></li>
               </ul>
             </li>
-            <li><a href="#autotoc_md62">Specialization Example</a></li>
+            <li><a href="#autotoc_md64">Specialization Example</a></li>
             <li>
               Reference
               <ul>
@@ -811,7 +811,7 @@
             </li>
           </ul>
         </nav>
-<p>Primary template for type traits of form language objects.</p><aside class="m-note m-default"><h4>See also</h4><p><a href="group___traits_specializations.html" class="m-doc">Traits Template Specializations</a></p></aside><p>The Traits template provides a centralized mechanism for querying compile-time type information about form language objects. This is the primary (unspecialized) template; specific types require explicit specializations to be useful.</p><section id="autotoc_md59"><h2><a href="#autotoc_md59">Common Trait Members</a></h2><p>While the primary template is intentionally incomplete, specializations typically provide some or all of the members listed below.</p><section id="autotoc_md60"><h3><a href="#autotoc_md60">Type Members</a></h3><ul><li><strong>FESType</strong>: Associated finite element space type</li><li><strong>ScalarType</strong>: Scalar type for numerical values</li><li><strong>RangeType</strong>: Range type for function evaluations</li></ul></section><section id="autotoc_md61"><h3><a href="#autotoc_md61">Static Constants</a></h3><ul><li><strong>SpaceType</strong>: Indicates trial space, test space, or other</li><li><strong>Dimension</strong>: Spatial or value dimension</li></ul></section></section><section id="autotoc_md62"><h2><a href="#autotoc_md62">Specialization Example</a></h2><pre class="m-code"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="nc">Derived</span><span class="p">,</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">FES</span><span class="o">&gt;</span>
+<p>Primary template for type traits of form language objects.</p><aside class="m-note m-default"><h4>See also</h4><p><a href="group___traits_specializations.html" class="m-doc">Traits Template Specializations</a></p></aside><p>The Traits template provides a centralized mechanism for querying compile-time type information about form language objects. This is the primary (unspecialized) template; specific types require explicit specializations to be useful.</p><section id="autotoc_md61"><h2><a href="#autotoc_md61">Common Trait Members</a></h2><p>While the primary template is intentionally incomplete, specializations typically provide some or all of the members listed below.</p><section id="autotoc_md62"><h3><a href="#autotoc_md62">Type Members</a></h3><ul><li><strong>FESType</strong>: Associated finite element space type</li><li><strong>ScalarType</strong>: Scalar type for numerical values</li><li><strong>RangeType</strong>: Range type for function evaluations</li></ul></section><section id="autotoc_md63"><h3><a href="#autotoc_md63">Static Constants</a></h3><ul><li><strong>SpaceType</strong>: Indicates trial space, test space, or other</li><li><strong>Dimension</strong>: Spatial or value dimension</li></ul></section></section><section id="autotoc_md64"><h2><a href="#autotoc_md64">Specialization Example</a></h2><pre class="m-code"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span><span class="k">class</span><span class="w"> </span><span class="nc">Derived</span><span class="p">,</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">FES</span><span class="o">&gt;</span>
 <span class="k">struct</span><span class="w"> </span><span class="nc">Traits</span><span class="o">&lt;</span><span class="n">MyFormType</span><span class="o">&lt;</span><span class="n">Derived</span><span class="p">,</span><span class="w"> </span><span class="nc">FES</span><span class="o">&gt;&gt;</span>
 <span class="p">{</span>
 <span class="w">  </span><span class="k">using</span><span class="w"> </span><span class="nc">FESType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nc">FES</span><span class="p">;</span>
@@ -856,7 +856,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

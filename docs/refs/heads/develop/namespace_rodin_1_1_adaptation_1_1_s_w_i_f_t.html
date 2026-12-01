@@ -536,7 +536,7 @@ $\sigma$
 <g id='eq11-page1'>
 <use x='0' y='0' xlink:href='#eq11-g0-27'/>
 </g>
-</svg> are held fixed during a solve. The quadratic metric preconditions descent of the robust fitting objective.</p><p>Directional Newton scales the predictor before the affine hinge solve using <svg class="m-math" style="width: 5.052em; height: 0.946em; vertical-align: -0.243em;" viewBox="0 -6.75243 48.502647 9.077037">
+</svg> are held fixed during a solve. The quadratic metric preconditions descent of the robust fitting objective.</p><p>Directional Newton scales the predictor using the robust directional curvature without the level-set Hessian. A positive physical-motion bound caps the scale; nonpositive curvature selects that bound. Without a bound, nonpositive curvature has no finite minimizing step and stops with an invalid-scaling status. Nonfinite curvature is rejected. The predictor and metric are rescaled as <svg class="m-math" style="width: 5.052em; height: 0.946em; vertical-align: -0.243em;" viewBox="0 -6.75243 48.502647 9.077037">
 <title>
 $\bar p_k=a_kp_k$
 </title>
@@ -580,7 +580,7 @@ $\bar M_k=M_k/a_k$
 <use x='54.488417' y='0' xlink:href='#eq13-g1-97'/>
 <use x='60.633362' y='1.793263' xlink:href='#eq13-g0-107'/>
 </g>
-</svg>. The inner model is</p><div class="m-math"><svg style="width: 17.679em; height: 1.980em;" viewBox="109.412822 -20.202082 169.71732 19.006568">
+</svg> before the affine hinge solve. The inner model is</p><div class="m-math"><svg style="width: 17.679em; height: 1.980em;" viewBox="109.412822 -20.202082 169.71732 19.006568">
 <title>
 \[  \min_{v\in V_h}\left\{
      \tfrac12\bar M_k[v,v]-f_k[v]+B_k(v)\right\},
@@ -1505,7 +1505,7 @@ $m_{j,Q}$
 <use x='13.652827' y='1.793263' xlink:href='#eq71-g0-59'/>
 <use x='16.005151' y='1.793263' xlink:href='#eq71-g0-81'/>
 </g>
-</svg></td><td><code>sampling.subdivision</code></td><td>Generating lattice subdivisions for the shared hinge/quality covering</td><td>Automatic (<code>0</code>)</td></tr><tr><td><svg class="m-math" style="width: 2.550em; height: 0.884em; vertical-align: -0.350em;" viewBox="0 -5.147373 24.479263 8.490382">
+</svg></td><td><code>sampling.subdivision</code></td><td>Covering subdivisions for cell quality/hinges and interface maximum error</td><td>Automatic (<code>0</code>)</td></tr><tr><td><svg class="m-math" style="width: 2.550em; height: 0.884em; vertical-align: -0.350em;" viewBox="0 -5.147373 24.479263 8.490382">
 <title>
 $q_{\mathrm{geom}}$
 </title>
@@ -1523,7 +1523,7 @@ $q_{\mathrm{geom}}$
 <use x='13.188109' y='1.793263' xlink:href='#eq72-g1-111'/>
 <use x='17.422292' y='1.793263' xlink:href='#eq72-g1-109'/>
 </g>
-</svg></td><td><code>quadrature.validation</code></td><td>Independent geometric-response sampling plus facet vertices</td><td>Automatic (<code>0</code>)</td></tr></tbody></table></div><p>MUMPS is the default when compiled in; otherwise SparseLU is selected. Set <code>linear.solver</code> and <code>linear.threads</code> explicitly for reproducible runs. The automatic sampling policies are:</p><div class="m-scroll"><table class="m-table"><thead><tr><th>Entity and displacement</th><th>Surface integration</th><th>Volume integration</th><th>Quality sampling</th><th>Geometric sampling</th></tr></thead><tbody><tr><td>Affine simplicial <svg class="m-math" style="width: 1.227em; height: 1.038em; vertical-align: -0.187em;" viewBox="0 -8.169366 11.779451 9.962629">
+</svg></td><td><code>quadrature.validation</code></td><td>RMS/normal integration and physical-motion diagnostics</td><td>Automatic (<code>0</code>)</td></tr></tbody></table></div><p>MUMPS is the default when compiled in; otherwise SparseLU is selected. Set <code>linear.solver</code> and <code>linear.threads</code> explicitly for reproducible runs. The automatic sampling policies are:</p><div class="m-scroll"><table class="m-table"><thead><tr><th>Entity and displacement</th><th>Surface integration</th><th>Volume integration</th><th>Quality sampling</th><th>Geometric sampling</th></tr></thead><tbody><tr><td>Affine simplicial <svg class="m-math" style="width: 1.227em; height: 1.038em; vertical-align: -0.187em;" viewBox="0 -8.169366 11.779451 9.962629">
 <title>
 $P_1$
 </title>
@@ -1565,19 +1565,17 @@ $2$
 <g id='eq76-page1'>
 <use x='0' y='0' xlink:href='#eq76-g0-50'/>
 </g>
-</svg> covering subdivisions</td><td><svg class="m-math" style="width: 1.219em; height: 0.803em; vertical-align: -0.000em;" viewBox="0 -7.704442 11.705981 7.704442">
+</svg> covering subdivisions</td><td>Facet covering, <svg class="m-math" style="width: 0.610em; height: 0.803em; vertical-align: -0.000em;" viewBox="0 -7.704442 5.85299 7.704442">
 <title>
-$32$
+$2$
 </title>
 <defs>
 <path id='eq77-g0-50' d='M5.260274-2.008468H4.99726C4.961395-1.80523 4.865753-1.147696 4.746202-.956413C4.662516-.848817 3.981071-.848817 3.622416-.848817H1.41071C1.733499-1.123786 2.462765-1.888917 2.773599-2.175841C4.590785-3.849564 5.260274-4.471233 5.260274-5.654795C5.260274-7.029639 4.172354-7.950187 2.785554-7.950187S.585803-6.766625 .585803-5.738481C.585803-5.128767 1.111831-5.128767 1.147696-5.128767C1.398755-5.128767 1.709589-5.308095 1.709589-5.69066C1.709589-6.025405 1.482441-6.252553 1.147696-6.252553C1.0401-6.252553 1.016189-6.252553 .980324-6.240598C1.207472-7.053549 1.853051-7.603487 2.630137-7.603487C3.646326-7.603487 4.267995-6.75467 4.267995-5.654795C4.267995-4.638605 3.682192-3.753923 3.000747-2.988792L.585803-.286924V0H4.94944L5.260274-2.008468Z'/>
-<path id='eq77-g0-51' d='M2.199751-4.291905C1.996513-4.27995 1.948692-4.267995 1.948692-4.160399C1.948692-4.040847 2.008468-4.040847 2.223661-4.040847H2.773599C3.789788-4.040847 4.244085-3.203985 4.244085-2.056289C4.244085-.490162 3.431133-.071731 2.84533-.071731C2.271482-.071731 1.291158-.3467 .944458-1.135741C1.327024-1.075965 1.673724-1.291158 1.673724-1.721544C1.673724-2.068244 1.422665-2.307347 1.08792-2.307347C.800996-2.307347 .490162-2.139975 .490162-1.685679C.490162-.621669 1.554172 .251059 2.881196 .251059C4.303861 .251059 5.355915-.836862 5.355915-2.044334C5.355915-3.144209 4.471233-4.004981 3.323537-4.208219C4.363636-4.507098 5.033126-5.379826 5.033126-6.312329C5.033126-7.256787 4.052802-7.950187 2.893151-7.950187C1.697634-7.950187 .812951-7.220922 .812951-6.348194C.812951-5.869988 1.183562-5.774346 1.362889-5.774346C1.613948-5.774346 1.900872-5.953674 1.900872-6.312329C1.900872-6.694894 1.613948-6.862267 1.350934-6.862267C1.279203-6.862267 1.255293-6.862267 1.219427-6.850311C1.673724-7.663263 2.797509-7.663263 2.857285-7.663263C3.251806-7.663263 4.028892-7.483935 4.028892-6.312329C4.028892-6.085181 3.993026-5.415691 3.646326-4.901619C3.287671-4.375592 2.881196-4.339726 2.558406-4.327771L2.199751-4.291905Z'/>
 </defs>
 <g id='eq77-page1'>
-<use x='0' y='0' xlink:href='#eq77-g0-51'/>
-<use x='5.85299' y='0' xlink:href='#eq77-g0-50'/>
+<use x='0' y='0' xlink:href='#eq77-g0-50'/>
 </g>
-</svg> + facet vertices</td></tr><tr><td>Curved or <svg class="m-math" style="width: 3.116em; height: 1.245em; vertical-align: -0.312em;" viewBox="0 -8.966376 29.910024 11.955168">
+</svg> subdivisions</td></tr><tr><td>Curved or <svg class="m-math" style="width: 3.116em; height: 1.245em; vertical-align: -0.312em;" viewBox="0 -8.966376 29.910024 11.955168">
 <title>
 $P_2/P_3$
 </title>
@@ -1628,19 +1626,19 @@ $16$
 <use x='0' y='0' xlink:href='#eq81-g0-49'/>
 <use x='5.85299' y='0' xlink:href='#eq81-g0-54'/>
 </g>
-</svg> covering subdivisions</td><td><svg class="m-math" style="width: 1.219em; height: 0.803em; vertical-align: -0.000em;" viewBox="0 -7.704442 11.705981 7.704442">
+</svg> covering subdivisions</td><td>Facet covering, <svg class="m-math" style="width: 1.219em; height: 0.803em; vertical-align: -0.000em;" viewBox="0 -7.704442 11.705981 7.704442">
 <title>
-$32$
+$16$
 </title>
 <defs>
-<path id='eq82-g0-50' d='M5.260274-2.008468H4.99726C4.961395-1.80523 4.865753-1.147696 4.746202-.956413C4.662516-.848817 3.981071-.848817 3.622416-.848817H1.41071C1.733499-1.123786 2.462765-1.888917 2.773599-2.175841C4.590785-3.849564 5.260274-4.471233 5.260274-5.654795C5.260274-7.029639 4.172354-7.950187 2.785554-7.950187S.585803-6.766625 .585803-5.738481C.585803-5.128767 1.111831-5.128767 1.147696-5.128767C1.398755-5.128767 1.709589-5.308095 1.709589-5.69066C1.709589-6.025405 1.482441-6.252553 1.147696-6.252553C1.0401-6.252553 1.016189-6.252553 .980324-6.240598C1.207472-7.053549 1.853051-7.603487 2.630137-7.603487C3.646326-7.603487 4.267995-6.75467 4.267995-5.654795C4.267995-4.638605 3.682192-3.753923 3.000747-2.988792L.585803-.286924V0H4.94944L5.260274-2.008468Z'/>
-<path id='eq82-g0-51' d='M2.199751-4.291905C1.996513-4.27995 1.948692-4.267995 1.948692-4.160399C1.948692-4.040847 2.008468-4.040847 2.223661-4.040847H2.773599C3.789788-4.040847 4.244085-3.203985 4.244085-2.056289C4.244085-.490162 3.431133-.071731 2.84533-.071731C2.271482-.071731 1.291158-.3467 .944458-1.135741C1.327024-1.075965 1.673724-1.291158 1.673724-1.721544C1.673724-2.068244 1.422665-2.307347 1.08792-2.307347C.800996-2.307347 .490162-2.139975 .490162-1.685679C.490162-.621669 1.554172 .251059 2.881196 .251059C4.303861 .251059 5.355915-.836862 5.355915-2.044334C5.355915-3.144209 4.471233-4.004981 3.323537-4.208219C4.363636-4.507098 5.033126-5.379826 5.033126-6.312329C5.033126-7.256787 4.052802-7.950187 2.893151-7.950187C1.697634-7.950187 .812951-7.220922 .812951-6.348194C.812951-5.869988 1.183562-5.774346 1.362889-5.774346C1.613948-5.774346 1.900872-5.953674 1.900872-6.312329C1.900872-6.694894 1.613948-6.862267 1.350934-6.862267C1.279203-6.862267 1.255293-6.862267 1.219427-6.850311C1.673724-7.663263 2.797509-7.663263 2.857285-7.663263C3.251806-7.663263 4.028892-7.483935 4.028892-6.312329C4.028892-6.085181 3.993026-5.415691 3.646326-4.901619C3.287671-4.375592 2.881196-4.339726 2.558406-4.327771L2.199751-4.291905Z'/>
+<path id='eq82-g0-49' d='M3.443088-7.663263C3.443088-7.938232 3.443088-7.950187 3.203985-7.950187C2.917061-7.627397 2.319303-7.185056 1.08792-7.185056V-6.838356C1.362889-6.838356 1.960648-6.838356 2.618182-7.149191V-.920548C2.618182-.490162 2.582316-.3467 1.530262-.3467H1.159651V0C1.482441-.02391 2.642092-.02391 3.036613-.02391S4.578829-.02391 4.901619 0V-.3467H4.531009C3.478954-.3467 3.443088-.490162 3.443088-.920548V-7.663263Z'/>
+<path id='eq82-g0-54' d='M1.470486-4.160399C1.470486-7.185056 2.940971-7.663263 3.58655-7.663263C4.016936-7.663263 4.447323-7.531756 4.674471-7.173101C4.531009-7.173101 4.076712-7.173101 4.076712-6.682939C4.076712-6.419925 4.25604-6.192777 4.566874-6.192777C4.865753-6.192777 5.068991-6.372105 5.068991-6.718804C5.068991-7.340473 4.614695-7.950187 3.574595-7.950187C2.068244-7.950187 .490162-6.40797 .490162-3.777833C.490162-.490162 1.924782 .251059 2.940971 .251059C4.244085 .251059 5.355915-.884682 5.355915-2.438854C5.355915-4.028892 4.244085-5.092902 3.048568-5.092902C1.984558-5.092902 1.590037-4.172354 1.470486-3.837609V-4.160399ZM2.940971-.071731C2.187796-.071731 1.829141-.74122 1.721544-.992279C1.613948-1.303113 1.494396-1.888917 1.494396-2.725778C1.494396-3.670237 1.924782-4.853798 3.000747-4.853798C3.658281-4.853798 4.004981-4.411457 4.184309-4.004981C4.375592-3.56264 4.375592-2.964882 4.375592-2.450809C4.375592-1.841096 4.375592-1.303113 4.148443-.848817C3.849564-.274969 3.419178-.071731 2.940971-.071731Z'/>
 </defs>
 <g id='eq82-page1'>
-<use x='0' y='0' xlink:href='#eq82-g0-51'/>
-<use x='5.85299' y='0' xlink:href='#eq82-g0-50'/>
+<use x='0' y='0' xlink:href='#eq82-g0-49'/>
+<use x='5.85299' y='0' xlink:href='#eq82-g0-54'/>
 </g>
-</svg> + facet vertices</td></tr></tbody></table></div><p>The affine <svg class="m-math" style="width: 1.227em; height: 1.038em; vertical-align: -0.187em;" viewBox="0 -8.169366 11.779451 9.962629">
+</svg> subdivisions</td></tr></tbody></table></div><p>The affine <svg class="m-math" style="width: 1.227em; height: 1.038em; vertical-align: -0.187em;" viewBox="0 -8.169366 11.779451 9.962629">
 <title>
 $P_1$
 </title>
@@ -1674,7 +1672,7 @@ $p$
 <g id='eq85-page1'>
 <use x='0' y='0' xlink:href='#eq85-g0-112'/>
 </g>
-</svg> displacement functions. Elementwise target orders alone cannot be propagated through deformation because a moved facet may cross target cells, and curved surface measures may be nonpolynomial. Such tensors retain the nonpolynomial interface policy, as do the Welsch force and energy; these two use the same integration rule. <code>quadrature.validation</code> (<code>--quadrature-validation</code>) independently controls geometric-response sampling separately from <code>--quadrature-order</code>. The surface and volume settings use <code>--quadrature-surface</code> and <code>--quadrature-volume</code>. Independent quality checks use <code>--sampling-subdivision</code>, which specifies generating-lattice subdivisions. Tensor cells use Cartesian grids, wedges use triangular grids times segments, and pyramids use shrinking square layers. Default triangle/tetrahedron counts are <svg class="m-math" style="width: 2.439em; height: 1.245em; vertical-align: -0.312em;" viewBox="0 -8.966376 23.411961 11.955168">
+</svg> displacement functions. Elementwise target orders alone cannot be propagated through deformation because a moved facet may cross target cells, and curved surface measures may be nonpolynomial. Such tensors retain the nonpolynomial interface policy, as do the Welsch force and energy; these two use the same integration rule. <code>quadrature.validation</code> (<code>--quadrature-validation</code>) independently controls RMS/normal integration and physical-motion diagnostics separately from <code>--quadrature-order</code>. Maximum geometric error uses covering witnesses on each interface facet, controlled by <code>sampling.subdivision</code>, without supplemental vertices or quadrature samples. The surface and volume settings use <code>--quadrature-surface</code> and <code>--quadrature-volume</code>. Independent quality checks use <code>--sampling-subdivision</code>, which specifies generating-lattice subdivisions. Tensor cells use Cartesian grids, wedges use triangular grids times segments, and pyramids use shrinking square layers. Default triangle/tetrahedron counts are <svg class="m-math" style="width: 2.439em; height: 1.245em; vertical-align: -0.312em;" viewBox="0 -8.966376 23.411961 11.955168">
 <title>
 $6/10$
 </title>
@@ -1801,7 +1799,7 @@ $h_0$
 </svg> remains fixed throughout fitting. This normalization is independent of a user-specified stopping tolerance. Geometry traces and canonical example responses expose the score as <code>geom_c</code>.</p><p>Monitor <code>energy</code>, <code>geometricSup</code>, <code>geometricConstant</code>, <code>geometricSupTarget</code>, <code>minJ</code>, <code>maxQRel</code>, <code>iterations</code>, <code>innerIterations</code>, <code>lastInnerIterations</code>, <code>maxInnerIterations</code> and <code>innerRelativeResidual</code>. The report&#x27;s <code>innerIterations</code> is the total correction count, whereas <code>parameters.convergence.iterations.inner</code> is the per-outer-iteration cap. <code>interfaceMeasure</code> is the reference integration measure used by the fitting energy. Energy and maximum error answer different questions; neither should silently replace the other as a stopping certificate.</p><p>The quality budget permits distortion up to its configured limit. <code>qualityBudgetSatisfied</code> records whether the sampled Jacobian and distortion checks satisfy that budget. Inspect the reason and quality fields even when the target was not reached.</p><pre class="m-code"><span class="n">fitting</span><span class="p">.</span><span class="n">setMonitor</span><span class="p">([](</span><span class="k">const</span><span class="w"> </span><span class="n">Adaptation</span><span class="o">::</span><span class="n">SWIFT</span><span class="o">::</span><span class="nc">Report</span><span class="o">&amp;</span><span class="w"> </span><span class="n">report</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
 <span class="w">  </span><span class="c1">// Record or display report.energy, report.geometricSup and quality fields.</span>
 <span class="p">});</span></pre><p>The monitor receives one snapshot per accepted step and one final report, including early returns. The final snapshot may repeat the last accepted step. The callback is observational and must complete without modifying the problem or throwing an exception. <code>getReport()</code> holds the last completed solve. <code>trace</code> additionally enables the examples&#x27; diagnostic logs.</p></section><section id="swift-reference-extension"><h2><a href="#swift-reference-extension">Adding metric terms</a></h2><p><code>getMetric()</code> exposes an additional native bilinear form that augments the fitting and distribution metric. Both local and global bilinear integrators use Rodin&#x27;s normal form interface.</p><pre class="m-code"><span class="n">fitting</span><span class="p">.</span><span class="n">getMetric</span><span class="p">()</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="nc">Integral</span><span class="p">(</span><span class="nc">Dot</span><span class="p">(</span><span class="n">u</span><span class="p">,</span><span class="w"> </span><span class="n">v</span><span class="p">));</span>
-<span class="n">fitting</span><span class="p">.</span><span class="n">getMetric</span><span class="p">()</span><span class="w"> </span><span class="o">-=</span><span class="w"> </span><span class="nc">Integral</span><span class="p">(</span><span class="nc">Dot</span><span class="p">(</span><span class="n">u</span><span class="p">,</span><span class="w"> </span><span class="n">v</span><span class="p">));</span></pre><p>Added terms are assembled again at each outer iteration. They augment the quadratic direction model; the robust energy and fitting force retain their definitions. Maintain symmetry, nonnegative curvature and compatible unresolved modes. The fitting force is derived from the robust energy so that the direction model remains consistent with Armijo&#x27;s descent test.</p></section><section id="swift-reference-layout"><h2><a href="#swift-reference-layout">Implementation layout</a></h2><p>All method-specific code lives in <code>Adaptation/SWIFT/</code>. <code>Adapt.h</code> owns the P1 mesh workflow; <code>Problem.h</code> owns outer orchestration; <code>FittingTensor.h</code> and <code>FittingForce.h</code> assemble fitting; <code>Distribution.h</code> assembles distribution; <code>Hinge.h</code>, <code>HingeMetric.h</code>, <code>HingeForce.h</code> and <code>HingeProblem.h</code> define the inner model; <code>LinearSolver.h</code> adapts native linear solvers. <code>Parameters.h</code> and <code>Report.h</code> are the configuration and diagnostic surfaces. Geometry evaluation uses the shared adaptation deformation infrastructure.</p></section>
+<span class="n">fitting</span><span class="p">.</span><span class="n">getMetric</span><span class="p">()</span><span class="w"> </span><span class="o">-=</span><span class="w"> </span><span class="nc">Integral</span><span class="p">(</span><span class="nc">Dot</span><span class="p">(</span><span class="n">u</span><span class="p">,</span><span class="w"> </span><span class="n">v</span><span class="p">));</span></pre><p>Added terms are assembled again at each outer iteration. They augment the quadratic direction model; the robust energy and fitting force retain their definitions. Maintain symmetry, nonnegative curvature and compatible unresolved modes. The fitting force is derived from the robust energy so that the direction model remains consistent with Armijo&#x27;s descent test.</p></section><section id="swift-reference-layout"><h2><a href="#swift-reference-layout">Implementation layout</a></h2><p>All method-specific code lives in <code>Adaptation/SWIFT/</code>. <code>Adapt.h</code> owns the P1 mesh workflow; <code>Problem.h</code> owns outer orchestration; <code>FittingTensor.h</code> and <code>FittingForce.h</code> assemble fitting; <code>Distribution.h</code> assembles distribution; <code>Witnesses.h</code> supplies the mapped covering for geometry checks and hinges. <code>Hinge/Model.h</code> shares its frozen weights between the merit, force and tangent; <code>Hinge/Problem.h</code> assembles the inner system. <code>LinearSolver.h</code> adapts native linear solvers. <code>Parameters.h</code> and <code>Report.h</code> are the configuration and diagnostic surfaces. Geometry evaluation uses the shared adaptation deformation infrastructure.</p></section>
         <section id="nested-classes">
           <h2><a href="#nested-classes">Classes</a></h2>
           <dl class="m-doc">
@@ -1844,14 +1842,14 @@ $h_0$
 $D^2\phi$
 </title>
 <defs>
-<path id='eq53-g1-50' d='M2.247572-1.625903C2.375093-1.745455 2.709838-2.008468 2.83736-2.12005C3.331507-2.574346 3.801743-3.012702 3.801743-3.737983C3.801743-4.686426 3.004732-5.300125 2.008468-5.300125C1.052055-5.300125 .422416-4.574844 .422416-3.865504C.422416-3.474969 .73325-3.419178 .844832-3.419178C1.012204-3.419178 1.259278-3.53873 1.259278-3.841594C1.259278-4.25604 .860772-4.25604 .765131-4.25604C.996264-4.837858 1.530262-5.037111 1.920797-5.037111C2.662017-5.037111 3.044583-4.407472 3.044583-3.737983C3.044583-2.909091 2.462765-2.303362 1.522291-1.338979L.518057-.302864C.422416-.215193 .422416-.199253 .422416 0H3.57061L3.801743-1.42665H3.55467C3.53076-1.267248 3.466999-.868742 3.371357-.71731C3.323537-.653549 2.717808-.653549 2.590286-.653549H1.171606L2.247572-1.625903Z'/>
-<path id='eq53-g0-30' d='M5.140722-8.18929C5.140722-8.296887 5.057036-8.296887 5.021171-8.296887C4.913574-8.296887 4.901619-8.272976 4.853798-8.069738L4.208219-5.499377C4.172354-5.34396 4.160399-5.332005 4.148443-5.32005C4.136488-5.296139 4.052802-5.284184 4.028892-5.284184C2.068244-5.116812 .561893-3.502864 .561893-2.008468C.561893-.71731 1.554172 .071731 2.797509 .143462C2.701868 .514072 2.618182 .896638 2.52254 1.267248C2.355168 1.900872 2.259527 2.295392 2.259527 2.343213C2.259527 2.367123 2.259527 2.438854 2.379078 2.438854C2.414944 2.438854 2.462765 2.438854 2.486675 2.391034C2.510585 2.367123 2.582316 2.080199 2.630137 1.924782L3.072478 .143462C5.116812 .035866 6.670984-1.637858 6.670984-3.144209C6.670984-4.351681 5.762391-5.212453 4.435367-5.296139L5.140722-8.18929ZM4.363636-5.057036C5.152677-5.009215 5.941719-4.566874 5.941719-3.395268C5.941719-2.044334 4.99726-.251059 3.132254-.107597L4.363636-5.057036ZM2.857285-.095641C2.271482-.131507 1.291158-.442341 1.291158-1.75741C1.291158-3.263761 2.379078-4.937484 4.100623-5.045081L2.857285-.095641Z'/>
-<path id='eq53-g0-68' d='M1.876961-.884682C1.769365-.466252 1.745455-.3467 .908593-.3467C.681445-.3467 .561893-.3467 .561893-.131507C.561893 0 .633624 0 .872727 0H4.662516C7.07746 0 9.432628-2.49863 9.432628-5.164633C9.432628-6.886177 8.404483-8.16538 6.694894-8.16538H2.857285C2.630137-8.16538 2.52254-8.16538 2.52254-7.938232C2.52254-7.81868 2.630137-7.81868 2.809465-7.81868C3.53873-7.81868 3.53873-7.723039 3.53873-7.591532C3.53873-7.567621 3.53873-7.49589 3.490909-7.316563L1.876961-.884682ZM4.399502-7.352428C4.507098-7.79477 4.554919-7.81868 5.021171-7.81868H6.336239C7.460025-7.81868 8.488169-7.208966 8.488169-5.559153C8.488169-4.961395 8.249066-2.881196 7.089415-1.566127C6.75467-1.171606 5.846077-.3467 4.471233-.3467H3.108344C2.940971-.3467 2.917061-.3467 2.84533-.358655C2.713823-.37061 2.701868-.394521 2.701868-.490162C2.701868-.573848 2.725778-.645579 2.749689-.753176L4.399502-7.352428Z'/>
+<path id='eq59-g1-50' d='M2.247572-1.625903C2.375093-1.745455 2.709838-2.008468 2.83736-2.12005C3.331507-2.574346 3.801743-3.012702 3.801743-3.737983C3.801743-4.686426 3.004732-5.300125 2.008468-5.300125C1.052055-5.300125 .422416-4.574844 .422416-3.865504C.422416-3.474969 .73325-3.419178 .844832-3.419178C1.012204-3.419178 1.259278-3.53873 1.259278-3.841594C1.259278-4.25604 .860772-4.25604 .765131-4.25604C.996264-4.837858 1.530262-5.037111 1.920797-5.037111C2.662017-5.037111 3.044583-4.407472 3.044583-3.737983C3.044583-2.909091 2.462765-2.303362 1.522291-1.338979L.518057-.302864C.422416-.215193 .422416-.199253 .422416 0H3.57061L3.801743-1.42665H3.55467C3.53076-1.267248 3.466999-.868742 3.371357-.71731C3.323537-.653549 2.717808-.653549 2.590286-.653549H1.171606L2.247572-1.625903Z'/>
+<path id='eq59-g0-30' d='M5.140722-8.18929C5.140722-8.296887 5.057036-8.296887 5.021171-8.296887C4.913574-8.296887 4.901619-8.272976 4.853798-8.069738L4.208219-5.499377C4.172354-5.34396 4.160399-5.332005 4.148443-5.32005C4.136488-5.296139 4.052802-5.284184 4.028892-5.284184C2.068244-5.116812 .561893-3.502864 .561893-2.008468C.561893-.71731 1.554172 .071731 2.797509 .143462C2.701868 .514072 2.618182 .896638 2.52254 1.267248C2.355168 1.900872 2.259527 2.295392 2.259527 2.343213C2.259527 2.367123 2.259527 2.438854 2.379078 2.438854C2.414944 2.438854 2.462765 2.438854 2.486675 2.391034C2.510585 2.367123 2.582316 2.080199 2.630137 1.924782L3.072478 .143462C5.116812 .035866 6.670984-1.637858 6.670984-3.144209C6.670984-4.351681 5.762391-5.212453 4.435367-5.296139L5.140722-8.18929ZM4.363636-5.057036C5.152677-5.009215 5.941719-4.566874 5.941719-3.395268C5.941719-2.044334 4.99726-.251059 3.132254-.107597L4.363636-5.057036ZM2.857285-.095641C2.271482-.131507 1.291158-.442341 1.291158-1.75741C1.291158-3.263761 2.379078-4.937484 4.100623-5.045081L2.857285-.095641Z'/>
+<path id='eq59-g0-68' d='M1.876961-.884682C1.769365-.466252 1.745455-.3467 .908593-.3467C.681445-.3467 .561893-.3467 .561893-.131507C.561893 0 .633624 0 .872727 0H4.662516C7.07746 0 9.432628-2.49863 9.432628-5.164633C9.432628-6.886177 8.404483-8.16538 6.694894-8.16538H2.857285C2.630137-8.16538 2.52254-8.16538 2.52254-7.938232C2.52254-7.81868 2.630137-7.81868 2.809465-7.81868C3.53873-7.81868 3.53873-7.723039 3.53873-7.591532C3.53873-7.567621 3.53873-7.49589 3.490909-7.316563L1.876961-.884682ZM4.399502-7.352428C4.507098-7.79477 4.554919-7.81868 5.021171-7.81868H6.336239C7.460025-7.81868 8.488169-7.208966 8.488169-5.559153C8.488169-4.961395 8.249066-2.881196 7.089415-1.566127C6.75467-1.171606 5.846077-.3467 4.471233-.3467H3.108344C2.940971-.3467 2.917061-.3467 2.84533-.358655C2.713823-.37061 2.701868-.394521 2.701868-.490162C2.701868-.573848 2.725778-.645579 2.749689-.753176L4.399502-7.352428Z'/>
 </defs>
-<g id='eq53-page1'>
-<use x='0' y='0' xlink:href='#eq53-g0-68'/>
-<use x='10.044475' y='-4.338437' xlink:href='#eq53-g1-50'/>
-<use x='14.77679' y='0' xlink:href='#eq53-g0-30'/>
+<g id='eq59-page1'>
+<use x='0' y='0' xlink:href='#eq59-g0-68'/>
+<use x='10.044475' y='-4.338437' xlink:href='#eq59-g1-50'/>
+<use x='14.77679' y='0' xlink:href='#eq59-g0-30'/>
 </g>
 </svg> omitted and fixed gradient-scale normalization.</dd>
             <dt>
@@ -1860,24 +1858,31 @@ $D^2\phi$
             </dt>
             <dd>Strain-distributed Welsch Implicit-interface Fitting Technique (SWIFT).</dd>
             <dt>
-              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_state.html" class="m-doc">HingeState</a>
+              <div class="m-doc-template">template&lt;class ScalarType&gt;</div>
+              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_low_rank_update.html" class="m-doc">LowRankUpdate</a>
             </dt>
-            <dd>Pointwise slacks and Newton coefficients of the affine quadratic hinges.</dd>
-            <dt>
-              <div class="m-doc-template">template&lt;class TestFunction, class Displacement&gt;</div>
-              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_force.html" class="m-doc">HingeForce</a>
-            </dt>
-            <dd>Hinge contribution to the next primal Newton iterate.</dd>
-            <dt>
-              <div class="m-doc-template">template&lt;class TrialFunction, class TestFunction, class Displacement&gt;</div>
-              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_metric.html" class="m-doc">HingeMetric</a>
-            </dt>
-            <dd>Hessian of the affine quadratic quality hinges.</dd>
-            <dt>
-              <div class="m-doc-template">template&lt;class TrialFunction, class TestFunction&gt;</div>
-              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_problem.html" class="m-doc">HingeProblem</a>
-            </dt>
-            <dd>Native variational tangent problem for the affine quadratic hinges.</dd>
+            <dd>Non-owning operator <svg class="m-math" style="width: 7.744em; height: 0.955em; vertical-align: -0.104em;" viewBox="0 -8.169366 74.339372 9.165637">
+<title>
+$M=A-UU^*$
+</title>
+<defs>
+<path id='eq50-g0-3' d='M3.291656-1.052055C3.363387-1.004234 3.387298-1.004234 3.427148-1.004234C3.55467-1.004234 3.666252-1.107846 3.666252-1.251308C3.666252-1.40274 3.58655-1.43462 3.466999-1.490411C2.933001-1.737484 2.741719-1.825156 2.351183-1.984558L3.283686-2.406974C3.347447-2.430884 3.498879-2.502615 3.56264-2.526526C3.642341-2.574346 3.666252-2.654047 3.666252-2.725778C3.666252-2.82142 3.618431-2.972852 3.379328-2.972852L2.231631-2.191781L2.343213-3.371357C2.359153-3.506849 2.343213-3.706102 2.11208-3.706102C1.968618-3.706102 1.857036-3.58655 1.880946-3.474969V-3.379328L1.992528-2.191781L.932503-2.925031C.860772-2.972852 .836862-2.972852 .797011-2.972852C.669489-2.972852 .557908-2.86924 .557908-2.725778C.557908-2.574346 .637609-2.542466 .757161-2.486675C1.291158-2.239601 1.482441-2.15193 1.872976-1.992528L.940473-1.570112C.876712-1.546202 .72528-1.474471 .661519-1.45056C.581818-1.40274 .557908-1.323039 .557908-1.251308C.557908-1.107846 .669489-1.004234 .797011-1.004234C.860772-1.004234 .876712-1.004234 1.075965-1.147696L1.992528-1.785305L1.872976-.502117C1.872976-.342715 2.008468-.270984 2.11208-.270984S2.351183-.342715 2.351183-.502117C2.351183-.581818 2.319303-.836862 2.311333-.932503C2.279452-1.203487 2.255542-1.506351 2.231631-1.785305L3.291656-1.052055Z'/>
+<path id='eq50-g1-0' d='M7.878456-2.749689C8.081694-2.749689 8.296887-2.749689 8.296887-2.988792S8.081694-3.227895 7.878456-3.227895H1.41071C1.207472-3.227895 .992279-3.227895 .992279-2.988792S1.207472-2.749689 1.41071-2.749689H7.878456Z'/>
+<path id='eq50-g3-61' d='M8.069738-3.873474C8.237111-3.873474 8.452304-3.873474 8.452304-4.088667C8.452304-4.315816 8.249066-4.315816 8.069738-4.315816H1.028144C.860772-4.315816 .645579-4.315816 .645579-4.100623C.645579-3.873474 .848817-3.873474 1.028144-3.873474H8.069738ZM8.069738-1.649813C8.237111-1.649813 8.452304-1.649813 8.452304-1.865006C8.452304-2.092154 8.249066-2.092154 8.069738-2.092154H1.028144C.860772-2.092154 .645579-2.092154 .645579-1.876961C.645579-1.649813 .848817-1.649813 1.028144-1.649813H8.069738Z'/>
+<path id='eq50-g2-65' d='M2.032379-1.327024C1.613948-.621669 1.207472-.382565 .633624-.3467C.502117-.334745 .406476-.334745 .406476-.119552C.406476-.047821 .466252 0 .549938 0C.765131 0 1.303113-.02391 1.518306-.02391C1.865006-.02391 2.247572 0 2.582316 0C2.654047 0 2.797509 0 2.797509-.227148C2.797509-.334745 2.701868-.3467 2.630137-.3467C2.355168-.37061 2.12802-.466252 2.12802-.753176C2.12802-.920548 2.199751-1.052055 2.355168-1.315068L3.263761-2.82142H6.312329C6.324284-2.713823 6.324284-2.618182 6.336239-2.510585C6.372105-2.199751 6.515567-.956413 6.515567-.729265C6.515567-.37061 5.905853-.3467 5.71457-.3467C5.583064-.3467 5.451557-.3467 5.451557-.131507C5.451557 0 5.559153 0 5.630884 0C5.834122 0 6.073225-.02391 6.276463-.02391H6.957908C7.687173-.02391 8.2132 0 8.225156 0C8.308842 0 8.440349 0 8.440349-.227148C8.440349-.3467 8.332752-.3467 8.153425-.3467C7.49589-.3467 7.483935-.454296 7.44807-.812951L6.718804-8.272976C6.694894-8.51208 6.647073-8.53599 6.515567-8.53599C6.396015-8.53599 6.324284-8.51208 6.216687-8.332752L2.032379-1.327024ZM3.466999-3.16812L5.869988-7.185056L6.276463-3.16812H3.466999Z'/>
+<path id='eq50-g2-77' d='M10.855293-7.292653C10.962889-7.699128 10.9868-7.81868 11.835616-7.81868C12.062765-7.81868 12.170361-7.81868 12.170361-8.045828C12.170361-8.16538 12.086675-8.16538 11.859527-8.16538H10.424907C10.126027-8.16538 10.114072-8.153425 9.982565-7.962142L5.618929-1.06401L4.722291-7.902366C4.686426-8.16538 4.674471-8.16538 4.363636-8.16538H2.881196C2.654047-8.16538 2.546451-8.16538 2.546451-7.938232C2.546451-7.81868 2.654047-7.81868 2.833375-7.81868C3.56264-7.81868 3.56264-7.723039 3.56264-7.591532C3.56264-7.567621 3.56264-7.49589 3.514819-7.316563L1.984558-1.219427C1.841096-.645579 1.566127-.382565 .765131-.3467C.729265-.3467 .585803-.334745 .585803-.131507C.585803 0 .6934 0 .74122 0C.980324 0 1.590037-.02391 1.829141-.02391H2.402989C2.570361-.02391 2.773599 0 2.940971 0C3.024658 0 3.156164 0 3.156164-.227148C3.156164-.334745 3.036613-.3467 2.988792-.3467C2.594271-.358655 2.211706-.430386 2.211706-.860772C2.211706-.980324 2.211706-.992279 2.259527-1.159651L3.90934-7.746949H3.921295L4.913574-.32279C4.94944-.035866 4.961395 0 5.068991 0C5.200498 0 5.260274-.095641 5.32005-.203238L10.126027-7.806725H10.137983L8.404483-.884682C8.296887-.466252 8.272976-.3467 7.436115-.3467C7.208966-.3467 7.089415-.3467 7.089415-.131507C7.089415 0 7.197011 0 7.268742 0C7.47198 0 7.711083-.02391 7.914321-.02391H9.325031C9.528269-.02391 9.779328 0 9.982565 0C10.078207 0 10.209714 0 10.209714-.227148C10.209714-.3467 10.102117-.3467 9.92279-.3467C9.193524-.3467 9.193524-.442341 9.193524-.561893C9.193524-.573848 9.193524-.657534 9.217435-.753176L10.855293-7.292653Z'/>
+<path id='eq50-g2-85' d='M6.049315-2.749689C5.630884-1.075965 4.244085-.095641 3.120299-.095641C2.259527-.095641 1.673724-.669489 1.673724-1.661768C1.673724-1.709589 1.673724-2.068244 1.80523-2.594271L2.976837-7.292653C3.084433-7.699128 3.108344-7.81868 3.957161-7.81868C4.172354-7.81868 4.291905-7.81868 4.291905-8.033873C4.291905-8.16538 4.184309-8.16538 4.112578-8.16538C3.897385-8.16538 3.646326-8.141469 3.419178-8.141469H2.008468C1.78132-8.141469 1.530262-8.16538 1.303113-8.16538C1.219427-8.16538 1.075965-8.16538 1.075965-7.938232C1.075965-7.81868 1.159651-7.81868 1.3868-7.81868C2.10411-7.81868 2.10411-7.723039 2.10411-7.591532C2.10411-7.519801 2.020423-7.173101 1.960648-6.969863L.920548-2.785554C.884682-2.654047 .812951-2.331258 .812951-2.008468C.812951-.6934 1.75741 .251059 3.060523 .251059C4.267995 .251059 5.606974-.705355 6.216687-2.223661C6.300374-2.426899 6.40797-2.84533 6.479701-3.16812C6.599253-3.598506 6.850311-4.65056 6.933998-4.961395L7.388294-6.75467C7.543711-7.376339 7.639352-7.770859 8.691407-7.81868C8.787049-7.830635 8.834869-7.926276 8.834869-8.033873C8.834869-8.16538 8.727273-8.16538 8.679452-8.16538C8.51208-8.16538 8.296887-8.141469 8.129514-8.141469H7.567621C6.826401-8.141469 6.443836-8.16538 6.43188-8.16538C6.360149-8.16538 6.216687-8.16538 6.216687-7.938232C6.216687-7.81868 6.312329-7.81868 6.396015-7.81868C7.113325-7.79477 7.161146-7.519801 7.161146-7.304608C7.161146-7.197011 7.161146-7.161146 7.113325-6.993773L6.049315-2.749689Z'/>
+</defs>
+<g id='eq50-page1'>
+<use x='0' y='0' xlink:href='#eq50-g2-77'/>
+<use x='15.894436' y='0' xlink:href='#eq50-g3-61'/>
+<use x='28.319917' y='0' xlink:href='#eq50-g2-65'/>
+<use x='39.751927' y='0' xlink:href='#eq50-g1-0'/>
+<use x='51.707088' y='0' xlink:href='#eq50-g2-85'/>
+<use x='60.906139' y='0' xlink:href='#eq50-g2-85'/>
+<use x='70.105189' y='-4.338437' xlink:href='#eq50-g0-3'/>
+</g>
+</svg> with a sparse core.</dd>
             <dt>
               <div class="m-doc-template">template&lt;class LinearSystem&gt;</div>
               class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_linear_solver.html" class="m-doc">LinearSolver</a>
@@ -1896,10 +1901,6 @@ $D^2\phi$
             </dt>
             <dd>Cached closed-form reference coverings with equal positive base weights.</dd>
             <dt>
-              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_quality_samples.html" class="m-doc">QualitySamples</a>
-            </dt>
-            <dd>Common witnesses for affine hinges and actual quality checks.</dd>
-            <dt>
               struct <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_report.html" class="m-doc">Report</a>
             </dt>
             <dd>Diagnostics produced by a SWIFT solve.</dd>
@@ -1907,6 +1908,10 @@ $D^2\phi$
               class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_residual_state.html" class="m-doc">ResidualState</a>
             </dt>
             <dd>Pointwise robust residual state at a deformed interface point.</dd>
+            <dt>
+              class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_witnesses.html" class="m-doc">Witnesses</a>
+            </dt>
+            <dd>Geometric witnesses on a background cell or interface face.</dd>
             <dt>
               class <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_witness_lattice.html" class="m-doc">WitnessLattice</a>
             </dt>
@@ -1927,13 +1932,13 @@ $D^2\phi$
               <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> jacobian,
               std::size_t subdivision = 0) -&gt; <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_admissibility_report.html" class="m-doc">AdmissibilityReport</a></span>
             </div></details></dd>
-            <dt><a href="#a909e0cf4d2dbb143a8d1b8e8ab638af6" class="m-doc">getDirectionalNewtonStep</a></dt><dd>Quadratic-model minimizer with an optional physical-motion bound. Positive fitting curvature supplies the fallback when robust curvature is nonpositive. A zero maximumStep leaves the directional Newton scale unrestricted.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <span class="m-doc-wrap-bumper">auto <a href="#a909e0cf4d2dbb143a8d1b8e8ab638af6" class="m-doc">getDirectionalNewtonStep</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> action,
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#acfcf24a2742880ef25cb230a07692dd8" class="m-doc">getDirectionalNewtonStep</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> action,
               <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> curvature,
-              <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> fittingCurvature,
               <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> directionNorm,
               <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> maximumStep) -&gt; <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a></span>
-            </div></details></dd>
+            </dt>
+            <dd>Quadratic-model minimizer with an optional physical-motion bound.</dd>
             <dt><a href="#a80c742987d556670d6bf80fed1c563d7" class="m-doc">FittingForce</a></dt><dd>Deduction guide for FittingForce.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
               <div class="m-doc-template">template&lt;class PhiDerived, class GradDerived, class Displacement, class LocatorType&gt;</div>
               <span class="m-doc-wrap-bumper"><a href="#a80c742987d556670d6bf80fed1c563d7" class="m-doc">FittingForce</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_variational_1_1_real_function_base.html" class="m-doc">Variational::<wbr />RealFunctionBase</a>&lt;PhiDerived&gt;&amp; phi,
@@ -2023,15 +2028,14 @@ $D^2\phi$
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a909e0cf4d2dbb143a8d1b8e8ab638af6"><div>
+          <section class="m-doc-details" id="acfcf24a2742880ef25cb230a07692dd8"><div>
             <h3>
-              <span class="m-doc-wrap-bumper"><a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a909e0cf4d2dbb143a8d1b8e8ab638af6" class="m-doc-self">getDirectionalNewtonStep</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> action,
+              <span class="m-doc-wrap-bumper"><a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#acfcf24a2742880ef25cb230a07692dd8" class="m-doc-self">getDirectionalNewtonStep</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> action,
               <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> curvature,
-              <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> fittingCurvature,
               <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> directionNorm,
               <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> maximumStep)</span></span>
             </h3>
-            <p>Quadratic-model minimizer with an optional physical-motion bound. Positive fitting curvature supplies the fallback when robust curvature is nonpositive. A zero maximumStep leaves the directional Newton scale unrestricted.</p>
+            <p>Quadratic-model minimizer with an optional physical-motion bound.</p>
             <table class="m-table m-fullwidth m-flat">
               <thead>
                 <tr><th colspan="2">Parameters</th></tr>
@@ -2046,10 +2050,6 @@ $D^2\phi$
                   <td>Robust-energy directional curvature.</td>
                 </tr>
                 <tr>
-                  <td>fittingCurvature</td>
-                  <td>Positive squared-fit curvature used as a fallback.</td>
-                </tr>
-                <tr>
                   <td>directionNorm</td>
                   <td>Physical displacement norm of the predictor.</td>
                 </tr>
@@ -2061,10 +2061,11 @@ $D^2\phi$
               <tfoot>
                 <tr>
                   <th>Returns</th>
-                  <td>Directional scale, or zero when the model inputs are invalid.</td>
+                  <td>Directional scale, or zero for invalid inputs or an unbounded model.</td>
                 </tr>
               </tfoot>
             </table>
+<p>Nonpositive curvature selects the physical-motion bound when it is positive. With no bound, positive curvature is required for a finite minimizing step.</p>
           </div></section>
           <section class="m-doc-details" id="a80c742987d556670d6bf80fed1c563d7"><div>
             <h3><a href="#a80c742987d556670d6bf80fed1c563d7" class="m-doc-self">FittingForce</a></h3><p class="rodin-reference-include">Defined in <a href="_fitting_force_8h.html"><code>Rodin/Adaptation/SWIFT/FittingForce.h</code></a></p><details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
@@ -2249,7 +2250,7 @@ $D^2\phi$
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

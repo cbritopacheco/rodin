@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Rodin::Adaptation::SWIFT::HingeProblem class | Rodin</title>
+  <title>Rodin::Adaptation::SWIFT::Hinge::Problem class | Rodin</title>
   <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
   <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
   <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
@@ -70,10 +70,10 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a></div><h1>HingeProblem <span class="m-label m-flat m-warning">final</span></h1><p class="rodin-reference-brief">Native variational tangent problem for the affine quadratic hinges.</p><p class="rodin-reference-include">Defined in <a href="_hinge_problem_8h.html"><code>Rodin/Adaptation/SWIFT/HingeProblem.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a><span>›</span>Hinge</div><h1>Problem <span class="m-label m-flat m-warning">final</span></h1><p class="rodin-reference-brief">Native variational tangent problem for the affine quadratic hinges.</p><p class="rodin-reference-include">Defined in <a href="_adaptation_2_s_w_i_f_t_2_hinge_2_problem_8h.html"><code>Rodin/Adaptation/SWIFT/Hinge/Problem.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">TrialFunction</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">TestFunction</span><span class="o">&gt;</span>
-<span class="k">class</span><span class="w"> </span><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_problem.html#aaeaaa5d743167877a0f3440c93336604"><span class="nc">HingeProblem</span></a><span class="w"> </span><span class="k">final</span><span class="p">;</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Problem</span><span class="w"> </span><span class="k">final</span><span class="p">;</span>
 </pre>
         <nav class="m-block m-default">
           <h3>Contents</h3>
@@ -105,7 +105,7 @@
           <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper"><a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>(</span><span class="m-doc-wrap">TrialFunction&amp; trial,
+              <span class="m-doc-wrap-bumper"><a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>(</span><span class="m-doc-wrap">TrialFunction&amp; trial,
               TestFunction&amp; test)</span>
             </dt>
             <dd>Constructs a tangent problem on the supplied fields.</dd>
@@ -115,19 +115,19 @@
           <h2><a href="#pub-methods">Public functions</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#a3ddc2d2e711566f891aafc901bd85976" class="m-doc">setState</a>(</span><span class="m-doc-wrap">const <a href="#ac0e30d2bba14d0bc3d3e9cad9253d771" class="m-doc">Displacement</a>&amp; state) -&gt; <a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp;</span>
+              <span class="m-doc-wrap-bumper">auto <a href="#a95e8e241eb5ef41ae573c080a2b14a71" class="m-doc">setState</a>(</span><span class="m-doc-wrap">const <a href="#ac0e30d2bba14d0bc3d3e9cad9253d771" class="m-doc">Displacement</a>&amp; state) -&gt; <a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp;</span>
             </dt>
             <dd>Binds the current Newton iterate without taking ownership.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#a60253c5402c03636983dfda0d7bb5632" class="m-doc">setBoundaryDOFs</a>(</span><span class="m-doc-wrap">const <a href="group___rodin_types.html#ga6c5e391ad8021755d9d9f9d5755539cb" class="m-doc">IndexMap</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; dofs) -&gt; <a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp;</span>
+              <span class="m-doc-wrap-bumper">auto <a href="#ae5a0a26af8828f3f7d8b0bc19fe74de6" class="m-doc">setBoundaryDOFs</a>(</span><span class="m-doc-wrap">const <a href="group___rodin_types.html#ga6c5e391ad8021755d9d9f9d5755539cb" class="m-doc">IndexMap</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; dofs) -&gt; <a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp;</span>
             </dt>
             <dd>Binds the homogeneous increment boundary conditions.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#a3046933a0f0a267f2ad92a5f73089752" class="m-doc">setCentering</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_math_1_1_matrix.html" class="m-doc">Math::<wbr />Matrix</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; couplings) -&gt; <a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp;</span>
+              <span class="m-doc-wrap-bumper">auto <a href="#a3a225a2593fafe25643cf570bc8bd255" class="m-doc">setCentering</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_math_1_1_matrix.html" class="m-doc">Math::<wbr />Matrix</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; couplings) -&gt; <a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp;</span>
             </dt>
             <dd>Copies the global mean-strain couplings.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#aa009a5e6db1767d5ff1b1d516a597e4f" class="m-doc">assemble</a>(</span><span class="m-doc-wrap">) -&gt; <a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp; <span class="m-label m-flat m-warning">override</span></span>
+              <span class="m-doc-wrap-bumper">auto <a href="#ade273f2556fd4951a4e7b8dad8006d5f" class="m-doc">assemble</a>(</span><span class="m-doc-wrap">) -&gt; <a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp; <span class="m-label m-flat m-warning">override</span></span>
             </dt>
             <dd>Assembles the tangent and converts its load to a Newton residual.</dd>
             <dt>
@@ -135,17 +135,17 @@
             </dt>
             <dd>Returns the duration of the most recent assembly.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#ace185371998d28f0db835b217917bcbf" class="m-doc">copy</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>* <span class="m-label m-flat m-warning">override</span> <span class="m-label m-flat m-success">noexcept</span></span>
+              <span class="m-doc-wrap-bumper">auto <a href="#ad2429ffd7600bef5051f4fab1a8eb0a5" class="m-doc">copy</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>* <span class="m-label m-flat m-warning">override</span> <span class="m-label m-flat m-success">noexcept</span></span>
             </dt>
             <dd>Clones the problem while retaining its referenced state.</dd>
           </dl>
         </section>
         <section>
           <h2>Function documentation</h2>
-          <section class="m-doc-details" id="aaeaaa5d743167877a0f3440c93336604"><div>
+          <section class="m-doc-details" id="ae3de00b15ae6bd938db2e4fc048c81fe"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc-self">HingeProblem</a>(</span><span class="m-doc-wrap">TrialFunction&amp; trial,
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc-self">Problem</a>(</span><span class="m-doc-wrap">TrialFunction&amp; trial,
               TestFunction&amp; test)</span></span>
             </h3>
             <p>Constructs a tangent problem on the supplied fields.</p>
@@ -165,10 +165,10 @@
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a3ddc2d2e711566f891aafc901bd85976"><div>
+          <section class="m-doc-details" id="a95e8e241eb5ef41ae573c080a2b14a71"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a3ddc2d2e711566f891aafc901bd85976" class="m-doc-self">setState</a>(</span><span class="m-doc-wrap">const <a href="#ac0e30d2bba14d0bc3d3e9cad9253d771" class="m-doc">Displacement</a>&amp; state)</span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a95e8e241eb5ef41ae573c080a2b14a71" class="m-doc-self">setState</a>(</span><span class="m-doc-wrap">const <a href="#ac0e30d2bba14d0bc3d3e9cad9253d771" class="m-doc">Displacement</a>&amp; state)</span></span>
             </h3>
             <p>Binds the current Newton iterate without taking ownership.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -189,10 +189,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a60253c5402c03636983dfda0d7bb5632"><div>
+          <section class="m-doc-details" id="ae5a0a26af8828f3f7d8b0bc19fe74de6"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a60253c5402c03636983dfda0d7bb5632" class="m-doc-self">setBoundaryDOFs</a>(</span><span class="m-doc-wrap">const <a href="group___rodin_types.html#ga6c5e391ad8021755d9d9f9d5755539cb" class="m-doc">IndexMap</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; dofs)</span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ae5a0a26af8828f3f7d8b0bc19fe74de6" class="m-doc-self">setBoundaryDOFs</a>(</span><span class="m-doc-wrap">const <a href="group___rodin_types.html#ga6c5e391ad8021755d9d9f9d5755539cb" class="m-doc">IndexMap</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; dofs)</span></span>
             </h3>
             <p>Binds the homogeneous increment boundary conditions.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -213,10 +213,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a3046933a0f0a267f2ad92a5f73089752"><div>
+          <section class="m-doc-details" id="a3a225a2593fafe25643cf570bc8bd255"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a3046933a0f0a267f2ad92a5f73089752" class="m-doc-self">setCentering</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_math_1_1_matrix.html" class="m-doc">Math::<wbr />Matrix</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; couplings)</span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a3a225a2593fafe25643cf570bc8bd255" class="m-doc-self">setCentering</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_math_1_1_matrix.html" class="m-doc">Math::<wbr />Matrix</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; couplings)</span></span>
             </h3>
             <p>Copies the global mean-strain couplings.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -237,10 +237,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="aa009a5e6db1767d5ff1b1d516a597e4f"><div>
+          <section class="m-doc-details" id="ade273f2556fd4951a4e7b8dad8006d5f"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aa009a5e6db1767d5ff1b1d516a597e4f" class="m-doc-self">assemble</a>(</span><span class="m-doc-wrap">) <span class="m-label m-warning">override</span></span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ade273f2556fd4951a4e7b8dad8006d5f" class="m-doc-self">assemble</a>(</span><span class="m-doc-wrap">) <span class="m-label m-warning">override</span></span></span>
             </h3>
             <p>Assembles the tangent and converts its load to a Newton residual.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -267,10 +267,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="ace185371998d28f0db835b217917bcbf"><div>
+          <section class="m-doc-details" id="ad2429ffd7600bef5051f4fab1a8eb0a5"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#aaeaaa5d743167877a0f3440c93336604" class="m-doc">HingeProblem</a>* </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ace185371998d28f0db835b217917bcbf" class="m-doc-self">copy</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-warning">override</span> <span class="m-label m-success">noexcept</span></span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ae3de00b15ae6bd938db2e4fc048c81fe" class="m-doc">Problem</a>* </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ad2429ffd7600bef5051f4fab1a8eb0a5" class="m-doc-self">copy</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-warning">override</span> <span class="m-label m-success">noexcept</span></span></span>
             </h3>
             <p>Clones the problem while retaining its referenced state.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -321,7 +321,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

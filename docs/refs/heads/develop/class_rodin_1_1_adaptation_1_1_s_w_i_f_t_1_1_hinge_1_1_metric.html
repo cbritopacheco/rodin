@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Rodin::Adaptation::SWIFT::HingeMetric class | Rodin</title>
+  <title>Rodin::Adaptation::SWIFT::Hinge::Metric class | Rodin</title>
   <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
   <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
   <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
@@ -70,11 +70,11 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a></div><h1>HingeMetric <span class="m-label m-flat m-warning">final</span></h1><p class="rodin-reference-brief">Hessian of the affine quadratic quality hinges.</p><p class="rodin-reference-include">Defined in <a href="_hinge_metric_8h.html"><code>Rodin/Adaptation/SWIFT/HingeMetric.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_adaptation.html">Adaptation</a><span>›</span><a href="namespace_rodin_1_1_adaptation_1_1_s_w_i_f_t.html">SWIFT</a><span>›</span>Hinge</div><h1>Metric <span class="m-label m-flat m-warning">final</span></h1><p class="rodin-reference-brief">Hessian of the affine quadratic quality hinges.</p><p class="rodin-reference-include">Defined in <a href="_metric_8h.html"><code>Rodin/Adaptation/SWIFT/Hinge/Metric.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">TrialFunction</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">TestFunction</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Displacement</span><span class="o">&gt;</span>
-<span class="k">class</span><span class="w"> </span><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_metric.html#aabab61892bd9746761bdfe499a624e54"><span class="nc">HingeMetric</span></a><span class="w"> </span><span class="k">final</span><span class="p">;</span>
+<span class="k">class</span><span class="w"> </span><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_metric.html#ab840351d84af63107dde8acbc0af5058"><span class="nc">Metric</span></a><span class="w"> </span><span class="k">final</span><span class="p">;</span>
 </pre>
         <nav class="m-block m-default">
           <h3>Contents</h3>
@@ -90,8 +90,8 @@
             </li>
           </ul>
         </nav>
-        <figure class="rodin-inheritance"><figcaption>Direct inheritance by class family</figcaption><ul class="rodin-inheritance-row"><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html" title="Variational::LocalBilinearFormIntegratorBase&lt; TrialFunction::ScalarType &gt;">Variational::LocalBilinearFormIntegratorBase</a></li></ul><div class="rodin-inheritance-arrow" aria-label="Inherited by">↓</div><div class="rodin-inheritance-current">HingeMetric</div></figure><section id="base-classes"><h2><a href="#base-classes">Inherits from</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Base class</th><th>Responsibility</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html"><code>Variational::LocalBilinearFormIntegratorBase&lt;…&gt;</code></a><span class="rodin-inheritance-qualifiers">public</span><details><summary>Full type</summary><pre class="m-code rodin-declaration"><span class="n">Variational</span><span class="o">::</span><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html"><span class="nc">LocalBilinearFormIntegratorBase</span></a><span class="o">&lt;</span><span class="w"> </span><span class="nc">TrialFunction</span><span class="o">::</span><span class="nc">ScalarType</span><span class="w"> </span><span class="o">&gt;</span>
-</pre></details></td><td>Base class for bilinear form integrators whose trial and test functions live on the same polytope.</td></tr></tbody></table></section><section id="rodin-overrides"><h2><a href="#rodin-overrides">Overrides</a></h2><table class="m-table m-fullwidth"><thead><tr><th>Member</th><th>Base declaration</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_metric.html#a07a0ed42183d01cb7d7a5e5edf3caba3"><code>getPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a3e2cc56a785ee8329807d7407fd76401">LocalBilinearFormIntegratorBase::getPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_metric.html#a223634f383caa94dbaf8dca531df7b74"><code>setPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#adb84c7c3536a6c1534fb26e9cef0c2d3">LocalBilinearFormIntegratorBase::setPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_metric.html#aba6371885ea424dd84df03d85fcb0706"><code>getRegion()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#ac16226cca266745ac414468db3235c17">LocalBilinearFormIntegratorBase::getRegion</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_metric.html#ab24014e5365cf806de8a78dc9a219520"><code>copy()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#abd9e0b9a24c05710580eb93b237a21f9">LocalBilinearFormIntegratorBase::copy</a></td></tr></tbody></table></section><section id="rodin-inherited"><h2><a href="#rodin-inherited">Inherited interface</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Declared in</th><th>Members</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html"><code>Variational::LocalBilinearFormIntegratorBase</code></a></td><td><details><summary>6 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#ac76cd4c95442baa6361dfa9a0e9ba4a9"><code>getAttributes()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a863fc883c7ede3985157c5897e777024"><code>getTestDOFIndices()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#ae6ef7933caee02eb00ad6e9d088a12b2"><code>getTrialDOFIndices()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a97c55b694574be6740d557e27aff8ba2"><code>integrate()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a4bfd2df9744d5bfd92b05d1e6cea7a4a"><code>over()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a3a7da362759274d841efff995be0e415"><code>setDOFIndices()</code></a> <span class="rodin-inheritance-qualifiers">protected</span></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_form_language_1_1_base.html"><code>FormLanguage::Base</code></a></td><td><details><summary>3 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_form_language_1_1_base.html#a14046f65e816a05cc213985b9b649796"><code>getName()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#afbd6d41bc117ed42754035369b67dd56"><code>operator=()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#a9ae44b0112922779cf419ad36fe3aff4"><code>operator=()</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_variational_1_1_integrator.html"><code>Variational::Integrator</code></a></td><td><details><summary>7 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a350edea67dfa070881b66ed34db4c27c"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4fbdb76097cac108edbb0f49e74bfa11"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#adea5ccfd57d26e8af9eb776fdf191b04"><code>OrderType</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a779c5028c546fddc461a6d6b10dcb299"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4c4c2ddfd3edbd42d18604bd674784a2"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a503b6171d3423d1daad5ac38b42b55bc"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a1d1cfd8ffb84e947f82999c682b666a7"><code>Type</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html"><code>Variational::BilinearFormIntegratorBase</code></a></td><td><details><summary>3 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html#a3319ca4dc61343f68e2f5ac7721b00ba"><code>getTestFunction()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html#aa35bc19de6026cd8134134430e4b5ec8"><code>getTrialFunction()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html#a58d2c9eed0f2d47891079548f1a6d7d9"><code>getType()</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_identifiable.html"><code>Identifiable</code></a></td><td><details><summary>2 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_identifiable.html#af6bc2718108274fb930c8d16aef9e17f"><code>getUUID()</code></a></li><li><a href="class_rodin_1_1_identifiable.html#a36b32316c418ee977c27453e7e37658d"><code>UUID</code></a></li></ul></details></td></tr></tbody></table></section>
+        <figure class="rodin-inheritance"><figcaption>Direct inheritance by class family</figcaption><ul class="rodin-inheritance-row"><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html" title="Variational::LocalBilinearFormIntegratorBase&lt; TrialFunction::ScalarType &gt;">Variational::LocalBilinearFormIntegratorBase</a></li></ul><div class="rodin-inheritance-arrow" aria-label="Inherited by">↓</div><div class="rodin-inheritance-current">Metric</div></figure><section id="base-classes"><h2><a href="#base-classes">Inherits from</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Base class</th><th>Responsibility</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html"><code>Variational::LocalBilinearFormIntegratorBase&lt;…&gt;</code></a><span class="rodin-inheritance-qualifiers">public</span><details><summary>Full type</summary><pre class="m-code rodin-declaration"><span class="n">Variational</span><span class="o">::</span><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html"><span class="nc">LocalBilinearFormIntegratorBase</span></a><span class="o">&lt;</span><span class="w"> </span><span class="nc">TrialFunction</span><span class="o">::</span><span class="nc">ScalarType</span><span class="w"> </span><span class="o">&gt;</span>
+</pre></details></td><td>Base class for bilinear form integrators whose trial and test functions live on the same polytope.</td></tr></tbody></table></section><section id="rodin-overrides"><h2><a href="#rodin-overrides">Overrides</a></h2><table class="m-table m-fullwidth"><thead><tr><th>Member</th><th>Base declaration</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_metric.html#a07a0ed42183d01cb7d7a5e5edf3caba3"><code>getPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a3e2cc56a785ee8329807d7407fd76401">LocalBilinearFormIntegratorBase::getPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_metric.html#a6f9b66a483c1cf06a49d2046b1158373"><code>setPolytope()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#adb84c7c3536a6c1534fb26e9cef0c2d3">LocalBilinearFormIntegratorBase::setPolytope</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_metric.html#aba6371885ea424dd84df03d85fcb0706"><code>getRegion()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#ac16226cca266745ac414468db3235c17">LocalBilinearFormIntegratorBase::getRegion</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_metric.html#afc3394d22fba37597f2e515d6982785f"><code>copy()</code></a></td><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#abd9e0b9a24c05710580eb93b237a21f9">LocalBilinearFormIntegratorBase::copy</a></td></tr></tbody></table></section><section id="rodin-inherited"><h2><a href="#rodin-inherited">Inherited interface</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Declared in</th><th>Members</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html"><code>Variational::LocalBilinearFormIntegratorBase</code></a></td><td><details><summary>6 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#ac76cd4c95442baa6361dfa9a0e9ba4a9"><code>getAttributes()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a863fc883c7ede3985157c5897e777024"><code>getTestDOFIndices()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#ae6ef7933caee02eb00ad6e9d088a12b2"><code>getTrialDOFIndices()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a97c55b694574be6740d557e27aff8ba2"><code>integrate()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a4bfd2df9744d5bfd92b05d1e6cea7a4a"><code>over()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html#a3a7da362759274d841efff995be0e415"><code>setDOFIndices()</code></a> <span class="rodin-inheritance-qualifiers">protected</span></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_form_language_1_1_base.html"><code>FormLanguage::Base</code></a></td><td><details><summary>3 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_form_language_1_1_base.html#a14046f65e816a05cc213985b9b649796"><code>getName()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#afbd6d41bc117ed42754035369b67dd56"><code>operator=()</code></a></li><li><a href="class_rodin_1_1_form_language_1_1_base.html#a9ae44b0112922779cf419ad36fe3aff4"><code>operator=()</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_variational_1_1_integrator.html"><code>Variational::Integrator</code></a></td><td><details><summary>7 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a350edea67dfa070881b66ed34db4c27c"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4fbdb76097cac108edbb0f49e74bfa11"><code>getOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#adea5ccfd57d26e8af9eb776fdf191b04"><code>OrderType</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a779c5028c546fddc461a6d6b10dcb299"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a4c4c2ddfd3edbd42d18604bd674784a2"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a503b6171d3423d1daad5ac38b42b55bc"><code>setOrder()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_integrator.html#a1d1cfd8ffb84e947f82999c682b666a7"><code>Type</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html"><code>Variational::BilinearFormIntegratorBase</code></a></td><td><details><summary>3 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html#a3319ca4dc61343f68e2f5ac7721b00ba"><code>getTestFunction()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html#aa35bc19de6026cd8134134430e4b5ec8"><code>getTrialFunction()</code></a></li><li><a href="class_rodin_1_1_variational_1_1_bilinear_form_integrator_base.html#a58d2c9eed0f2d47891079548f1a6d7d9"><code>getType()</code></a></li></ul></details></td></tr><tr><td><a href="class_rodin_1_1_identifiable.html"><code>Identifiable</code></a></td><td><details><summary>2 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_identifiable.html#af6bc2718108274fb930c8d16aef9e17f"><code>getUUID()</code></a></li><li><a href="class_rodin_1_1_identifiable.html#a36b32316c418ee977c27453e7e37658d"><code>UUID</code></a></li></ul></details></td></tr></tbody></table></section>
         <section id="pub-types">
           <h2><a href="#pub-types">Public types</a></h2>
           <dl class="m-doc">
@@ -108,17 +108,15 @@
         <section id="typeless-methods">
           <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
           <dl class="m-doc">
-            <dt><a href="#aabab61892bd9746761bdfe499a624e54" class="m-doc">HingeMetric</a></dt><dd>Constructs the affine quadratic hinge tangent.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <span class="m-doc-wrap-bumper"><a href="#aabab61892bd9746761bdfe499a624e54" class="m-doc">HingeMetric</a>(</span><span class="m-doc-wrap">const TrialFunction&amp; du,
-              const TestFunction&amp; z,
-              const Displacement&amp; current,
-              const Displacement&amp; inner,
-              const Displacement&amp; predictor,
-              const <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_parameters.html" class="m-doc">Parameters</a>&amp; parameters,
-              <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> hingeCoefficient)</span>
-            </div></details></dd>
             <dt>
-              <span class="m-doc-wrap-bumper"><a href="#a92e76d66c993ab41c774f7a6e8c5fa65" class="m-doc">HingeMetric</a>(</span><span class="m-doc-wrap">const HingeMetric&amp; other) <span class="m-label m-flat m-info">defaulted</span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ab840351d84af63107dde8acbc0af5058" class="m-doc">Metric</a>(</span><span class="m-doc-wrap">const TrialFunction&amp; du,
+              const TestFunction&amp; z,
+              const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_model.html" class="m-doc">Model</a>&lt;Displacement&gt;&amp; model,
+              const Displacement&amp; inner)</span>
+            </dt>
+            <dd>Constructs the affine quadratic hinge tangent.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper"><a href="#a42755770732a14021cdf09c5d2e15a41" class="m-doc">Metric</a>(</span><span class="m-doc-wrap">const Metric&amp; other) <span class="m-label m-flat m-info">defaulted</span></span>
             </dt>
             <dd>Copy constructor.</dd>
           </dl>
@@ -131,7 +129,7 @@
             </dt>
             <dd>Returns the current polytope.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#a223634f383caa94dbaf8dca531df7b74" class="m-doc">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) -&gt; <a href="#aabab61892bd9746761bdfe499a624e54" class="m-doc">HingeMetric</a>&amp; <span class="m-label m-flat m-warning">final</span></span>
+              <span class="m-doc-wrap-bumper">auto <a href="#a6f9b66a483c1cf06a49d2046b1158373" class="m-doc">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) -&gt; <a href="#ab840351d84af63107dde8acbc0af5058" class="m-doc">Metric</a>&amp; <span class="m-label m-flat m-warning">final</span></span>
             </dt>
             <dd>Binds to a polytope and assembles the local tangent.</dd>
             <dt>
@@ -144,23 +142,20 @@
             </dt>
             <dd>Returns the integration region.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#ab24014e5365cf806de8a78dc9a219520" class="m-doc">copy</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="#aabab61892bd9746761bdfe499a624e54" class="m-doc">HingeMetric</a>* <span class="m-label m-flat m-warning">final</span> <span class="m-label m-flat m-success">noexcept</span></span>
+              <span class="m-doc-wrap-bumper">auto <a href="#afc3394d22fba37597f2e515d6982785f" class="m-doc">copy</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="#ab840351d84af63107dde8acbc0af5058" class="m-doc">Metric</a>* <span class="m-label m-flat m-warning">final</span> <span class="m-label m-flat m-success">noexcept</span></span>
             </dt>
             <dd>Clones this integrator.</dd>
           </dl>
         </section>
         <section>
           <h2>Function documentation</h2>
-          <section class="m-doc-details" id="aabab61892bd9746761bdfe499a624e54"><div>
+          <section class="m-doc-details" id="ab840351d84af63107dde8acbc0af5058"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aabab61892bd9746761bdfe499a624e54" class="m-doc-self">HingeMetric</a>(</span><span class="m-doc-wrap">const TrialFunction&amp; du,
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ab840351d84af63107dde8acbc0af5058" class="m-doc-self">Metric</a>(</span><span class="m-doc-wrap">const TrialFunction&amp; du,
               const TestFunction&amp; z,
-              const Displacement&amp; current,
-              const Displacement&amp; inner,
-              const Displacement&amp; predictor,
-              const <a href="struct_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_parameters.html" class="m-doc">Parameters</a>&amp; parameters,
-              <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> hingeCoefficient)</span></span>
+              const <a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_hinge_1_1_model.html" class="m-doc">Model</a>&lt;Displacement&gt;&amp; model,
+              const Displacement&amp; inner)</span></span>
             </h3>
             <p>Constructs the affine quadratic hinge tangent.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -177,32 +172,20 @@
                   <td>Test function for the displacement correction.</td>
                 </tr>
                 <tr>
-                  <td>current</td>
-                  <td>Frozen outer displacement.</td>
+                  <td>model</td>
+                  <td>Frozen outer hinge model, shared with merit evaluation.</td>
                 </tr>
                 <tr>
                   <td>inner</td>
-                  <td>Current inner displacement increment.</td>
-                </tr>
-                <tr>
-                  <td>predictor</td>
-                  <td>Frozen directionally scaled predictor.</td>
-                </tr>
-                <tr>
-                  <td>parameters</td>
-                  <td>Quality budgets and hinge activation weights.</td>
-                </tr>
-                <tr>
-                  <td>hingeCoefficient</td>
-                  <td>Predicted decrease per volume, before constraint strengths.</td>
+                  <td>Increment at which to evaluate the hinges.</td>
                 </tr>
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a92e76d66c993ab41c774f7a6e8c5fa65"><div>
+          <section class="m-doc-details" id="a42755770732a14021cdf09c5d2e15a41"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a92e76d66c993ab41c774f7a6e8c5fa65" class="m-doc-self">HingeMetric</a>(</span><span class="m-doc-wrap">const HingeMetric&amp; other) <span class="m-label m-info">defaulted</span></span></span>
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a42755770732a14021cdf09c5d2e15a41" class="m-doc-self">Metric</a>(</span><span class="m-doc-wrap">const Metric&amp; other) <span class="m-label m-info">defaulted</span></span></span>
             </h3>
             <p>Copy constructor.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -232,10 +215,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a223634f383caa94dbaf8dca531df7b74"><div>
+          <section class="m-doc-details" id="a6f9b66a483c1cf06a49d2046b1158373"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#aabab61892bd9746761bdfe499a624e54" class="m-doc">HingeMetric</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a223634f383caa94dbaf8dca531df7b74" class="m-doc-self">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) <span class="m-label m-warning">final</span></span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ab840351d84af63107dde8acbc0af5058" class="m-doc">Metric</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a6f9b66a483c1cf06a49d2046b1158373" class="m-doc-self">setPolytope</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_geometry_1_1_polytope.html" class="m-doc">Geometry::<wbr />Polytope</a>&amp; polytope) <span class="m-label m-warning">final</span></span></span>
             </h3>
             <p>Binds to a polytope and assembles the local tangent.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -300,10 +283,10 @@
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="ab24014e5365cf806de8a78dc9a219520"><div>
+          <section class="m-doc-details" id="afc3394d22fba37597f2e515d6982785f"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#aabab61892bd9746761bdfe499a624e54" class="m-doc">HingeMetric</a>* </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ab24014e5365cf806de8a78dc9a219520" class="m-doc-self">copy</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-warning">final</span> <span class="m-label m-success">noexcept</span></span></span>
+              <span class="m-doc-wrap-bumper"><a href="#ab840351d84af63107dde8acbc0af5058" class="m-doc">Metric</a>* </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#afc3394d22fba37597f2e515d6982785f" class="m-doc-self">copy</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-warning">final</span> <span class="m-label m-success">noexcept</span></span></span>
             </h3>
             <p>Clones this integrator.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -354,7 +337,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-eeb63e0c3a5e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">
