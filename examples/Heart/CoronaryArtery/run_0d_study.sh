@@ -16,8 +16,13 @@
 # inflow is QFIT (the healthy 3D mean inflow), then kept for every other case.
 #
 # Usage: examples/Heart/CoronaryArtery/run_0d_study.sh [OUT]
-#   OUT     output directory           (default: $RODIN/results/poroelastic_0d)
+#   OUT     output directory  (default: $RODIN/results/poroelastic_0d for the
+#           paper calibration, ..._0d_<calibration> otherwise)
 # Environment:
+#   CALIBRATION  healthy baseline: paper (default; parameters of the FSI runs,
+#           EF 23 %) or physiological (SV 70 mL, EF 60 %, 120/80 mmHg). The
+#           valve stenosis grades are set per calibration to mean gradients of
+#           about 20, 40 and 60 mmHg.
 #   BUILD   build directory            (default: $RODIN/build)
 #   CYCLES  cardiac cycles per case    (default: 20; the last one is analysed)
 #   QFIT    healthy mean inflow, mL/min (default: 70.57)
@@ -28,7 +33,13 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RODIN="${RODIN:-$(cd "$HERE/../../.." && pwd)}"
 BUILD="${BUILD:-$RODIN/build}"
-OUT="${1:-$RODIN/results/poroelastic_0d}"
+CALIBRATION="${CALIBRATION:-paper}"
+case "$CALIBRATION" in
+  paper)         KMILD=0.5 KMOD=0.124 KSEV=0.05; DEFOUT="$RODIN/results/poroelastic_0d" ;;
+  physiological) KMILD=0.2 KMOD=0.08  KSEV=0.05; DEFOUT="$RODIN/results/poroelastic_0d_physiological" ;;
+  *) echo "CALIBRATION must be paper or physiological"; exit 1 ;;
+esac
+OUT="${1:-$DEFOUT}"
 CYCLES="${CYCLES:-20}"
 QFIT="${QFIT:-70.57}"
 EXE="$BUILD/examples/Heart/PoroelasticSphere_0D"
@@ -42,13 +53,17 @@ rm -f "$SUMMARY"
 run() {
   local label="$1" scenario="$2"
   shift 2
-  "$EXE" "$scenario" "$CYCLES" "$OUT/$label.csv" label="$label" summary="$SUMMARY" "$@"
+  "$EXE" "$scenario" "$CYCLES" "$OUT/$label.csv" label="$label" summary="$SUMMARY" \
+    calibration="$CALIBRATION" "$@"
 }
 rscale_of() { sed -n 's/.*rscale=\([0-9.eE+-]*\).*/\1/p'; }
 
+echo "== Calibration: $CALIBRATION"
 echo "== Fit of the bed resistance (healthy mean inflow $QFIT mL/min)"
-RS_PORO=$("$EXE" healthy "$CYCLES" "$OUT/fit_poro.csv" supply=compartment load=poro fit="$QFIT" | rscale_of)
-RS_PROP=$("$EXE" healthy "$CYCLES" "$OUT/fit_prop.csv" supply=compartment load=prop fit="$QFIT" | rscale_of)
+RS_PORO=$("$EXE" healthy "$CYCLES" "$OUT/fit_poro.csv" calibration="$CALIBRATION" \
+  supply=compartment load=poro fit="$QFIT" | rscale_of)
+RS_PROP=$("$EXE" healthy "$CYCLES" "$OUT/fit_prop.csv" calibration="$CALIBRATION" \
+  supply=compartment load=prop fit="$QFIT" | rscale_of)
 echo "   rscale: poroelastic load $RS_PORO, proportional load $RS_PROP"
 PORO=(supply=compartment load=poro rscale="$RS_PORO")
 PROP=(supply=compartment load=prop rscale="$RS_PROP")
@@ -67,13 +82,13 @@ done
 echo "== C  predicted inflow under the two load laws"
 run C_poro_healthy healthy "${PORO[@]}"
 run C_prop_healthy healthy "${PROP[@]}"
-run C_poro_stenosis healthy "${PORO[@]}" Kar=0.05
-run C_prop_stenosis healthy "${PROP[@]}" Kar=0.05
+run C_poro_stenosis healthy "${PORO[@]}" Kar="$KSEV"
+run C_prop_stenosis healthy "${PROP[@]}" Kar="$KSEV"
 
 echo "== D  one change at a time (poroelastic load, same bed)"
-run D_stenosis_mild     healthy "${PORO[@]}" Kar=0.5
-run D_stenosis_moderate healthy "${PORO[@]}" Kar=0.124
-run D_stenosis_severe   healthy "${PORO[@]}" Kar=0.05
+run D_stenosis_mild     healthy "${PORO[@]}" Kar="$KMILD"
+run D_stenosis_moderate healthy "${PORO[@]}" Kar="$KMOD"
+run D_stenosis_severe   healthy "${PORO[@]}" Kar="$KSEV"
 run D_afterload_high    healthy "${PORO[@]}" Rd=1.5
 run D_afterload_low     healthy "${PORO[@]}" Rd=0.6
 run D_viscosity_high    healthy "${PORO[@]}" viscosity=1.6

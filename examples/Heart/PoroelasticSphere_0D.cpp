@@ -30,9 +30,17 @@
  *
  * Usage: PoroelasticSphere_0D [scenario] [cycles] [csv] [key=value ...]
  *   scenario: healthy (default), aortic_stenosis, hyperviscosity, lvh.
+ *   calibration=paper (default) | physiological
+ *     Healthy baseline. "paper" is the parameter set of the FSI runs (stroke
+ *     volume 27 mL, ejection fraction 23 %). "physiological" rescales the
+ *     contractility, the systemic branches and the aortic valve so that the
+ *     healthy beat ejects 70 mL (EF 60 %) at 120/80 mmHg with a valve gradient
+ *     of 4 mmHg. The factors below multiply the chosen baseline, and the
+ *     coronary bed is calibrated on its healthy budget.
  *   Factors on the scenario values:
  *     Kar, viscosity, h0, stiffness, C0, K          (Scenario fields)
- *     contractility (sigma0 and k0), Rd, Rp, Gven, preload (atrial pressure)
+ *     contractility (sigma0 and k0), Rd, Rp, Cp, Cd, Gven,
+ *     preload (atrial pressure)
  *   Absolute values: psv [Pa], gammaAr [m^3/(Pa s)], dt [s]
  *   supply=wave:        qmean [mL/min] (default 90), wave=<csv t[s],Q[any unit]>
  *   supply=compartment: load=poro|prop, alpha (0.508), rscale (1),
@@ -311,12 +319,52 @@ namespace
       .setDampingFactor(1.0);
   }
 
+  using Factors = std::map<std::string, Real>;
+
+  /// Baseline factors of the healthy reference (see the file header).
+  Factors calibration(const std::string& name)
+  {
+    if (name == "paper")
+      return {};
+    if (name == "physiological")
+      return {{"contractility", 1.9}, {"Rd", 0.47}, {"Rp", 0.47}, {"Cp", 1.6}, {"Kar", 6.0}};
+    throw std::runtime_error("calibration must be paper or physiological.");
+  }
+
+  /// Model input of a scenario with multiplicative factors (missing keys = 1).
+  Model::Input makeInput(Scenario scenario, Real gammaAr, const Factors& f)
+  {
+    auto k = [&](const char* key) {
+      const auto it = f.find(key);
+      return (it == f.end()) ? Real(1) : it->second;
+    };
+    scenario.aorticConductance *= k("Kar");
+    scenario.bloodViscosity *= k("viscosity");
+    scenario.wallThickness *= k("h0");
+    scenario.passiveStiffness *= k("stiffness");
+    scenario.storageCompliance *= k("C0");
+    scenario.permeability *= k("K");
+    Model::Input in = makePoroelasticLVInput(scenario, gammaAr);
+    in.sigma0 *= k("contractility");
+    in.k0 *= k("contractility");
+    in.Rd *= k("Rd");
+    in.distalLength *= k("Rd"); // Cross tube: resistance ~ length.
+    in.Rp *= k("Rp");
+    in.proximalLength *= k("Rp");
+    in.Cp *= k("Cp");
+    in.Cd *= k("Cd");
+    in.venousConductance *= k("Gven");
+    const Real preload = k("preload");
+    in.pAt = [preload](Real t) { return preload * atrialPressure(t); };
+    return in;
+  }
+
   /// Healthy hand-off budget (p_ar, p~) of the 3D drivers: two cycles with the
   /// lumped conductance Q_target / (p_ar(0) - 4.6 kPa).
-  std::pair<Real, Real> healthyBudget(Real qTarget, Real dt)
+  std::pair<Real, Real> healthyBudget(Real qTarget, Real dt, const Factors& base)
   {
     Real qA = 0.0, qT = 0.0;
-    Model::Input in = makePoroelasticLVInput(Scenario::make("healthy"), 0.0);
+    Model::Input in = makeInput(Scenario::make("healthy"), 0.0, base);
     in.qArterialExternal = [&qA](Real) { return qA; };
     in.qPerfusionExternal = [&qT](Real) { return qT; };
     Model m(in);
@@ -345,33 +393,25 @@ namespace
     const bool prop = opt.str("load", "poro") == "prop";
     const Real alpha = opt.num("alpha", 0.508);
 
+    // Baseline factors times the factors of this case.
+    const Factors base = calibration(opt.str("calibration", "paper"));
+    Factors factors = base;
+    for (const char* key : {"Kar", "viscosity", "h0", "stiffness", "C0", "K", "contractility",
+           "Rd", "Rp", "Cp", "Cd", "Gven", "preload"})
+      if (opt.has(key))
+        factors[key] = (factors.count(key) ? factors[key] : Real(1)) * opt.num(key, 1.0);
     Scenario scenario = Scenario::make(opt.scenario);
-    scenario.aorticConductance *= opt.num("Kar", 1.0);
-    scenario.bloodViscosity *= opt.num("viscosity", 1.0);
-    scenario.wallThickness *= opt.num("h0", 1.0);
-    scenario.passiveStiffness *= opt.num("stiffness", 1.0);
-    scenario.storageCompliance *= opt.num("C0", 1.0);
-    scenario.permeability *= opt.num("K", 1.0);
+    scenario.bloodViscosity *= factors.count("viscosity") ? factors["viscosity"] : Real(1);
 
     // External (staggered) coronary exchange: flow drawn from the proximal
     // node and supply delivered to the wall, both lagged one step.
     Real qInLag = 0.0, qTissueLag = 0.0;
-    Model::Input in =
-      makePoroelasticLVInput(scenario, (wave || comp) ? 0.0 : opt.num("gammaAr", 2.0e-10));
+    Model::Input in = makeInput(Scenario::make(opt.scenario),
+      (wave || comp) ? 0.0 : opt.num("gammaAr", 2.0e-10), factors);
     in.qArterialExternal = [&qInLag](Real) { return qInLag; };
     in.qPerfusionExternal = [&qTissueLag](Real) { return qTissueLag; };
-    const Real contractility = opt.num("contractility", 1.0);
-    in.sigma0 *= contractility;
-    in.k0 *= contractility;
-    in.Rd *= opt.num("Rd", 1.0);
-    in.distalLength *= opt.num("Rd", 1.0); // Cross tube: resistance ~ length.
-    in.Rp *= opt.num("Rp", 1.0);
-    in.proximalLength *= opt.num("Rp", 1.0);
-    in.venousConductance *= opt.num("Gven", 1.0);
     const Real psv = opt.num("psv", 1.0e3);
     in.pSv = [psv](Real) { return psv; };
-    const Real preload = opt.num("preload", 1.0);
-    in.pAt = [preload](Real t) { return preload * atrialPressure(t); };
 
     Model model(in);
     configure(model);
@@ -388,7 +428,7 @@ namespace
     {
       // Bed calibrated once on the healthy budget, whatever the scenario.
       const Real q0 = opt.num("qtarget", 90.0) / mLmin;
-      const auto [parCal, pfCal] = healthyBudget(q0, dt);
+      const auto [parCal, pfCal] = healthyBudget(q0, dt, base);
       const WRMSTable ref{BloodRheology()};
       const Real dP = std::max<Real>(parCal - pfCal, 1.0), fv = 0.13;
       bed.q0 = q0;
@@ -461,8 +501,9 @@ namespace
           s.qArterial, s.qVenous, s.poreViscosity, qCor, bed.ptm});
     }
 
-    // Last-cycle metrics. Systole: from mitral closure (p_v > p_at) at the
-    // onset of contraction to aortic closure (last step with p_v > p_ar).
+    // Last-cycle metrics. Systole: from the onset of contraction (p_v rises
+    // 5 % of its excursion above the end-diastolic value at the start of the
+    // cycle) to aortic closure (last step with p_v > p_ar).
     auto mean = [&](const std::vector<Row>& r, auto f) {
       Real a = 0.0;
       for (const auto& x : r)
@@ -478,8 +519,12 @@ namespace
           kEjStart = k;
         kEjEnd = k;
       }
+    Real pvPeak = -1e300;
+    for (const auto& x : last)
+      pvPeak = std::max(pvPeak, x.pv);
+    const Real pvOnset = last.front().pv + 0.05 * (pvPeak - last.front().pv);
     int kSysStart = std::max(kEjStart, 0);
-    while (kSysStart > 0 && last[kSysStart - 1].pv > last[kSysStart - 1].pat)
+    while (kSysStart > 0 && last[kSysStart - 1].pv > pvOnset)
       --kSysStart;
     Real vMax = -1e300, vMin = 1e300, pvMax = -1e300, parMax = -1e300, parMin = 1e300;
     Real phiMax = -1e300, phiMin = 1e300, fwd = 0, rev = 0, qSys = 0, qDia = 0, grad = 0;
@@ -534,6 +579,10 @@ namespace
     m.set("phi_swing_pp", 100.0 * (phiMax - phiMin));
     m.set("Qcor_mean_mLmin", mean(last, [](const Row& x) { return x.Qcor; }) * mLmin);
     m.set("Qcor_dia_sys", (nSys && nDia && qSys != 0.0) ? (qDia / nDia) / (qSys / nSys) : 0.0);
+    // Share of the net inflow volume delivered in systole (negative when the
+    // systolic flow is reversed on average); well defined where D/S is not.
+    m.set("Qcor_sys_share_pct",
+      (qSys + qDia != 0.0) ? 100.0 * qSys / (qSys + qDia) : 0.0);
     m.set("fwd_uL", fwd * 1e9);
     m.set("rev_uL", rev * 1e9);
     m.set("Qven_sys_frac",

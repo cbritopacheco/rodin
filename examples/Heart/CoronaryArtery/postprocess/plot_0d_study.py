@@ -71,12 +71,10 @@ GREY = "0.92"
 # label -> (legend text, table text, colour, dash)
 CASES = {
     "A_healthy": ("Healthy", "Healthy", "#000000", "-"),
-    "D_stenosis_mild": ("Valve stenosis, mild", r"Valve stenosis, $K_{\mathrm{ar}}\times0.5$",
-                        "#E69F00", "-"),
-    "D_stenosis_moderate": ("Valve stenosis, moderate",
-                            r"Valve stenosis, $K_{\mathrm{ar}}\times0.124$", "#D55E00", "-"),
-    "D_stenosis_severe": ("Valve stenosis, severe",
-                          r"Valve stenosis, $K_{\mathrm{ar}}\times0.05$", "#8C2D04", "-"),
+    "D_stenosis_mild": ("Valve stenosis, mild", "Valve stenosis, mild", "#E69F00", "-"),
+    "D_stenosis_moderate": ("Valve stenosis, moderate", "Valve stenosis, moderate", "#D55E00",
+                            "-"),
+    "D_stenosis_severe": ("Valve stenosis, severe", "Valve stenosis, severe", "#8C2D04", "-"),
     "D_afterload_high": ("Afterload high", r"Systemic resistance $\times1.5$", "#CC79A7", "-"),
     "D_afterload_low": ("Afterload low", r"Systemic resistance $\times0.6$", "#CC79A7",
                         (0, (4.0, 1.6))),
@@ -119,13 +117,15 @@ class Run:
         return self.d[key] * MLMIN
 
     def systole(self):
-        """Mitral closure at the onset of contraction to aortic closure."""
-        pv, par, pat = self["pv"], self["par"], self["pat"]
+        """Onset of contraction (p_v 5 % of its excursion above the
+        end-diastolic value) to aortic closure, as in PoroelasticSphere_0D."""
+        pv, par = self["pv"], self["par"]
         ej = np.flatnonzero(pv > par)
         if ej.size == 0:
             return None
         k0, k1 = ej[0], ej[-1]
-        while k0 > 0 and pv[k0 - 1] > pat[k0 - 1]:
+        onset = pv[0] + 0.05 * (pv.max() - pv[0])
+        while k0 > 0 and pv[k0 - 1] > onset:
             k0 -= 1
         return self.t[k0], self.t[k1]
 
@@ -376,17 +376,21 @@ def fig_pathologies(results, summary, out):
     bars[1].legend(handles=[plt.Rectangle((0, 0), 1, 1, color="0.35", label=r"$\bar{\tilde p}$"),
                             plt.Rectangle((0, 0), 1, 1, facecolor="white", edgecolor="0.35",
                                           hatch="////", lw=0.8, label=r"$p_P$")],
-                   loc="upper right", handlelength=1.4)
+                   loc="upper right", handlelength=1.4, ncol=2, columnspacing=1.0,
+                   borderaxespad=0.25)
 
-    ds = [summary[k]["Qcor_dia_sys"] for k in labels]
+    key = "Qcor_sys_share_pct"
+    ds = [summary[k][key] for k in labels]
     bars[2].barh(ypos, ds, color=colors, height=0.62)
-    bars[2].axvline(ref["Qcor_dia_sys"], color="k", lw=0.8, ls=(0, (4.0, 1.6)))
-    bars[2].legend(handles=[line("Healthy", "k", (0, (4.0, 1.6)), lw=0.8)], loc="lower right",
-                   handlelength=1.8)
-    bars[2].set_xlabel("Diastolic / systolic mean inflow")
+    bars[2].axvline(ref[key], color="k", lw=0.8, ls=(0, (4.0, 1.6)))
+    if min(ds) < 0.0:
+        bars[2].axvline(0.0, color="k", lw=0.6)
+    bars[2].legend(handles=[line("Healthy", "k", (0, (4.0, 1.6)), lw=0.8)], loc="upper left",
+                   handlelength=1.8, borderaxespad=0.25)
+    bars[2].set_xlabel("Systolic share of net inflow [%]")
 
     for i, ax in enumerate(bars):
-        ax.set_ylim(-0.6, len(labels) - 0.2)
+        ax.set_ylim(-0.6, len(labels) + 0.55)    # headroom for the legends
         ax.set_yticks(ypos)
         ax.set_yticklabels([CASES[k][0] for k in labels] if i == 0 else [])
         ax.tick_params(axis="y", which="both", length=0)
@@ -436,7 +440,8 @@ def table(summary, out):
     rows = [k for k in CASES if k in summary]
     if not rows:
         return
-    cols = [("EF_pct", "EF", r"\%", "{:.0f}"),
+    cols = [("SV_mL", "SV", "mL", "{:.0f}"),
+            ("EF_pct", "EF", r"\%", "{:.0f}"),
             ("pv_max_mmHg", r"$p_v^{\max}$", "mmHg", "{:.0f}"),
             ("par_sys_mmHg", r"$p_{\mathrm{ar}}$ sys", "mmHg", "{:.0f}"),
             ("par_dia_mmHg", r"$p_{\mathrm{ar}}$ dia", "mmHg", "{:.0f}"),
@@ -446,7 +451,7 @@ def table(summary, out):
             ("phi_swing_pp", r"$\Delta\bar\Phi$", "pp", "{:.2f}"),
             ("nu_eff_mPas", r"$\nu_{\mathrm{eff}}$", "mPa\\,s", "{:.2f}"),
             ("Qcor_mean_mLmin", r"$\langle q_{\mathrm{in}}\rangle$", "mL/min", "{:.1f}"),
-            ("Qcor_dia_sys", "D/S", "--", "{:.2f}"),
+            ("Qcor_sys_share_pct", "Systolic share", r"\%", "{:.0f}"),
             ("fwd_uL", "Forward", r"$\mu$L", "{:.0f}"),
             ("rev_uL", "Reverse", r"$\mu$L", "{:.1f}")]
     lines = [r"\begin{tabular}{@{}l" + "r" * len(cols) + r"@{}}", r"\toprule",
