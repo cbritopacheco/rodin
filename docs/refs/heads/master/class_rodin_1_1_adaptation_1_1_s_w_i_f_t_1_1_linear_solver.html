@@ -78,6 +78,12 @@
           <h3>Contents</h3>
           <ul>
             <li>
+              <a href="#"></a>
+              <ul>
+                <li><a href="#autotoc_md4">Architecture</a></li>
+              </ul>
+            </li>
+            <li>
               Reference
               <ul>
                 <li><a href="#base-classes">Inherits from</a></li>
@@ -88,9 +94,9 @@
             </li>
           </ul>
         </nav>
-<aside class="m-note m-default"><h4>Architecture</h4><p>The centered metric is represented as A - U U^T. Direct solvers use the equivalent augmented system with a positive identity auxiliary block; CG applies the low-rank subtraction without forming a dense matrix. Native direct solvers retain factorizations where supported. Residuals are checked against the centered physical operator. No gauge is applied.</p></aside>
+<section id="autotoc_md4_1s1"><section id="autotoc_md4"><h3><a href="#autotoc_md4">Architecture</a></h3><p>The centered metric is represented as A - U U^T. Direct solvers use the equivalent augmented system with a positive identity auxiliary block; Matrix-free CG applies the low-rank subtraction without forming a dense matrix. Native direct solvers retain factorizations where supported. Acceptance delegates to the selected solver&#x27;s success() contract; this adapter adds no independent residual threshold. No gauge is applied.</p></section></section>
         <figure class="rodin-inheritance"><figcaption>Direct inheritance by class family</figcaption><ul class="rodin-inheritance-row"><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html" title="Solver::LinearSolverBase&lt; LinearSystem &gt;">Solver::LinearSolverBase</a></li></ul><div class="rodin-inheritance-arrow" aria-label="Inherited by">↓</div><div class="rodin-inheritance-current">LinearSolver</div></figure><section id="base-classes"><h2><a href="#base-classes">Inherits from</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Base class</th><th>Responsibility</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html"><code>Solver::LinearSolverBase&lt;LinearSystem&gt;</code></a><span class="rodin-inheritance-qualifiers">public</span><details><summary>Full type</summary><pre class="m-code rodin-declaration"><span class="n">Solver</span><span class="o">::</span><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html"><span class="nc">LinearSolverBase</span></a><span class="o">&lt;</span><span class="w"> </span><span class="nc">LinearSystem</span><span class="w"> </span><span class="o">&gt;</span>
-</pre></details></td><td>Abstract base class for linear system solvers.</td></tr></tbody></table></section><section id="rodin-overrides"><h2><a href="#rodin-overrides">Overrides</a></h2><table class="m-table m-fullwidth"><thead><tr><th>Member</th><th>Base declaration</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_linear_solver.html#a5138badfa002a29e4d9dcce4d9a246c0"><code>solve()</code></a></td><td><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a9b645b21287f5ab7536bf8af83a9778c">LinearSolverBase::solve</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_linear_solver.html#a9b146d4c73e6b7688cf0639fb6baa0ba"><code>copy()</code></a></td><td><a href="class_rodin_1_1_copyable.html#ab4e2e0c492116fe03366ba4e4403a2c8">Copyable::copy</a></td></tr></tbody></table></section><section id="rodin-inherited"><h2><a href="#rodin-inherited">Inherited interface</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Declared in</th><th>Members</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html"><code>Solver::LinearSolverBase</code></a></td><td><details><summary>6 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a07663f770d90c7558d8746889964d6bc"><code>getProblem()</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a4d980ca73cf6a9091c8da13f2fa53076"><code>getProblem()</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#abd35723cce1f5ea1caded60d08551db2"><code>OperatorType</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#ac921a52fc5e2c381e3b53886f6be2424"><code>ProblemBaseType</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a4e046f7b54b28ebb5d73513310e8a6ea"><code>ScalarType</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#afc6dc6223ab9bf6b1dc6f8437e727b19"><code>VectorType</code></a></li></ul></details></td></tr></tbody></table></section>
+</pre></details></td><td>Abstract base class for linear system solvers.</td></tr></tbody></table></section><section id="rodin-overrides"><h2><a href="#rodin-overrides">Overrides</a></h2><table class="m-table m-fullwidth"><thead><tr><th>Member</th><th>Base declaration</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_linear_solver.html#a5138badfa002a29e4d9dcce4d9a246c0"><code>solve()</code></a></td><td><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a9b645b21287f5ab7536bf8af83a9778c">LinearSolverBase::solve</a></td></tr><tr><td><a href="class_rodin_1_1_adaptation_1_1_s_w_i_f_t_1_1_linear_solver.html#a9b146d4c73e6b7688cf0639fb6baa0ba"><code>copy()</code></a></td><td><a href="class_rodin_1_1_copyable.html#ab4e2e0c492116fe03366ba4e4403a2c8">Copyable::copy</a></td></tr></tbody></table></section><section id="rodin-inherited"><h2><a href="#rodin-inherited">Inherited interface</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Declared in</th><th>Members</th></tr></thead><tbody><tr><td><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html"><code>Solver::LinearSolverBase</code></a></td><td><details><summary>7 members</summary><ul class="rodin-inherited-members"><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a1ebb533a694e1950a9fd16133b9be14f"><code>factorize()</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a07663f770d90c7558d8746889964d6bc"><code>getProblem()</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a4d980ca73cf6a9091c8da13f2fa53076"><code>getProblem()</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#abd35723cce1f5ea1caded60d08551db2"><code>OperatorType</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#ac921a52fc5e2c381e3b53886f6be2424"><code>ProblemBaseType</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#a4e046f7b54b28ebb5d73513310e8a6ea"><code>ScalarType</code></a></li><li><a href="class_rodin_1_1_solver_1_1_linear_solver_base.html#afc6dc6223ab9bf6b1dc6f8437e727b19"><code>VectorType</code></a></li></ul></details></td></tr></tbody></table></section>
         <section id="pub-types">
           <h2><a href="#pub-types">Public types</a></h2>
           <dl class="m-doc">
@@ -139,7 +145,7 @@
             <dt>
               <span class="m-doc-wrap-bumper">auto <a href="#abfcd8f0576ebbce3d9f932d6fc130dca" class="m-doc">success</a>(</span><span class="m-doc-wrap">) const -&gt; bool <span class="m-label m-flat m-success">noexcept</span></span>
             </dt>
-            <dd>Reports whether the last solve met the physical residual tolerance.</dd>
+            <dd>Reports the selected backend&#x27;s solve status.</dd>
             <dt>
               <span class="m-doc-wrap-bumper">auto <a href="#ad3896d6d04860df7712f57acef0f288f" class="m-doc">getIterations</a>(</span><span class="m-doc-wrap">) const -&gt; size_t <span class="m-label m-flat m-success">noexcept</span></span>
             </dt>
@@ -147,7 +153,7 @@
             <dt>
               <span class="m-doc-wrap-bumper">auto <a href="#aeba04889432024557066765fa29f2814" class="m-doc">getError</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> <span class="m-label m-flat m-success">noexcept</span></span>
             </dt>
-            <dd>Returns the last centered-system residual.</dd>
+            <dd>Returns the iterative backend&#x27;s relative residual estimate.</dd>
             <dt>
               <span class="m-doc-wrap-bumper">auto <a href="#acc551e6ef5aec992ac41cfce1d02aff0" class="m-doc">getSolveSeconds</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> <span class="m-label m-flat m-success">noexcept</span></span>
             </dt>
@@ -342,12 +348,12 @@ $ b $
               
               <span class="m-doc-wrap-bumper">bool </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#abfcd8f0576ebbce3d9f932d6fc130dca" class="m-doc-self">success</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-success">noexcept</span></span></span>
             </h3>
-            <p>Reports whether the last solve met the physical residual tolerance.</p>
+            <p>Reports the selected backend&#x27;s solve status.</p>
             <table class="m-table m-fullwidth m-flat">
               <tfoot>
                 <tr>
                   <th style="width: 1%">Returns</th>
-                  <td>Whether the last solution is finite and residual-validated.</td>
+                  <td>Whether the selected solver reported success.</td>
                 </tr>
               </tfoot>
             </table>
@@ -372,12 +378,12 @@ $ b $
               
               <span class="m-doc-wrap-bumper"><a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aeba04889432024557066765fa29f2814" class="m-doc-self">getError</a>(</span><span class="m-doc-wrap">) const <span class="m-label m-success">noexcept</span></span></span>
             </h3>
-            <p>Returns the last centered-system residual.</p>
+            <p>Returns the iterative backend&#x27;s relative residual estimate.</p>
             <table class="m-table m-fullwidth m-flat">
               <tfoot>
                 <tr>
                   <th style="width: 1%">Returns</th>
-                  <td>Relative Euclidean residual norm.</td>
+                  <td>CG&#x27;s estimate, or NaN for a direct solve without that diagnostic.</td>
                 </tr>
               </tfoot>
             </table>
@@ -460,7 +466,7 @@ $ b $
     </div>
   </div>
 </div>
-<script src="search-v2-27108c4bc94e.js"></script>
+<script src="search-v2-02fc93d121ae.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">
