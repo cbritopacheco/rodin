@@ -33,7 +33,7 @@
   <h4><a href="https://www.keckj.fr/">Jean-Baptiste Keck</a></h4>
   @endhtmlonly
 
-  <em>Laboratoire Jean Kuntzmann.</em>
+  <em>RayMapr.</em>
 
   Contributes the Kokkos backend for GPU assembly, distributed execution
   and device-resident solvers.
