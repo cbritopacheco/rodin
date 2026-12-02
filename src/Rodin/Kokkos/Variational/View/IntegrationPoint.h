@@ -15,6 +15,7 @@
 
 #include <type_traits>
 #include "Rodin/Configure.h"
+#include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Geometry/View.h"
 
 namespace Rodin::Kokkos::Variational
@@ -117,7 +118,7 @@ namespace Rodin::Kokkos::Variational
           return;
         }
         Geometry::Vector reference(point.getReferenceCoordinates().size());
-        for (Index a = 0; a < Math::getLoopBound(m_count, Capacity); ++a)
+        for (Index a = 0; a < Math::getUpperBound(m_count, Capacity); ++a)
         {
           if (a < m_count)
             point.evaluate(a, m_basis[a], reference);
@@ -183,14 +184,11 @@ namespace Rodin::Kokkos::Variational
         // Selected rather than indexed on the device, so that the local index
         // of a P2 node, read from a table, does not keep the point in scratch
         // memory.
-        KOKKOS_IF_ON_DEVICE((
-          Real result = m_basis[0];
-          for (Index a = 1; a < Capacity; ++a)
-          {
+        KOKKOS_IF_ON_DEVICE(
+          (Real result = m_basis[0]; for (Index a = 1; a < Capacity; ++a) {
             if (a < m_count && a == local)
               result = m_basis[a];
-          }
-          return result;))
+          } return result;))
         KOKKOS_IF_ON_HOST((return m_basis[local];))
       }
 
@@ -204,14 +202,11 @@ namespace Rodin::Kokkos::Variational
       {
         KOKKOS_ASSERT(local < m_count);
         // Selected rather than indexed on the device, see getBasis().
-        KOKKOS_IF_ON_DEVICE((
-          Geometry::Vector result = m_gradients[0];
-          for (Index a = 1; a < Capacity; ++a)
-          {
-            if (a < m_count && a == local)
-              result = m_gradients[a];
-          }
-          return result;))
+        KOKKOS_IF_ON_DEVICE((Geometry::Vector result = m_gradients[0];
+                             for (Index a = 1; a < Capacity; ++a) {
+                               if (a < m_count && a == local)
+                                 result = m_gradients[a];
+                             } return result;))
         KOKKOS_IF_ON_HOST((return (m_gradients[local]);))
       }
 
@@ -238,7 +233,7 @@ namespace Rodin::Kokkos::Variational
         }
         const Index rdim = inverse.rows();
         const Index sdim = inverse.cols();
-        for (Index a = 0; a < Math::getLoopBound(m_count, Capacity); ++a)
+        for (Index a = 0; a < Math::getUpperBound(m_count, Capacity); ++a)
         {
           if (a >= m_count)
             continue;

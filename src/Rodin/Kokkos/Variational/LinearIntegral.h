@@ -263,8 +263,12 @@ namespace Rodin::Kokkos::Variational
               // kernels too. Spaces binding their capacity on every polytope
               // of the geometry, such as H1 on simplices, have a static bound
               // too.
-              if constexpr (!p1 && Internal::isFullGeometry<
-                typename FESType::DOFsType, Shape::Value, N>())
+              using GeometryDOFs = typename DOFsType::DOFsType;
+              constexpr bool exactCount = requires {
+                typename std::enable_if_t<GeometryDOFs::getCount(Shape::Value) ==
+                  GeometryDOFs::getCapacity(N)>;
+              };
+              if constexpr (!p1 && exactCount)
               {
                 if (vdim == VectorCapacity)
                 {
@@ -331,7 +335,7 @@ namespace Rodin::Kokkos::Variational
           dofs, vdim, values, offset, sign, accumulate, indices.extent(0) > 0, indices,
           polytopes.getSelected()};
         ::Kokkos::parallel_for("Rodin linear form integration",
-          QuadratureType::integrationPolicy(execution, polytopes.getLaunchCount()),
+          QuadratureType::getIntegrationPolicy(execution, polytopes.getLaunchCount()),
           kernel);
       }
 

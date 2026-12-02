@@ -332,10 +332,15 @@ namespace Rodin::Kokkos::Variational
             // by the point, so that P2 on tetrahedra takes these kernels too.
             // Spaces binding their capacity on every polytope of the
             // geometry, such as H1 on simplices, have static bounds too.
-            constexpr bool full = Internal::isFullGeometry<
-              typename TrialFESType::DOFsType, Shape::Value, N>() &&
-              Internal::isFullGeometry<typename TestFESType::DOFsType, Shape::Value, N>();
-            if constexpr (!p1 && full)
+            using TrialGeometryDOFs = typename TrialDOFsType::DOFsType;
+            using TestGeometryDOFs = typename TestDOFsType::DOFsType;
+            constexpr bool exactCount = requires {
+              typename std::enable_if_t<TrialGeometryDOFs::getCount(Shape::Value) ==
+                TrialGeometryDOFs::getCapacity(N)>;
+              typename std::enable_if_t<TestGeometryDOFs::getCount(Shape::Value) ==
+                TestGeometryDOFs::getCapacity(N)>;
+            };
+            if constexpr (!p1 && exactCount)
             {
               if (maximal)
               {
@@ -680,7 +685,7 @@ namespace Rodin::Kokkos::Variational
           test, trialDOFs, trialVDim, testDOFs, testVDim, values, offset, sign,
           accumulate, compact, rows.extent(0) > 0, rows, cols, polytopes.getSelected()};
         ::Kokkos::parallel_for("Rodin bilinear form integration",
-          QuadratureType::integrationPolicy(execution, polytopes.getLaunchCount()),
+          QuadratureType::getIntegrationPolicy(execution, polytopes.getLaunchCount()),
           kernel);
       }
 
@@ -1033,7 +1038,6 @@ namespace Rodin::Kokkos::Variational
         /// @brief Team scratch level holding the groups of quadrature points.
         int level;
 
-
         /// @brief Integrated polytopes by launch index, empty for the identity.
         ::Kokkos::View<Index*, MemorySpace> selected;
 
@@ -1089,10 +1093,12 @@ namespace Rodin::Kokkos::Variational
           // The bound operators keep references to the operators and are read
           // by other threads. The kernel object may be a private copy of each
           // thread, so the operators are bound from a copy of the team.
-          auto* const testCopy = static_cast<Test*>(
-            team.team_scratch(bindLevel).get_shmem_aligned(sizeof(Test), alignof(Test)));
-          auto* const trialCopy = static_cast<Trial*>(
-            team.team_scratch(bindLevel).get_shmem_aligned(sizeof(Trial), alignof(Trial)));
+          auto* const testCopy =
+            static_cast<Test*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              sizeof(Test), alignof(Test)));
+          auto* const trialCopy =
+            static_cast<Trial*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              sizeof(Trial), alignof(Trial)));
           if (rank == 0)
           {
             new (testCopy) Test(test);
@@ -1110,7 +1116,8 @@ namespace Rodin::Kokkos::Variational
             const Index g = static_cast<Index>(polytope.getGeometry());
             const Index q = quadrature.begin(g) + c;
             if (q >= quadrature.end(g) ||
-              !Rodin::Kokkos::Geometry::isIntegrated(view, region, polytope, attributes))
+              !Rodin::Kokkos::Geometry::isIntegrated(
+                view, region, polytope, attributes))
               continue;
             new (points + i)
               PointType(polytope, quadrature.getReference(polytope, q), Shape{});
@@ -1195,7 +1202,8 @@ namespace Rodin::Kokkos::Variational
                 const Index te = i - c * nte;
                 phi[c * TestCapacity + te] =
                   Rodin::Kokkos::Variational::getStored<Diagonal>(
-                    testBases[q0 + c].getBasis(te / testComponents, te % testComponents));
+                    testBases[q0 + c].getBasis(
+                      te / testComponents, te % testComponents));
               }
               for (Index i = rank; i < count * ntr; i += threads)
               {
@@ -1220,7 +1228,10 @@ namespace Rodin::Kokkos::Variational
                     const auto& u = psi[c * TrialCapacity + tr];
                     const auto& v = phi[c * TestCapacity + te];
                     if (Rodin::Kokkos::Variational::overlaps(u, v))
-                      local[j] += weights[q0 + c] * Rodin::Kokkos::Variational::dot(u, v);
+                    {
+                      local[j] +=
+                        weights[q0 + c] * Rodin::Kokkos::Variational::dot(u, v);
+                    }
                   }
                 }
               }

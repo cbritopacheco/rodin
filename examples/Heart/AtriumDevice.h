@@ -38,8 +38,8 @@ namespace Rodin::Examples::Heart
     KOKKOS_INLINE_FUNCTION Rodin::Real operator()(
       const Rodin::Kokkos::View<Rodin::Geometry::Point>& p) const
     {
-      KOKKOS_ASSERT(p.getPolytope().getGeometry() ==
-        Rodin::Geometry::Polytope::Type::Tetrahedron);
+      KOKKOS_ASSERT(
+        p.getPolytope().getGeometry() == Rodin::Geometry::Polytope::Type::Tetrahedron);
       return ::Kokkos::cbrt(p.getDistortion() / 6);
     }
   };
@@ -113,13 +113,14 @@ namespace Rodin::Examples::Heart
       ::Kokkos::MemoryTraits<::Kokkos::Unmanaged>>;
 
     /// @brief Unmanaged view of the written coefficients.
-    using Output =
-      ::Kokkos::View<Rodin::Real*, MemorySpace, ::Kokkos::MemoryTraits<::Kokkos::Unmanaged>>;
+    using Output = ::Kokkos::View<Rodin::Real*, MemorySpace,
+      ::Kokkos::MemoryTraits<::Kokkos::Unmanaged>>;
 
     Input field; ///< Vector coefficients, interleaved.
     Output magnitude; ///< Scalar coefficients.
     size_t components; ///< Components of the vector field.
-    const Rodin::Index* nodes; ///< Node of the field at each coefficient, or null if the same.
+    const Rodin::Index*
+      nodes; ///< Node of the field at each coefficient, or null if the same.
 
     /// @param n Node. Writes the Euclidean norm of the field at the node.
     KOKKOS_INLINE_FUNCTION void operator()(const size_t n) const
@@ -181,51 +182,44 @@ namespace Rodin::Examples::Heart
       using ScalarFESType = Rodin::Variational::H1<1, Real, MeshType>;
 
       /// @brief Velocity field.
-      using VectorGridFunctionType =
-        decltype(Rodin::PETSc::Variational::GridFunction(
-          std::declval<const VectorFESType&>()));
+      using VectorGridFunctionType = decltype(Rodin::PETSc::Variational::GridFunction(
+        std::declval<const VectorFESType&>()));
 
       /// @brief Pressure field.
-      using ScalarGridFunctionType =
-        decltype(Rodin::PETSc::Variational::GridFunction(
-          std::declval<const ScalarFESType&>()));
+      using ScalarGridFunctionType = decltype(Rodin::PETSc::Variational::GridFunction(
+        std::declval<const ScalarFESType&>()));
 
       /// @brief Velocity unknown.
-      using VectorTrialFunctionType =
-        decltype(Rodin::PETSc::Variational::TrialFunction(
-          std::declval<const VectorFESType&>()));
+      using VectorTrialFunctionType = decltype(Rodin::PETSc::Variational::TrialFunction(
+        std::declval<const VectorFESType&>()));
 
       /// @brief Pressure unknown.
-      using ScalarTrialFunctionType =
-        decltype(Rodin::PETSc::Variational::TrialFunction(
-          std::declval<const ScalarFESType&>()));
+      using ScalarTrialFunctionType = decltype(Rodin::PETSc::Variational::TrialFunction(
+        std::declval<const ScalarFESType&>()));
 
       /// @brief Velocity test function.
-      using VectorTestFunctionType =
-        decltype(Rodin::PETSc::Variational::TestFunction(
-          std::declval<const VectorFESType&>()));
+      using VectorTestFunctionType = decltype(Rodin::PETSc::Variational::TestFunction(
+        std::declval<const VectorFESType&>()));
 
       /// @brief Pressure test function.
-      using ScalarTestFunctionType =
-        decltype(Rodin::PETSc::Variational::TestFunction(
-          std::declval<const ScalarFESType&>()));
+      using ScalarTestFunctionType = decltype(Rodin::PETSc::Variational::TestFunction(
+        std::declval<const ScalarFESType&>()));
 
       /// @brief Coupled velocity and pressure problem.
       using FlowProblemType = decltype(Rodin::Variational::Problem(
         std::declval<VectorTrialFunctionType&>(),
-        std::declval<ScalarTrialFunctionType&>(),
-        std::declval<VectorTestFunctionType&>(),
+        std::declval<ScalarTrialFunctionType&>(), std::declval<VectorTestFunctionType&>(),
         std::declval<ScalarTestFunctionType&>()));
 
       /// @brief Mass problem of the velocity space.
-      using VectorProblemType = decltype(Rodin::Variational::Problem(
-        std::declval<VectorTrialFunctionType&>(),
-        std::declval<VectorTestFunctionType&>()));
+      using VectorProblemType =
+        decltype(Rodin::Variational::Problem(std::declval<VectorTrialFunctionType&>(),
+          std::declval<VectorTestFunctionType&>()));
 
       /// @brief Mass problem of the pressure space.
-      using ScalarProblemType = decltype(Rodin::Variational::Problem(
-        std::declval<ScalarTrialFunctionType&>(),
-        std::declval<ScalarTestFunctionType&>()));
+      using ScalarProblemType =
+        decltype(Rodin::Variational::Problem(std::declval<ScalarTrialFunctionType&>(),
+          std::declval<ScalarTestFunctionType&>()));
 
       /// @brief Solver of the flow problem.
       using FlowSolverType =
@@ -323,9 +317,9 @@ namespace Rodin::Examples::Heart
           setupShearNodes();
         if constexpr (K == 1)
         {
-          m_cellViscosity = CellValues(
-            ::Kokkos::view_alloc(std::string("Atrium cell viscosity")),
-            m_mesh.getLocal().getPolytopeCount(m_mesh.getLocal().getDimension()));
+          m_cellViscosity =
+            CellValues(::Kokkos::view_alloc(std::string("Atrium cell viscosity")),
+              m_mesh.getLocal().getPolytopeCount(m_mesh.getLocal().getDimension()));
           updateViscosity();
         }
         setup();
@@ -397,8 +391,8 @@ namespace Rodin::Examples::Heart
         m_vectorProjection.solve(m_vectorProjectionKSP);
         copy(m_wTrial.getSolution().getData(), m_sub);
 
-        m_scalarProjection = Integral(m_sTrial, m_sTest) -
-          Integral(sqrtTauC() * Div(m_uOld), m_sTest);
+        m_scalarProjection =
+          Integral(m_sTrial, m_sTest) - Integral(sqrtTauC() * Div(m_uOld), m_sTest);
         m_scalarProjection.solve(m_scalarProjectionKSP);
         copy(m_sTrial.getSolution().getData(), m_piTilde);
       }
@@ -620,8 +614,9 @@ namespace Rodin::Examples::Heart
         ierr = VecGetLocalSize(out.getData(), &nOut);
         assert(ierr == PETSC_SUCCESS);
         const bool sameNodes = (K == 1);
-        if (sameNodes ? static_cast<size_t>(nField) != components * static_cast<size_t>(nOut)
-                      : m_shearNodes.extent(0) != static_cast<size_t>(nOut))
+        if (sameNodes
+            ? static_cast<size_t>(nField) != components * static_cast<size_t>(nOut)
+            : m_shearNodes.extent(0) != static_cast<size_t>(nOut))
         {
           Rodin::Alert::MemberFunctionException(*this, __func__)
             << "The vector field has " << nField << " owned coefficients, the scalar one "
@@ -639,13 +634,13 @@ namespace Rodin::Examples::Heart
         const size_t n = static_cast<size_t>(nOut);
         if (PetscMemTypeHost(inType) && PetscMemTypeHost(resType))
         {
-          nodalMagnitude<::Kokkos::DefaultHostExecutionSpace>(in, res, nField, n, components,
-            sameNodes ? nullptr : m_shearNodesHost.data());
+          nodalMagnitude<::Kokkos::DefaultHostExecutionSpace>(in, res, nField, n,
+            components, sameNodes ? nullptr : m_shearNodesHost.data());
         }
         else if (PetscMemTypeDevice(inType) && PetscMemTypeDevice(resType))
         {
-          nodalMagnitude<typename MeshType::ExecutionSpace>(in, res, nField, n, components,
-            sameNodes ? nullptr : m_shearNodes.data());
+          nodalMagnitude<typename MeshType::ExecutionSpace>(
+            in, res, nField, n, components, sameNodes ? nullptr : m_shearNodes.data());
         }
         else
         {
@@ -668,10 +663,10 @@ namespace Rodin::Examples::Heart
       {
         using Memory = typename Execution::memory_space;
         using Kernel = AtriumNodalMagnitude<Memory>;
-        const Kernel kernel{typename Kernel::Input(in, nIn), typename Kernel::Output(res, n),
-          components, nodes};
-        ::Kokkos::parallel_for("Atrium nodal shear magnitude",
-          ::Kokkos::RangePolicy<Execution>(0, n), kernel);
+        const Kernel kernel{typename Kernel::Input(in, nIn),
+          typename Kernel::Output(res, n), components, nodes};
+        ::Kokkos::parallel_for(
+          "Atrium nodal shear magnitude", ::Kokkos::RangePolicy<Execution>(0, n), kernel);
         Execution().fence();
       }
 
@@ -706,7 +701,8 @@ namespace Rodin::Examples::Heart
 
         const Rodin::Index unset = kEnd - kBegin;
         m_shearNodesHost = ::Kokkos::View<Rodin::Index*, ::Kokkos::HostSpace>(
-          ::Kokkos::view_alloc(std::string("Atrium shear nodes host"), ::Kokkos::WithoutInitializing),
+          ::Kokkos::view_alloc(
+            std::string("Atrium shear nodes host"), ::Kokkos::WithoutInitializing),
           p1End - p1Begin);
         ::Kokkos::deep_copy(m_shearNodesHost, unset);
         // The distributed mesh counts its vertices globally, getDOFs takes the
@@ -734,7 +730,8 @@ namespace Rodin::Examples::Heart
               << "Owned P1 coefficient " << i << " has no vertex." << Rodin::Alert::Raise;
           }
         }
-        m_shearNodes = ::Kokkos::create_mirror_view_and_copy(MemorySpace{}, m_shearNodesHost);
+        m_shearNodes =
+          ::Kokkos::create_mirror_view_and_copy(MemorySpace{}, m_shearNodesHost);
       }
 
       /// @brief Size of the cells as a function the device evaluates.
@@ -798,8 +795,8 @@ namespace Rodin::Examples::Heart
         using namespace Rodin::Variational;
         const auto& cy = m_cfg.viscosity;
         const auto sym = 0.5 * (Jacobian(m_uOld) + Transpose(Jacobian(m_uOld)));
-        const auto shear = Sqrt(
-          cy.gammaRegularization * cy.gammaRegularization + 2.0 * Dot(sym, sym));
+        const auto shear =
+          Sqrt(cy.gammaRegularization * cy.gammaRegularization + 2.0 * Dot(sym, sym));
         return cy.muInf +
           (cy.mu0 - cy.muInf) *
           Pow(1.0 + Pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
@@ -849,8 +846,8 @@ namespace Rodin::Examples::Heart
         const auto uNormal = Dot(normal, m_u) * normal;
         const auto sqrtC = sqrtTauC();
 
-        const auto inletBackflow = (0.5 * rho * m_cfg.inletBackflowStabilization) *
-          Max(Dot(m_uOld, normal), 0.0);
+        const auto inletBackflow =
+          (0.5 * rho * m_cfg.inletBackflowStabilization) * Max(Dot(m_uOld, normal), 0.0);
         const auto outletBackflow = (0.5 * rho * m_cfg.outletBackflowStabilization) *
           Max(-Dot(m_uOld, normal), 0.0);
 
@@ -864,12 +861,12 @@ namespace Rodin::Examples::Heart
         // (PSPG, with a P1 pressure: 0) and to k_trial + k_test otherwise
         // (viscous: 2K). Inferred orders left the two P1 paths 1e-4 apart in
         // max|u| after 20 steps.
-        auto vmsBilinear =
-          Integral((rho * rho) * vmsTau() * Jacobian(m_u) * m_uOld, Jacobian(m_v) * m_uOld);
+        auto vmsBilinear = Integral(
+          (rho * rho) * vmsTau() * Jacobian(m_u) * m_uOld, Jacobian(m_v) * m_uOld);
         vmsBilinear.setOrder(4 * K - 2);
-        auto vmsLinear = Integral(
-          (rho * rho) * vmsTau() * (m_convProjection + (1.0 / dt) * m_subOld),
-          Jacobian(m_v) * m_uOld);
+        auto vmsLinear =
+          Integral((rho * rho) * vmsTau() * (m_convProjection + (1.0 / dt) * m_subOld),
+            Jacobian(m_v) * m_uOld);
         vmsLinear.setOrder(3 * K - 1);
         auto gradDivBilinear = Integral(sqrtC * sqrtC * Div(m_u), Div(m_v));
         gradDivBilinear.setOrder(2 * K - 2);
@@ -893,8 +890,8 @@ namespace Rodin::Examples::Heart
 
           + gradDivBilinear - gradDivLinear
 
-          + viscous - Integral(m_p, Div(m_v)) +
-          Integral(Div(m_u), m_q) + Integral(m_cfg.pressurePenalty * m_p, m_q)
+          + viscous - Integral(m_p, Div(m_v)) + Integral(Div(m_u), m_q) +
+          Integral(m_cfg.pressurePenalty * m_p, m_q)
 
           + pspg
 

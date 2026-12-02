@@ -581,7 +581,8 @@ namespace Rodin::Examples::Heart
     const auto oseen = (rho / dt) * Integral(m_u, m_v) -
       (rho / dt) * Integral(m_uOld, m_v)
 
-      + rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam)
+      + rho * Integral(Dot(convU, m_v)) +
+      0.5 * rho * Integral(temam)
 
       // Dynamic orthogonal subscale u'^{n+1} = tau rho (Pi - (grad u^{n+1}) u^n)
       // + tau rho / dt u'^n: the residual part is implicit through the bilinear
@@ -798,7 +799,6 @@ namespace Rodin::Examples::Heart
     return rep.converged;
   }
 
-
 #ifndef RODIN_EXAMPLES_ATRIUM_DEVICE
   template <size_t K>
   void Atrium<K>::deviceCreate()
@@ -847,7 +847,6 @@ namespace Rodin::Examples::Heart
   void Atrium<K>::devicePullCycle()
   {}
 #endif
-
 
   template <size_t K>
   bool Atrium<K>::solveFlow()
@@ -977,8 +976,8 @@ namespace Rodin::Examples::Heart
         // the velocity block once the splits exist.
         if (!reused && !m_cfg.velocityPCOpen.empty())
         {
-          ierr = PetscOptionsSetValue(PETSC_NULLPTR, "-fieldsplit_velocity_pc_type",
-            velocityPC().c_str());
+          ierr = PetscOptionsSetValue(
+            PETSC_NULLPTR, "-fieldsplit_velocity_pc_type", velocityPC().c_str());
           assert(ierr == PETSC_SUCCESS);
         }
         if (m_cfg.device)
@@ -1013,8 +1012,8 @@ namespace Rodin::Examples::Heart
       // The first pass of a step is the one compared with the rebuild: the
       // Newton passes need fewer iterations as they converge.
       if (reused && pass == 0 &&
-          static_cast<Real>(iterations) >
-            m_cfg.pcRefreshRatio * static_cast<Real>(m_pcFreshIterations))
+        static_cast<Real>(iterations) >
+          m_cfg.pcRefreshRatio * static_cast<Real>(m_pcFreshIterations))
       {
         m_pcRefresh = true;
       }
@@ -1104,9 +1103,6 @@ namespace Rodin::Examples::Heart
       // Recovery, magnitude and accumulators all live on the device; the host
       // fields are refreshed when they are written or when the cycle closes.
       deviceWallShear();
-      PetscErrorCode ierr = VecMax(m_device->getShearMagnitude(), PETSC_NULLPTR, &m_maxShear);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
       m_timing.shear = secondsSince(shearStart);
       return;
     }
@@ -1432,7 +1428,6 @@ namespace Rodin::Examples::Heart
 
     return 0;
   }
-
 
   // The device members are instantiated by the AtriumDevice*.cpp units.
   template class Atrium<RODIN_EXAMPLES_ATRIUM_K>;

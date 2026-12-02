@@ -356,34 +356,6 @@ namespace Rodin::Assembly
       };
 
       /**
-       * @brief Lists the integrated polytopes in increasing order.
-       */
-      template <class TrialDOFs, class TestDOFs>
-      struct SelectedPolytopes
-      {
-        /// @brief Entry count of a polytope.
-        EntryCount<TrialDOFs, TestDOFs> count;
-
-        /// @brief Index of every integrated polytope.
-        ::Kokkos::View<Index*, MemorySpace> selected;
-
-        /**
-         * @brief Adds a polytope to the exclusive scan of the ranks.
-         * @param p Polytope index.
-         * @param update Rank of the polytope among the integrated ones.
-         * @param final Whether the pass writes the indices.
-         */
-        KOKKOS_INLINE_FUNCTION void operator()(Index p, Index& update, bool final) const
-        {
-          if (count(p) == 0)
-            return;
-          if (final)
-            selected(update) = p;
-          update += 1;
-        }
-      };
-
-      /**
        * @brief Computes the entry offsets of the polytopes.
        *
        * A polytope owns the product of its trial and test local counts. When
@@ -419,8 +391,8 @@ namespace Rodin::Assembly
         const AttributesType& attributes,
         const ::Kokkos::View<Index*, MemorySpace>& offsets, Index count,
         const TrialDOFs& trialDOFs, Index trialVDim, const TestDOFs& testDOFs,
-        Index testVDim, size_t& spacing,
-        ::Kokkos::View<Index*, MemorySpace>& selection, Index& launch)
+        Index testVDim, size_t& spacing, ::Kokkos::View<Index*, MemorySpace>& selection,
+        Index& launch)
       {
         selection = ::Kokkos::View<Index*, MemorySpace>();
         launch = 0;
@@ -459,12 +431,38 @@ namespace Rodin::Assembly
             QuadratureType::policy(execution, count),
             SelectedPolytopes<TrialDOFs, TestDOFs>{local, selection}, listed);
           assert(listed == selected);
-          (void) listed;
+          (void)listed;
         }
         return uniform ? size_t(selected) * smallest : total;
       }
 
     private:
+      /// @brief Lists the integrated polytopes in increasing order.
+      template <class TrialDOFs, class TestDOFs>
+      struct SelectedPolytopes
+      {
+        /// @brief Entry count of a polytope.
+        EntryCount<TrialDOFs, TestDOFs> count;
+
+        /// @brief Index of every integrated polytope.
+        ::Kokkos::View<Index*, MemorySpace> selected;
+
+        /**
+         * @brief Adds a polytope to the exclusive scan of the ranks.
+         * @param p Polytope index.
+         * @param update Rank of the polytope among the integrated ones.
+         * @param final Whether the pass writes the indices.
+         */
+        KOKKOS_INLINE_FUNCTION void operator()(Index p, Index& update, bool final) const
+        {
+          if (count(p) == 0)
+            return;
+          if (final)
+            selected(update) = p;
+          update += 1;
+        }
+      };
+
       /// @brief What the offsets of the last integration were computed for.
       struct Located
       {

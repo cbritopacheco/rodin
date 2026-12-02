@@ -83,11 +83,11 @@ namespace Rodin::Kokkos::Math
         KOKKOS_ASSERT(row < m_rows && col < m_cols);
         // Selected rather than indexed on the device, so that dynamic indices
         // do not keep the matrix in scratch memory.
-        KOKKOS_IF_ON_DEVICE((
-          const Real r0 = col == 0 ? m_data[0] : (col == 1 ? m_data[1] : m_data[2]);
-          const Real r1 = col == 0 ? m_data[3] : (col == 1 ? m_data[4] : m_data[5]);
-          const Real r2 = col == 0 ? m_data[6] : (col == 1 ? m_data[7] : m_data[8]);
-          return row == 0 ? r0 : (row == 1 ? r1 : r2);))
+        KOKKOS_IF_ON_DEVICE(
+          (const Real r0 = col == 0 ? m_data[0] : (col == 1 ? m_data[1] : m_data[2]);
+            const Real r1 = col == 0 ? m_data[3] : (col == 1 ? m_data[4] : m_data[5]);
+            const Real r2 = col == 0 ? m_data[6] : (col == 1 ? m_data[7] : m_data[8]);
+            return row == 0 ? r0 : (row == 1 ? r1 : r2);))
         KOKKOS_IF_ON_HOST((return m_data[row * 3 + col];))
       }
 

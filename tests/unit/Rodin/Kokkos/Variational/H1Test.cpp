@@ -297,7 +297,7 @@ namespace Rodin::Tests::Unit
    * @return Coefficient built from the symmetric gradient of the velocity.
    */
   template <class Velocity>
-  auto shearThinning(const Velocity& g)
+  auto getShearThining(const Velocity& g)
   {
     const auto sym = 0.5 * (Jacobian(g) + Transpose(Jacobian(g)));
     const auto shear = Sqrt(1.0 + 2.0 * Dot(sym, sym));
@@ -324,8 +324,8 @@ namespace Rodin::Tests::Unit
     GridFunction dg(dfes);
     dg.getData().upload(hg.getData());
 
-    expectSameForm(hu, hv, Integral(shearThinning(hg) * Jacobian(hu), Jacobian(hv)), du,
-      dv, Integral(shearThinning(dg) * Jacobian(du), Jacobian(dv)));
+    expectSameForm(hu, hv, Integral(getShearThining(hg) * Jacobian(hu), Jacobian(hv)), du,
+      dv, Integral(getShearThining(dg) * Jacobian(du), Jacobian(dv)));
     expectSameForm(hu, hv, Integral(Max(Div(hg), 0.0) * hu, hv), du, dv,
       Integral(Max(Div(dg), 0.0) * du, dv));
     expectSameForm(hu, hv, Integral(Max(Div(hg), Dot(hg, hg)) * hu, hv), du, dv,
@@ -333,8 +333,15 @@ namespace Rodin::Tests::Unit
     expectSameForm(hu, hv, Integral((1.0 / (1.0 + Sqrt(Dot(hg, hg)))) * hu, hv), du, dv,
       Integral((1.0 / (1.0 + Sqrt(Dot(dg, dg)))) * du, dv));
 
-    expectSameLinearForm(hv, Integral(Dot(shearThinning(hg) * hg, hv)), dv,
-      Integral(Dot(shearThinning(dg) * dg, dv)));
+    expectSameLinearForm(hv, Integral(Dot(getShearThining(hg) * hg, hv)), dv,
+      Integral(Dot(getShearThining(dg) * dg, dv)));
+
+    if (d == 3)
+    {
+      const auto host = VectorFunction{Div(hg), Dot(hg, hg), 0.0};
+      const auto device = VectorFunction{Div(dg), Dot(dg, dg), 0.0};
+      expectSameLinearForm(hv, Integral(Dot(host, hv)), dv, Integral(Dot(device, dv)));
+    }
   }
 
   TEST(Kokkos_Variational_H1, ScalarFormsOnTriangles)

@@ -17,6 +17,8 @@
 
 #include <petscvec.h>
 
+#include "Rodin/Alert/Exception.h"
+
 #include "Atrium.h"
 #include "AtriumDevice.h"
 
@@ -30,6 +32,14 @@ namespace Rodin::Examples::Heart
   void Atrium<K>::deviceWallShear()
   {
     m_device->computeWallShear();
+    const PetscErrorCode ierr =
+      VecMax(m_device->getShearMagnitude(), PETSC_NULLPTR, &m_maxShear);
+    if (ierr != PETSC_SUCCESS)
+    {
+      Rodin::Alert::Exception()
+        << "Could not compute the maximum wall shear stress (PETSc error " << ierr << ")."
+        << Rodin::Alert::Raise;
+    }
   }
 
   template <size_t K>

@@ -47,79 +47,39 @@ namespace Rodin::Kokkos::Variational
     {}
   };
 
-  namespace Internal
-  {
-    /**
-     * @brief Real function given by a callable taking a device point.
-     * @tparam F Callable wrapped by the real function.
-     * @tparam Expression Whether the callable is a function expression,
-     * deriving from FunctionBase directly or through RealFunctionBase as Dot
-     * does.
-     */
-    template <class F,
-      bool Expression = std::is_base_of_v<::Rodin::Variational::FunctionBase<F>, F> ||
-        std::is_base_of_v<::Rodin::Variational::RealFunctionBase<F>, F>>
-    struct RealFunctionView
-    {
-      static_assert(std::is_invocable_r_v<Real, const F&,
-                      const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>&>,
-        "A function evaluated on a Kokkos mesh must be a KOKKOS_LAMBDA taking a "
-        "const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>&.");
-
-      /// @param node Function expression.
-      RealFunctionView(const ::Rodin::Variational::RealFunction<F>& node)
-        : f(node.getFunction())
-      {}
-
-      /// @param p Device point. @return Function value.
-      KOKKOS_INLINE_FUNCTION Real getValue(
-        const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>& p) const
-      {
-        return f(p);
-      }
-
-      /// @brief Device copy of the callable.
-      F f;
-    };
-
-    /**
-     * @brief Real function wrapping a function expression, as the components
-     * of a VectorFunction built from expressions are.
-     * @tparam F Function expression, evaluated through its own view.
-     */
-    template <class F>
-    struct RealFunctionView<F, true> : View<F>
-    {
-      /// @param node Function expression.
-      RealFunctionView(const ::Rodin::Variational::RealFunction<F>& node)
-        : View<F>(node.getFunction())
-      {}
-    };
-  }
-
-  /**
-   * @brief Real function given by a callable taking a device point or by a
-   * function expression.
-   */
+  /// @brief Real function given by a callable taking a device point.
   template <class F>
-  struct View<::Rodin::Variational::RealFunction<F>> : Internal::RealFunctionView<F>
+  struct View<::Rodin::Variational::RealFunction<F>>
+  {
+    static_assert(std::is_invocable_r_v<Real, const F&,
+                    const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>&>,
+      "A function evaluated on a Kokkos mesh must be a KOKKOS_LAMBDA taking a "
+      "const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>&.");
+
+    /// @param node Function expression.
+    View(const ::Rodin::Variational::RealFunction<F>& node)
+      : f(node.getFunction())
+    {}
+
+    /// @param p Device point. @return Function value.
+    KOKKOS_INLINE_FUNCTION Real getValue(
+      const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>& p) const
+    {
+      return f(p);
+    }
+
+    /// @brief Device copy of the callable.
+    F f;
+  };
+
+  /// @brief Real function wrapping another form-language expression.
+  template <class F>
+    requires requires(const F& node) { View<F>{node}; }
+  struct View<::Rodin::Variational::RealFunction<F>> : View<F>
   {
     /// @param node Function expression.
     View(const ::Rodin::Variational::RealFunction<F>& node)
-      : Internal::RealFunctionView<F>(node)
-    {}
-  };
-
-  /// @brief Real function wrapping a real function, as a vector component.
-  template <class F>
-  struct View<::Rodin::Variational::RealFunction<::Rodin::Variational::RealFunction<F>>>
-    : View<::Rodin::Variational::RealFunction<F>>
-  {
-    /// @param node Function expression.
-    View(
-      const ::Rodin::Variational::RealFunction<::Rodin::Variational::RealFunction<F>>&
-        node)
-      : View<::Rodin::Variational::RealFunction<F>>(node.getFunction())
+      : View<F>(node.getFunction())
     {}
   };
 
@@ -604,11 +564,11 @@ namespace Rodin::Kokkos::Variational
       for (Index a = 0; a < vertices.size(); ++a)
         centroid = add(centroid, mesh.getVertexCoordinates(vertices[a]));
       Real side = 0;
-      forEachIndex(
-        sdim, [&](Index c) { side += normal(c) * (centroid(c) / vertices.size() - x(c)); });
+      Math::forEachIndex(sdim,
+        [&](Index c) { side += normal(c) * (centroid(c) / vertices.size() - x(c)); });
       const Real norm = ::Kokkos::sqrt(dot(normal, normal));
       const Real scale = (side > 0 ? Real(-1) : Real(1)) / norm;
-      forEachIndex(sdim, [&](Index c) { normal(c) *= scale; });
+      Math::forEachIndex(sdim, [&](Index c) { normal(c) *= scale; });
       return normal;
     }
   };

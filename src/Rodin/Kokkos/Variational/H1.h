@@ -28,6 +28,7 @@
 #include "Rodin/Variational/H1/Jacobian.h"
 #include "Rodin/Variational/H1/ShapeFunction.h"
 
+#include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Geometry/Mesh.h"
 
 #include "DOFs.h"
@@ -148,7 +149,8 @@ namespace Rodin::Kokkos::Variational
         Geometry::Vector result(gi.size());
         if (i == j)
         {
-          Math::forEachIndex(gi.size(), [&](Index c) { result(c) = (4 * li - 1) * gi(c); });
+          Math::forEachIndex(
+            gi.size(), [&](Index c) { result(c) = (4 * li - 1) * gi(c); });
           return result;
         }
         const Real lj = ip.getBasis(j);
@@ -564,7 +566,8 @@ namespace Rodin::Kokkos::Variational
         const Index sdim = ip.getGradient(0).size();
         Geometry::Vector result(sdim);
         for (Index a = 0;
-             a < Math::getLoopBound(ip.getCount(), std::remove_cvref_t<Point>::Capacity); ++a)
+             a < Math::getUpperBound(ip.getCount(), std::remove_cvref_t<Point>::Capacity);
+             ++a)
         {
           if (a >= ip.getCount())
             continue;

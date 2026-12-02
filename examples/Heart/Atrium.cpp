@@ -72,8 +72,8 @@ int main(int argc, char** argv)
   // the field split options below are left unused.
   const bool directSolver = [] {
     PetscBool lu = PETSC_FALSE;
-    [[maybe_unused]] PetscErrorCode ierr =
-      PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, "-pc_factor_mat_solver_type", &lu);
+    [[maybe_unused]] PetscErrorCode ierr = PetscOptionsHasName(
+      PETSC_NULLPTR, PETSC_NULLPTR, "-pc_factor_mat_solver_type", &lu);
     assert(ierr == PETSC_SUCCESS);
     return lu == PETSC_TRUE;
   }();
@@ -110,7 +110,8 @@ int main(int argc, char** argv)
 #ifdef RODIN_EXAMPLES_ATRIUM_DEVICE
     // The device matrices are factored and solved by Kokkos Kernels.
     PetscBool device = PETSC_FALSE;
-    PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_device", &device, PETSC_NULLPTR);
+    PetscOptionsGetBool(
+      PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_device", &device, PETSC_NULLPTR);
     if (device == PETSC_TRUE)
       setPETScDefault("-fieldsplit_velocity_sub_pc_factor_mat_solver_type", "kokkos");
 #endif

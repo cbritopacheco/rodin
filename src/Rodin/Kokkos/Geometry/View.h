@@ -17,6 +17,7 @@
 #include "Rodin/Geometry/Polytope.h"
 #include "Rodin/Geometry/Types.h"
 #include "Rodin/Kokkos/ForwardDecls.h"
+#include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Math/SpatialVector.h"
 #include "Rodin/Kokkos/Math/SpatialMatrix.h"
 #include "IncidenceDescriptor.h"
@@ -783,8 +784,8 @@ namespace Rodin::Kokkos
         if (d == 1)
         {
           Real norm = 0;
-          Math::forEachIndex(jacobian.rows(),
-            [&](Index i) { norm += jacobian(i, 0) * jacobian(i, 0); });
+          Math::forEachIndex(
+            jacobian.rows(), [&](Index i) { norm += jacobian(i, 0) * jacobian(i, 0); });
           return ::Kokkos::sqrt(norm);
         }
         if (d == 2 && jacobian.rows() == 3)

@@ -17,6 +17,7 @@
 #include <array>
 #include <vector>
 #include "Rodin/QF/QuadratureFormula.h"
+#include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Utility.h"
 #include "View/IntegrationPoint.h"
 
@@ -272,7 +273,7 @@ namespace Rodin::Kokkos::Variational
        * @param count Iteration count.
        * @return Range policy over @f$ [0, count) @f$.
        */
-      static auto integrationPolicy(const ExecutionSpace& execution, Index count)
+      static auto getIntegrationPolicy(const ExecutionSpace& execution, Index count)
       {
         return ::Kokkos::Experimental::require(
           ::Kokkos::RangePolicy<ExecutionSpace, ::Kokkos::IndexType<Index>,
