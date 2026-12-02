@@ -219,6 +219,13 @@ namespace Rodin::Examples::Heart::Thrombosis
        */
       Real xaCofactorFloor = 1.0;          ///< epsilon (-)
 
+      /// @brief PTAGX-c (final): A = A_0 - P_0 + P + T instead of a transported
+      ///        A. Exact here (no thrombomodulin sink acts on A in the bench).
+      bool antithrombinClosure = false;
+      /// @brief k_XI (1/s): Xa source k_XI T, the lumped T -> FXIa -> FIXa -> FXa
+      ///        loop; volume gain g = kappa k_XI / k_dX. 0 = off.
+      Real xiRate = 0.0;
+
 
       /**
        * @brief Optional soluble fibrin monomer f between fibrinogen and gel.
@@ -281,7 +288,11 @@ namespace Rodin::Examples::Heart::Thrombosis
       State advance(const State& s, Real dt, Real smoothS, Real surfaceTheta = 0.0) const
       {
         const Real P = std::max<Real>(s.P, 0.0), T = std::max<Real>(s.T, 0.0),
-                   A = std::max<Real>(s.A, 0.0), G = std::max<Real>(s.G, 0.0),
+                   A = antithrombinClosure
+                     ? std::max<Real>(antithrombin0 - prothrombin0 + std::max<Real>(s.P, 0.0)
+                                      + std::max<Real>(s.T, 0.0), 0.0)
+                     : std::max<Real>(s.A, 0.0),
+                   G = std::max<Real>(s.G, 0.0),
                    F = std::max<Real>(s.F, 0.0), N = std::max<Real>(s.N, 0.0),
                    M = std::max<Real>(s.M, 0.0), S = std::max<Real>(s.S, 0.0),
                    X = std::max<Real>(s.X, 0.0), Fm = std::max<Real>(s.Fm, 0.0);
@@ -291,7 +302,7 @@ namespace Rodin::Examples::Heart::Thrombosis
         // Feedback split: a fraction phi goes through Xa (delayed), the rest
         // makes thrombin at once. Initiation enzyme: produced, then decays.
         const Real phi = factorXa ? std::clamp<Real>(intrinsicFraction, 0.0, 1.0) : 0.0;
-        const Real toX = phi * ampT * xaDecay / xaRate;
+        const Real toX = phi * ampT * xaDecay / xaRate + xiRate * T;
         const Real Xn = factorXa ? (X + dt * toX) / (1.0 + dt * xaDecay) : 0.0;
 
         const Real thetaX = factorXa

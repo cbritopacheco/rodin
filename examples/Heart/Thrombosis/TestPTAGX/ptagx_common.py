@@ -42,9 +42,34 @@ K = dict(
     kappa=3.0, k_dX=1.0e-2, K_F=2.0e-3,
 )
 
-# Proposed model. k_a: Thrombodynamics (E2, all four criteria at 0.035).
-MODEL = dict(k_a=0.035, sigma_s=0.0, delta_s=10e-6, phi_i=0.0,
-             kappa=10.0, eps_x=0.1, k_tm=1.0e-5, monomer=False)
+# PTAGX-c, first version (Va cofactor + thrombomodulin paid by antithrombin).
+# k_a: Thrombodynamics (E2, all four criteria at 0.035).
+MODEL_C1 = dict(k_a=0.035, sigma_s=0.0, delta_s=10e-6, phi_i=0.0,
+                kappa=10.0, eps_x=0.1, k_tm=1.0e-5, monomer=False)
+# PTAGX-c, final formulation (note of 1 Dec 2026): antithrombin closed
+# algebraically (A = A_0 - P_0 + P + T), thrombomodulin a sink on T alone, no
+# FXI loop. In the bench the closure is exact (no thrombomodulin there).
+FINAL = dict(MODEL_C1, a_closure=True, k_xi=0.0)
+
+
+def fxi(f, base=FINAL):
+    """FINAL with the lumped FXI loop carrying a fraction f of the volume gain:
+    k_a + g = 0.035 with g = kappa k_XI / k_dX = f 0.035."""
+    total = base["k_a"]
+    return dict(base, k_a=(1.0 - f) * total,
+                k_xi=f * total * K["k_dX"] / base["kappa"], f_xi=f)
+
+
+# The set every verdict is given on: FINAL, or another one through the
+# environment (PTAGX_MODEL=c1 | final | fxi:0.2), so that a whole battery can be
+# rerun on a variant without touching the scripts.
+_sel = os.environ.get("PTAGX_MODEL", "final").strip().lower()
+if _sel == "c1":
+    MODEL = MODEL_C1
+elif _sel.startswith("fxi:"):
+    MODEL = fxi(float(_sel.split(":", 1)[1]))
+else:
+    MODEL = FINAL
 # PTAGX before the changes (first round): no cofactor requirement, no
 # thrombomodulin. The bench has no endothelium, so k_tm only acts in the atrium.
 BASE = dict(k_a=0.035, sigma_s=0.0, delta_s=10e-6, phi_i=0.0,
@@ -71,7 +96,8 @@ PTAGX = dict(
 def consts(model):
     """0D constants (K) of a parameter set."""
     return dict(K, k_a=model["k_a"], kappa=model.get("kappa", 3.0),
-                eps_x=model.get("eps_x", 1.0))
+                eps_x=model.get("eps_x", 1.0), k_xi=model.get("k_xi", 0.0),
+                a_closure=model.get("a_closure", False))
 
 
 def kinetics(model, patch=None):
@@ -79,6 +105,10 @@ def kinetics(model, patch=None):
     o = dict(PTAGX, pg_k_a=model["k_a"], pg_sigma_s=model["sigma_s"],
              pg_delta_s=model["delta_s"], pg_phi_i=model.get("phi_i", 0.0),
              pg_kappa_x=model.get("kappa", 3.0), pg_eps_x=model.get("eps_x", 1.0))
+    if model.get("a_closure"):
+        o["pg_a_closure"] = True
+    if model.get("k_xi", 0.0) > 0.0:
+        o["pg_k_xi"] = model["k_xi"]
     if patch is not None:
         o["pg_patch"] = f"{patch[0]:.9g},{patch[1]:.9g}"
     return o
@@ -92,7 +122,7 @@ def verdict(out, test, checks, notes=None):
     returns True if all pass.
     """
     ok_all = all(c[1] for c in checks)
-    lines = [f"# {test}: {'PASA' if ok_all else 'FALLA'} (MODEL)", ""]
+    lines = [f"# {test}: {'PASA' if ok_all else 'FALLA'} (MODEL = {_sel})", ""]
     for crit, ok, detail in checks:
         lines.append(f"- [{'PASA' if ok else 'FALLA'}] {crit}" + (f" -- {detail}" if detail else ""))
     if notes:
@@ -112,7 +142,9 @@ def advance(s, dt, c=K, sX=0.0, theta=1.0):
     """
     import math
     P, T, A, G, X, F = (max(v, 0.0) for v in s)
-    Xn = (X + dt * sX) / (1.0 + dt * c["k_dX"])
+    if c.get("a_closure"):
+        A = max(c["A0"] - c["P0"] + P + T, 0.0)
+    Xn = (X + dt * (sX + c.get("k_xi", 0.0) * T)) / (1.0 + dt * c["k_dX"])
     eps = c.get("eps_x", 1.0)
     thetaX = eps + (1.0 - eps) * T / (c["K_A"] + T)
     Pn = P / (1.0 + dt * (c["k_a"] * theta * T * T / ((c["K_A"] + T) * c["Pref"])

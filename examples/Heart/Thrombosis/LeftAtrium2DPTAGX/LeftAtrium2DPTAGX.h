@@ -1,10 +1,11 @@
 // LeftAtrium2DPTAGX.h
 //
-// LeftAtrium2DPTAG plus the switches below (all on by default). With
-// -ptag_xa false -ptag_immobile_fibrin false -ptag_fibrin_monomer false
-// -ptag_k_tm 0 -ptag_skew false the driver is LeftAtrium2DPTAG, and with
-// -ptag_eps_x 1 -ptag_kappa_x 3 -ptag_fibrin_monomer false -ptag_k_tm 0 it is
-// the PTAGX of the first round, operation by operation.
+// LeftAtrium2DPTAG plus the switches below. The defaults are PTAGX-Va: Xa with
+// the cofactor requirement (kappa = 10, eps = 0.1), immobile fibrin without the
+// soluble monomer, and the thrombomodulin of the intact endocardium. With
+// -ptag_eps_x 1 -ptag_kappa_x 3 -ptag_k_tm 0 it is the PTAGX of the first round
+// operation by operation (verified bit for bit), and with -ptag_xa false
+// -ptag_immobile_fibrin false -ptag_k_tm 0 -ptag_skew false it is LeftAtrium2DPTAG.
 //
 //   factorXa        initiation through transported factor Xa instead of the
 //                   direct wall P -> T channel:
@@ -174,7 +175,7 @@ namespace Rodin::Examples::Heart
       Real prothrombinRef = 1.4e-3;           ///< P_ref, fixed across cases
       Real inletThrombin = 0.0;               ///< T at the veins (mol/m^3)
 
-      Real amplificationRate = 0.10;          ///< k_a (1/s), calibrate
+      Real amplificationRate = 0.035;         ///< k_a (1/s), Thrombodynamics (E2)
       Real amplificationHalf = 1.0e-5;        ///< K_A (mol/m^3), 10 nM
       Real inhibitionRate = 7.1;              ///< k_on (m^3 mol^-1 s^-1)
       Real conversionRate = 42.0;             ///< k_F (1/s)
@@ -217,7 +218,7 @@ namespace Rodin::Examples::Heart
       /// @brief j_X (mol m^-2 s^-1) at E = 1; < 0 selects the stasis-matched
       ///        value j_0 k_dX/kappa (resolved in initialize()).
       Real xaFlux = -1.0;
-      Real xaRate = 3.0;                      ///< kappa (1/s): X P/P_ref -> T
+      Real xaRate = 10.0;                     ///< kappa (1/s): assembled prothrombinase
       Real xaDecay = 1.0e-2;                  ///< k_dX (1/s): plasma inhibition of Xa
       /// @brief F as an immobile nodal field (d_t F = R_F) instead of G_0 - G.
       bool immobileFibrin = true;
@@ -239,7 +240,7 @@ namespace Rodin::Examples::Heart
        *          there. With it off, every cleaved molecule gels on the spot.
        *          G + f + F is conserved by the nodal step either way.
        */
-      bool fibrinMonomer = true;
+      bool fibrinMonomer = false;
       Real polymerizationRate = 1.0e3;        ///< k_pol (m^3 mol^-1 s^-1)
 
       /**
@@ -294,7 +295,47 @@ namespace Rodin::Examples::Heart
        *          the lag sensitive to the tissue-factor dose and to the flow
        *          while the propagating wave, where theta_X -> 1, is not.
        */
-      Real xaCofactorFloor = 1.0;          ///< epsilon (-)
+      Real xaCofactorFloor = 0.1;          ///< epsilon (-)
+
+      /**
+       * @brief PTAGX-c (final): antithrombin closed algebraically,
+       *        A = A_0 - P_0 + P + T, instead of being transported.
+       *
+       * @details P, T and A share D_P, and inhibition takes T and A one for
+       *          one, so w = P + T - A is transported with no source and the
+       *          closure is exact as long as nothing else touches A. With the
+       *          thrombomodulin decoupled from A (tmUsesAntithrombin = false)
+       *          the exact A is A + dw with dw >= 0 the thrombin the wall has
+       *          caught and not yet washed out: the closure slightly
+       *          underestimates the inhibitor (conservative for thrombosis).
+       *          Requires A_0 >= P_0. Saves one transport per step.
+       */
+      bool antithrombinClosure = false;
+
+      /**
+       * @brief true: the thrombin caught by thrombomodulin leaves as a serpin
+       *        complex and antithrombin pays one for one (first PTAGX-c);
+       *        false: a sink on T alone, R_TM = (k_TM/delta) q T (final).
+       */
+      bool tmUsesAntithrombin = true;
+
+      /**
+       * @brief k_XI (1/s): source k_XI T of Xa, the lumped intrinsic loop
+       *        T -> FXIa -> FIXa -> FXa. 0 = off (base model).
+       * @details Quasi-steady X ~ (k_XI/k_dX) T adds a volume gain
+       *          g = kappa k_XI/k_dX; the final note keeps k_a + g fixed.
+       */
+      Real xiRate = 0.0;
+
+      /**
+       * @brief Activation threshold relative to the flow itself: if > 0,
+       *        tau_a = r * (area-mean TAWSS of the wall outside the
+       *        appendage) and w_a = activationRelativeWidth * that mean,
+       *        recomputed each time the indices close. <= 0: absolute
+       *        tau_a, w_a (-ptag_tau_a, -ptag_tau_w).
+       */
+      Real activationRelative = -1.0;
+      Real activationRelativeWidth = 0.25;
 
 
       struct State { Real P, T, A, G, X, F, Fm; };
@@ -323,12 +364,18 @@ namespace Rodin::Examples::Heart
         // undershoot is removed here, before it can react. The price is a
         // drift of P + T - A that the CSV reports, so it is never silent.
         const Real P = std::max<Real>(s.P, 0.0), T = std::max<Real>(s.T, 0.0),
-                   A = std::max<Real>(s.A, 0.0), G = std::max<Real>(s.G, 0.0);
+                   G = std::max<Real>(s.G, 0.0);
+        // Closure: A = A_0 - P_0 + P + T (>= A_0 - P_0 >= 0 for A_0 >= P_0).
+        const Real A = antithrombinClosure
+          ? std::max<Real>(antithrombin0 - prothrombin0 + P + T, 0.0)
+          : std::max<Real>(s.A, 0.0);
         const Real X = std::max<Real>(s.X, 0.0), F = std::max<Real>(s.F, 0.0),
                    Fm = std::max<Real>(s.Fm, 0.0);
 
+        // Xa: wall/layer emission plus the lumped intrinsic loop k_XI T.
         const Real Xn = factorXa
-          ? (X + dt * xaSource) / (1.0 + dt * std::max<Real>(xaDecay - xaDecayLoss, 0.0)) : X;
+          ? (X + dt * (xaSource + xiRate * T))
+              / (1.0 + dt * std::max<Real>(xaDecay - xaDecayLoss, 0.0)) : X;
         const Real thetaX = xaCofactorFloor
                           + (1.0 - xaCofactorFloor) * T / (amplificationHalf + T);
         const Real xaTerm = factorXa ? xaRate * Xn * thetaX / prothrombinRef : 0.0;
@@ -347,11 +394,18 @@ namespace Rodin::Examples::Heart
         // Thrombomodulin of the intact endocardium: the thrombin it catches
         // ends in a serpin complex, so antithrombin pays for it and
         // P + T - A is still exact. Capped by the inhibitor left.
-        if (tmRate > 0.0)
+        if (tmRate > 0.0 && tmUsesAntithrombin)
         {
           const Real dTM = std::min<Real>(An, Tn * dt * tmRate / (1.0 + dt * tmRate));
           Tn -= dTM;
           An -= dTM;
+        }
+        else if (tmRate > 0.0)
+        {
+          // Final PTAGX-c: a sink on T alone, implicit, positive for any dt.
+          Tn /= (1.0 + dt * tmRate);
+          if (antithrombinClosure)
+            An = std::max<Real>(antithrombin0 - prothrombin0 + Pn + Tn, 0.0);
         }
 
         const Real Gn = G / (1.0 + dt * conversionRate * Tn / (conversionHalf + G));
@@ -556,6 +610,18 @@ namespace Rodin::Examples::Heart
           ///          cycle. Applies in every phase, replay or not.
           int speciesSubsteps = 1;
 
+          /// @brief Weak inflow on veins and mitral for the species:
+          ///        int_{Gin u Gout} (u.n)^- (c - c_in) v instead of Dirichlet
+          ///        on the veins and a free mitral. Imposes c_in only where
+          ///        blood enters; no constant.
+          bool weakInflow = false;
+
+          /// @brief Start X from its periodic steady state: the steady problem
+          ///        with the cycle-mean velocity, k_dX X + ubar.grad X -
+          ///        D lap X = s_X, solved once when the species start
+          ///        (1/k_dX = 100 s >> one cycle). Needs replay.
+          bool xaInitSteady = false;
+
           /// @brief Divergence guard on max|u| (m/s).
           Real maxVelocity = 1.0;
       };
@@ -629,6 +695,7 @@ namespace Rodin::Examples::Heart
       void updateDiagnostics();
       void computeWallShear();
       void closeCycle(Real elapsed);
+      void initializeXaSteady();
       void computeFluxes();
       Real boundaryMeasure(const AttributeSet& tags);
 
@@ -760,6 +827,7 @@ namespace Rodin::Examples::Heart
       bool m_flowFieldSplitsSet = false;
       bool m_initialized = false;
       bool m_indicesReady = false;
+      bool m_xaInitDone = false;
       int m_step = 0;
 
       std::ofstream m_csv;

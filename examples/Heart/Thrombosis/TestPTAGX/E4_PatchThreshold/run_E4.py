@@ -15,8 +15,8 @@ the axis. A planar 2D model would make the patch an infinite strip, which
 feeds far more thrombin to its centre than a square does, and lowers the
 threshold artificially. Xa dose from the measured TF density with the TF
 turnover of E1 (kappa_TF = 0.5 1/s): j_X = 4e-13 mol m^-2 s^-1, not fitted.
-Plasma held at the top. Parameter sets: MODEL (verdict) and SURFACE (MODEL plus
-the sigma of E5, sensitivity). Nothing is fitted on this test.
+Plasma held at the top. Parameter sets: MODEL (PTAGX-Va, verdict) and BASE (PTAGX before
+the cofactor, for comparison). Nothing is fitted on this test.
 
 Clotting = thrombin burst (max T > 100 nM, the excited state of the model)
 within 25 min. A gel next to the patch (F >= K_F) can form without a burst, from
@@ -39,7 +39,7 @@ GAMMA_TF = 8.0e-13       # mol/m^2 (0.08 fmol/cm^2)
 KAPPA_TF = 0.5           # 1/s, as in E1
 J_X = GAMMA_TF * KAPPA_TF
 WIDTHS = [25e-6, 50e-6, 100e-6, 200e-6, 400e-6]
-SETS = {"model": px.MODEL, "surface": px.SURFACE}
+SETS = {"model": px.MODEL, "base": px.BASE}
 CITES = [
     "Kastrup CJ, Runyon MK, Shen F, Ismagilov RF. Modular chemical mechanism predicts spatiotemporal "
     "dynamics of initiation in the complex network of hemostasis. PNAS 103 (2006) 15747-15752",
@@ -113,7 +113,7 @@ def main():
         return f"{t:.1f} min" if np.isfinite(t) else "no inicia"
 
     m = {p: res[f"p{p*1e6:.0f}_model"][0] for p in WIDTHS}
-    sf = {p: res[f"p{p*1e6:.0f}_surface"][0] for p in WIDTHS}
+    sf = {p: res[f"p{p*1e6:.0f}_base"][0] for p in WIDTHS}
     px.verdict(out, "E4 Kastrup 2006", [
         ("parches <= 50 um no inician", all(not np.isfinite(m[p]) for p in WIDTHS if p <= 50e-6),
          ", ".join(f"{p*1e6:.0f} um: {fmt(m[p])}" for p in WIDTHS if p <= 50e-6)),
@@ -123,7 +123,7 @@ def main():
         ("frente de coagulacion a 25-35 um/min (no ajustado)",
          bool(np.isfinite(res["p400_model"][2]) and 25 <= res["p400_model"][2] <= 35),
          f"{res['p400_model'][2]:.1f} um/min (400 um)"),
-    ], notes=["SURFACE, inicio: " + ", ".join(f"{p*1e6:.0f} um {fmt(sf[p])}" for p in WIDTHS)])
+    ], notes=["PTAGX sin cofactor (BASE), inicio: " + ", ".join(f"{p*1e6:.0f} um {fmt(sf[p])}" for p in WIDTHS)])
 
 
 if __name__ == "__main__":

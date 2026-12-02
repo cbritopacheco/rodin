@@ -676,6 +676,31 @@ namespace Rodin::Examples::Heart
 
     const auto pv = Dot(m_uOld, Grad(v));
 
+    if (m_cfg.weakInflow)
+    {
+      // Weak inflow on veins and mitral: (u.n)^- (c - c_in) imposes the plasma
+      // only where blood enters and leaves the outflow free. With the skew
+      // form the boundary energy term becomes (1/2)|u.n|(c - c_in)^2 >= 0.
+      AttributeSet open(m_inletSet);
+      open.insert(m_cfg.labels.outlet);
+      const auto normal = BoundaryNormal(m_mesh);
+      const auto inflow = Max(-Dot(m_uOld, normal), 0.0);
+      problem =
+          (1.0 / dt) * Integral(c, v) - (1.0 / dt) * Integral(cur, v)
+        + D * Integral(Grad(c), Grad(v))
+        + Integral(Dot(m_uOld, Grad(c)), v)
+        + Integral(halfDivFn * c, v) - Integral(halfDivInletFn, v)
+        + BoundaryIntegral(robinFn * c, v).over(m_wallSet)
+        - BoundaryIntegral(loadFn * v).over(m_wallSet)
+        + (1.0 / dt) * Integral(tauFn * c, pv) - (1.0 / dt) * Integral(tauFn * cur, pv)
+        + Integral(tauFn * Dot(m_uOld, Grad(c)), pv)
+        + Integral(kdcFn * Grad(c), Grad(v))
+        - Integral(kdcFn * invSpeedSqFn * Dot(m_uOld, Grad(c)), Dot(m_uOld, Grad(v)))
+        + BoundaryIntegral(inflow * c, v).over(open)
+        - BoundaryIntegral(inlet * inflow * v).over(open);
+      return;
+    }
+
     problem =
         (1.0 / dt) * Integral(c, v) - (1.0 / dt) * Integral(cur, v)
       + D * Integral(Grad(c), Grad(v))
@@ -907,7 +932,8 @@ namespace Rodin::Examples::Heart
     };
     advance(m_transportP, m_kspP, m_pT, m_pCur, m_pPrev);
     advance(m_transportT, m_kspT, m_tT, m_tCur, m_tPrev);
-    advance(m_transportA, m_kspA, m_aT, m_aCur, m_aPrev);
+    if (!m_cfg.kinetics.antithrombinClosure)
+      advance(m_transportA, m_kspA, m_aT, m_aCur, m_aPrev);
     advance(m_transportG, m_kspG, m_gT, m_gCur, m_gPrev);
     if (m_cfg.kinetics.factorXa)
       advance(m_transportX, m_kspX, m_xT, m_xCur, m_xPrev);
@@ -1062,8 +1088,32 @@ namespace Rodin::Examples::Heart
     // E = sigma_low(TAWSS) * min(2 OSI, 1): a logistic in the measured
     // endothelial switch (~0.4 Pa) times the oscillatory index. Bounded in
     // [0,1], so the wall exchange can never become a sink of thrombin.
-    const Real tauA = m_cfg.kinetics.activationShearStress;
-    const Real width = std::max<Real>(m_cfg.kinetics.activationShearWidth, 1e-12);
+    Real tauA = m_cfg.kinetics.activationShearStress;
+    Real width = std::max<Real>(m_cfg.kinetics.activationShearWidth, 1e-12);
+    if (m_cfg.kinetics.activationRelative > 0.0)
+    {
+      // tau_a from the flow itself: r times the area-mean TAWSS of the wall
+      // outside the appendage (the whole wall without an appendage region).
+      const bool region = m_cfg.laaBox[0] < m_cfg.laaBox[1] || !m_laaPoly.empty();
+      m_work = Real(0);
+      m_work.project(Region::Boundary, RealFunction([this, region](const Point& p) -> Real {
+        return (!region || !inLAA(p)) ? m_tawss.getValue(p) : 0.0; }), onWall);
+      m_flux = BoundaryIntegral(m_work, m_qFlux).over(m_wallSet);
+      m_flux.assemble();
+      const Real num = m_flux(m_one);
+      m_work = Real(0);
+      m_work.project(Region::Boundary, RealFunction([this, region](const Point& p) -> Real {
+        return (!region || !inLAA(p)) ? 1.0 : 0.0; }), onWall);
+      m_flux = BoundaryIntegral(m_work, m_qFlux).over(m_wallSet);
+      m_flux.assemble();
+      const Real den = m_flux(m_one);
+      const Real ref = den > 0.0 ? num / den : 0.0;
+      tauA = m_cfg.kinetics.activationRelative * ref;
+      width = std::max<Real>(m_cfg.kinetics.activationRelativeWidth * ref, 1e-12);
+      if (isRoot())
+        Alert::Info() << "[activation] body-wall mean TAWSS = " << ref << " Pa -> tau_a = "
+                      << tauA << " Pa, w_a = " << width << " Pa" << Alert::Raise;
+    }
     if (m_cfg.kinetics.activationFixed >= 0.0)
     {
       // Prescribed activator: the appendage labels carry E, the rest nothing.
@@ -1094,6 +1144,100 @@ namespace Rodin::Examples::Heart
 
     extendActivation();
     m_indicesReady = true;
+  }
+
+  void LeftAtrium2DPTAGX::initializeXaSteady()
+  {
+    const auto& k = m_cfg.kinetics;
+    if (!k.factorXa)
+      return;
+    if (!m_cfg.replay || m_cycleU.empty() || !m_cycleU.front())
+      throw std::runtime_error("-ptag_x_init_steady needs -ptag_replay (the stored cycle)");
+
+    // Cycle-mean velocity into m_uOld (restored at the end): 1/k_dX = 100 s is
+    // two orders of magnitude longer than a cycle, so X* sees the mean flow.
+    PetscErrorCode ierr;
+    ::Vec saved, mean;
+    ierr = VecDuplicate(m_uOld.getData(), &saved); assert(ierr == PETSC_SUCCESS);
+    ierr = VecCopy(m_uOld.getData(), saved); assert(ierr == PETSC_SUCCESS);
+    ierr = VecDuplicate(m_uOld.getData(), &mean); assert(ierr == PETSC_SUCCESS);
+    ierr = VecZeroEntries(mean); assert(ierr == PETSC_SUCCESS);
+    const Real w = 1.0 / static_cast<Real>(m_cycleU.size());
+    for (auto& u : m_cycleU)
+    {
+      ierr = VecAXPY(mean, w, u);
+      assert(ierr == PETSC_SUCCESS);
+    }
+    m_uOld.setData(mean);
+
+    const Real D = k.diffusivityProtein;
+    const Real kd = k.xaDecay;
+    const bool layer = k.layerThickness > 0.0;
+    const Real srcRate = layer ? k.xaFlux / k.layerThickness * m_layerScale : 0.0;
+    const Real scale = k.stabilizationScale;
+    RealFunction srcFn = [this, srcRate](const Point& p) -> Real {
+      return srcRate * std::max<Real>(m_layer.getValue(p), 0.0); };
+    RealFunction tauFn = [this, D, kd, scale](const Point& p) {
+      const auto uc = m_uOld.getValue(p);
+      return scale * supgTau(cellSize(p), std::sqrt(Math::dot(uc, uc)), D, kd, 1.0e30);
+    };
+    const Real skew = m_cfg.skewTransport ? 0.5 : 0.0;
+    RealFunction halfDivFn = [this, skew](const Point& p) -> Real {
+      return skew * Div(m_uOld).getValue(p); };
+    RealFunction loadFn = [this, layer, &k](const Point& p) -> Real {
+      return layer ? 0.0 : k.xaFlux * m_activation.getValue(p); };
+    const auto pv = Dot(m_uOld, Grad(m_vX));
+
+    if (m_cfg.weakInflow)
+    {
+      AttributeSet open(m_inletSet);
+      open.insert(m_cfg.labels.outlet);
+      const auto normal = BoundaryNormal(m_mesh);
+      const auto inflow = Max(-Dot(m_uOld, normal), 0.0);
+      m_transportX =
+          kd * Integral(m_xT, m_vX)
+        + D * Integral(Grad(m_xT), Grad(m_vX))
+        + Integral(Dot(m_uOld, Grad(m_xT)), m_vX)
+        + Integral(halfDivFn * m_xT, m_vX)
+        + Integral(tauFn * Dot(m_uOld, Grad(m_xT)), pv)
+        + kd * Integral(tauFn * m_xT, pv)
+        - Integral(srcFn, m_vX) - Integral(tauFn * srcFn, pv)
+        - BoundaryIntegral(loadFn * m_vX).over(m_wallSet)
+        + BoundaryIntegral(inflow * m_xT, m_vX).over(open);
+    }
+    else
+    {
+      m_transportX =
+          kd * Integral(m_xT, m_vX)
+        + D * Integral(Grad(m_xT), Grad(m_vX))
+        + Integral(Dot(m_uOld, Grad(m_xT)), m_vX)
+        + Integral(halfDivFn * m_xT, m_vX)
+        + Integral(tauFn * Dot(m_uOld, Grad(m_xT)), pv)
+        + kd * Integral(tauFn * m_xT, pv)
+        - Integral(srcFn, m_vX) - Integral(tauFn * srcFn, pv)
+        - BoundaryIntegral(loadFn * m_vX).over(m_wallSet)
+        + DirichletBC(m_xT, RealFunction(Real(0))).on(m_inletSet);
+    }
+    m_transportX.assemble();
+    m_transportX.solve(m_kspX);
+    m_xPrev.setData(m_xT.getSolution().getData());
+    m_work.project(RealFunction([this](const Point& p) -> Real {
+      return std::max<Real>(m_xPrev.getValue(p), 0.0); }));
+    m_xCur.setData(m_work.getData());
+    m_xPrev.setData(m_xCur.getData());
+
+    m_uOld.setData(saved);
+    ierr = VecDestroy(&saved); assert(ierr == PETSC_SUCCESS);
+    ierr = VecDestroy(&mean); assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+
+    // Back to the time-dependent transport of X.
+    assignTransport(m_transportX, m_xT, m_vX, m_xCur, m_xPrev, k.diffusivityProtein,
+      0.0, 0.0, layer ? 0.0 : k.xaFlux, layer ? nullptr : &m_one);
+
+    if (isRoot())
+      Alert::Info() << "[xa] initial X = periodic steady state on the cycle-mean flow: max X = "
+                    << m_xCur.max() << " mol/m^3" << Alert::Raise;
   }
 
   void LeftAtrium2DPTAGX::computeFluxes()
@@ -1284,6 +1428,11 @@ namespace Rodin::Examples::Heart
       // 2. Transport (four linear solves) and nodal reaction.
       if (m_cfg.solveKinetics && m_indicesReady && !warmup && chemStep)
       {
+        if (m_cfg.xaInitSteady && !m_xaInitDone)
+        {
+          initializeXaSteady();
+          m_xaInitDone = true;
+        }
         solveSpecies();
         ++chemSteps;
       }
@@ -1440,6 +1589,14 @@ int main(int argc, char** argv)
       getReal("-ptag_P0", cfg.kinetics.prothrombin0);
       getReal("-ptag_A0", cfg.kinetics.antithrombin0);
       getReal("-ptag_tau_a", cfg.kinetics.activationShearStress);
+      getReal("-ptag_tau_w", cfg.kinetics.activationShearWidth);
+      getReal("-ptag_tau_a_rel", cfg.kinetics.activationRelative);
+      getReal("-ptag_tau_w_rel", cfg.kinetics.activationRelativeWidth);
+      getBool("-ptag_a_closure", cfg.kinetics.antithrombinClosure);
+      getBool("-ptag_tm_at", cfg.kinetics.tmUsesAntithrombin);
+      getReal("-ptag_k_xi", cfg.kinetics.xiRate);
+      getBool("-ptag_weak_inflow", cfg.weakInflow);
+      getBool("-ptag_x_init_steady", cfg.xaInitSteady);
       getBool("-ptag_e_osi", cfg.kinetics.activationUsesOSI);
       getReal("-ptag_e_fixed", cfg.kinetics.activationFixed);
       getString("-ptag_csv", cfg.csvPath);

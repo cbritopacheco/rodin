@@ -79,9 +79,9 @@ def main():
              "legacy": base_options(mesh, px.LEGACY)}
     # gel without the soluble monomer (thrombin's cut gels where it happens),
     # and the feedback partly routed through Xa (phi, delayed by 1/k_dX)
-    cases["nomono"] = dict(base_options(mesh, px.MODEL), pg_fibrin_monomer=False)
+    cases["mono"] = dict(base_options(mesh, px.MODEL), pg_fibrin_monomer=True)
     # the Xa channel without the cofactor requirement (epsilon = 1, kappa = 3)
-    cases["nocof"] = base_options(mesh, dict(px.MODEL, kappa=3.0, eps_x=1.0))
+    cases["nocof"] = base_options(mesh, px.BASE)
     for phi in PHIS:
         cases[f"phi{phi:g}"] = base_options(mesh, dict(px.MODEL, phi_i=phi))
     for ka in KAS:
@@ -92,7 +92,7 @@ def main():
     plt = pc.setup_matplotlib()
     fig, ax = plt.subplots(figsize=(5.5, 3.4))
     for n, (o, (t, xf)) in obs.items():
-        ax.plot(t, xf, "-" if n in ("model", "surface", "legacy", "nomono", "nocof") else ":", lw=2 if n == "model" else 1,
+        ax.plot(t, xf, "-" if n in ("model", "surface", "legacy", "mono", "nocof") else ":", lw=2 if n == "model" else 1,
                 label=n.replace("ka", "k_a="))
     ax.fill_between([29, 31], *REF["CS30"], color="k", alpha=0.15, lw=0, label="CS30 ref.")
     for v in REF["Vst"]:
@@ -118,7 +118,7 @@ def main():
         for k in REF] + [("Vi > Vst (el frente decelera, como en el ensayo)", bool(m["Vi"] > m["Vst"]),
                           f"Vi {m['Vi']:.1f}, Vst {m['Vst']:.1f}")],
         notes=[f"{n}: " + ", ".join(f"{k} {obs[n][0][k]:.2f}" for k in REF)
-               for n in ["nomono", "nocof", "surface", "legacy"]])
+               for n in ["mono", "nocof", "surface", "legacy"]])
 
 
 if __name__ == "__main__":

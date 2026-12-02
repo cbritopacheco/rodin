@@ -921,7 +921,8 @@ namespace Rodin::Examples::Heart::Thrombosis
 
       solveTransport(0, m_transportP, m_kspP, m_pT, m_p, m_pPrev);
       solveTransport(1, m_transportT, m_kspT, m_tT, m_t, m_tPrev);
-      solveTransport(2, m_transportA, m_kspA, m_aT, m_a, m_aPrev);
+      if (!k.antithrombinClosure)
+        solveTransport(2, m_transportA, m_kspA, m_aT, m_a, m_aPrev);
       solveTransport(3, m_transportG, m_kspG, m_gT, m_g, m_gPrev);
       if (k.factorXa)
         solveTransport(6, m_transportX, m_kspX, m_xT, m_x, m_xPrev);
@@ -1098,6 +1099,8 @@ int main(int argc, char** argv)
       getReal("-pg_F_cap", k.fibrinCap);
       getReal("-pg_phi_i", k.intrinsicFraction);
       getReal("-pg_eps_x", k.xaCofactorFloor);
+      getBool("-pg_a_closure", k.antithrombinClosure);
+      getReal("-pg_k_xi", k.xiRate);
       getBool("-pg_fibrin_monomer", k.fibrinMonomer);
       getReal("-pg_k_pol", k.polymerizationRate);
       getBool("-pg_xa", k.factorXa);
