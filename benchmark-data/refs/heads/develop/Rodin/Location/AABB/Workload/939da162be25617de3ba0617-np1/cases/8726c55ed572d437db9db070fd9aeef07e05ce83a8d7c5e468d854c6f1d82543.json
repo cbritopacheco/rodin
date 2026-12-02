@@ -304,6 +304,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5e2abc926fc081b5c945491978eb2fb39e750534",
+      "date": "2026-12-02T02:36:29.404092+00:00",
+      "run": "46450563940.1",
+      "results": [
+        {
+          "name": "Wedge/4/8/0/4/shared/0",
+          "value": 297859.375,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            297859.375
+          ],
+          "records": [
+            {
+              "geometry": "Wedge",
+              "degree": "4",
+              "resolution": "8",
+              "cells": "686",
+              "distortion": "0.000000",
+              "warp_degree": "4",
+              "query": "shared",
+              "pruning": "0",
+              "samples": "64",
+              "ns": "297859.375"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

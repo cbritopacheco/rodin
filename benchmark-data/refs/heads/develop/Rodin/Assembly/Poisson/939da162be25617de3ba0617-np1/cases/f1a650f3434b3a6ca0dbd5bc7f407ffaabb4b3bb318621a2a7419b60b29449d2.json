@@ -754,6 +754,81 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5e2abc926fc081b5c945491978eb2fb39e750534",
+      "date": "2026-12-02T02:36:29.404092+00:00",
+      "run": "46450563940.1",
+      "results": [
+        {
+          "name": "Poisson_UniformGrid_16x16/Assembly_NoCoefficient_ConstantSource",
+          "value": 163826.59239766086,
+          "unit": "ns",
+          "metric": "cpu_time",
+          "samples": [
+            163826.59239766086
+          ],
+          "records": [
+            {
+              "name": "Poisson_UniformGrid_16x16/Assembly_NoCoefficient_ConstantSource",
+              "family_index": 0,
+              "per_family_instance_index": 0,
+              "run_name": "Poisson_UniformGrid_16x16/Assembly_NoCoefficient_ConstantSource",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 1710,
+              "real_time": 163830.24385963278,
+              "cpu_time": 163826.59239766086,
+              "time_unit": "ns"
+            }
+          ],
+          "context": {
+            "date": "2026-12-01T09:33:08+00:00",
+            "host_name": "ip-10-0-129-212",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinAssemblyBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 2914,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": false,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 65536,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 2097152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 503316480,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              0.38623,
+              0.29834,
+              0.149414
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",

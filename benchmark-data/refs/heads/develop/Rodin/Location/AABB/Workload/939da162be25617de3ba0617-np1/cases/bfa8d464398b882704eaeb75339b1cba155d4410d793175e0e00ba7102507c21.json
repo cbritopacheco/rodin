@@ -304,6 +304,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5e2abc926fc081b5c945491978eb2fb39e750534",
+      "date": "2026-12-02T02:36:29.404092+00:00",
+      "run": "46450563940.1",
+      "results": [
+        {
+          "name": "Tetrahedron/3/3/1/3/miss/1",
+          "value": 256968.75,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            256968.75
+          ],
+          "records": [
+            {
+              "geometry": "Tetrahedron",
+              "degree": "3",
+              "resolution": "3",
+              "cells": "48",
+              "distortion": "1.000000",
+              "warp_degree": "3",
+              "query": "miss",
+              "pruning": "1",
+              "samples": "64",
+              "ns": "256968.75"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

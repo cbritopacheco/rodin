@@ -304,6 +304,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5e2abc926fc081b5c945491978eb2fb39e750534",
+      "date": "2026-12-02T02:36:29.404092+00:00",
+      "run": "46450563940.1",
+      "results": [
+        {
+          "name": "Hexahedron/1/5/0/1/interior/1",
+          "value": 500.947280552,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            500.947280552
+          ],
+          "records": [
+            {
+              "geometry": "Hexahedron",
+              "degree": "1",
+              "resolution": "5",
+              "cells": "64",
+              "distortion": "0.000000",
+              "warp_degree": "1",
+              "query": "interior",
+              "pruning": "1",
+              "samples": "64",
+              "ns": "500.947280552"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

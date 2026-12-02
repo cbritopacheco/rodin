@@ -984,6 +984,104 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5e2abc926fc081b5c945491978eb2fb39e750534",
+      "date": "2026-12-02T02:36:29.404092+00:00",
+      "run": "46450563940.1",
+      "results": [
+        {
+          "name": "H1/MassOperandOrder/ScalarWeighted/Real/Vector/P1/Segment/Warm/1/1/8/real_time",
+          "value": 289.8415481412724,
+          "unit": "ns",
+          "metric": "real_time",
+          "samples": [
+            289.8415481412724
+          ],
+          "records": [
+            {
+              "name": "H1/MassOperandOrder/ScalarWeighted/Real/Vector/P1/Segment/Warm/1/1/8/real_time",
+              "family_index": 1,
+              "per_family_instance_index": 6,
+              "run_name": "H1/MassOperandOrder/ScalarWeighted/Real/Vector/P1/Segment/Warm/1/1/8/real_time",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 963788,
+              "real_time": 289.8415481412724,
+              "cpu_time": 289.8387809352263,
+              "time_unit": "ns",
+              "ambient_dimension": 1.0,
+              "cells": 1.0,
+              "component_pair_sample_proxy": 20.0,
+              "components": 1.0,
+              "degree": 1.0,
+              "dense_entry_sample_proxy": 20.0,
+              "dimension": 1.0,
+              "field_columns": 1.0,
+              "field_rows": 1.0,
+              "first_order_geometry": 1.0,
+              "fixture_cells": 1.0,
+              "global_dofs": 2.0,
+              "local_basis": 2.0,
+              "local_entries": 4.0,
+              "quadrature_order": 8.0,
+              "quadrature_points": 5.0,
+              "reference_error": 8.392497208503152e-17,
+              "scalar_basis": 2.0,
+              "scalar_pair_sample_proxy": 20.0,
+              "specialized_kernel": 1.0
+            }
+          ],
+          "context": {
+            "date": "2026-12-01T10:07:42+00:00",
+            "host_name": "ip-10-0-129-248",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinH1MassOperandOrderBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 3833,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": true,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 65536,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 2097152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 503316480,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              0.600586,
+              0.400879,
+              0.178223
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1,
+            "compiler": "14.2.0",
+            "dispatch": "Observed specialization, not a mathematical work counter",
+            "scope": "One-cell H1 scalar-weight operand orders; no scatter or solve"
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",

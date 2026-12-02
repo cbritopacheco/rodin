@@ -824,6 +824,88 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5e2abc926fc081b5c945491978eb2fb39e750534",
+      "date": "2026-12-02T02:36:29.404092+00:00",
+      "run": "46450563940.1",
+      "results": [
+        {
+          "name": "ReferenceQuadrature/OwnedMoveDiscardedSource/Triangle/2/real_time",
+          "value": 0.8513310169910603,
+          "unit": "ns",
+          "metric": "real_time",
+          "samples": [
+            0.8513310169910603
+          ],
+          "records": [
+            {
+              "name": "ReferenceQuadrature/OwnedMoveDiscardedSource/Triangle/2/real_time",
+              "family_index": 15,
+              "per_family_instance_index": 0,
+              "run_name": "ReferenceQuadrature/OwnedMoveDiscardedSource/Triangle/2/real_time",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 329223070,
+              "real_time": 0.8513310169910603,
+              "cpu_time": 0.8513207959575857,
+              "time_unit": "ns",
+              "dimension": 2.0,
+              "moves_per_iteration": 1.0,
+              "order": 2.0,
+              "quadrature_points": 3.0,
+              "source_discarded": 1.0
+            }
+          ],
+          "context": {
+            "date": "2026-12-01T08:09:16+00:00",
+            "host_name": "ip-10-0-128-242",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinReferenceQuadratureBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 3045,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": true,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 65536,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 2097152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 503316480,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              0.418945,
+              0.34082,
+              0.174805
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1,
+            "compiler": "14.2.0",
+            "default_seed_requests": "222"
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",

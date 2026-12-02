@@ -754,6 +754,81 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5e2abc926fc081b5c945491978eb2fb39e750534",
+      "date": "2026-12-02T02:36:29.404092+00:00",
+      "run": "46450563940.1",
+      "results": [
+        {
+          "name": "BM_AABBBuildWithProjections/Tetrahedron",
+          "value": 4387334.428571421,
+          "unit": "ns",
+          "metric": "cpu_time",
+          "samples": [
+            4387334.428571421
+          ],
+          "records": [
+            {
+              "name": "BM_AABBBuildWithProjections/Tetrahedron",
+              "family_index": 56,
+              "per_family_instance_index": 0,
+              "run_name": "BM_AABBBuildWithProjections/Tetrahedron",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 63,
+              "real_time": 4387694.920634683,
+              "cpu_time": 4387334.428571421,
+              "time_unit": "ns"
+            }
+          ],
+          "context": {
+            "date": "2026-12-01T08:07:26+00:00",
+            "host_name": "ip-10-0-138-6",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinLocationBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 2880,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": false,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 65536,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 2097152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 503316480,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              0.357422,
+              0.318848,
+              0.144043
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",
