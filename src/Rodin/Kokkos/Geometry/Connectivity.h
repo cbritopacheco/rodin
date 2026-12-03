@@ -407,6 +407,66 @@ namespace Rodin::Geometry
         }
       }
 
+      /**
+       * @brief Copies the polytopes of a whole dimension to the host, in one
+       * transfer per table, without keeping them as materialize() does.
+       * @param d Entity dimension.
+       * @param function Called in index order with the index, the geometry
+       * and the vertices of each polytope of dimension @p d.
+       */
+      template <class Function>
+      void downloadPolytopes(size_t d, Function&& function) const
+      {
+        assert(d <= m_dimension);
+        const Index begin = m_offsets[d];
+        const Index end = m_offsets[d + 1];
+        if (begin == end)
+          return;
+        const auto offsets = ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace{},
+          ::Kokkos::subview(m_vertexOffsets, std::make_pair(begin, end + 1)));
+        const auto geometries =
+          ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace{},
+            ::Kokkos::subview(m_geometries, std::make_pair(begin, end)));
+        const auto vertices = ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace{},
+          ::Kokkos::subview(
+            m_vertices, std::make_pair(offsets(0), offsets(end - begin))));
+        Polytope::Key key;
+        for (Index i = 0; i < end - begin; ++i)
+        {
+          key.resize(static_cast<std::uint8_t>(offsets(i + 1) - offsets(i)));
+          for (Index a = 0; a < key.size(); ++a)
+            key[a] = vertices(offsets(i) - offsets(0) + a);
+          function(i, static_cast<Polytope::Type>(geometries(i)), std::as_const(key));
+        }
+      }
+
+      /**
+       * @brief Copies a resident incidence to the host without keeping it as
+       * getIncidence() does.
+       * @param d Source dimension. @param dp Target dimension.
+       * @returns Host relation, empty when it is not resident.
+       */
+      Incidence downloadIncidence(size_t d, size_t dp) const
+      {
+        check(d, dp);
+        Incidence relation;
+        const auto& resident = m_incidence[d][dp];
+        if (resident.present)
+        {
+          const auto rows = ::Kokkos::create_mirror_view_and_copy(
+            ::Kokkos::HostSpace{}, resident.offsets);
+          const auto indices = ::Kokkos::create_mirror_view_and_copy(
+            ::Kokkos::HostSpace{}, resident.indices);
+          relation.resize(resident.offsets.extent(0) - 1);
+          for (Index i = 0; i < relation.size(); ++i)
+          {
+            for (Index j = rows(i); j < rows(i + 1); ++j)
+              relation[i].push_back(indices(j));
+          }
+        }
+        return relation;
+      }
+
       /// @param d Source dimension. @param dp Target dimension. @returns Host relation, materialized on demand.
       const Incidence& getIncidence(size_t d, size_t dp) const override
       {
@@ -415,24 +475,7 @@ namespace Rodin::Geometry
         const auto pair = std::make_pair(d, dp);
         auto it = m_relations.find(pair);
         if (it == m_relations.end())
-        {
-          Incidence relation;
-          const auto& resident = m_incidence[d][dp];
-          if (resident.present)
-          {
-            const auto rows = ::Kokkos::create_mirror_view_and_copy(
-              ::Kokkos::HostSpace{}, resident.offsets);
-            const auto indices = ::Kokkos::create_mirror_view_and_copy(
-              ::Kokkos::HostSpace{}, resident.indices);
-            relation.resize(resident.offsets.extent(0) - 1);
-            for (Index i = 0; i < relation.size(); ++i)
-            {
-              for (Index j = rows(i); j < rows(i + 1); ++j)
-                relation[i].push_back(indices(j));
-            }
-          }
-          it = m_relations.emplace(pair, std::move(relation)).first;
-        }
+          it = m_relations.emplace(pair, downloadIncidence(d, dp)).first;
         return it->second;
       }
 

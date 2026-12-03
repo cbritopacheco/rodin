@@ -434,8 +434,8 @@ namespace Rodin::Solid
         const PolytopeKernel<Vertices> kernel{mesh.getView(), polytopes.getQuadrature(),
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trialDOFs, testDOFs, vdim,
-          state, lambda, mu, values, offset, sign, accumulate, rows.extent(0) > 0, rows,
-          cols};
+          state, lambda, mu, values, offset, sign, accumulate,
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols};
         ::Kokkos::parallel_for("Rodin hyperelastic tangent integration",
           QuadratureType::policy(execution, polytopes.getPolytopeCount()), kernel);
       }
@@ -500,8 +500,8 @@ namespace Rodin::Solid
         const Kernel kernel{mesh.getView(), polytopes.getQuadrature(),
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trialDOFs, testDOFs, vdim,
-          state, lambda, mu, values, offset, sign, accumulate, rows.extent(0) > 0, rows,
-          cols, level};
+          state, lambda, mu, values, offset, sign, accumulate,
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols, level};
         Policy policy(execution, polytopes.getPolytopeCount(), ::Kokkos::AUTO);
         policy.set_scratch_size(level, ::Kokkos::PerTeam(scratch));
         // One slot per thread, the fewest passes over the quadrature.
@@ -756,8 +756,11 @@ namespace Rodin::Solid
                 values(e) = v;
               if (index)
               {
-                rows(e) = row;
-                cols(e) = trialIndices[tr / vdim] + (tr % vdim) * trialDOFs.getStride();
+                if (rows.extent(0))
+                  rows(e) = row;
+                if (cols.extent(0))
+                  cols(e) =
+                    trialIndices[tr / vdim] + (tr % vdim) * trialDOFs.getStride();
               }
             }
           }
@@ -1156,8 +1159,10 @@ namespace Rodin::Solid
                     values(e) = v;
                   if (index)
                   {
-                    rows(e) = testIndices[b] + t * testDOFs.getStride();
-                    cols(e) = trialIndices[a] + s * trialDOFs.getStride();
+                    if (rows.extent(0))
+                      rows(e) = testIndices[b] + t * testDOFs.getStride();
+                    if (cols.extent(0))
+                      cols(e) = trialIndices[a] + s * trialDOFs.getStride();
                   }
                 }
               }
@@ -1945,7 +1950,8 @@ namespace Rodin::Solid
         const PolytopeKernel<Vertices> kernel{mesh.getView(), polytopes.getQuadrature(),
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trialDOFs, testDOFs, vdim,
-          state, law, values, offset, sign, accumulate, rows.extent(0) > 0, rows, cols};
+          state, law, values, offset, sign, accumulate,
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols};
         ::Kokkos::parallel_for("Rodin hyperelastic law tangent integration",
           QuadratureType::policy(execution, polytopes.getPolytopeCount()), kernel);
       }
@@ -2007,8 +2013,8 @@ namespace Rodin::Solid
         const Kernel kernel{mesh.getView(), polytopes.getQuadrature(),
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trialDOFs, testDOFs, vdim,
-          state, law, values, offset, sign, accumulate, rows.extent(0) > 0, rows, cols,
-          level};
+          state, law, values, offset, sign, accumulate,
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols, level};
         Policy policy(execution, polytopes.getPolytopeCount(), ::Kokkos::AUTO);
         policy.set_scratch_size(level, ::Kokkos::PerTeam(scratch));
         // One slot per thread, the fewest passes over the quadrature.
@@ -2273,8 +2279,11 @@ namespace Rodin::Solid
                 values(e) = v;
               if (index)
               {
-                rows(e) = row;
-                cols(e) = trialIndices[tr / vdim] + (tr % vdim) * trialDOFs.getStride();
+                if (rows.extent(0))
+                  rows(e) = row;
+                if (cols.extent(0))
+                  cols(e) =
+                    trialIndices[tr / vdim] + (tr % vdim) * trialDOFs.getStride();
               }
             }
           }
@@ -2663,8 +2672,10 @@ namespace Rodin::Solid
                     values(e) = v;
                   if (index)
                   {
-                    rows(e) = testIndices[b] + t * testDOFs.getStride();
-                    cols(e) = trialIndices[a] + s * trialDOFs.getStride();
+                    if (rows.extent(0))
+                      rows(e) = testIndices[b] + t * testDOFs.getStride();
+                    if (cols.extent(0))
+                      cols(e) = trialIndices[a] + s * trialDOFs.getStride();
                   }
                 }
               }
