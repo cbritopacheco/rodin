@@ -1,0 +1,466 @@
+// Runs the species stage of AtriumThrombosis.cpp with the real Kokkos: the
+// solver is compiled in this translation unit with its main renamed, and its
+// own functions (setupWall, speciesStep, measureAll, ...) are called on a box
+// of tetrahedra with a stored pulsatile cycle. Build it with the flags and
+// libraries of KokkosAtriumThrombosisPETSc (any backend; checked here with
+// Kokkos 5.2.2 OpenMP), e.g. by adding it as a second target in CMakeLists.txt.
+#define main solver_main
+#include "AtriumThrombosis.cpp"
+#undef main
+
+namespace H
+{
+  struct Box
+  {
+      int nx, ny, nz, nodes, cells;
+      double Lx, Ly, Lz;
+      std::vector<Real> x, volume, area, wallN, veinN;
+      std::vector<int> cv, offsets, incident, nb;
+      std::vector<char> interior, region;
+  };
+
+  Box box(int nx, int ny, int nz, double Lx, double Ly, double Lz)
+  {
+    Box m{nx, ny, nz, 0, 0, Lx, Ly, Lz};
+    const int sx = nx + 1, sy = ny + 1, sz = nz + 1;
+    m.nodes = sx * sy * sz;
+    const auto id = [&](int i, int j, int k) { return (k * sy + j) * sx + i; };
+    m.x.resize(3 * m.nodes);
+    for (int k = 0; k < sz; ++k)
+      for (int j = 0; j < sy; ++j)
+        for (int i = 0; i < sx; ++i)
+        {
+          const int v = id(i, j, k);
+          m.x[v] = Lx * i / nx;
+          m.x[v + m.nodes] = Ly * j / ny;
+          m.x[v + 2 * m.nodes] = Lz * k / nz;
+        }
+    static const int kuhn[6][4] = {{0, 1, 3, 7}, {0, 1, 5, 7}, {0, 2, 3, 7}, {0, 2, 6, 7},
+      {0, 4, 5, 7}, {0, 4, 6, 7}};
+    for (int k = 0; k < nz; ++k)
+      for (int j = 0; j < ny; ++j)
+        for (int i = 0; i < nx; ++i)
+        {
+          const int c[8] = {id(i, j, k), id(i + 1, j, k), id(i, j + 1, k),
+            id(i + 1, j + 1, k), id(i, j, k + 1), id(i + 1, j, k + 1), id(i, j + 1, k + 1),
+            id(i + 1, j + 1, k + 1)};
+          for (auto& t : kuhn)
+          {
+            // Positive orientation is not required by the solver's walk.
+            for (int a = 0; a < 4; ++a)
+              m.cv.push_back(c[t[a]]);
+          }
+        }
+    m.cells = static_cast<int>(m.cv.size()) / 4;
+    m.offsets.assign(m.nodes + 1, 0);
+    m.volume.assign(m.nodes, 0.0);
+    for (int c = 0; c < m.cells; ++c)
+      for (int a = 0; a < 4; ++a)
+        ++m.offsets[m.cv[4 * c + a] + 1];
+    for (int i = 0; i < m.nodes; ++i)
+      m.offsets[i + 1] += m.offsets[i];
+    m.incident.assign(4 * m.cells, 0);
+    std::vector<int> next(m.offsets.begin(), m.offsets.end() - 1);
+    for (int c = 0; c < m.cells; ++c)
+    {
+      Real e[3][3];
+      for (int a = 1; a < 4; ++a)
+        for (int k = 0; k < 3; ++k)
+          e[a - 1][k] = m.x[m.cv[4 * c + a] + k * m.nodes] - m.x[m.cv[4 * c] + k * m.nodes];
+      const Real det = e[0][0] * (e[1][1] * e[2][2] - e[1][2] * e[2][1]) -
+        e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0]) +
+        e[0][2] * (e[1][0] * e[2][1] - e[1][1] * e[2][0]);
+      for (int a = 0; a < 4; ++a)
+      {
+        m.incident[next[m.cv[4 * c + a]]++] = c;
+        m.volume[m.cv[4 * c + a]] += std::fabs(det) / 24;
+      }
+    }
+    // Faces: x = 0 is the vein, x = Lx the mitral plane (openings, -2), the
+    // rest wall (-1). Lumped areas and averaged unit normals of the wall.
+    m.nb.assign(4 * m.cells, -1);
+    std::vector<std::pair<long long, int>> faces;
+    for (int c = 0; c < m.cells; ++c)
+      for (int a = 0; a < 4; ++a)
+      {
+        long long v[3] = {m.cv[4 * c + (a + 1) % 4], m.cv[4 * c + (a + 2) % 4],
+          m.cv[4 * c + (a + 3) % 4]};
+        std::sort(v, v + 3);
+        faces.push_back({(v[0] << 42) | (v[1] << 21) | v[2], 4 * c + a});
+      }
+    std::sort(faces.begin(), faces.end());
+    for (size_t i = 1; i < faces.size(); ++i)
+      if (faces[i].first == faces[i - 1].first)
+      {
+        m.nb[faces[i].second] = faces[i - 1].second / 4;
+        m.nb[faces[i - 1].second] = faces[i].second / 4;
+      }
+    m.area.assign(m.nodes, 0.0);
+    m.wallN.assign(3 * m.nodes, 0.0);
+    m.veinN.assign(3 * m.nodes, 0.0);
+    for (int c = 0; c < m.cells; ++c)
+      for (int a = 0; a < 4; ++a)
+      {
+        if (m.nb[4 * c + a] >= 0)
+          continue;
+        int v[3] = {m.cv[4 * c + (a + 1) % 4], m.cv[4 * c + (a + 2) % 4],
+          m.cv[4 * c + (a + 3) % 4]};
+        Real P[3][3];
+        for (int t = 0; t < 3; ++t)
+          for (int k = 0; k < 3; ++k)
+            P[t][k] = m.x[v[t] + k * m.nodes];
+        Real n[3] = {0, 0, 0};
+        int axis = -1;
+        for (int k = 0; k < 3; ++k)
+        {
+          const double L = k == 0 ? Lx : (k == 1 ? Ly : Lz);
+          if (std::fabs(P[0][k]) < 1e-12 && std::fabs(P[1][k]) < 1e-12 && std::fabs(P[2][k]) < 1e-12)
+          { n[k] = -1; axis = k; }
+          if (std::fabs(P[0][k] - L) < 1e-12 && std::fabs(P[1][k] - L) < 1e-12 &&
+              std::fabs(P[2][k] - L) < 1e-12)
+          { n[k] = 1; axis = k; }
+        }
+        const bool opening = axis == 0;
+        if (opening)
+          m.nb[4 * c + a] = -2;
+        Real u[3], w[3];
+        for (int k = 0; k < 3; ++k)
+        {
+          u[k] = P[1][k] - P[0][k];
+          w[k] = P[2][k] - P[0][k];
+        }
+        const Real cr[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2],
+          u[0] * w[1] - u[1] * w[0]};
+        const Real A = 0.5 * std::sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+        for (int t = 0; t < 3; ++t)
+        {
+          if (opening)
+          {
+            if (n[0] < 0)
+              for (int k = 0; k < 3; ++k)
+                m.veinN[v[t] + k * m.nodes] += n[k];
+          }
+          else
+          {
+            m.area[v[t]] += A / 3;
+            for (int k = 0; k < 3; ++k)
+              m.wallN[v[t] + k * m.nodes] += n[k];
+          }
+        }
+      }
+    m.interior.assign(m.nodes, 1);
+    m.region.assign(m.nodes, 0);
+    for (int v = 0; v < m.nodes; ++v)
+    {
+      for (auto* N : {&m.wallN, &m.veinN})
+      {
+        Real l = 0;
+        for (int k = 0; k < 3; ++k)
+          l += (*N)[v + k * m.nodes] * (*N)[v + k * m.nodes];
+        if (l > 0)
+          for (int k = 0; k < 3; ++k)
+            (*N)[v + k * m.nodes] /= std::sqrt(l);
+      }
+      const bool wall = m.area[v] > 0;
+      m.interior[v] = wall ? 0 : 1;
+      // The "appendage": the last third, near the floor y < Ly/3.
+      m.region[v] = m.x[v] > 2 * Lx / 3 && m.x[v + m.nodes] < Ly / 3;
+    }
+    return m;
+  }
+
+  /// Pulsatile duct flow with no slip, slower in the appendage corner.
+  void velocity(const Box& m, Real U, Real* u)
+  {
+    for (int v = 0; v < m.nodes; ++v)
+    {
+      const Real y = m.x[v + m.nodes] / m.Ly, z = m.x[v + 2 * m.nodes] / m.Lz;
+      Real ux = U * 16 * y * (1 - y) * z * (1 - z);
+      if (m.region[v])
+        ux *= 0.1;
+      u[v] = ux;
+      u[v + m.nodes] = 0;
+      u[v + 2 * m.nodes] = 0;
+    }
+  }
+
+  Nodal upload(const Box& m)
+  {
+    Nodal d;
+    d.nodes = m.nodes;
+    d.cells = m.cells;
+    d.cellVertices = ::upload("cv", m.cv.data(), m.cv.size());
+    d.cellNeighbours = ::upload("nb", m.nb.data(), m.nb.size());
+    d.coordinates = ::upload("x", m.x.data(), m.x.size());
+    d.nodeOffsets = ::upload("off", m.offsets.data(), m.offsets.size());
+    d.nodeCells = ::upload("inc", m.incident.data(), m.incident.size());
+    d.volume = ::upload("vol", m.volume.data(), m.volume.size());
+    d.wallNormal = ::upload("wn", m.wallN.data(), m.wallN.size());
+    d.veinNormal = ::upload("vn", m.veinN.data(), m.veinN.size());
+    std::vector<int> in(m.nodes), reg(m.nodes);
+    for (int i = 0; i < m.nodes; ++i)
+    {
+      in[i] = m.interior[i];
+      reg[i] = m.region[i];
+    }
+    d.interior = ::upload("in", in.data(), m.nodes);
+    d.region = ::upload("reg", reg.data(), m.nodes);
+    d.tawss = RealView("tawss", m.nodes);
+    d.wallShear = RealView("ws", m.nodes);
+    d.activation = RealView("E", m.nodes);
+    d.source = RealView("src", m.nodes);
+    d.sink = RealView("sink", m.nodes);
+    d.species = RealView("c", 4 * m.nodes);
+    d.speciesAdvected = RealView("ca", 4 * m.nodes);
+    d.fibrin = RealView("F", m.nodes);
+    return d;
+  }
+
+  struct Run
+  {
+      Real maxT = 0, maxTfilm = 0, maxXfilm = 0, maxXfluid = 0, minC = 1e300;
+      Real gf0 = 0, gf1 = 0, fibrin = 0, fibrinRegion = 0, ignition = -1;
+      size_t filmVertices = 0;
+      bool finite = true;
+      Real regionShare = 0;
+  };
+
+  /// The species stage as main() runs it.
+  Run run(const Box& m, Parameters P, Real U, Real seconds, bool quiet = true)
+  {
+    Run r;
+    Nodal d = upload(m);
+    Chemistry chem;
+    chem.diffusivity = P.diffusivity;
+    chem.xaDecay = P.xaDecay;
+    // Stored cycle: 85 snapshots of 0.85 s; TAWSS and the wall shear rate from
+    // the analytic profile (|du/dn| at the wall, mu = 3.5 mPa s).
+    const int snapshots = 85;
+    const Real period = 0.85, replayDt = period / snapshots;
+    RealView replay("replay", 3 * m.nodes * snapshots);
+    std::vector<Real> u(3 * m.nodes), tw(m.nodes, 0), gw(m.nodes, 0);
+    auto hostReplay = ::Kokkos::create_mirror_view(replay);
+    for (int s = 0; s < snapshots; ++s)
+    {
+      const Real Ut = U * (1 + 0.5 * std::sin(2 * M_PI * s / snapshots));
+      velocity(m, Ut, u.data());
+      for (int k = 0; k < 3 * m.nodes; ++k)
+        hostReplay(3L * s * m.nodes + k) = u[k];
+      for (int v = 0; v < m.nodes; ++v)
+      {
+        if (m.interior[v])
+          continue;
+        const Real y = m.x[v + m.nodes] / m.Ly, z = m.x[v + 2 * m.nodes] / m.Lz;
+        // |d u_x/dn| on the walls y = 0, y = 1, z = 0, z = 1 (largest term).
+        const Real dy = 16 * std::fabs(1 - 2 * y) * z * (1 - z) / m.Ly;
+        const Real dz = 16 * std::fabs(1 - 2 * z) * y * (1 - y) / m.Lz;
+        Real g = Ut * std::max(dy, dz) * (m.region[v] ? 0.1 : 1.0);
+        gw[v] += g / snapshots;
+        tw[v] += 3.5e-3 * g / snapshots;
+      }
+    }
+    ::Kokkos::deep_copy(replay, hostReplay);
+    toDevice(tw.data(), d.tawss);
+    toDevice(gw.data(), d.wallShear);
+    // Steps 1-2, the solver's own code.
+    Rodin::Math::Vector<Real> E;
+    std::streambuf* old = nullptr;
+    std::ostringstream sink;
+    if (quiet)
+      old = std::cout.rdbuf(sink.rdbuf());
+    const bool ok = setupWall(d, P, chem, m.nodes, m.interior, m.region, m.area, m.volume,
+      m.offsets, m.incident, m.cv, E);
+    if (quiet)
+      std::cout.rdbuf(old);
+    if (!ok)
+    {
+      r.finite = false;
+      return r;
+    }
+    const auto log = sink.str();
+    const auto at = log.find("share of the dose emitted by the region: ");
+    if (at != std::string::npos)
+      r.regionShare = std::stod(log.substr(at + 41));
+    if (d.filmDelta.extent(0) > 0)
+    {
+      const auto dl = toHost(d.filmDelta);
+      for (int i = 0; i < m.nodes; ++i)
+        r.filmVertices += dl(i) > 0;
+    }
+    // 3. Plasma.
+    std::vector<Real> c(4 * m.nodes, 0.0);
+    for (int i = 0; i < m.nodes; ++i)
+    {
+      c[i] = chem.prothrombin0;
+      c[i + 2 * m.nodes] = chem.fibrinogen0;
+    }
+    toDevice(c.data(), d.species);
+    ::Kokkos::deep_copy(d.fibrin, Real(0));
+    // G + F of the volume and the film.
+    const auto gf = [&]() {
+      const auto s = toHost(d.species);
+      const auto f = toHost(d.fibrin);
+      Real total = 0;
+      for (int i = 0; i < m.nodes; ++i)
+        if (m.interior[i])
+          total += m.volume[i] * (s(i + 2 * m.nodes) + f(i));
+      if (d.filmDelta.extent(0) > 0)
+      {
+        const auto fl = toHost(d.film);
+        const auto dl = toHost(d.filmDelta);
+        const auto ar = toHost(d.filmArea);
+        for (int i = 0; i < m.nodes; ++i)
+          if (dl(i) > 0)
+            total += ar(i) * dl(i) * (fl(i + 2 * m.nodes) + fl(i + 4 * m.nodes));
+      }
+      return total;
+    };
+    r.gf0 = gf();
+    const Real dt = 0.1;
+    const int substeps = static_cast<int>(std::lround(dt / replayDt));
+    const Real dtChem = substeps * replayDt;
+    const long steps = std::lround(seconds / dtChem);
+    for (long k = 1; k <= steps; ++k)
+    {
+      const Real tBlood = k * dtChem;
+      const long phase = std::llround(tBlood / replayDt) % snapshots;
+      speciesStep(d, replay, snapshots, static_cast<int>(phase), substeps, replayDt, dtChem,
+        chem, P);
+      if (k % 50 == 0 || k == steps)
+      {
+        FilmMeasure fm;
+        const Coagulation cm = measureAll(d, chem.burst, fm);
+        if (r.ignition < 0 && cm.maxThrombin >= chem.burst)
+          r.ignition = tBlood;
+      }
+    }
+    FilmMeasure fm;
+    const Coagulation cm = measureAll(d, chem.burst, fm);
+    r.maxT = cm.maxThrombin;
+    r.maxTfilm = fm.maxThrombin;
+    r.fibrin = cm.fibrin;
+    r.fibrinRegion = cm.fibrinRegion;
+    r.gf1 = gf();
+    const auto s = toHost(d.species);
+    for (int i = 0; i < 4 * m.nodes; ++i)
+    {
+      r.finite = r.finite && std::isfinite(s(i));
+      r.minC = std::min(r.minC, s(i));
+    }
+    for (int i = 0; i < m.nodes; ++i)
+      if (m.interior[i])
+        r.maxXfluid = std::max(r.maxXfluid, s(i + 3 * m.nodes));
+    if (d.filmDelta.extent(0) > 0)
+    {
+      const auto fl = toHost(d.film);
+      const auto dl = toHost(d.filmDelta);
+      for (int i = 0; i < m.nodes; ++i)
+        if (dl(i) > 0)
+        {
+          r.maxXfilm = std::max(r.maxXfilm, fl(i + 3 * m.nodes));
+          for (int k = 0; k < 5; ++k)
+          {
+            r.finite = r.finite && std::isfinite(fl(i + k * m.nodes));
+            r.minC = std::min(r.minC, fl(i + k * m.nodes));
+          }
+        }
+    }
+    return r;
+  }
+}
+
+static int failures = 0;
+static void check(bool ok, const char* what, double got = 0, double want = 0)
+{
+  if (!ok)
+  {
+    ++failures;
+    std::printf("  FAIL %-66s got %.6g want %.6g\n", what, got, want);
+  }
+  else
+    std::printf("  ok   %-66s %.6g\n", what, got);
+}
+
+int main(int argc, char** argv)
+{
+  ::Kokkos::initialize(argc, argv);
+  {
+    std::printf("Species stage of AtriumThrombosis on a box (Kokkos %s)\n",
+      typeid(Exec).name());
+    // 8 x 4 x 4 mm, h = 0.5 mm, like Coarse.mesh near the wall.
+    const auto m = H::box(16, 8, 8, 8e-3, 4e-3, 4e-3);
+    const auto fine = H::box(32, 16, 16, 8e-3, 4e-3, 4e-3);
+    Parameters P;
+
+    // 1. Quiescent and closed (no flow): G + F of volume + film is conserved
+    //    exactly, nothing is negative, the films are where they should be.
+    {
+      Parameters Q = P;
+      Q.xaFlux = 100 * 4e-13;
+      const auto r = H::run(m, Q, 0.0, 120.0);
+      std::printf("       films on %zu vertices\n", r.filmVertices);
+      check(r.filmVertices > 0, "the film is on (delta_c = 68 um < h_w = 500 um)",
+        r.filmVertices, 1);
+      check(std::fabs(r.gf1 - r.gf0) < 1e-12 * r.gf0, "quiescent: G + F conserved (rel.)",
+        std::fabs(r.gf1 - r.gf0) / r.gf0, 0);
+      check(r.finite && r.minC > -1e-15, "finite and non-negative", r.minC, 0);
+      check(r.maxXfilm > r.maxXfluid,
+        "the film holds more Xa than the fluid (film / fluid max)", r.maxXfilm / std::max(r.maxXfluid, 1e-300), 1);
+    }
+
+    // 1b. The same with film=0 (the lumped layer): G + F conserved too.
+    {
+      Parameters Q = P;
+      Q.xaFlux = 100 * 4e-13;
+      Q.film = false;
+      const auto r = H::run(m, Q, 0.0, 120.0);
+      check(r.filmVertices == 0 && std::fabs(r.gf1 - r.gf0) < 1e-12 * r.gf0,
+        "film=0, quiescent: no film, G + F conserved", std::fabs(r.gf1 - r.gf0) / r.gf0, 0);
+    }
+
+    // 2. Mesh: the film does not scale with h, the lumped layer does.
+    {
+      Parameters Q = P;
+      Q.xaFlux = 4e-13;
+      Q.diffusion = true;
+      const auto a = H::run(m, Q, 0.0, 60.0), b = H::run(fine, Q, 0.0, 60.0);
+      std::printf("       film max X: h %.3g, h/2 %.3g mol/m^3\n", a.maxXfilm, b.maxXfilm);
+      check(std::fabs(b.maxXfilm / a.maxXfilm - 1) < 0.10,
+        "film Xa independent of the mesh (h/2 vs h)", b.maxXfilm / a.maxXfilm, 1);
+      Q.film = false;
+      const auto c = H::run(m, Q, 0.0, 60.0), e = H::run(fine, Q, 0.0, 60.0);
+      std::printf("       lumped max X: h %.3g, h/2 %.3g mol/m^3\n", c.maxXfluid, e.maxXfluid);
+      check(e.maxXfluid / c.maxXfluid > 1.5,
+        "lumped layer scales as 1/h (film=0, the old behaviour)", e.maxXfluid / c.maxXfluid, 2);
+    }
+
+    // 3. With the stored pulsatile cycle, 600 s: finite, non-negative, and the
+    //    appendage (slow) emits more than its share of area.
+    {
+      Parameters Q = P;
+      Q.xaFlux = 30 * 4e-13;
+      const auto r = H::run(m, Q, 0.05, 600.0);
+      std::printf("       flow: max T %.3g nM (film %.3g), ignition %s, fibrin %.3g mol (%.0f %% "
+                  "in the region), region emits %.1f %% of the dose\n",
+        1e6 * r.maxT, 1e6 * r.maxTfilm, r.ignition >= 0 ? std::to_string(r.ignition).c_str() : "no",
+        r.fibrin, 100 * (r.fibrin > 0 ? r.fibrinRegion / r.fibrin : 0), r.regionShare);
+      check(r.finite && r.minC > -1e-15, "pulsatile 600 s: finite and non-negative", r.minC, 0);
+      check(r.regionShare > 0, "the dose share of the region is reported", r.regionShare, 1);
+      // The slow corner is 1/9 of the volume.
+      check(r.fibrin > 0 && r.fibrinRegion / r.fibrin > 2.0 / 9,
+        "fibrin concentrates in the slow region (> 2 x its volume share)",
+        r.fibrin > 0 ? r.fibrinRegion / r.fibrin : 0, 2.0 / 9);
+      Parameters S = Q;
+      S.film = false;
+      S.hill = false;
+      S.median = false;
+      const auto o = H::run(m, S, 0.05, 600.0);
+      std::printf("       old wall (lumped, sigmoid, mean): max T %.3g nM, fibrin %.3g mol\n",
+        1e6 * o.maxT, o.fibrin);
+      check(o.finite && o.minC > -1e-15, "film=0 e_law=sigmoid tau_ref=mean still runs", o.minC, 0);
+    }
+  }
+  ::Kokkos::finalize();
+  std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);
+  return failures ? 1 : 0;
+}

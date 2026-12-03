@@ -40,4 +40,20 @@ if (TARGET Rodin::Kokkos::PETSc)
     Rodin::Variational
     Rodin::IO
     )
+
+  # The same fluids carrying the reduced coagulation model PTAGX-c: the flow of
+  # one cycle is stored and replayed while the species run with their own time
+  # step, so minutes of blood cost no linear system at all.
+  add_executable(KokkosAtriumThrombosisPETSc AtriumThrombosis.cpp)
+  target_link_libraries(KokkosAtriumThrombosisPETSc
+    PUBLIC
+    Rodin::Kokkos::PETSc
+    Rodin::Kokkos::Kernels
+    Rodin::Heart
+    Rodin::Solver
+    Rodin::Geometry
+    Rodin::Assembly
+    Rodin::Variational
+    Rodin::IO
+    )
 endif()
