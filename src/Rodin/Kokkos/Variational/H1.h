@@ -916,21 +916,21 @@ namespace Rodin::Kokkos::Variational::Internal
        */
       LagrangeMirror(const MeshType& mesh, size_t vdim)
         : m_mesh(downloadMesh(mesh)),
-          m_scalar(std::integral_constant<size_t, K>{}, m_mesh),
+          m_scalar(std::integral_constant<size_t, K>{}, *m_mesh),
           m_dofs(m_scalar, mesh.getContext().getExecutionSpace())
       {
         if (vdim > 0)
-          m_vector.emplace(std::integral_constant<size_t, K>{}, m_mesh, vdim);
+          m_vector.emplace(std::integral_constant<size_t, K>{}, *m_mesh, vdim);
       }
 
       /**
-       * @brief Not copyable, the host spaces referring to the owned host mesh.
+       * @brief Not copyable, the host spaces referring to the held host mesh.
        * @param other Mirror not copied.
        */
       LagrangeMirror(const LagrangeMirror& other) = delete;
 
       /**
-       * @brief Not copy assignable, the host spaces referring to the owned host mesh.
+       * @brief Not copy assignable, the host spaces referring to the held host mesh.
        * @param other Mirror not copied.
        * @return Reference to this mirror.
        */
@@ -957,13 +957,14 @@ namespace Rodin::Kokkos::Variational::Internal
 
     private:
       /**
-       * @brief Copies the prepared mesh to the host for numbering.
+       * @brief Copies the prepared mesh to the host for numbering, the
+       * spaces built on the same unchanged mesh sharing one copy.
        * @param mesh Resident mesh.
        * @return Host copy of @p mesh.
        * @throws Alert::Exception If the mesh has pyramids or a required
        * incidence is missing or dirty.
        */
-      static HostMeshType downloadMesh(const MeshType& mesh)
+      static std::shared_ptr<const HostMeshType> downloadMesh(const MeshType& mesh)
       {
         using Type = ::Rodin::Geometry::Polytope::Type;
         if (mesh.getPolytopeCount(Type::Pyramid) > 0)
@@ -983,10 +984,10 @@ namespace Rodin::Kokkos::Variational::Internal
                                << Alert::Raise;
           }
         }
-        return mesh.download();
+        return mesh.share();
       }
 
-      HostMeshType m_mesh;
+      std::shared_ptr<const HostMeshType> m_mesh;
       ScalarSpace m_scalar;
       std::optional<VectorSpace> m_vector;
       LagrangeDOFs<K, MemorySpace> m_dofs;

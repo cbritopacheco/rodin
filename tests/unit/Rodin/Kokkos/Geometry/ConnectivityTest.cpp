@@ -250,6 +250,33 @@ namespace Rodin::Tests::Unit
     EXPECT_FALSE(resident.isDirty(2, 1));
   }
 
+  /// @brief Uncached downloads match the cached host queries.
+  TEST(Kokkos_Connectivity, DownloadMatchesCachedQueries)
+  {
+    const auto host = sharedCells(GeometryType::Tetrahedron);
+    ResidentConnectivity resident(TestContext{}, host);
+    resident.compute(2, 3);
+    for (size_t d = 0; d <= 3; ++d)
+    {
+      size_t count = 0;
+      resident.downloadPolytopes(d,
+        [&](Index i, Geometry::Polytope::Type geometry,
+          const Geometry::Polytope::Key& key) {
+          EXPECT_EQ(i, count++);
+          EXPECT_EQ(geometry, resident.getGeometry(d, i));
+          const auto& expected = resident.getPolytope(d, i);
+          ASSERT_EQ(key.size(), expected.size());
+          for (Index a = 0; a < key.size(); ++a)
+            EXPECT_EQ(key[a], expected[a]);
+        });
+      EXPECT_EQ(count, resident.getCount(d));
+    }
+    const auto relation = resident.downloadIncidence(2, 3);
+    EXPECT_FALSE(relation.empty());
+    EXPECT_EQ(relation, resident.getIncidence(2, 3));
+    EXPECT_TRUE(resident.downloadIncidence(1, 3).empty());
+  }
+
   /// @brief Revisions follow explicit mutations, including edits through a retained reference.
   TEST(Kokkos_Connectivity, RevisionsAndOwnerNotifications)
   {
