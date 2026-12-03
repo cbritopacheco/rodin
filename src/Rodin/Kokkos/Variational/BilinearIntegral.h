@@ -631,8 +631,8 @@ namespace Rodin::Kokkos::Variational
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trial, test, trialDOFs,
           trialVDim, testDOFs, testVDim, values, offset, sign, accumulate, compact,
-          rows.extent(0) > 0, rows, cols, level, polytopes.getSelected(), launches, batch,
-          stride, bindLevel};
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols, level,
+          polytopes.getSelected(), launches, batch, stride, bindLevel};
         const Index league = (launches + batch - 1) / batch;
         Policy policy(execution, league, ::Kokkos::AUTO);
         policy.set_scratch_size(0, ::Kokkos::PerTeam(scratch0));
@@ -683,7 +683,8 @@ namespace Rodin::Kokkos::Variational
           polytopes.getQuadrature(), polytopes.getAttributes(), polytopes.getOffsets(),
           polytopes.getSpacing(), polytopes.getRegion(), polytopes.getDimension(), trial,
           test, trialDOFs, trialVDim, testDOFs, testVDim, values, offset, sign,
-          accumulate, compact, rows.extent(0) > 0, rows, cols, polytopes.getSelected()};
+          accumulate, compact, rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols,
+          polytopes.getSelected()};
         ::Kokkos::parallel_for("Rodin bilinear form integration",
           QuadratureType::getIntegrationPolicy(execution, polytopes.getLaunchCount()),
           kernel);
@@ -710,12 +711,12 @@ namespace Rodin::Kokkos::Variational
        * having rank (te * ntr + tr) * copies + t.
        *
        * @param values Values of the entries.
-       * @param rows Rows of the entries, written when @p index.
-       * @param cols Columns of the entries, written when @p index.
+       * @param rows Rows of the entries, written when @p index unless empty.
+       * @param cols Columns of the entries, written when @p index unless empty.
        * @param base Position of the first entry of the polytope.
        * @param spacing Distance between consecutive entries of the polytope.
        * @param accumulate Whether to add to the values.
-       * @param index Whether to write the rows and columns.
+       * @param index Whether to write the rows or the columns.
        * @param testIndices Global scalar test degrees of freedom of the polytope.
        * @param testStride Global distance between the components of a test
        * degree of freedom.
@@ -768,8 +769,10 @@ namespace Rodin::Kokkos::Variational
             }
             if (index)
             {
-              rows(e) = testIndices[i / testVDim] + (i % testVDim) * testStride;
-              cols(e) = trialIndices[j / trialVDim] + (j % trialVDim) * trialStride;
+              if (rows.extent(0))
+                rows(e) = testIndices[i / testVDim] + (i % testVDim) * testStride;
+              if (cols.extent(0))
+                cols(e) = trialIndices[j / trialVDim] + (j % trialVDim) * trialStride;
             }
           }
         }
