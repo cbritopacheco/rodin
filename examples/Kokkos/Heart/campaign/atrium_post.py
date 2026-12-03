@@ -726,7 +726,11 @@ def fig_wall(out, runs, mesh, st, cycles, period):
     for lab, d in res.items():
         for zone, m in (("LAA", W["laa"]), ("wall", np.ones(len(A), bool))):
             a = A[m]
-            rows.append([lab, zone] + [float(np.sum(a * d[k][m]) / a.sum()) for k in ("tawss", "osi", "ecap")]
+            # ECAP de la zona: cociente de las medias (la media de OSI/TAWSS punto a punto diverge
+            # donde TAWSS -> 0); la fracción de área con ECAP > 1/Pa sí usa el valor local.
+            tm = float(np.sum(a * d["tawss"][m]) / a.sum())
+            om = float(np.sum(a * d["osi"][m]) / a.sum())
+            rows.append([lab, zone, tm, om, om / tm]
                         + [float(a[d["tawss"][m] < 0.1].sum() / a.sum()), float(a[d["ecap"][m] > 1.0].sum() / a.sum())])
     with open(os.path.join(out, "wall_metrics.csv"), "w") as f:
         f.write("fluid,zone,TAWSS_Pa,OSI,ECAP_1/Pa,area_TAWSS<0.1Pa,area_ECAP>1/Pa\n")
