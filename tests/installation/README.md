@@ -17,6 +17,8 @@ The installation test ensures that:
 - `test_installation.sh` - Main test script that orchestrates the installation test
 - `test_project_CMakeLists.txt` - CMakeLists.txt template for the test project
 - `test_poisson.cpp` - Simple Poisson equation solver used as the test executable
+- `test_eikonal.cpp` - Scalar/tensor FIM and tensor FMM through the installed
+  `Rodin::Eikonal` target, including serial/OpenMP behavior
 
 ## Running the Test Locally
 
@@ -35,6 +37,11 @@ run:
 RODIN_INSTALL_RESOURCES=OFF bash tests/installation/test_installation.sh
 ```
 
+`RODIN_MULTITHREADED=ON` and `OFF` select OpenMP and serial installations.
+The eikonal consumer obtains all dependency flags from `Rodin::Eikonal` and
+does not call `find_package(OpenMP)` itself. OpenMP builds compare four-worker
+FIM against serial exactly; serial builds check rejection of unavailable workers.
+
 The script will:
 1. Build Rodin from source
 2. Install to a temporary directory (`build/install-test`)
@@ -51,7 +58,8 @@ CLEANUP=no bash tests/installation/test_installation.sh
 
 ## GitHub Workflow
 
-The installation test is also run automatically via GitHub Actions on every push and pull request. See `.github/workflows/Installation.yml` for details.
+The installation matrix in `.github/workflows/Tests.yml` covers both threading
+configurations on Ubuntu and macOS. Draft pull requests skip these jobs.
 
 ## What Gets Tested
 

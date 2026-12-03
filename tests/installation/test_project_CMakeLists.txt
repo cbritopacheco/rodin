@@ -16,3 +16,8 @@ target_link_libraries(test_app PRIVATE
   Rodin::Variational
   Rodin::Solver
 )
+
+# Consume only the exported eikonal target: all includes, libraries and OpenMP
+# flags must come from its installed dependency closure.
+add_executable(test_eikonal test_eikonal.cpp)
+target_link_libraries(test_eikonal PRIVATE Rodin::Eikonal)

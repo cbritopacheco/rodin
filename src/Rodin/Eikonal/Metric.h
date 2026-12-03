@@ -21,10 +21,11 @@
 #include "Rodin/Alert/MemberFunctionException.h"
 #include "Rodin/Math.h"
 
-namespace Rodin::Eikonal
+namespace Rodin::Eikonal::Internal
 {
   /**
    * @brief Bilinear travel metric induced by a squared-velocity tensor.
+   * @internal Shared implementation state of FIM and FMM; not a public solver API.
    *
    * Construction validates an ambient SPD squared-velocity tensor @f$M@f$.
    * The stored Cholesky factor evaluates @f$a^T M^{-1}b@f$ without explicitly

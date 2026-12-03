@@ -397,7 +397,7 @@ namespace Rodin::Eikonal
        * @param mesh Mesh carrying the affine simplex.
        * @returns Validated travel metric.
        */
-      Metric getMetric(Index index, const Mesh& mesh) const
+      Internal::Metric getMetric(Index index, const Mesh& mesh) const
       {
         const auto cell = mesh.getCell(index);
         const Geometry::Polytope::Traits traits(cell->getGeometry());
@@ -409,7 +409,7 @@ namespace Rodin::Eikonal
             << "Use FIM for supported native first-order cells." << Alert::Raise;
         }
         const Geometry::Point point(*cell, traits.getCentroid());
-        const Metric metric(m_speed(point), mesh.getSpaceDimension());
+        const Internal::Metric metric(m_speed(point), mesh.getSpaceDimension());
         const auto& vertices = cell->getVertices();
         // Nonnegative Gram entries imply t-u = G*mu >= 0 for an upwind
         // minimizer with mu >= 0, so supporting times precede acceptance.

@@ -9,6 +9,7 @@ target_link_libraries(Eikonal_FMM
 add_executable(Eikonal_ReactionEikonal ReactionEikonal.cpp)
 target_link_libraries(Eikonal_ReactionEikonal
   PUBLIC
+  Rodin::Eikonal
   Rodin::Solver
   Rodin::Geometry
   Rodin::Assembly

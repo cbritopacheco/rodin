@@ -232,6 +232,9 @@ jobs:
         petsc:
         - 'ON'
         - 'OFF'
+        multithreaded:
+        - 'ON'
+        - 'OFF'
       fail-fast: false
     env:
       MAKEFLAGS: -j2
@@ -257,13 +260,14 @@ jobs:
       env:
         RODIN_USE_MPI: ${{ matrix.mpi }}
         RODIN_USE_PETSC: ${{ matrix.petsc }}
+        RODIN_MULTITHREADED: ${{ matrix.multithreaded }}
         RODIN_INSTALL_RESOURCES: ${{ env.RODIN_INSTALL_RESOURCES }}
     - name: Archive installation artifacts on failure
       if: failure()
       uses: actions/upload-artifact@v4
       with:
         overwrite: true
-        name: installation-test-failure-${{ matrix.compiler }}-mpi${{ matrix.mpi }}-petsc${{ matrix.petsc }}
+        name: installation-test-failure-${{ matrix.compiler }}-mpi${{ matrix.mpi }}-petsc${{ matrix.petsc }}-mt${{ matrix.multithreaded }}
         path: 'build/install-test/
 
           build/test-installation-project/
@@ -271,7 +275,7 @@ jobs:
           '
         retention-days: 7
     name: Installation / Ubuntu (OS=${{ matrix.os }}, Compiler=${{ matrix.compiler }}, MPI=${{ matrix.mpi }}, PETSc=${{ matrix.petsc
-      }})
+      }}, MT=${{ matrix.multithreaded }})
   InstallationMacOS:
     needs:
     - Plan
@@ -285,6 +289,9 @@ jobs:
         - 'ON'
         - 'OFF'
         petsc:
+        - 'ON'
+        - 'OFF'
+        multithreaded:
         - 'ON'
         - 'OFF'
       fail-fast: false
@@ -322,20 +329,21 @@ jobs:
       env:
         RODIN_USE_MPI: ${{ matrix.mpi }}
         RODIN_USE_PETSC: ${{ matrix.petsc }}
+        RODIN_MULTITHREADED: ${{ matrix.multithreaded }}
         RODIN_INSTALL_RESOURCES: ${{ env.RODIN_INSTALL_RESOURCES }}
     - name: Archive installation artifacts on failure
       if: failure()
       uses: actions/upload-artifact@v4
       with:
         overwrite: true
-        name: installation-test-failure-macos-mpi${{ matrix.mpi }}-petsc${{ matrix.petsc }}
+        name: installation-test-failure-macos-mpi${{ matrix.mpi }}-petsc${{ matrix.petsc }}-mt${{ matrix.multithreaded }}
         path: 'build/install-test/
 
           build/test-installation-project/
 
           '
         retention-days: 7
-    name: Installation / macOS (OS=${{ matrix.os }}, MPI=${{ matrix.mpi }}, PETSc=${{ matrix.petsc }})
+    name: Installation / macOS (OS=${{ matrix.os }}, MPI=${{ matrix.mpi }}, PETSc=${{ matrix.petsc }}, MT=${{ matrix.multithreaded }})
   CoverageFinalize:
     name: Coverage / Finalize
     if: ${{ (always()) && !github.event.pull_request.draft }}

@@ -221,12 +221,9 @@ TEST(FIM, SeedLifecycleAndUnreachableComponents)
 /// @brief A zero-dimensional mesh has prescribed times and no propagation paths.
 TEST(FIM, PointGeometry)
 {
-  auto mesh = LocalMesh::Builder()
-                .initialize(1)
-                .nodes(1)
-                .vertex({0})
-                .polytope(Polytope::Type::Point, {0})
-                .finalize();
+  auto mesh = LocalMesh::Builder().initialize(1).nodes(1).vertex({0}).finalize();
+  ASSERT_EQ(mesh.getDimension(), 0);
+  ASSERT_EQ(mesh.getVertexCount(), 1);
   mesh.getConnectivity().compute(0, 0);
   P1 space(mesh);
   GridFunction arrival(space);
@@ -579,4 +576,141 @@ TEST(FIM, AnalyticTriangularTrace)
     mesh.setVertexCoordinates(vertex->getIndex(), physical);
   }
   verify(mesh, MatrixFunction(transform * transform.transpose()), Real(1));
+}
+
+/**
+ * @brief Unequal bilinear face times approach an independent convex minimum.
+ *
+ * Four disjoint tetrahedra supply known unequal times to a pyramid base.
+ * The apex has only the pyramid as a propagation stencil. The reference
+ * eliminates one coordinate analytically and minimizes the remaining convex
+ * scalar function by golden section, independently of projected pattern search.
+ */
+TEST(FIM, QuadrilateralTraceToleranceRefinement)
+{
+  const std::array<Real, 4> times{Real(0.1), Real(0.14), Real(0.21), Real(0.16)};
+  const std::array<Math::SpatialPoint, 5> positions{Math::SpatialPoint{0, 0, 0},
+    Math::SpatialPoint{1, 0, 0}, Math::SpatialPoint{1, 1, 0}, Math::SpatialPoint{0, 1, 0},
+    Math::SpatialPoint{Real(0.43), Real(0.58), Real(0.7)}};
+  LocalMesh::Builder builder;
+  builder.initialize(3).nodes(17);
+  for (const auto& position : positions)
+    builder.vertex(position);
+  IndexVector seeds;
+  constexpr Real radius = Real(0.05);
+  for (Index corner = 0; corner < 4; ++corner)
+  {
+    const auto& position = positions[corner];
+    builder.vertex({position(0) - radius, position(1) - radius, -times[corner]});
+    builder.vertex({position(0) + 2 * radius, position(1) - radius, -times[corner]});
+    builder.vertex({position(0) - radius, position(1) + 2 * radius, -times[corner]});
+    for (Index local = 0; local < 3; ++local)
+      seeds.push_back(5 + 3 * corner + local);
+  }
+  builder.polytope(Polytope::Type::Pyramid, {0, 1, 2, 3, 4});
+  for (Index corner = 0; corner < 4; ++corner)
+  {
+    const Index first = 5 + 3 * corner;
+    builder.polytope(Polytope::Type::Tetrahedron, {first, first + 1, first + 2, corner});
+  }
+  auto mesh = builder.finalize();
+  mesh.getConnectivity().compute(3, 0);
+  mesh.getConnectivity().compute(0, 3);
+  P1 space(mesh);
+  GridFunction arrival(space);
+  for (bool anisotropic : {false, true})
+  {
+    SCOPED_TRACE(anisotropic);
+    const auto dot = [anisotropic](const auto& a, const auto& b) {
+      if (!anisotropic)
+        return a.dot(b);
+      return (a(0) * b(0) - a(0) * b(1) - a(1) * b(0) + 4 * a(1) * b(1)) / 3 +
+        a(2) * b(2);
+    };
+    const Real mixed = times[0] - times[1] + times[2] - times[3];
+    const auto objective = [&](Real u, Real v) {
+      const Math::SpatialVector<Real> displacement{
+        u - positions[4](0), v - positions[4](1), -positions[4](2)};
+      return times[0] + (times[1] - times[0]) * u + (times[3] - times[0]) * v +
+        mixed * u * v + std::sqrt(dot(displacement, displacement));
+    };
+    // The travel Hessian is bounded below by h^2 lambda_min(G_xy)/r_max^3.
+    // This exceeds the magnitude of the bilinear time Hessian's negative eigenvalue.
+    Real maximumSquaredDistance = 0;
+    for (Index corner = 0; corner < 4; ++corner)
+    {
+      const Math::SpatialVector<Real> displacement = positions[corner] - positions[4];
+      maximumSquaredDistance =
+        std::max(maximumSquaredDistance, dot(displacement, displacement));
+    }
+    const Real smallestEigenvalue = anisotropic ? (5 - std::sqrt(Real(13))) / 6 : 1;
+    ASSERT_LT(std::abs(mixed),
+      positions[4](2) * positions[4](2) * smallestEigenvalue /
+        std::pow(maximumSquaredDistance, Real(1.5)));
+    const auto minimizingSecond = [&](Real u) {
+      const Math::SpatialVector<Real> offset{
+        u - positions[4](0), -positions[4](1), -positions[4](2)};
+      const Math::SpatialVector<Real> direction{0, 1, 0};
+      const Real a = dot(direction, direction);
+      const Real b = dot(direction, offset);
+      const Real c = dot(offset, offset);
+      const Real slope = times[3] - times[0] + mixed * u;
+      if (slope * slope >= a)
+        return objective(u, 0) <= objective(u, 1) ? Real(0) : Real(1);
+      const Real coordinate =
+        -b / a - slope * std::sqrt((c - b * b / a) / (a * (a - slope * slope)));
+      return std::clamp(coordinate, Real(0), Real(1));
+    };
+    const auto reduced = [&](Real u) { return objective(u, minimizingSecond(u)); };
+    constexpr Real goldenRatio = Real(0.6180339887498948482);
+    Real lower = 0, upper = 1;
+    Real left = upper - goldenRatio * (upper - lower);
+    Real right = lower + goldenRatio * (upper - lower);
+    Real leftValue = reduced(left), rightValue = reduced(right);
+    while (upper - lower > Real(1e-13))
+    {
+      if (leftValue < rightValue)
+      {
+        upper = right;
+        right = left;
+        rightValue = leftValue;
+        left = upper - goldenRatio * (upper - lower);
+        leftValue = reduced(left);
+      }
+      else
+      {
+        lower = left;
+        left = right;
+        leftValue = rightValue;
+        right = lower + goldenRatio * (upper - lower);
+        rightValue = reduced(right);
+      }
+    }
+    const Real u = (lower + upper) / 2;
+    const Real v = minimizingSecond(u);
+    ASSERT_GT(u, Real(0.05));
+    ASSERT_LT(u, Real(0.95));
+    ASSERT_GT(v, Real(0.05));
+    ASSERT_LT(v, Real(0.95));
+    const Real reference = objective(u, v);
+    auto tensor = Math::SpatialMatrix<Real>::Identity(3, 3);
+    if (anisotropic)
+    {
+      tensor(0, 0) = 4;
+      tensor(0, 1) = tensor(1, 0) = 1;
+    }
+    Eikonal::FIM solver(arrival, MatrixFunction(tensor));
+    Real previousError = std::numeric_limits<Real>::infinity();
+    for (Real tolerance : {Real(0.125), Real(0.002), Real(1e-6)})
+    {
+      SCOPED_TRACE(tolerance);
+      solver.setLocalTolerance(tolerance).seed(seeds).solve();
+      for (Index corner = 0; corner < 4; ++corner)
+        ASSERT_NEAR(arrival[space.getDOFs(0, corner)[0]], times[corner], 1e-12);
+      const Real error = std::abs(arrival[space.getDOFs(0, 4)[0]] - reference);
+      EXPECT_LE(error, previousError + Real(1e-12));
+      previousError = error;
+    }
+    EXPECT_LT(previousError, Real(1e-9));
+  }
 }

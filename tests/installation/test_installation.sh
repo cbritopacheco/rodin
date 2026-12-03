@@ -15,6 +15,7 @@ INSTALL_DIR="${BUILD_DIR}/install-test"
 TEST_PROJECT_DIR="${BUILD_DIR}/test-installation-project"
 RODIN_USE_MPI="${RODIN_USE_MPI:-OFF}"
 RODIN_USE_PETSC="${RODIN_USE_PETSC:-OFF}"
+RODIN_MULTITHREADED="${RODIN_MULTITHREADED:-ON}"
 RODIN_INSTALL_RESOURCES="${RODIN_INSTALL_RESOURCES:-ON}"
 
 echo "Repository root: ${REPO_ROOT}"
@@ -64,6 +65,7 @@ cmake .. \
   -DCMAKE_BUILD_TYPE=Release \
   -DRODIN_USE_MPI="${RODIN_USE_MPI}" \
   -DRODIN_USE_PETSC="${RODIN_USE_PETSC}" \
+  -DRODIN_MULTITHREADED="${RODIN_MULTITHREADED}" \
   -DRODIN_INSTALL_RESOURCES="${RODIN_INSTALL_RESOURCES}" \
   -DRODIN_BUILD_EXAMPLES=OFF \
   -DRODIN_BUILD_UNIT_TESTS=OFF \
@@ -137,6 +139,7 @@ cd "${TEST_PROJECT_DIR}"
 # Copy test files
 cp "${SCRIPT_DIR}/test_project_CMakeLists.txt" CMakeLists.txt
 cp "${SCRIPT_DIR}/test_poisson.cpp" main.cpp
+cp "${SCRIPT_DIR}/test_eikonal.cpp" test_eikonal.cpp
 
 echo "✓ Test project created"
 echo ""
@@ -191,6 +194,7 @@ echo "Step 7: Running test executable..."
 echo "=========================================="
 
 ./test_app
+./test_eikonal
 
 if [ $? -ne 0 ]; then
   echo "✗ FAILED: Execution failed"

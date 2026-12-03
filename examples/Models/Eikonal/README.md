@@ -55,6 +55,14 @@ Eikonal::FIM solver(arrival, speed);
 solver.seed(seeds).solve();
 ```
 
+Background on fast iterative eikonal solvers is given by
+[Jeong and Whitaker (2008)](https://doi.org/10.1137/060670298) and the
+anisotropic tetrahedral extension of
+[Fu, Kirby and Whitaker (2013)](https://doi.org/10.1137/120881956).
+Rodin's native-cell trace updates and dependency-level execution are described
+below; the cited results do not establish convergence for arbitrary native
+bilinear traces.
+
 Scalar coefficients specify positive speeds; matrix coefficients supply ambient
 symmetric positive definite squared-velocity tensors. For example:
 
@@ -180,6 +188,14 @@ geometry, and exact serial/parallel agreement. Manufactured checks cover plane
 waves, constant-tensor point-source refinement, and refinement of a cellwise
 variable-speed approximation.
 
+Three-dimensional constant-tensor point-source refinement additionally covers
+tetrahedra, hexahedra, wedges, and pyramids on unchanged physical grids, with
+off-diagonal tensor entries. Its analytic distance uses an explicit triangular
+substitution independent of the solver factorization, and errors are integrated
+over the fixed domain. Unequal-time quadrilateral-face tests use an independent
+one-coordinate elimination and convex scalar minimization as the reference;
+tightening the native search resolution must approach that minimum.
+
 The point-source error is integrated over a fixed physical domain. Nodal
 averages alone can increase on very coarse meshes because the changing sample
 set overweights the exact direct-source stencil.
@@ -195,7 +211,7 @@ solver.seed(seeds).solve();
 
 The tensor overload freezes the coefficient at each cell centroid. It requires
 native first-order affine simplices nonobtuse in the inverse-velocity metric;
-unsupported cells raise. Shared `Eikonal::Metric` validation checks matrix
+unsupported cells raise. Shared internal metric validation checks matrix
 dimensions, symmetry, and positive definiteness. FMM uses metric Gram entries
 in analytic simplex updates. The original scalar-speed path is unchanged.
 

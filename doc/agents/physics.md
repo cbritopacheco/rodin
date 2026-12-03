@@ -55,7 +55,7 @@ examples/Models).
   existing level set).
 - **Eikonal/FMM** — fast marching method on simplicial meshes (the
   workhorse redistancer; "fmm" in example flags). Tensor coefficients use the
-  shared inverse-velocity `Eikonal::Metric`, frozen per cell, and require native
+  shared internal inverse-velocity metric, frozen per cell, and require native
   first-order affine simplices nonobtuse in that metric. Unsupported tensor
   stencils raise; the scalar path is unchanged.
 - **Eikonal/FIM** — local real P1 active-list solver on native first-order

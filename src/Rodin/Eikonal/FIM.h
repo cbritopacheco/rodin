@@ -128,8 +128,8 @@ namespace Rodin::Eikonal
       using CoefficientValue =
         std::remove_cvref_t<decltype(std::declval<const CoefficientType&>()(
           std::declval<const Geometry::Point&>()))>;
-      using CellCoefficient =
-        std::conditional_t<std::is_arithmetic_v<CoefficientValue>, Real, Metric>;
+      using CellCoefficient = std::conditional_t<std::is_arithmetic_v<CoefficientValue>,
+        Real, Internal::Metric>;
 
       /// @brief Absolute time decrease below which an active update is converged.
       static constexpr Real DefaultTolerance = Real(1e-10);
@@ -609,7 +609,7 @@ namespace Rodin::Eikonal
               bool reached = true;
               Real minimumTime = std::numeric_limits<Real>::infinity();
               for (size_t localVertex = 0; localVertex < entity.vertices.size();
-                ++localVertex)
+                   ++localVertex)
               {
                 const Index global = entity.vertices[localVertex];
                 const Real time = arrival[space.getDOFs(0, global)[0]];
@@ -636,7 +636,7 @@ namespace Rodin::Eikonal
                 entry.setZero();
                 Real time = 0;
                 for (size_t localVertex = 0; localVertex < entity.vertices.size();
-                  ++localVertex)
+                     ++localVertex)
                 {
                   const Real weight = element.getBasis(localVertex)(parameter);
                   time += weight * times[localVertex];
@@ -672,7 +672,7 @@ namespace Rodin::Eikonal
                   for (Integer first = -1; first <= 1; ++first)
                   {
                     for (Integer second = entityDimension == 2 ? -1 : 0;
-                      second <= (entityDimension == 2 ? 1 : 0); ++second)
+                         second <= (entityDimension == 2 ? 1 : 0); ++second)
                     {
                       if (first == 0 && second == 0)
                         continue;

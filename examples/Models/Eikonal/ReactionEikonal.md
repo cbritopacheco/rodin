@@ -232,6 +232,27 @@ source ODE trajectory; it is not validation against experimental data.
 The observed changes with mesh and time step prevent treating the default
 run as a numerically converged reproduction of the paper.
 
+The independent reference can be reproduced with NumPy and SciPy installed:
+
+```sh
+python3 examples/Models/Eikonal/validate_courtemanche.py \
+  --output /tmp/CourtemancheReference.json
+```
+
+The script downloads the pinned source, checks its SHA-256, resolves CellML
+connections, and evaluates the source MathML equations with adaptive BDF. Only
+the stimulus is replaced by the prescribed 20 pA/pF pulse over 0–2 ms. A local
+source file can be supplied with `--cellml`; all other inputs come from CellML.
+The JSON records the source hash, solver version, tolerances, peak voltage,
+initial state, and all 21 states at 300 ms.
+
+`RodinCourtemancheTest` checks finite concentrations, gate bounds, peak voltage,
+and the normalized maximum error of all terminal states for steps 0.02, 0.01,
+and 0.005 ms. Its committed reference is regenerated with the script's
+`--header tests/unit/Rodin/Models/Eikonal/CourtemancheReference.h` option.
+This reference generation is separate from the C++ stepper; routine tests
+require neither network access nor Python dependencies.
+
 ## Ionic model provenance
 
 The baseline equations and initial values were adapted from the

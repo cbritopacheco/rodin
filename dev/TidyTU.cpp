@@ -37,6 +37,7 @@
 #include <Rodin/Serialization/Export.h>
 #include <Rodin/Advection/Lagrangian.h>
 #include <Rodin/Eikonal/FMM.h>
+#include <Rodin/Eikonal/FIM.h>
 #include <Rodin/Adaptation/SWIFT.h>
 #include <Rodin/MMG.h>
 
