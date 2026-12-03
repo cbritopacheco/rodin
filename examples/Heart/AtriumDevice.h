@@ -300,6 +300,17 @@ namespace Rodin::Examples::Heart
         m_scalarProjectionKSP.setPrefix("atrium_sproj_");
         m_vectorProjectionKSP.setPrefix("atrium_vproj_");
         m_wssKSP.setPrefix("atrium_wss_");
+        // The projections and the wall shear keep their problems, whose
+        // bodies only are assigned again.
+        const bool transient = m_cfg.transientPattern >= 1;
+        m_scalarProjection.getAssembly().setTransientPattern(transient);
+        m_vectorProjection.getAssembly().setTransientPattern(transient);
+        m_wss.getAssembly().setTransientPattern(transient);
+        const size_t budget = static_cast<size_t>(m_cfg.sortBudget) << 20;
+        m_scalarProjection.getAssembly().setSortBudget(budget);
+        m_vectorProjection.getAssembly().setSortBudget(budget);
+        m_wss.getAssembly().setSortBudget(budget);
+        m_flow.getAssembly().setSortBudget(budget);
         fill(m_uOld, 0);
         fill(m_uLin, 0);
         fill(m_subOld, 0);
@@ -400,7 +411,29 @@ namespace Rodin::Examples::Heart
       /// @brief Assembles the flow system.
       void assemble()
       {
+        if (m_cfg.nest && !m_fieldSplitsSet)
+        {
+          const auto ierr = MatSetType(m_flow.getLinearSystem().getOperator(), MATNEST);
+          assert(ierr == PETSC_SUCCESS);
+          (void)ierr;
+        }
+        // The flow problem may have been assigned since the last assembly.
+        m_flow.getAssembly().setParkedPattern(m_cfg.transientPattern == 1);
+        m_flow.getAssembly().setTransientPattern(m_cfg.transientPattern >= 2);
         m_flow.assemble();
+        if (m_cfg.nest && m_cfg.velocityBlocks)
+        {
+          // The velocity components of a vertex are consecutive, so the
+          // velocity block has one block of the dimension per vertex.
+          Mat velocity = PETSC_NULLPTR;
+          auto ierr =
+            MatNestGetSubMat(m_flow.getLinearSystem().getOperator(), 0, 0, &velocity);
+          assert(ierr == PETSC_SUCCESS);
+          const auto bs = static_cast<PetscInt>(m_vh.getVectorDimension());
+          ierr = MatSetBlockSizes(velocity, bs, bs);
+          assert(ierr == PETSC_SUCCESS);
+          (void)ierr;
+        }
         if (!m_fieldSplitsSet)
         {
           m_flow.setFieldSplits();

@@ -17,7 +17,17 @@
  *          -atrium_newton (Newton passes on the convective term at each step,
  *          instead of one Oseen solve), -atrium_newton_rtol,
  *          -atrium_newton_max_it, -atrium_device (flow step assembled and
- *          solved on the Kokkos device), -atrium_pc_reuse (keep the flow
+ *          solved on the Kokkos device), -atrium_nest (device flow operator
+ *          nested by field, without the copies of the field split),
+ *          -atrium_velocity_bs (velocity block of the nested operator
+ *          blocked by vertex for its multigrid, off by default),
+ *          -atrium_transient_pattern (sorted patterns released after
+ *          every assembly: 0 none, the default, 1 projections and wall
+ *          shear, the columns of the flow pattern being parked on the
+ *          host, 2 the flow system too),
+ *          -atrium_sort_budget (device room of the keys of the pattern
+ *          sorts in MiB, the assembly default when 0),
+ *          -atrium_pc_reuse (keep the flow
  *          preconditioner between solves, on by default),
  *          -atrium_pc_refresh_ratio (iteration growth that rebuilds it).
  */
@@ -215,6 +225,31 @@ int main(int argc, char** argv)
       PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_newton", &flag, &got);
       if (got)
         cfg.newton = (flag == PETSC_TRUE);
+
+      got = PETSC_FALSE;
+      PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_nest", &flag, &got);
+      if (got)
+        cfg.nest = (flag == PETSC_TRUE);
+
+      got = PETSC_FALSE;
+      PetscOptionsGetBool(
+        PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_velocity_bs", &flag, &got);
+      if (got)
+        cfg.velocityBlocks = (flag == PETSC_TRUE);
+
+      got = PETSC_FALSE;
+      PetscInt transient = 0;
+      PetscOptionsGetInt(
+        PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_transient_pattern", &transient, &got);
+      if (got)
+        cfg.transientPattern = static_cast<int>(transient);
+
+      got = PETSC_FALSE;
+      PetscInt budget = 0;
+      PetscOptionsGetInt(
+        PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_sort_budget", &budget, &got);
+      if (got)
+        cfg.sortBudget = static_cast<int>(budget);
 
       got = PETSC_FALSE;
       PetscOptionsGetReal(

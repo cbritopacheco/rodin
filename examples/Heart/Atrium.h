@@ -233,6 +233,35 @@ namespace Rodin::Examples::Heart
         bool newton = false;
 
         /**
+         * @brief Whether the device flow operator is a nested matrix of one
+         * block per pair of fields, whose blocks the field split takes
+         * without copying them.
+         */
+        bool nest = false;
+
+        /**
+         * @brief Whether the velocity block of a nested operator has one
+         * block per vertex, so that its algebraic multigrid coarsens a graph
+         * of vertices instead of components. Changes the preconditioner.
+         */
+        bool velocityBlocks = false;
+
+        /**
+         * @brief Which sorted patterns are released after every assembly,
+         * leaving their room to the solver, and sorted again at the next one:
+         * none (0), those of the projections and of the wall shear (1), the
+         * flow system too (2). At 1, the columns of the flow pattern are
+         * parked on the host. Same values, one more sort per assembly.
+         */
+        int transientPattern = 0;
+
+        /**
+         * @brief Device room of the keys of the pattern sorts, in MiB, the
+         * assembly default when zero. The patterns do not depend on it.
+         */
+        int sortBudget = 0;
+
+        /**
          * @brief Largest number of Newton passes of one step, a policy
          * bound past which the step is reported as not converged.
          */
