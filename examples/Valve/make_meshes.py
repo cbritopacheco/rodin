@@ -92,10 +92,25 @@ ATTR_INLET, ATTR_OUTLET, ATTR_WALL, ATTR_KNIFE = 1, 2, 3, 4
 #            a 0.17 mm land-ramp rounding, which the 1.2 mm cells of the seat
 #            cannot follow (slivers, gamma 0.03). The knife (tip corners
 #            rounded alike) seats on the floor and the fillets.
-# The seat dimensions (FILLET_MM, LIP_*, LIPB_*, LIPR_*) are those of the FPC8
-# groove (3.4 mm deep); for "fillet", "lipb" and "lipr" they scale with the groove depth
-# R_k - R of the valve (FPC16: 5 mm, x 1.47).
-SEATS = ("cad", "fillet", "chamfer", "upramp", "rampup", "rampdn", "lip", "lipb", "lipr")
+#   bevel    "fillet" type: the CAD groove with vertical walls over most of
+#            its depth (the knife is guided and retained on them), a shallow
+#            lead-in bevel of BEVEL_DEG to the bore, BEVEL_MOUTH deep, on both
+#            sides (bidirectional; the shear layer follows it into the
+#            groove instead of separating at a sharp edge), its edge with the
+#            bore rounded BEVEL_RB and its edge with the wall rounded
+#            BEVEL_RW (the bevelled knife tip slides over it instead of a
+#            sharp edge when it enters off-centre), and 45 deg bevels of BEVEL_FLOOR legs at
+#            the floor corners (the knife tip is bevelled alike and seats on
+#            the floor and on them). FPC8: 2.0 mm of vertical wall.
+# The seat dimensions (FILLET_MM, LIP_*, LIPB_*, LIPR_*, BEVEL_*) are those of
+# the FPC8 groove (3.4 mm deep); for "fillet", "lipb", "lipr" and "bevel" they
+# scale with the groove depth R_k - R of the valve (FPC16: 5 mm, x 1.47).
+SEATS = ("cad", "fillet", "chamfer", "upramp", "rampup", "rampdn", "lip", "lipb", "lipr", "bevel")
+BEVEL_DEG = 20.0
+BEVEL_MOUTH = 0.8
+BEVEL_FLOOR = 0.6
+BEVEL_RB = 4.0
+BEVEL_RW = 0.5
 LIPR_FLOOR = 1.3
 LIPB_FLOOR = 0.5
 LIPB_LAND = 0.3
@@ -268,6 +283,18 @@ def lipr_land_radius(sc=1.0):
     return (LIP_LAND - LIPR_FLOOR) * sc / math.tan(math.radians(0.5 * (90.0 - LIP_DEG)))
 
 
+def bevel_profile_solid(R, Rk, t):
+    """Pocket of the "bevel" seat (see SEATS), scaled with the groove depth."""
+    sc = (Rk - R) / SEAT_REF_DEPTH
+    h = 0.5 * t
+    dm = BEVEL_MOUTH * sc
+    L = dm / math.tan(math.radians(BEVEL_DEG))
+    right = [(h, Rk), (h, R + dm), (h + L, R)]
+    corners = [(-z, r) for z, r in right[::-1]] + right
+    rb, rw, fl = BEVEL_RB * sc, BEVEL_RW * sc, -BEVEL_FLOOR * sc
+    return profile_solid(corners, [rb, rw, fl, fl, rw, rb], R)
+
+
 def seat_solid(seat, R, Rk, t):
     """The pocket of the modified seat in the lower half of the bore (y < 0),
     overlapping the bore (r >= R - 1) so that it fuses cleanly with the pipe.
@@ -301,6 +328,9 @@ def seat_solid(seat, R, Rk, t):
     elif seat == "lipr":
         parts = None
         solid = lipr_profile_solid(R, Rk, t)
+    elif seat == "bevel":
+        parts = None
+        solid = bevel_profile_solid(R, Rk, t)
     else:
         raise ValueError(seat)
     if parts is not None:

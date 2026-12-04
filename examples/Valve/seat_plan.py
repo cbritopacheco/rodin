@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Dimensioned drawing of the seat profiles "fillet" and "lipr" of
-make_meshes.py for the FPC8 and the FPC16: section by the plane x = 0 at the
-bottom of the bore (flow along z, left to right), liner in tan, fluid
+Dimensioned drawing of the seat profiles of make_meshes.py ("fillet",
+"lipb", "lipr", "bevel"; --seats) for the FPC8 and the FPC16: section by
+the plane x = 0 at the bottom of the bore (flow along z, left to right), liner in tan, fluid
 pocket in white, knife seated (closed) dashed. Dimensions in mm, taken from
 make_meshes.py (the FPC16 ones scaled with its groove depth).
 
-  python3 seat_plan.py -o seat_plan.pdf
+  python3 seat_plan.py -o seat_plan.pdf [--seats bevel,fillet]
 """
 import argparse
 import math
@@ -52,6 +52,13 @@ def profile(seat, t, d):
         f = mm.FILLET_MM * sc
         pts = [(-W, 0), (-h, 0), (-h, -d), (h, -d), (h, 0), (W, 0)]
         return rounded(pts, [0, 0, f, f, 0, 0]), dict(f=f)
+    if seat == "bevel":
+        dm = mm.BEVEL_MOUTH * sc
+        L = dm / math.tan(math.radians(mm.BEVEL_DEG))
+        rb, rw, fl = mm.BEVEL_RB * sc, mm.BEVEL_RW * sc, mm.BEVEL_FLOOR * sc
+        pts = [(-W, 0), (-h - L, 0), (-h, -dm), (-h, -d), (h, -d), (h, -dm), (h + L, 0), (W, 0)]
+        return rounded(pts, [0, rb, rw, -fl, -fl, rw, rb, 0]), dict(L=L, dm=dm, rb=rb, rw=rw, fl=fl,
+                                                                     wall=d - dm - fl - rw * math.tan(math.radians(0.5 * (90.0 - mm.BEVEL_DEG))))
     land = mm.LIP_LAND * sc
     L = (d - land) / math.tan(math.radians(mm.LIP_DEG))
     pts = [(-W, 0), (-h - L, 0), (-h, -(d - land)), (-h, -d), (h, -d), (h, -(d - land)), (h + L, 0), (W, 0)]
@@ -79,7 +86,7 @@ def draw(ax, valve, seat):
     out, p = profile(seat, t, d)
     W = 1.5 * t
     z = [q[0] for q in out]; y = [q[1] for q in out]
-    ax.add_patch(Polygon(list(zip(z, y)) + [(W, -d - 0.3 * t), (-W, -d - 0.3 * t)], closed=True,
+    ax.add_patch(Polygon(list(zip(z, y)) + [(W, -d - 0.42 * t), (-W, -d - 0.42 * t)], closed=True,
                          fc=LINER, ec="k", lw=0.9))
     h = 0.5 * t
     # knife seated (closed): flat tip on the floor; corners as the floor corners
@@ -96,7 +103,18 @@ def draw(ax, valve, seat):
     # dimensions
     dim_h(ax, -h, h, -d - 0.12 * t, "%.1f (= espesor cuchillo)" % t)
     dim_v(ax, -h - 0.15 * t if seat == "fillet" else -h - p["L"] - 0.12 * t, -d, 0, "%.1f" % d, side=-1)
-    if seat == "fillet":
+    if seat == "bevel":
+        dim_v(ax, h + 0.08 * t, -d + p["fl"], -p["dm"] - (d - p["dm"] - p["fl"] - p["wall"]), "pared recta %.2g" % p["wall"])
+        dim_v(ax, h + p["L"] + 0.1 * t, -p["dm"], 0, "bisel %.2g" % p["dm"])
+        dim_h(ax, -h - p["L"], h + p["L"], 0.06 * t, "%.1f en el diámetro" % (t + 2 * p["L"]))
+        ax.text(-h - 0.5 * p["L"], -0.9 * p["dm"], "%g°" % mm.BEVEL_DEG, fontsize=7, color=DIM, ha="right")
+        ax.text(0.98 * W, -d - 0.02 * t,
+                "entrada: bisel %g°, %.2g de hondo × %.2g,\n  borde con el diámetro R %.2g,\n  borde con la pared R %.2g\n"
+                "fondo: biseles 45° de %.2g × %.2g\ncuchillo: punta biselada igual, 45° × %.2g"
+                % (mm.BEVEL_DEG, p["dm"], p["L"], p["rb"], p["rw"], p["fl"], p["fl"], p["fl"]),
+                fontsize=7, color=DIM, ha="right", va="top")
+        ttl = "bevel: ranura de la CAD con bisel de entrada %g° y fondo biselado" % mm.BEVEL_DEG
+    elif seat == "fillet":
         ax.text(h + 0.12 * t, -d + 0.05 * t, "R %.2g (×2)" % p["f"], fontsize=7, color=DIM, va="center")
         ttl = "fillet: ranura de la CAD, esquinas del fondo R %.2g" % p["f"]
     else:
@@ -116,17 +134,19 @@ def draw(ax, valve, seat):
                     % (p["fl"], p["l"], p["b"]), fontsize=7, color=DIM, ha="right", va="top")
             ttl = "lipr: lip con fondo R %.2g y cambio de dirección R %.2g" % (p["fl"], p["l"])
     ax.set_title("%s — %s" % (valve, ttl), fontsize=9)
-    ax.set_xlim(-W, W); ax.set_ylim(-d - 0.32 * t, 0.5 * t)
+    ax.set_xlim(-W, W); ax.set_ylim(-d - 0.44 * t, 0.5 * t)
     ax.set_aspect("equal"); ax.axis("off")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-o", "--out", default="seat_plan.pdf")
+    ap.add_argument("--seats", default="bevel", help="comma-separated: fillet, lipb, lipr, bevel")
     a = ap.parse_args()
-    fig, axs = plt.subplots(2, 2, figsize=(11.7, 8.3))
+    seats = a.seats.split(",")
+    fig, axs = plt.subplots(len(seats), 2, figsize=(11.7, 1.0 + 3.65 * len(seats)), squeeze=False)
     for i, valve in enumerate(("FPC8", "FPC16")):
-        for j, seat in enumerate(("fillet", "lipr")):
+        for j, seat in enumerate(seats):
             draw(axs[j, i], valve, seat)
     fig.suptitle("Asiento: sección por el plano x = 0 en el fondo del diámetro (cotas en mm; FPC16 escalado con la "
                  "profundidad de su ranura, %.1f/%.1f)" % (mm.VALVES["FPC16"]["Rk"] - mm.VALVES["FPC16"]["R"],
