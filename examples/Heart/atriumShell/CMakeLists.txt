@@ -2,7 +2,17 @@ if (NOT (RODIN_USE_PETSC AND RODIN_USE_MPI AND RODIN_USE_SCOTCH))
   return()
 endif()
 
-# Passive atrial wall inflated by a follower pulmonary-venous pressure.
-# Reuses the Atrium wall data (ProblemData: wedge checks and harmonic fibers).
-add_executable(AtriumShell AtriumShell.cpp)
-target_link_libraries(AtriumShell PRIVATE AtriumSolid)
+# Electromechanics of the left atrial wall in the stabilized u-p and u-p-S
+# formulations, coupled to the lumped pulmonary veins, mitral valve and left
+# ventricle. The wall data (wedge checks, fibers, activation wave) and the
+# ventricle are those of the Atrium example.
+add_library(AtriumShellModel STATIC
+  Parameters.cpp Wall.cpp Cavity.cpp Circulation.cpp Newton.cpp)
+target_include_directories(AtriumShellModel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(AtriumShellModel PUBLIC AtriumSolid AtriumFluid Rodin::Heart)
+
+add_executable(AtriumShellUP UP.cpp)
+target_link_libraries(AtriumShellUP PRIVATE AtriumShellModel)
+
+add_executable(AtriumShellUPS UPS.cpp)
+target_link_libraries(AtriumShellUPS PRIVATE AtriumShellModel)

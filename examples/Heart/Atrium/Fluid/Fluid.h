@@ -397,6 +397,32 @@ namespace Rodin::Examples::Heart::Atrium
         return m_cfg;
       }
 
+      /**
+       * @brief Input of the lumped left ventricle with its valves.
+       *
+       * Other atrial models couple the same ventricle by replacing the
+       * atrial pressure of the returned input.
+       * @param cfg Ventricular parameters, activation and atrial pressure waveform.
+       * @returns The input of the CCMLC2014 model, in SI units.
+       */
+      static Model::Input makeInput(const Parameters& cfg);
+
+      /**
+       * @brief Evaluates the periodic ventricular activation.
+       * @param cfg Waveform.
+       * @param t Time (s).
+       * @returns The electrical activation (1/s).
+       */
+      static Real activationWave(const Activation& cfg, Real t);
+
+      /**
+       * @brief Evaluates the prescribed atrial pressure of the one-way ventricle.
+       * @param cfg Waveform.
+       * @param t Time (s).
+       * @returns The pressure (Pa).
+       */
+      static Real atrialWave(const AtrialPressure& cfg, Real t);
+
     private:
       friend class FSI;
 
@@ -411,10 +437,6 @@ namespace Rodin::Examples::Heart::Atrium
 
       static MeshType makeMesh(
         const ParentMeshType& parent, const Parameters& cfg, Attribute material);
-      static Model::Input makeInput(const Parameters& cfg);
-      static Real activationWave(const Activation& cfg, Real t);
-      static Real atrialWave(const AtrialPressure& cfg, Real t);
-
       bool isRoot() const;
 
       void setupSpaces();

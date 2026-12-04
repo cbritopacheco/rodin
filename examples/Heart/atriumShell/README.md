@@ -1,101 +1,319 @@
 # AtriumShell
 
-Passive left-atrial wall inflated and deflated by a follower pulmonary-venous
-pressure. Solid-only port of the [Atrium](../Atrium/README.md) wall model with
-the active contraction removed.
+Electromechanics of the left atrial wall in two stabilized mixed formulations,
+coupled to a lumped circulation. The wall is a single layer of six-node wedges
+with the passive, viscous and active constitutive model of the
+[Atrium solid](../Atrium/Solid/README.md). Two drivers share every ingredient
+except the unknowns of the wall:
+
+| Driver | Unknowns | Mixed treatment |
+|---|---|---|
+| `AtriumShellUP` | $u$, $p$, active fields | Stabilized treatment of the incompressibility constraint |
+| `AtriumShellUPS` | $u$, $p$, $S$, active fields | The same, with the passive stress as an unknown of the thin wall |
 
 | Ingredient | Choice |
 |---|---|
-| Discretization | One layer of six-node P1 wedges, 1 mm thick |
-| Passive law | Demiray–HGO (single fiber family) + Kelvin–Voigt tissue viscosity, `Atrium::Solid` defaults |
-| Fibers | Harmonic landmark frame of `Atrium::ProblemData` (base = mitral rim 6, LAA apex landmark) |
-| Time integration | Newmark average acceleration ($\beta=1/4$, $\gamma=1/2$) |
-| Load | Follower pressure on the endocardium (label 4), `Rodin::Solid::FollowerPressureForce/Tangent` |
-| Pulmonary veins (1, 2, 3, 5) | Dirichlet $u=0$ on the rim quads |
-| Mitral ring (6) | Viscoelastic Robin support $t=-(k_m u+c_m\dot u)$ |
+| Discretization | Continuous linear $u$, $p$ and $S$ on wedges; cellwise constant active fields |
+| Passive law | Isochoric Demiray–Holzapfel–Gasser–Ogden with Kelvin–Voigt viscosity |
+| Active law | `Rodin::Solid::ActiveFiberLaw` with the three active fields as unknowns |
+| Stabilization | Split algebraic subgrid scales; the stress subscale acts on the passive stress only |
+| Time integration | Newmark average acceleration; backward Euler for the cavity balance |
+| Cavity | Uniform pressure from the balance of venous inflow and mitral outflow |
+| Pulmonary veins (1, 2, 3, 5) | Clamped rims; prescribed periodic pressure behind a resistance |
+| Mitral ring (6) | Clamped in the prestress; viscoelastic support in the dynamics |
+| Mitral valve and ventricle | Valve law and lumped ventricle of `Rodin::Heart::CCMLC2014` |
 | Epicardium (7) | Traction free |
 
-Units: mm, kPa, s.
+Units are mm, kPa and s. Circulation pressures are given in mmHg and volumes in mL.
 
-## Pressure
+## Wall equations
 
-Characteristic pulmonary-venous (= left-atrial) pressure with $a$ and $v$
-waves, period $T$:
-
-$$
-p(t)=p_b+A_v\,G(\tau;t_v,\sigma_v)+A_a\,G(\tau;t_a,\sigma_a),\qquad
-\tau=t\bmod T,\qquad G=\exp\!\left[-\tfrac{(\tau-t_k)^2}{2\sigma_k^2}\right]\ \text{(periodic)}.
-$$
-
-Defaults: $T=0.8$ s, $p_b=5$, $A_v=7$ ($t_v=0.40$ s, $\sigma_v=0.06$ s),
-$A_a=5$ ($t_a=0.72$ s, $\sigma_a=0.04$ s) mmHg, i.e. $v\approx12$ mmHg,
-$a\approx10$ mmHg, mean $\approx7$ mmHg. The load is
-$\delta W=-p\int_{\Gamma(t)}n\cdot w\,da$ on the current endocardium, with its
-exact (nonsymmetric) load stiffness.
-
-The run starts from the unloaded reference at rest and multiplies $p(t)$ by a
-smoothstep ramp over `-shell_ramp_time` (0.2 s). A static load-stepped
-inflation from $p=0$ (coronary-style prestress) was tried and is not
-Newton-robust for this thin, exponentially stiffening wall; with inertia the
-Newton solves converge in 2–3 iterations.
-
-## Mitral support
-
-With the Newmark velocity $\dot u=v^*+\frac{\gamma}{\beta\Delta t}(u-u^*)$,
+Let $F=I+\nabla_Xu$, $J=\det F$ and $C=F^TF$. The second Piola–Kirchhoff stress
+is split into four parts,
 
 $$
-\int_{\Gamma_6}\Big(k_m u+c_m\dot u\Big)\cdot w\,dA
+S_\mathrm{tot}=S_m+\pi JC^{-1},\qquad
+S_m=\theta\,S_p(u)+(1-\theta)\,S+S_a .
 $$
 
-enters the residual and $(k_m+c_m\gamma/(\beta\Delta t))\int_{\Gamma_6}\delta u\cdot w$
-the tangent. Defaults $k_m=10$ kPa/mm, $c_m=0.1$ kPa s/mm.
+The passive stress $S_p=S_\mathrm{iso}+\nu\dot E$ collects the isochoric law and
+the tissue viscosity, with $\dot E=\mathrm{sym}(F^T\nabla_Xv)$:
+
+$$
+W=\frac{a}{2b}\left[e^{b(\bar I_1-3)}-1\right]
+ +\frac{a_f}{2b_f}\left[e^{b_f(\bar I_4-1)^2}-1\right],\qquad
+S_\mathrm{iso}=2\frac{\partial W}{\partial C},
+$$
+
+with $\bar I_1=J^{-2/3}\mathrm{tr}\,C$ and $\bar I_4=J^{-2/3}f_0\cdot Cf_0$. The
+active stress is $S_a=\sigma_{1D}f_0\otimes f_0$, and $S$ is the stress unknown
+of the u-p-S formulation. The weight $\theta$ and the effective pressure $\pi$
+come from the stabilization below; without it $\theta=0$ in u-p-S, $\theta=1$ in
+u-p and $\pi=p$.
+
+With test functions $(w,q,T,\chi_i)$, mass density $\rho_0$, cavity pressure $P$
+on the endocardium $\Gamma$ and ring support on $\Gamma_m$, the equations are
+
+$$
+\begin{aligned}
+&(\rho_0\ddot u,w)+(FS_m+\pi JF^{-T},\nabla_Xw)
+ -P\int_{\Gamma}n\cdot w\,da+(ku+c\dot u,w)_{\Gamma_m}=0,\\
+&\left(\frac{p}{\kappa}-g(J),q\right)
+ +\sum_K\tau_1\left(JF^{-T}\nabla_Xp,\gamma F^{-T}\nabla_Xq\right)_K=0,\\
+&s\,(S-S_p(u),T)=0\qquad\text{(u-p-S)},\\
+&(R_i(e_f(u),e_c,\gamma_c,\beta_c),\chi_i)=0,\qquad i=1,2,3 .
+\end{aligned}
+$$
+
+The wall is incompressible by default: $g(J)=J-1$, $1/\kappa=0$, and $p$ is
+the multiplier of $J=1$. `-shell_incompressible false` selects the volumetric
+energy $\mu_v(\log J)^2$, for which $g=G'(J)=\log J/J$ and $\kappa=2\mu_v$. In
+both cases $\gamma=Jg'(J)$. The scaling $s=1/(2\mu)$ uses the small-strain
+shear modulus $\mu=a$. The residuals $R_i$ of the active extension $e_c$ and of
+the cross-bridge variables $\gamma_c$ and $\beta_c$, the fiber strain
+$e_f=f_0\cdot Ef_0$, the fibers and the activation wave are those of the
+[Atrium solid](../Atrium/Solid/README.md). The stress and extension equation
+are evaluated at the mean of the current and previous strains and extensions,
+as in `Rodin::Solid::ActiveContraction`.
+
+## Stabilization
+
+Equal-order $u$, $p$ and $S$ do not satisfy the compatibility conditions of
+the Galerkin mixed problem. The formulations add the split variant of the
+algebraic subgrid scales, with one parameter per equation:
+
+$$
+\tau_1=c_1\frac{h_K^2}{\mu},\qquad \tau_2=c_2\mu,\qquad
+\tau_3=c_3\mu\left(\frac{h_\mathrm{min}}{h_\mathrm{max}}\right)^2 .
+$$
+
+The parameter $\tau_1$ multiplies the pressure gradient of the momentum
+residual and gives the last term of the pressure equation. The parameter
+$\tau_2$ multiplies the volumetric residual and acts as
+$\pi=p+\tau_2\,(g(J)-p/\kappa)$. The parameter $\tau_3$ multiplies the residual
+of the stress equation, $s\,(S_p(u)-S)$, tested with $F^T\nabla_Xw$. Its effect
+is the weight
+
+$$
+\theta=\tau_3\,s=\frac{\tau_3}{2\mu}
+$$
+
+of $S_m$: the momentum equation sees a convex combination of the stress
+unknown and of the stress computed from the displacement.
+
+The stress unknown and its subscale hold the passive stress only. The active
+stress depends on the internal variables, which are not approximated in the
+continuous stress space, and its residual is not part of the stress equation.
+It therefore enters the momentum equation through the Galerkin term alone, in
+both formulations, and no stabilization term contains it.
+
+The element size $h_K$ is the shortest edge (`-shell_element_size max_edge`
+selects the longest), and `-shell_tau3 constant` removes the slenderness
+factor. The adjoint factors of the three terms are evaluated at the current
+state and their derivatives enter the Newton matrix, which is then the exact
+derivative of the residual.
+
+## Cavity and circulation
+
+The blood of the cavity is incompressible and at a uniform pressure $P$. Its
+volume $V(u)$ is bounded by the endocardial facets, by fixed caps on the
+pulmonary veins and by the cone from the fixed centre of the mitral rim to the
+moving rim; the facets alone determine its changes exactly. Over a time step,
+
+$$
+\frac{V(u^{n+1})-V(u^n)}{\Delta t}
+ =\frac{p_{pv}(t^{n+1})-P}{R_{pv}}-K(P)\,(P-p_v),\qquad
+K(P)=\begin{cases}K_{at},&P\ge p_v,\\K_p,&P<p_v.\end{cases}
+$$
+
+The mitral valve follows the law of the ventricular model: conductance
+$K_{at}$ when the atrium is above the ventricle and the leakage $K_p$
+otherwise. The outflow is continuous and increasing in $P$, so the balance has
+one solution, which is evaluated in closed form together with the valve state.
+The ventricle is the lumped model of the other atrial solvers
+(`Atrium::Fluid::makeInput`) with its default parameters. It is advanced once
+per step, before the wall, with the cavity pressure of the last accepted step,
+and $p_v$ is fixed during the Newton iterations of the wall.
+
+The venous pressure is periodic with the cardiac period $T$,
+
+$$
+p_{pv}(t)=p_b+A_a\,G(t;t_a,w_a)+A_v\,G(t;t_v,w_v),\qquad
+G=\exp\left[-\frac{(t-t_k)^2}{2w_k^2}\right]\ \text{(periodic)},
+$$
+
+with the a wave of the atrial contraction and the v wave of the venous return
+during ventricular systole. The defaults are $p_b=8$, $A_a=2$ and $A_v=4$ mmHg
+at $t_a=0.10$ and $t_v=0.42$ s, for the ventricular activation of the model
+between 0.15 and 0.45 s of a period of 0.85 s; the mean is about 9 mmHg. The
+activation crest of the wall crosses the basal plane at
+`-shell_activation_onset` (0.06 s) of every cycle.
+
+The pressure makes the residual depend on all the endocardial displacements at
+once. With the load vector $g=\int_\Gamma n\cdot w\,da$ and the volume gradient
+$c=\partial V/\partial u$, the Jacobian is the rank-one correction
+
+$$
+\mathcal J=A-\frac{1}{\Delta t}\frac{dP}{d\dot V}\,g\,c^T,\qquad
+\frac{dP}{d\dot V}=-\frac{1}{1/R_{pv}+K},
+$$
+
+of the matrix $A$ assembled at fixed pressure, which includes the load
+stiffness of the follower pressure. The vectors coincide at the vertices
+interior to $\Gamma$; on the mitral rim $c$ also holds the volume swept by the
+cone.
+
+## Prestress and ring support
+
+The reference configuration is unloaded. The prestress inflates it statically
+to the initial cavity pressure $P_0$, with the
+pulmonary veins and the mitral ring clamped, no inertia, viscosity or dashpot,
+and the active branch at rest: no cross-bridges, and the extension given by
+the unloaded serial element in the mean of each cell. The load is applied in
+increments of at most $1/$`-shell_prestress_steps` of it. They start at a
+quarter of that size, double after every converged increment, and are halved
+when Newton does not converge in 15 iterations
+(`-shell_prestress_snes_max_it`). By default
+$P_0$ is the pressure at which the venous inflow equals the mitral outflow at
+$t=0$, with the ventricle at its initial offset below the atrium, so that the
+cavity starts with a stationary volume.
+
+The dynamics release the ring onto the support
+$t=-(ku+c\dot u)+t_0$. The pretension $t_0$ is the reaction of the clamp: the
+residual of the unclamped problem at the prestressed state, restricted to the
+ring unknowns. The prestressed state is then an equilibrium of the dynamic
+problem, and $u=0$ on the ring is the rest position of the spring.
+`-shell_prestress false` starts the dynamics from the unloaded reference.
+
+The mesh geometry is taken as the unloaded configuration. With the default
+coefficients and the 1 mm wall, the prestress to the default $P_0=6.6$ mmHg
+raises the cavity volume from 104.5 to 165.6 mL (u-p). The first increments
+need the most Newton iterations: the line search shortens the steps that would
+invert the thinnest wedges of the mesh.
+
+## Nonlinear and linear solvers
+
+Every step solves all the unknowns with Newton and a backtracking line search
+(PETSc SNES, option prefix `-shell_`; `-shell_prestress_` for the prestress).
+Inverted wedges and inadmissible active states are reported as domain errors,
+which the line search rejects.
+
+The Krylov method is flexible GMRES on $\mathcal J$, with the rank-one term
+applied and not assembled. The preconditioner is built from $A$ as a Schur
+field split. The active fields, whose equations are local to a cell, are
+eliminated with the diagonal of their block, and the resulting approximate
+Schur complement of the nodal fields is factorized (MUMPS by default). The
+factorization is kept across Newton iterations and time steps. It is rebuilt
+once a solve needs more than `-shell_rebuild_iterations` Krylov iterations, and
+a step that fails with a kept factorization is repeated with a new one.
+
+All of these are PETSc defaults of the solver and may be replaced, for
+example by a factorization of the whole matrix:
+
+```sh
+-shell_pc_type lu -shell_pc_factor_mat_solver_type mumps
+```
+
+## Verification of the Newton matrix
+
+`-shell_check_jacobian` compares the residual with its linearization after the
+prestress and stops. For random directions $d$ and $\varepsilon=2^{-k}$ it
+reports
+
+$$
+R_0=\|\mathcal F(x+\varepsilon d)-\mathcal F(x)\|,\qquad
+R_1=\|\mathcal F(x+\varepsilon d)-\mathcal F(x)-\varepsilon\mathcal Jd\|,
+$$
+
+for all the equations and for those of each field, with the observed order
+between consecutive $\varepsilon$. The state is the prestressed one displaced
+randomly, and the directions vanish on the clamped unknowns. The static
+equations are tested first. The dynamic equations are tested one step after
+the prestress at the passage of the activation crest, with formed
+cross-bridges, an increasing active extension and the circulation coupled, so
+that every term is active away from the kinks of the active law. An exact
+matrix gives $R_1=O(\varepsilon^2)$.
+
+The table lists $R_1$ for all the equations at the two ends of the range, on
+`AtriumShell_Wedges_1mm.mesh` with two ranks and PETSc 3.19, after a prestress
+to 0.2 mmHg (`-shell_initial_pressure 0.2 -shell_prestress_steps 1`) and with
+the other parameters at their defaults. The observed order is 2.00 between
+every pair of consecutive $\varepsilon$, for all the equations and for those
+of each field.
+
+| Driver | Equations | $R_1(2^{-1})$ | $R_1(2^{-10})$ | Order |
+|---|---|---:|---:|---:|
+| u-p | static | $1.56\times10^{-1}$ | $5.94\times10^{-7}$ | 2.00 |
+| u-p | dynamic | $4.34\times10^{0}$ | $1.66\times10^{-5}$ | 2.00 |
+| u-p-S | static | $5.96\times10^{-2}$ | $2.27\times10^{-7}$ | 2.00 |
+| u-p-S | dynamic | $6.81\times10^{-1}$ | $2.60\times10^{-6}$ | 2.00 |
+
+In the static equations the cross-bridge fields keep their previous values, so
+their rows are linear and their remainders are at rounding level.
 
 ## Mesh
 
-`AtriumShell_Wedges_1mm.mesh` (MEDIT, mm): 11,102 vertices, 10,917 wedges
-(material 4), 10,917 endocardial (4) and epicardial (7) triangles, 191 rim
-quadrilaterals (PV 1/2/3/5: 23/28/31/37, mitral 6: 72). Built from the label-4
-surface of `~/Atrium/atriumfinal.mesh`:
-
-1. The surface had genus 1 (handle near $(45.2,191.5,-193.5)$ mm, as noted in
-   `Atrium`). Triangles with centroid within 3 mm of that point were removed,
-   which cuts the handle into two nearly planar, star-shaped loops; each loop was
-   closed with a centroid fan. Result: genus 0 with the five openings.
-2. MMGS: `-hsiz 1.6 -hmin 0.8 -hmax 2.5 -hausd 0.3 -hgrad 1.3 -nr`, rim edges
-   carrying the opening labels.
-3. Outward extrusion by exactly 1 mm along area-weighted vertex normals; the
-   normals of a 2-ring around three folded wedges in the appendage were averaged
-   once. Minimum reference scaled Jacobian 0.057 mm; no outer vertex lies within
-   1.2 mm of a non-neighbouring inner vertex.
-
-Reference cavity volume (cone caps on the openings): about 104 mL. The repair
-changes the local anatomy; inspect it before anatomical conclusions.
+`AtriumShell_Wedges_1mm.mesh` (MEDIT, mm) has 11,102 vertices and 10,917
+wedges of material 4, with the endocardial (4) and epicardial (7) triangles
+and 191 rim quadrilaterals (pulmonary veins 1, 2, 3 and 5, mitral ring 6). The
+inner triangle of every wedge holds its first three vertices. The wall is the
+1 mm outward extrusion of the repaired label-4 surface of the atrial geometry;
+the repair closes a handle of the surface and changes the local anatomy. The
+reference cavity volume with cone caps is 104.5 mL.
 
 ## Build and run
 
 ```sh
-cmake --build build --target AtriumShell -j4
-mpirun -n 4 build/examples/Heart/atriumShell/AtriumShell \
+cmake --build build --target AtriumShellUP AtriumShellUPS -j4
+mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
   -shell_mesh examples/Heart/atriumShell/AtriumShell_Wedges_1mm.mesh \
-  -shell_output output/atriumShell -shell_dt 0.001 -shell_cycles 2 \
-  -shell_output_every 5
+  -shell_output output/atriumShell-ups -shell_dt 0.001 -shell_cycles 1 \
+  -shell_output_every 10 -shell_snes_converged_reason
 ```
+
+`AtriumShellUP` takes the same options. `-help` lists them with their defaults.
 
 | Option | Default | Meaning |
 |---|---:|---|
 | `-shell_dt` | 0.001 | Time step (s) |
-| `-shell_cycles` / `-shell_steps` | 2 / 0 | Run length (steps override cycles) |
-| `-shell_period` | 0.8 | Cardiac period (s) |
-| `-shell_p_base`, `-shell_p_v`, `-shell_p_a` | 5, 7, 5 | Pressure floor and wave amplitudes (mmHg) |
-| `-shell_t_v`, `-shell_w_v`, `-shell_t_a`, `-shell_w_a` | 0.40, 0.06, 0.72, 0.04 | Wave times and widths (s) |
-| `-shell_pressure_scale` | 1 | Multiplies $p(t)$ |
-| `-shell_mitral_stiffness` | 10 | $k_m$ (kPa/mm) |
-| `-shell_mitral_damping` | 0.1 | $c_m$ (kPa s/mm) |
-| `-shell_ramp_time` | 0.2 | Start-up smoothstep ramp of $p$ (s) |
-| `-shell_atol`, `-shell_rtol`, `-shell_newton_max_it` | 1e-8, 1e-10, 50 | Newton |
-| `-atrium_solid_*` | Atrium defaults | Passive coefficients, viscosity, density, LAA apex |
+| `-shell_cycles` / `-shell_steps` | 1 / 0 | Run length; steps override cycles |
+| `-shell_period` | 0.85 | Cardiac period (s) |
+| `-shell_quadrature_order` | 2 | Order of the volume quadrature |
+| `-shell_c1`, `-shell_c2`, `-shell_c3` | 0.1, 0, 1 | Stabilization constants |
+| `-shell_element_size`, `-shell_tau3` | `min_edge`, `slenderness` | Forms of $h_K$ and $\tau_3$ |
+| `-shell_incompressible` | true | $J=1$ with $p$ as multiplier |
+| `-shell_matrix_scale`, `-shell_matrix_exponent` | 2.92, 5.6 | $a$ (kPa), $b$ |
+| `-shell_fiber_scale`, `-shell_fiber_exponent` | 11.84, 17.95 | $a_f$ (kPa), $b_f$ |
+| `-shell_viscosity`, `-shell_density` | 0.2, 1060 | $\nu$ (kPa s), $\rho_0$ (kg/m³) |
+| `-shell_active_stiffness`, `-shell_active_damping` | 20, 3 | Serial stiffness (kPa), contractile damping (kPa s) |
+| `-shell_cross_bridge_stiffness`, `-shell_contractility` | 100, 20 | Cross-bridge sources (kPa) |
+| `-shell_activation`, `-shell_relaxation` | 20, 10 | Electrical peak and resting drive (1/s) |
+| `-shell_wave_speed`, `-shell_wave_width` | 800, 40 | Activation wave (mm/s, mm) |
+| `-shell_activation_onset` | 0.06 | Crest at the base, time of the cycle (s) |
+| `-shell_vein_base`, `-shell_vein_a`, `-shell_vein_v` | 8, 2, 4 | Venous floor and wave amplitudes (mmHg) |
+| `-shell_vein_a_time`, `-shell_vein_a_width` | 0.10, 0.04 | a wave (s) |
+| `-shell_vein_v_time`, `-shell_vein_v_width` | 0.42, 0.07 | v wave (s) |
+| `-shell_vein_resistance` | 0.015 | $R_{pv}$ (mmHg s/mL) |
+| `-shell_initial_pressure` | balanced flows | Initial cavity pressure (mmHg) |
+| `-shell_ring_stiffness`, `-shell_ring_damping` | 10, 0.1 | $k$ (kPa/mm), $c$ (kPa s/mm) |
+| `-shell_prestress`, `-shell_prestress_steps` | true, 20 | Static inflation and its load increments |
+| `-shell_atol`, `-shell_rtol`, `-shell_newton_max_it` | 1e-8, 1e-9, 30 | Newton |
+| `-shell_rebuild_iterations` | 25 | Krylov iterations that trigger a new factorization |
+| `-shell_check_jacobian` | false | Taylor test of the Newton matrix |
 
-Output: `AtriumShell.xdmf` (displacement, velocity, acceleration, static fibers
-and harmonic coordinates) and `AtriumShell.csv` (time, pressure, cavity volume,
-max displacement, mean mitral-ring displacement, minimum deformed Jacobian,
-Newton data). The pressure–volume pair of the CSV gives the passive P–V loop.
+The wall coefficients default to those of the Atrium solid. The wave speed and
+width differ: 800 mm/s and 40 mm make the positive electrical drive last about
+0.1 s at a point and cross the wall in about 0.1 s, before the ventricular
+activation. These, the contractility, the venous waveform and the resistance
+are demonstration values; they are not calibrated against measurements.
+
+## Output
+
+`AtriumShell.xdmf` holds the displacement, velocity, wall pressure, the stress
+unknown (u-p-S), the active fields and the static fibers. `AtriumShell.csv`
+holds one row per step: cavity pressure and volume, venous, ventricular and
+aortic pressures, venous and mitral flows, valve state, largest displacement
+component, mean excursion of the ring along the normal of the basal plane,
+smallest wedge Jacobian, and Newton and Krylov iterations with the number of
+factorizations. The pressure and volume columns give the atrial
+pressure–volume loop.
