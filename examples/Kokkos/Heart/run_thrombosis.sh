@@ -27,13 +27,20 @@
 # falta 10x: el barrido de antes, hasta 30x, encendía todo), RHYTHMS ("SR FA"), REGION
 # (la orejuela, x,y,z,r en mm), TAU_REL (0.5), REPLAY (10), CK (170), MAXTRY (3).
 # Pared: por omisión película (film=1, film_xi=5e-3 m) y activación de Hill
-# (e_law=hill, hill_n=3) con umbral TAU_REL x la mediana del TAWSS del cuerpo
-# (tau_ref=median). Lo anterior: EXTRA="film=0 e_law=sigmoid tau_ref=mean".
+# (e_law=hill, HILL_N=3; la v2.2 pide 2) con umbral TAU_REL x la mediana
+# del TAWSS del cuerpo (tau_ref=median). Para lo anterior:
+# EXTRA="film=0 e_law=sigmoid tau_ref=mean".
+#
+# La v2.2 completa es: V21=1 BETA=0.7 HILL_N=2 RESIDENCE=1 K_TAU=<K_tau>.
 #
 # Modelo: V21 (0) cambia la trombomodulina de sumidero lineal a la partición
-# saturable chi(T_w) de la ec. (20) y enciende el freno de proteína C; con
-# V21=0 la cinética es la de la versión 1 bit a bit. Fármacos: C_IIA, C_XA,
-# HEP_IIA, HEP_XA, WARFARIN (todos 0).
+# saturable chi(T_w) de la ec. (21) y enciende el freno de proteína C; con
+# V21=0 la cinética es la de la versión 1 bit a bit. BETA (1) es el piso basal
+# de trombomodulina de la v2.2, f_TM = 1 - BETA*E: con BETA=1 no hay piso y la
+# orejuela queda sin protección donde E=1, que es lo que la v2.2 corrige;
+# usa 0.6-0.8. F_XI (-1, apagado) reparte el 0.035 entre k_a y la vía del Xa
+# sobre el eje k_a + g(1-eps). Fármacos: C_IIA, C_XA, HEP_IIA, HEP_XA,
+# WARFARIN (todos 0).
 #
 # Tiempo de residencia: RESIDENCE=1 transporta tau_R y lo escribe al XDMF sin
 # tocar la dinámica, que es la forma de filtrar el mapa de riesgo sin cambiar
@@ -69,6 +76,9 @@ CK=${CK:-170}
 MAXTRY=${MAXTRY:-3}
 EXTRA=${EXTRA:-}
 V21=${V21:-0}
+BETA=${BETA:-1}
+HILL_N=${HILL_N:-3}
+F_XI=${F_XI:--1}
 RESIDENCE=${RESIDENCE:-0}
 K_TAU=${K_TAU:--1}
 TAU_MAX=${TAU_MAX:-600}
@@ -104,7 +114,8 @@ if [ "$RESIDENCE" != "0" ] || [ "$(python3 -c "print(1 if float('$K_TAU') > 0 el
   grep -aq "tau_spin" "$BIN" || die "el ejecutable no trae tau_R: recompilar"
 fi
 
-MODEL="v21=$V21 c_iia=$C_IIA c_xa=$C_XA hep_iia=$HEP_IIA hep_xa=$HEP_XA"
+MODEL="v21=$V21 beta=$BETA f_xi=$F_XI hill_n=$HILL_N c_iia=$C_IIA c_xa=$C_XA"
+MODEL="$MODEL hep_iia=$HEP_IIA hep_xa=$HEP_XA"
 MODEL="$MODEL warfarin=$WARFARIN residence=$RESIDENCE k_tau=$K_TAU"
 MODEL="$MODEL tau_max=$TAU_MAX tau_spin=$TAU_SPIN"
 COMMON="steps=$STEPS period=$PERIOD checkpoint_every=$CK region=$REGION $MODEL $EXTRA"

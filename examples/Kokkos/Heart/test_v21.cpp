@@ -319,9 +319,57 @@ static void conservation()
 // ---------------------------------------------------------------------------
 static void bounds()
 {
-  std::printf("\nthe bounds of eqs. (20) and (21)\n");
+  std::printf("\nthe bounds of eqs. (20), (21) and (22)\n");
   Chemistry k;
   k.v21 = true;
+
+  // beta = 1 has to reproduce the 1 - E of version 2.1 exactly, so that the
+  // floor is a new degree of freedom and not a change to the old behaviour.
+  {
+    long bad = 0;
+    for (int i = 0; i <= 200; ++i)
+    {
+      const Real E = i / 200.0;
+      for (Real T : {0.0, 1e-9, 1e-5, 1e-3})
+      {
+        const Real e = E < 1 ? 1 - E : Real(0);
+        if (!sameBits(k.sequestered(E, T),
+              e * k.thrombomodulinHalf / (k.thrombomodulinHalf + (T > 0 ? T : 0))))
+          ++bad;
+        if (!sameBits(k.proteinCBrake(E, T),
+              1 / (1 + e * (T > 0 ? T : 0) / (k.thrombomodulinHalf + (T > 0 ? T : 0)))))
+          ++bad;
+      }
+    }
+    check(bad == 0, "beta = 1 is the 1 - E of version 2.1, bit for bit",
+      static_cast<double>(bad), 0);
+  }
+
+  // The floor itself: at E = 1 the surface keeps 1 - beta of its protection.
+  for (Real beta : {0.6, 0.7, 0.8})
+  {
+    Chemistry f = k;
+    f.thrombomodulinFloor = beta;
+    char what[96];
+    std::snprintf(what, sizeof(what), "beta = %.1f: f_TM(1) = 1 - beta", beta);
+    check(std::fabs(f.available(1.0) - (1 - beta)) < 1e-15, what,
+      f.available(1.0), 1 - beta);
+    // chi at E = 1 with no thrombin is the whole of the floor, where version
+    // 2.1 gave exactly zero and left the pouch as bare plastic.
+    std::snprintf(what, sizeof(what), "beta = %.1f: chi(E=1, T->0) = 1 - beta", beta);
+    check(std::fabs(f.sequestered(1.0, 0.0) - (1 - beta)) < 1e-15, what,
+      f.sequestered(1.0, 0.0), 1 - beta);
+    // The floor is a limit as T_w -> infinity: at a finite T_w the brake is
+    // still above it, by K_TM/T_w. Approached, not attained.
+    std::snprintf(what, sizeof(what),
+      "beta = %.1f: phi_APC -> 1/(1 + f_TM) from above", beta);
+    const Real want = 1 / (1 + (1 - beta));
+    const Real got = f.proteinCBrake(1.0, 1.0);
+    check(got > want && got - want < 1e-5, what, got, want);
+  }
+  std::printf("       version 2.1 left chi(E=1) = %.3g; with beta = 0.7 it is %.3g\n",
+    k.sequestered(1.0, 0.0), [&] { Chemistry f = k;
+      f.thrombomodulinFloor = 0.7; return f.sequestered(1.0, 0.0); }());
   bool chiOk = true, phiOk = true;
   Real phiMin = 1, chiMax = 0;
   for (int i = 0; i <= 100; ++i)
@@ -331,7 +379,7 @@ static void bounds()
     {
       const Real chi = k.sequestered(E, T);
       const Real phi = k.proteinCBrake(E, T);
-      if (!(chi >= 0 && chi <= 1 - E + 1e-15))
+      if (!(chi >= 0 && chi <= k.available(E) + 1e-15))
         chiOk = false;
       if (!(phi >= 0.5 - 1e-15 && phi <= 1 + 1e-15))
         phiOk = false;
@@ -339,18 +387,19 @@ static void bounds()
       chiMax = std::max(chiMax, chi);
     }
   }
-  check(chiOk, "chi in (0, 1 - E] for every E and T_w", chiMax, 1);
+  check(chiOk, "chi in (0, f_TM] for every E and T_w", chiMax, 1);
   check(phiOk, "phi_APC in [1/2, 1] for every E and T_w", phiMin, 0.5);
 
   // chi -> 1 - E as T_w -> 0 and chi ~ K_TM/T_w as T_w -> infinity.
   check(std::fabs(k.sequestered(0.0, 0.0) - 1.0) < 1e-15,
-    "chi -> 1 - E on a healthy wall with no thrombin", k.sequestered(0.0, 0.0), 1.0);
+    "chi -> f_TM on a healthy wall with no thrombin", k.sequestered(0.0, 0.0), 1.0);
   const Real big = 1e-2;
   check(std::fabs(k.sequestered(0.0, big) - k.thrombomodulinHalf / big) < 1e-6,
     "chi ~ K_TM/T_w when thrombomodulin saturates",
     k.sequestered(0.0, big), k.thrombomodulinHalf / big);
   check(k.sequestered(1.0, 1e-9) == 0.0,
-    "chi = 0 where the endocardium is fully activated", k.sequestered(1.0, 1e-9), 0);
+    "beta = 1 strips the wall completely at E = 1 (what v2.2 fixes)",
+    k.sequestered(1.0, 1e-9), 0);
 
   // Positivity for any dt, which is the point of the Patankar step.
   Chemistry p = k;

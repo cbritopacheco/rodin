@@ -33,6 +33,7 @@
       Real heparinXa = 0.0;           ///< alpha_H^Xa, multiplies k_dX.
       Real warfarin = 0.0;            ///< w in [0, 1).
       Real thrombomodulinHalf = 1e-5; ///< K_TM (mol/m^3): governs chi and phi_APC.
+      Real thrombomodulinFloor = 1.0; ///< beta of eq. (20); 1 is version 2.1.
       bool proteinC = true;           ///< phi_APC; false freezes phi_APC = 1.
       Real diffusivityXa = -1.0;      ///< D_X (m^2/s); < 0 takes D_P.
 
@@ -45,27 +46,46 @@
       }
 
       /**
-       * @brief chi(T_w) of eq. (20): the fraction of the wall thrombin whose
+       * @brief f_TM(E) = 1 - beta E of eq. (20): how much thrombomodulin the
+       *        surface still carries. A fibrillating endocardium downregulates
+       *        it but does not shed it, so beta < 1 leaves 1 - beta of basal
+       *        protection even where E = 1.
+       * @details beta = 1 gives the 1 - E of version 2.1, which is what a
+       *        surface with no endothelium at all would have, and is why the
+       *        appendage used to behave like bare acrylic: with E saturated at
+       *        1 over the whole pouch, chi and phi_APC both vanished there and
+       *        the two wall modules could only act in the thin band where E
+       *        was intermediate. The floor is what makes them act where the
+       *        dose is.
+       */
+      KOKKOS_INLINE_FUNCTION Real available(Real E) const
+      {
+        const Real f = 1 - thrombomodulinFloor * E;
+        return f > 0 ? f : Real(0);
+      }
+
+      /**
+       * @brief chi(T_w) of eq. (21): the fraction of the wall thrombin whose
        *        exosite I thrombomodulin has taken, so that it no longer
        *        recognises fibrinogen or FV/FVIII. It is a partition, not a
        *        sink: the mass stays, only the activity goes, which is what
        *        makes the closure A = A_0 - P_0 + P + T exact in the film.
        * @param E Activation of the vertex. @param Tw Wall thrombin.
-       * @return chi in (0, 1 - E]; zero off the wall and zero in version 1.
+       * @return chi in (0, f_TM]; zero off the wall and zero in version 1.
        */
       KOKKOS_INLINE_FUNCTION Real sequestered(Real E, Real Tw) const
       {
         if (!v21)
           return 0;
         const Real T = Tw > 0 ? Tw : Real(0);
-        const Real e = E < 1 ? 1 - E : Real(0);
-        return e * thrombomodulinHalf / (thrombomodulinHalf + T);
+        return available(E) * thrombomodulinHalf / (thrombomodulinHalf + T);
       }
 
       /**
-       * @brief phi_APC(T_w) of eq. (21). Activated protein C is made only
+       * @brief phi_APC(T_w) of eq. (22). Activated protein C is made only
        *        through the thrombin-thrombomodulin complex, so the brake is
-       *        tied to the same K_TM and saturates with it: phi_APC >= 1/2.
+       *        tied to the same K_TM and saturates with it, at
+       *        1/(1 + (1 - w) f_TM).
        * @return One off the wall, in version 1, and with proteinC false.
        */
       KOKKOS_INLINE_FUNCTION Real proteinCBrake(Real E, Real Tw) const
@@ -73,8 +93,7 @@
         if (!v21 || !proteinC)
           return 1;
         const Real T = Tw > 0 ? Tw : Real(0);
-        const Real e = E < 1 ? 1 - E : Real(0);
-        return 1 / (1 + (1 - warfarin) * e * T / (thrombomodulinHalf + T));
+        return 1 / (1 + (1 - warfarin) * available(E) * T / (thrombomodulinHalf + T));
       }
 
       /// @return Threshold of the bistable volume loop, T_th (mol/m^3), or a

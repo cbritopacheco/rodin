@@ -243,7 +243,8 @@
  * p0 (1.4e-3), a0 (2.8e-3), g0 (7.35e-3 mol/m^3; 11.76e-3 for 4 g/L),
  * k_xi (0: the lumped FXI loop, off), diffusion (0), d_p (4.6e-11),
  * film (1; 0: the lumped layer), film_xi (5e-3 m), e_law (hill; sigmoid),
- * hill_n (3), tau_ref (median; mean), v21 (0), k_tm_half (1e-5), apc (1),
+ * hill_n (3; 2 in version 2.2), tau_ref (median; mean), v21 (0),
+ * k_tm_half (1e-5), beta (1), f_xi (-1: off), apc (1),
  * d_x (D_P), c_iia (0), c_xa (0), hep_iia (0), hep_xa (0), warfarin (0),
  * k_tau (-1: off), tau_max (600 s), tau_spin (2400 s), tau_tol (1e-3),
  * residence (0),
@@ -251,13 +252,30 @@
  * between rows of the CSV and fields of the XDMF).
  *
  * Version 2.1 (v21=1). Thrombomodulin stops being the linear sink R_TM and
- * becomes the saturable reversible partition chi(T_w) = (1 - E) K_TM/(K_TM +
- * T_w) of eq. (20), entering only through T_w,free = (1 - chi) T_w,d; the mass
+ * becomes the saturable reversible partition chi(T_w) = f_TM(E) K_TM/(K_TM +
+ * T_w) of eq. (21), entering only through T_w,free = (1 - chi) T_w,d; the mass
  * stays in the film, so the closure A = A_0 - P_0 + P + T is exact there. The
- * activated protein C brake phi_APC(T_w) of eq. (21) multiplies k_a, theta_X
- * and k_XI in the film, with an automatic floor of 1/2. The free-enzyme
+ * activated protein C brake phi_APC(T_w) of eq. (22) multiplies k_a, theta_X
+ * and k_XI in the film, with a floor of 1/(1 + (1 - w) f_TM). The free-enzyme
  * pharmacology of eqs. (13)-(15) enters through c_iia, c_xa, hep_iia, hep_xa
- * and warfarin, and the Xa carries its own D_X. k_tm is unused under v21 and
+ * and warfarin, and the Xa carries its own D_X.
+ *
+ * Version 2.2 adds the basal thrombomodulin floor of eq. (20),
+ *     f_TM(E) = 1 - beta E,   beta in [0.6, 0.8],
+ * in place of the 1 - E that both wall modules used. A fibrillating
+ * endocardium downregulates thrombomodulin but does not shed it, so beta < 1
+ * keeps 1 - beta of basal protection even where E = 1. This matters more than
+ * it looks: with beta = 1 and E saturated at 1 over the whole appendage, chi
+ * and phi_APC both vanish exactly there, so the two modules of version 2.1
+ * could only act in the thin band where E was intermediate -- that is, only
+ * where j_X E had already made the dose small. beta = 1 reproduces version
+ * 2.1 bit for bit and is the default, so the floor is opt-in.
+ *
+ * f_xi puts the iso-dynamic axis of section 6 on the command line: it holds
+ * k_a + g(1 - eps) at whatever k_a was given, with g = kappa k_XI/k_dX, and
+ * moves the share f of it onto the Xa route. f = 0 is version 1, f = 1 is the
+ * k_a = 0 of version 2.1, and version 2.2 takes a value in between. k_tm is
+ * unused under v21 and
  * film=0 is refused, since v2.1 puts thrombomodulin in the film. With v21=0
  * the reaction step is the one of version 1, bit for bit (test_chem checks it).
  *
@@ -267,7 +285,8 @@
  * capped at tau_max, by the same semi-Lagrangian step as the species. At a
  * vertex of the wall the characteristic does not move, so tau_R there is taken
  * from the neighbours off the wall, the same c_int construction as the film.
- * With k_tau > 0 the endocardial activation that the film sees becomes
+ * With k_tau > 0 the endocardial activation that the film sees becomes the
+ * composite law of eq. (18), which version 2.2 writes with n = 2,
  *     E = 1/(1 + (TAWSS/tau_a)^n) . tau_R/(k_tau + tau_R),
  * so that a patch of wall needs both a low shear and old blood: a vortex that
  * sits on the free wall but is flushed every cycle no longer emits. With
@@ -458,6 +477,8 @@ namespace
       // Version 2.1 of the formulation; see Chemistry.
       bool v21 = false;             ///< chi(T_w), phi_APC, free enzyme, D_X.
       Real thrombomodulinHalf = 1e-5; ///< K_TM (mol/m^3)
+      Real thrombomodulinFloor = 1;   ///< beta of eq. (20); 1 is version 2.1
+      Real xaShare = -1;            ///< f of the iso-dynamic axis; < 0 off
       bool proteinC = true;         ///< phi_APC on
       Real diffusivityXa = -1;      ///< D_X (m^2/s); < 0 takes D_P
       Real occupancyIIa = 0;        ///< c_IIa/Ki_IIa
@@ -518,6 +539,7 @@ namespace
       Real heparinXa = 0.0;           ///< alpha_H^Xa, multiplies k_dX.
       Real warfarin = 0.0;            ///< w in [0, 1).
       Real thrombomodulinHalf = 1e-5; ///< K_TM (mol/m^3): governs chi and phi_APC.
+      Real thrombomodulinFloor = 1.0; ///< beta of eq. (20); 1 is version 2.1.
       bool proteinC = true;           ///< phi_APC; false freezes phi_APC = 1.
       Real diffusivityXa = -1.0;      ///< D_X (m^2/s); < 0 takes D_P.
 
@@ -530,27 +552,46 @@ namespace
       }
 
       /**
-       * @brief chi(T_w) of eq. (20): the fraction of the wall thrombin whose
+       * @brief f_TM(E) = 1 - beta E of eq. (20): how much thrombomodulin the
+       *        surface still carries. A fibrillating endocardium downregulates
+       *        it but does not shed it, so beta < 1 leaves 1 - beta of basal
+       *        protection even where E = 1.
+       * @details beta = 1 gives the 1 - E of version 2.1, which is what a
+       *        surface with no endothelium at all would have, and is why the
+       *        appendage used to behave like bare acrylic: with E saturated at
+       *        1 over the whole pouch, chi and phi_APC both vanished there and
+       *        the two wall modules could only act in the thin band where E
+       *        was intermediate. The floor is what makes them act where the
+       *        dose is.
+       */
+      KOKKOS_INLINE_FUNCTION Real available(Real E) const
+      {
+        const Real f = 1 - thrombomodulinFloor * E;
+        return f > 0 ? f : Real(0);
+      }
+
+      /**
+       * @brief chi(T_w) of eq. (21): the fraction of the wall thrombin whose
        *        exosite I thrombomodulin has taken, so that it no longer
        *        recognises fibrinogen or FV/FVIII. It is a partition, not a
        *        sink: the mass stays, only the activity goes, which is what
        *        makes the closure A = A_0 - P_0 + P + T exact in the film.
        * @param E Activation of the vertex. @param Tw Wall thrombin.
-       * @return chi in (0, 1 - E]; zero off the wall and zero in version 1.
+       * @return chi in (0, f_TM]; zero off the wall and zero in version 1.
        */
       KOKKOS_INLINE_FUNCTION Real sequestered(Real E, Real Tw) const
       {
         if (!v21)
           return 0;
         const Real T = Tw > 0 ? Tw : Real(0);
-        const Real e = E < 1 ? 1 - E : Real(0);
-        return e * thrombomodulinHalf / (thrombomodulinHalf + T);
+        return available(E) * thrombomodulinHalf / (thrombomodulinHalf + T);
       }
 
       /**
-       * @brief phi_APC(T_w) of eq. (21). Activated protein C is made only
+       * @brief phi_APC(T_w) of eq. (22). Activated protein C is made only
        *        through the thrombin-thrombomodulin complex, so the brake is
-       *        tied to the same K_TM and saturates with it: phi_APC >= 1/2.
+       *        tied to the same K_TM and saturates with it, at
+       *        1/(1 + (1 - w) f_TM).
        * @return One off the wall, in version 1, and with proteinC false.
        */
       KOKKOS_INLINE_FUNCTION Real proteinCBrake(Real E, Real Tw) const
@@ -558,8 +599,7 @@ namespace
         if (!v21 || !proteinC)
           return 1;
         const Real T = Tw > 0 ? Tw : Real(0);
-        const Real e = E < 1 ? 1 - E : Real(0);
-        return 1 / (1 + (1 - warfarin) * e * T / (thrombomodulinHalf + T));
+        return 1 / (1 + (1 - warfarin) * available(E) * T / (thrombomodulinHalf + T));
       }
 
       /// @return Threshold of the bistable volume loop, T_th (mol/m^3), or a
@@ -2814,6 +2854,8 @@ namespace
     real("g0", P.fibrinogen0);
     real("d_p", P.diffusivity);
     real("k_tm_half", P.thrombomodulinHalf);
+    real("beta", P.thrombomodulinFloor);
+    real("f_xi", P.xaShare);
     real("d_x", P.diffusivityXa);
     real("c_iia", P.occupancyIIa);
     real("c_xa", P.occupancyXa);
@@ -3948,6 +3990,7 @@ int main(int argc, char** argv)
     chem.diffusivity = P.diffusivity;
     chem.v21 = P.v21;
     chem.thrombomodulinHalf = P.thrombomodulinHalf;
+    chem.thrombomodulinFloor = P.thrombomodulinFloor;
     chem.proteinC = P.proteinC;
     chem.diffusivityXa = P.diffusivityXa;
     chem.thrombinOccupancy = P.occupancyIIa;
@@ -3955,6 +3998,22 @@ int main(int argc, char** argv)
     chem.heparinIIa = P.heparinIIa;
     chem.heparinXa = P.heparinXa;
     chem.warfarin = P.warfarin;
+    if (P.xaShare >= 0)
+    {
+      // The iso-dynamic axis of section 6: hold k_a + g(1 - eps) at what k_a
+      // alone was calibrated to, and move the share f of it onto the Xa route,
+      // with g = kappa k_XI/k_dX. f = 0 is pure k_a (version 1), f = 1 is the
+      // k_a = 0 that version 2.1 used and that version 2.2 abandons. The total
+      // is whatever k_a was given.
+      const Real total = chem.amplification;
+      chem.amplification = (1 - P.xaShare) * total;
+      chem.xiRate = P.xaShare * total * chem.xaDecay /
+        ((1 - chem.xaFloor) * chem.xaRate);
+      std::cout << "[species] iso-dynamic axis f = " << P.xaShare << ": k_a = "
+                << chem.amplification << " 1/s, k_XI = " << chem.xiRate
+                << " 1/s, with k_a + g(1 - eps) = " << total << " 1/s"
+                << std::endl;
+    }
     if (P.species && P.v21 && !P.film)
     {
       std::cerr << "v21 puts thrombomodulin in the film (chi of eq. 20); "
@@ -4621,11 +4680,13 @@ int main(int argc, char** argv)
 
       if (nodal.residence.extent(0) > 0)
       {
-        // tau_R starts at the ceiling, not at zero: a washed region falls to
-        // its own value within one transit, while a pocket that never empties
-        // would have to fill from below and would hold E down everywhere
-        // meanwhile. From either end the field needs several exchange times to
-        // settle, and in a pocket the exchange time is minutes, so the spin-up
+        // tau_R starts at zero, as section 5.1(b) says. From either end the
+        // field needs the same several exchange times to settle, but the two
+        // fail differently when it is cut short: from zero a pocket reads too
+        // YOUNG, so E comes out too small and the run under-predicts; from the
+        // ceiling it reads too old and over-predicts. Under-predicting is the
+        // safe way to be wrong. In a pocket the exchange time is minutes, so
+        // the spin-up
         // runs to a CYCLIC STEADY STATE and not for a fixed few periods: it
         // iterates until the two wall means stop moving, checking once per
         // period, and gives up at tau_spin seconds of blood. It is advection
@@ -4633,17 +4694,17 @@ int main(int argc, char** argv)
         // so even a thousand seconds of it is cheap next to one species step.
         //
         // Getting this wrong is silent and expensive. Spinning for three
-        // periods (2.55 s of blood against a ceiling of 600 s) leaves the
-        // pocket within 8 % of its initial value, and the number that comes
+        // periods (2.55 s of blood against an exchange time of minutes)
+        // leaves the pocket at 8 % of its value, and the number that comes
         // out is the initial condition, not the flow. The log below therefore
         // says whether it converged, and warns when the ceiling binds.
-        ::Kokkos::deep_copy(nodal.residence, P.residenceMax);
+        ::Kokkos::deep_copy(nodal.residence, Real(0));
         const size_t perPeriod =
           std::max<size_t>(1, static_cast<size_t>(std::llround(P.period / dtChem)));
         const size_t most =
           std::max<size_t>(perPeriod,
             static_cast<size_t>(std::llround(P.residenceSpin / dtChem)));
-        Real tauRegion = 0, tauBody = 0, wasRegion = P.residenceMax, wasBody = P.residenceMax;
+        Real tauRegion = 0, tauBody = 0, wasRegion = -1, wasBody = -1;
         size_t k = 0;
         bool settled = false;
         while (k < most && !settled)
