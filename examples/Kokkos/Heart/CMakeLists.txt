@@ -68,6 +68,22 @@ if (TARGET Rodin::Kokkos::PETSc)
   target_include_directories(TestPTAGXChemistryV21 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   add_executable(TestPTAGXResidence test_residence.cpp)
   target_include_directories(TestPTAGXResidence PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_executable(TestPTAGXDistal test_distal.cpp)
+  target_include_directories(TestPTAGXDistal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   add_test(NAME PTAGXChemistryV21 COMMAND TestPTAGXChemistryV21)
   add_test(NAME PTAGXResidence COMMAND TestPTAGXResidence)
+  add_test(NAME PTAGXDistal COMMAND TestPTAGXDistal)
+
+  # Graded remeshing of the atrium towards the appendage, to a target cell
+  # count. Needs MMG but not Kokkos, so it builds on any machine.
+  if (TARGET Rodin::MMG)
+    add_executable(KokkosAtriumRemesh atrium_remesh.cpp)
+    target_link_libraries(KokkosAtriumRemesh
+      PUBLIC
+      Rodin::MMG
+      Rodin::Geometry
+      Rodin::Variational
+      Rodin::IO
+      )
+  endif()
 endif()
