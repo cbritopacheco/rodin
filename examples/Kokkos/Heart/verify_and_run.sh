@@ -16,6 +16,14 @@
 # en vez de recalcularlas. No copia nada de ptagx_*, así que las especies se
 # vuelven a correr siempre.
 set -uo pipefail
+# El mismo entorno que run_thrombosis.sh: CUDA, Kokkos y PETSc en el PATH. En
+# una terminal nueva nvcc no está, y nvcc_wrapper lo busca por nombre.
+[ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
+if ! command -v nvcc > /dev/null 2>&1; then
+  for c in "$HOME"/gpu/cuda-*/bin /usr/local/cuda/bin; do
+    [ -x "$c/nvcc" ] && { export PATH="$c:$PATH"; break; }
+  done
+fi
 
 HEART=${HEART:-$HOME/gpu/rodin/examples/Kokkos/Heart}
 BUILD=${BUILD:-$HOME/gpu/rodin/build-cuda}
@@ -54,6 +62,9 @@ echo "  los tres pasan."
 
 # ------------------------------------------------------------- 2. el solver
 say "2/3  recompilando KokkosAtriumThrombosisPETSc"
+command -v nvcc > /dev/null 2>&1 \
+  || die "no encuentro nvcc: carga ~/gpu/env.sh o agrega CUDA/bin al PATH"
+echo "  nvcc: $(command -v nvcc)"
 cmake --build "$BUILD" --target KokkosAtriumThrombosisPETSc -j \
   || die "la compilación falló"
 
