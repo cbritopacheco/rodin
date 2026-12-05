@@ -243,15 +243,53 @@
  * p0 (1.4e-3), a0 (2.8e-3), g0 (7.35e-3 mol/m^3; 11.76e-3 for 4 g/L),
  * k_xi (0: the lumped FXI loop, off), diffusion (0), d_p (4.6e-11),
  * film (1; 0: the lumped layer), film_xi (5e-3 m), e_law (hill; sigmoid),
- * hill_n (3), tau_ref (median; mean),
+ * hill_n (3), tau_ref (median; mean), v21 (0), k_tm_half (1e-5), apc (1),
+ * d_x (D_P), c_iia (0), c_xa (0), hep_iia (0), hep_xa (0), warfarin (0),
+ * k_tau (-1: off), tau_max (600 s), tau_spin (3 periods), residence (0),
  * seed (none; x,y,z,r,T in mesh units and mol/m^3), species_every (100 steps
  * between rows of the CSV and fields of the XDMF).
+ *
+ * Version 2.1 (v21=1). Thrombomodulin stops being the linear sink R_TM and
+ * becomes the saturable reversible partition chi(T_w) = (1 - E) K_TM/(K_TM +
+ * T_w) of eq. (20), entering only through T_w,free = (1 - chi) T_w,d; the mass
+ * stays in the film, so the closure A = A_0 - P_0 + P + T is exact there. The
+ * activated protein C brake phi_APC(T_w) of eq. (21) multiplies k_a, theta_X
+ * and k_XI in the film, with an automatic floor of 1/2. The free-enzyme
+ * pharmacology of eqs. (13)-(15) enters through c_iia, c_xa, hep_iia, hep_xa
+ * and warfarin, and the Xa carries its own D_X. k_tm is unused under v21 and
+ * film=0 is refused, since v2.1 puts thrombomodulin in the film. With v21=0
+ * the reaction step is the one of version 1, bit for bit (test_chem checks it).
+ *
+ * Residence time (k_tau > 0, or residence=1 for the field alone). A scalar
+ * carried with the blood,
+ *     d tau_R/dt + u . grad tau_R = 1,   tau_R = 0 on what enters by a vein,
+ * capped at tau_max, by the same semi-Lagrangian step as the species. At a
+ * vertex of the wall the characteristic does not move, so tau_R there is taken
+ * from the neighbours off the wall, the same c_int construction as the film.
+ * With k_tau > 0 the endocardial activation that the film sees becomes
+ *     E = 1/(1 + (TAWSS/tau_a)^n) . tau_R/(k_tau + tau_R),
+ * so that a patch of wall needs both a low shear and old blood: a vortex that
+ * sits on the free wall but is flushed every cycle no longer emits. With
+ * k_tau <= 0 the second factor is not evaluated and E is unchanged, bit for
+ * bit. residence=1 transports tau_R and writes it out without touching E,
+ * which is the way to filter a risk map without changing the dynamics.
+ *
+ * Two things about Phi worth knowing before reading a run. It multiplies the
+ * WHOLE of E, not j_X alone, so a wall washed by fresh blood is not activated
+ * and therefore keeps its thrombomodulin as well: E is one phenotype
+ * indicator, and damping the dose while leaving the wall stripped of its
+ * protection would be incoherent. And it is applied in the film, which is
+ * where the wall lives when film=1; at the handful of vertices where the mesh
+ * resolves the layer instead (delta_c >= h_w, one vertex out of 48207 on the
+ * atrial mesh) the lumped layer of version 1 still emits without Phi. The two
+ * paths are mutually exclusive, so there is no double counting, but the layer
+ * is outside the module.
  *
  * Species output: <output>_species.csv, one row per species step, with the
  * maxima and the volume integrals of the whole atrium and of the region, and
  * <output>.xdmf, which gets thrombin, fibrin, prothrombin, factor_xa, the
- * activation of the endocardium, film_thrombin (mol/m^3) and film_fibrin
- * (delta F, mol/m^2). maxThrombin and the fibrin columns of the CSV include the
+ * activation of the endocardium, film_thrombin (mol/m^3), film_fibrin
+ * (delta F, mol/m^2) and, when it is solved, residence (tau_R, s). maxThrombin and the fibrin columns of the CSV include the
  * film; the last four columns give the film alone.
  *
  * Usage:
@@ -409,6 +447,21 @@ namespace
       Real antithrombin0 = 2.8e-3;  ///< A_0
       Real fibrinogen0 = 7.35e-3;   ///< G_0
       Real diffusivity = 4.6e-11;   ///< D_P (m^2/s)
+      // Version 2.1 of the formulation; see Chemistry.
+      bool v21 = false;             ///< chi(T_w), phi_APC, free enzyme, D_X.
+      Real thrombomodulinHalf = 1e-5; ///< K_TM (mol/m^3)
+      bool proteinC = true;         ///< phi_APC on
+      Real diffusivityXa = -1;      ///< D_X (m^2/s); < 0 takes D_P
+      Real occupancyIIa = 0;        ///< c_IIa/Ki_IIa
+      Real occupancyXa = 0;         ///< c_Xa/Ki_Xa
+      Real heparinIIa = 0;          ///< alpha_H^IIa
+      Real heparinXa = 0;           ///< alpha_H^Xa
+      Real warfarin = 0;            ///< w
+      // Residence time. See "Residence time" in the file header.
+      Real residenceHalf = -1;      ///< K_tau (s); <= 0 leaves E untouched.
+      Real residenceMax = 600;      ///< Ceiling of tau_R (s).
+      Real residenceSpin = 3;       ///< Periods of tau_R before the chemistry.
+      bool residence = false;       ///< Transport tau_R (implied by K_tau > 0).
       // Wall. See "The wall" and "The film" in the file header.
       bool film = true;             ///< Wall film; 0: the lumped layer of before.
       Real filmLength = 5e-3;       ///< xi of the Leveque thickness (m).
@@ -428,7 +481,7 @@ namespace
       Real fibrinogen0 = 7.35e-3;   ///< G_0 (2.5 g/L; 4 g/L = 11.76e-3)
       Real prothrombinRef = 1.4e-3; ///< P_ref
       Real amplification = 0.035;   ///< k_a (1/s), fitted on Thrombodynamics
-      Real amplificationHalf = 1e-5;///< K_A (mol/m^3) = 10 nM
+      Real amplificationHalf = 1e-5;///< K_T (mol/m^3) = 10 nM; K_A of version 1
       Real inhibition = 7.1;        ///< k_on (m^3 mol^-1 s^-1)
       Real conversion = 42.0;       ///< k_F (1/s)
       Real conversionHalf = 3.6e-3; ///< K_G (mol/m^3)
@@ -438,6 +491,67 @@ namespace
       Real xiRate = 0.0;            ///< k_XI (1/s) of the lumped FXI loop
       Real diffusivity = 4.6e-11;   ///< D_P (m^2/s)
       Real burst = 1e-4;            ///< 100 nM: "it has ignited"
+
+      // ---- Version 2.1 of the formulation. --------------------------------
+      // Every member below is inert at its default, and with @p v21 false the
+      // reaction step reproduces version 1 bit for bit: the factors that carry
+      // the new physics are exactly 1 or exactly 0 there, and multiplying or
+      // dividing by exactly 1 is exact in IEEE 754. test_chem checks it.
+
+      /// @brief Thrombomodulin as the saturable reversible partition chi(T_w)
+      ///        of eq. (20) instead of the linear sink R_TM of version 1, the
+      ///        activated protein C brake of eq. (21), the free-enzyme
+      ///        pharmacology of eqs. (13)-(15) and D_X on the Xa.
+      bool v21 = false;
+      Real thrombinOccupancy = 0.0;   ///< c_IIa/Ki_IIa (dabigatran).
+      Real xaOccupancy = 0.0;         ///< c_Xa/Ki_Xa (apixaban, rivaroxaban).
+      Real heparinIIa = 0.0;          ///< alpha_H^IIa, multiplies k_on.
+      Real heparinXa = 0.0;           ///< alpha_H^Xa, multiplies k_dX.
+      Real warfarin = 0.0;            ///< w in [0, 1).
+      Real thrombomodulinHalf = 1e-5; ///< K_TM (mol/m^3): governs chi and phi_APC.
+      bool proteinC = true;           ///< phi_APC; false freezes phi_APC = 1.
+      Real diffusivityXa = -1.0;      ///< D_X (m^2/s); < 0 takes D_P.
+
+      /// @return D_X: the diffusivity of the Xa, in the reach of eq. (19) and
+      ///         in the film exchange. Exactly D_P when it is not given, so
+      ///         that the expression is unchanged in version 1.
+      KOKKOS_INLINE_FUNCTION Real xaDiffusivity() const
+      {
+        return diffusivityXa > 0 ? diffusivityXa : diffusivity;
+      }
+
+      /**
+       * @brief chi(T_w) of eq. (20): the fraction of the wall thrombin whose
+       *        exosite I thrombomodulin has taken, so that it no longer
+       *        recognises fibrinogen or FV/FVIII. It is a partition, not a
+       *        sink: the mass stays, only the activity goes, which is what
+       *        makes the closure A = A_0 - P_0 + P + T exact in the film.
+       * @param E Activation of the vertex. @param Tw Wall thrombin.
+       * @return chi in (0, 1 - E]; zero off the wall and zero in version 1.
+       */
+      KOKKOS_INLINE_FUNCTION Real sequestered(Real E, Real Tw) const
+      {
+        if (!v21)
+          return 0;
+        const Real T = Tw > 0 ? Tw : Real(0);
+        const Real e = E < 1 ? 1 - E : Real(0);
+        return e * thrombomodulinHalf / (thrombomodulinHalf + T);
+      }
+
+      /**
+       * @brief phi_APC(T_w) of eq. (21). Activated protein C is made only
+       *        through the thrombin-thrombomodulin complex, so the brake is
+       *        tied to the same K_TM and saturates with it: phi_APC >= 1/2.
+       * @return One off the wall, in version 1, and with proteinC false.
+       */
+      KOKKOS_INLINE_FUNCTION Real proteinCBrake(Real E, Real Tw) const
+      {
+        if (!v21 || !proteinC)
+          return 1;
+        const Real T = Tw > 0 ? Tw : Real(0);
+        const Real e = E < 1 ? 1 - E : Real(0);
+        return 1 / (1 + (1 - warfarin) * e * T / (thrombomodulinHalf + T));
+      }
 
       /// @return Threshold of the bistable volume loop, T_th (mol/m^3), or a
       ///         negative number when the loop is subcritical (no ignition).
@@ -455,12 +569,16 @@ namespace
        * @param c Concentrations P, T, G, X on input, updated on output.
        * @param fibrin Fibrin, updated. @param dt Time step.
        * @param source s_X of the layer (mol m^-3 s^-1).
-       * @param sink (k_TM/delta) q of the layer (1/s).
+       * @param sink (k_TM/delta) q of the layer (1/s). Version 1 only: in
+       *        version 2.1 thrombomodulin is @p chi and this is zero.
+       * @param chi Fraction of T sequestered by thrombomodulin, eq. (20).
+       * @param phiAPC Protein C brake on k_a, theta_X and k_XI, eq. (22).
        * @param xaDone c[3] is already the Xa of the end of the step (the film
        *        solves it together with its exchange).
        */
       KOKKOS_INLINE_FUNCTION void react(
-        Real c[4], Real& fibrin, Real dt, Real source, Real sink, bool xaDone = false) const
+        Real c[4], Real& fibrin, Real dt, Real source, Real sink,
+        Real chi = 0, Real phiAPC = 1, bool xaDone = false) const
       {
         const Real P = c[0] > 0 ? c[0] : Real(0);
         const Real T = c[1] > 0 ? c[1] : Real(0);
@@ -470,25 +588,36 @@ namespace
         // A by the closure; >= A_0 - P_0 >= 0.
         const Real A0 = antithrombin0 - prothrombin0 + P + T;
         const Real A = A0 > 0 ? A0 : Real(0);
+        // Free enzyme, eqs. (13)-(15). T_d is what antithrombin still sees;
+        // T_libre is what the procoagulant reactions see.
+        const Real Td = T / (1 + thrombinOccupancy);
+        const Real Tf = (1 - chi) * Td;
+        const Real decayX = xaDecay * (1 + heparinXa);
+        const Real kxi = xiRate * phiAPC * (1 - warfarin);
         // Xa: the layer emits, the plasma inhibits, the FXI loop feeds back.
-        const Real Xn = xaDone ? X : (X + dt * (source + xiRate * T)) / (1 + dt * xaDecay);
+        const Real Xn = xaDone ? X : (X + dt * (source + kxi * Tf)) / (1 + dt * decayX);
+        const Real Xf = Xn / (1 + xaOccupancy);
         // Prothrombin: the two routes, with the Va cofactor on the Xa route.
-        const Real thetaX = xaFloor + (1 - xaFloor) * T / (amplificationHalf + T);
-        const Real rate = amplification * T * T / ((amplificationHalf + T) * prothrombinRef) +
-          xaRate * Xn * thetaX / prothrombinRef;
+        const Real thetaX = (xaFloor + (1 - xaFloor) * Tf / (amplificationHalf + Tf)) * phiAPC;
+        const Real rate =
+          amplification * phiAPC * Tf * Tf / ((amplificationHalf + Tf) * prothrombinRef) +
+          xaRate * Xf * thetaX / prothrombinRef;
         const Real Pn = P / (1 + dt * rate);
         const Real dP = P - Pn;
-        // Antithrombin: the quadratic of k_on A T solved exactly.
-        const Real a = dt * inhibition;
+        // Antithrombin attacks the free active site: the quadratic of
+        // k_on (1 + alpha_H) A T_d solved exactly.
+        const Real a = dt * inhibition * (1 + heparinIIa) / (1 + thrombinOccupancy);
         const Real b = 1 + a * (A + T + dP);
         const Real q = a * A * (T + dP);
         const Real disc = b * b - 4 * a * q;
         const Real dI = 2 * q / (b + ::Kokkos::sqrt(disc > 0 ? disc : Real(0)));
         Real Tn = T + dP - dI;
-        // Thrombomodulin of the intact endocardium: a sink on T alone.
+        // Thrombomodulin of version 1: a sink on T alone. Zero in v2.1.
         if (sink > 0)
           Tn /= (1 + dt * sink);
-        const Real Gn = G / (1 + dt * conversion * Tn / (conversionHalf + G));
+        // Fibrin is cleaved by the free thrombin, eq. (12).
+        const Real Tnf = (1 - chi) * Tn / (1 + thrombinOccupancy);
+        const Real Gn = G / (1 + dt * conversion * Tnf / (conversionHalf + G));
         c[0] = Pn;
         c[1] = Tn > 0 ? Tn : Real(0);
         c[2] = Gn;
@@ -497,18 +626,17 @@ namespace
       }
 
       /**
-       * @brief One step of the wall film at a vertex of the wall,
-       *          delta dc_w/dt = J + delta R(c_w) - k_TM (1 - E) T_w
-       *                          - (2 D/delta)(c_w - c_int).
+       * @brief One step of the wall film at a vertex of the wall, eq. (23),
+       *          delta dc_w/dt = J + delta R(c_w) - (2 D_c/delta)(c_w - c_int),
+       *        with version 1 keeping its - k_TM (1 - E) T_w.
        *        The exchange first, implicit in c_w against c_int (the fluid
        *        is lagged), then the reaction step of the volume with the dose
-       *        j_X E/delta and the thrombomodulin k_TM (1 - E)/delta of the
-       *        film. What the exchange takes from the film is exactly what
-       *        @p out gives to the fluid.
+       *        j_X E/delta. What the exchange takes from the film is exactly
+       *        what @p out gives to the fluid.
        * @param f P, T, G, X and F of the film, updated.
        * @param cInt P, T, G, X of the fluid off the wall (volume mean).
        * @param delta Thickness of the film (m). @param E Activation.
-       * @param flux j_X. @param tm k_TM.
+       * @param flux j_X. @param tm k_TM (version 1 only).
        * @param out Moles per unit area of the wall that went into the fluid,
        *        for P, T, G, X (negative: taken from it).
        */
@@ -516,6 +644,7 @@ namespace
         Real delta, Real E, Real flux, Real tm, Real out[4]) const
       {
         const Real r = 2 * diffusivity * dt / (delta * delta);
+        const Real rX = 2 * xaDiffusivity() * dt / (delta * delta);
         Real c[4];
         for (int k = 0; k < 3; ++k)
         {
@@ -523,14 +652,20 @@ namespace
           out[k] = delta * (f[k] - c[k]);
         }
         // Xa is linear: its dose, decay and exchange in one implicit step, so
-        // that the steady film does not depend on dt.
+        // that the steady film does not depend on dt. It carries D_X.
         const Real T = f[1] > 0 ? f[1] : Real(0);
         const Real X = f[3] > 0 ? f[3] : Real(0);
-        c[3] = (X + r * cInt[3] + dt * (flux * E / delta + xiRate * T)) /
-          (1 + r + dt * xaDecay);
-        out[3] = delta * r * (c[3] - cInt[3]);
+        // Thrombomodulin and protein C are read from the wall thrombin at the
+        // start of the step, so that the film stays a single implicit solve.
+        const Real chi = sequestered(E, T);
+        const Real phi = proteinCBrake(E, T);
+        const Real kxi = xiRate * phi * (1 - warfarin);
+        const Real Tf = (1 - chi) * T / (1 + thrombinOccupancy);
+        c[3] = (X + rX * cInt[3] + dt * (flux * E / delta + kxi * Tf)) /
+          (1 + rX + dt * xaDecay * (1 + heparinXa));
+        out[3] = delta * rX * (c[3] - cInt[3]);
         Real F = f[4];
-        react(c, F, dt, 0, tm * (1 - E) / delta, true);
+        react(c, F, dt, 0, v21 ? Real(0) : tm * (1 - E) / delta, chi, phi, true);
         for (int k = 0; k < 4; ++k)
           f[k] = c[k];
         f[4] = F;
@@ -913,6 +1048,8 @@ namespace
       IntView filmOffsets; ///< Neighbours off the wall, compressed rows.
       IntView filmNeighbours;
       RealView activation; ///< E at the vertices of the wall, zero elsewhere.
+      RealView residence;  ///< tau_R (s) at every vertex; 0 where not solved.
+      RealView residenceAdvected;
       RealView source;     ///< s_X/j_X of the layer (1/m), by vertex.
       RealView sink;       ///< (k_TM/delta) q of the layer, per k_TM (1/m).
       RealView species;    ///< P, T, G, X at i + k nodes.
@@ -1669,7 +1806,7 @@ namespace
         for (int k = 0; k < 4; ++k)
           c[k] = from(i + k * nodes);
         Real f = fibrin(i);
-        kin.react(c, f, dt, flux * source(i), tm * sink(i));
+        kin.react(c, f, dt, flux * source(i), kin.v21 ? Real(0) : tm * sink(i));
         for (int k = 0; k < 4; ++k)
           to(i + k * nodes) = c[k];
         fibrin(i) = f;
@@ -1690,7 +1827,8 @@ namespace
    * @param d Vertex data; species (after reactSpecies) and film updated;
    *        speciesAdvected is used as scratch.
    */
-  void filmSpecies(const Nodal& d, const Chemistry& chem, Real dt, Real flux, Real tm)
+  void filmSpecies(const Nodal& d, const Chemistry& chem, Real dt, Real flux, Real tm,
+    Real residenceHalf)
   {
     const int nodes = d.nodes;
     const auto species = d.species;
@@ -1702,6 +1840,10 @@ namespace
     const auto neighbours = d.filmNeighbours;
     const auto volume = d.volume;
     const auto activation = d.activation;
+    const auto residence = d.residence;
+    // Phi(tau_R) of the residence module. With K_tau <= 0 the branch is not
+    // taken and E is exactly activation(i), bit for bit.
+    const Real kTau = residenceHalf;
     const Chemistry kin = chem;
     ::Kokkos::parallel_for(
       "AtriumThrombosis::film", ::Kokkos::RangePolicy<Exec>(0, nodes),
@@ -1727,7 +1869,13 @@ namespace
         for (int k = 0; k < 5; ++k)
           f[k] = film(i + k * nodes);
         Real moles[4];
-        kin.film(f, cInt, dt, di, activation(i), flux, tm, moles);
+        Real E = activation(i);
+        if (kTau > 0)
+        {
+          const Real tr = residence(i) > 0 ? residence(i) : Real(0);
+          E *= tr / (kTau + tr);
+        }
+        kin.film(f, cInt, dt, di, E, flux, tm, moles);
         for (int k = 0; k < 5; ++k)
           film(i + k * nodes) = f[k];
         for (int k = 0; k < 4; ++k)
@@ -1758,6 +1906,141 @@ namespace
             ::Kokkos::atomic_add(&species(v + k * nodes), dc);
           }
         }
+      });
+  }
+
+  /**
+   * @brief Residence time of the blood by the same semi-Lagrangian step as
+   *        the species,
+   *            d tau_R/dt + u . grad tau_R = 1,   tau_R = 0 entering a vein,
+   *        so that tau_R is the time the parcel at the vertex has spent inside
+   *        the atrium. Written to residenceAdvected; wallResidence() closes
+   *        the step.
+   *
+   * @details The field is capped at @p cap. In a pocket that never empties
+   *        tau_R grows without bound, which is physically right and
+   *        numerically useless: the modulator that reads it saturates far
+   *        below, so the ceiling costs nothing and keeps the output finite.
+   *
+   * @param dt Step of the species (s). @param cap Ceiling of tau_R (s).
+   */
+  void advectResidence(const Nodal& d, const RealView& replay, int snapshots, int first,
+    int substeps, Real dtSub, Real dt, Real cap)
+  {
+    const int nodes = d.nodes;
+    const auto cv = d.cellVertices;
+    const auto neighbours = d.cellNeighbours;
+    const auto x = d.coordinates;
+    const auto offsets = d.nodeOffsets;
+    const auto incident = d.nodeCells;
+    const auto vein = d.veinNormal;
+    const auto from = d.residence;
+    const auto to = d.residenceAdvected;
+    ::Kokkos::parallel_for(
+      "AtriumThrombosis::advectResidence", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        Real X[3];
+        for (int k = 0; k < 3; ++k)
+          X[k] = x(i + k * nodes);
+        int c = incident(offsets(i));
+        Real b[4] = {1, 0, 0, 0};
+        bool opening = false;
+        for (int j = 0; j < substeps; ++j)
+        {
+          const int snapshot = ((first - j) % snapshots + snapshots) % snapshots;
+          const long base = 3L * snapshot * nodes;
+          Real u[3] = {0, 0, 0};
+          if (j == 0)
+          {
+            for (int k = 0; k < 3; ++k)
+              u[k] = replay(base + i + k * nodes);
+          }
+          else
+          {
+            for (int a = 0; a < 4; ++a)
+            {
+              const int v = cv(4 * c + a);
+              for (int k = 0; k < 3; ++k)
+                u[k] += b[a] * replay(base + v + k * nodes);
+            }
+          }
+          Real move2 = 0;
+          for (int k = 0; k < 3; ++k)
+          {
+            const Real step = dtSub * u[k];
+            X[k] -= step;
+            move2 += step * step;
+          }
+          if (move2 == 0 && j == 0)
+          {
+            // u = 0 at the vertex (the wall): the foot does not move. The
+            // value is replaced afterwards by that of the fluid above it.
+            const Real held = from(i) + dt;
+            to(i) = held < cap ? held : cap;
+            return;
+          }
+          if (locateFoot(X, c, b, cv, neighbours, x, nodes))
+          {
+            opening = true;
+            break;
+          }
+        }
+        Real value = 0;
+        for (int a = 0; a < 4; ++a)
+        {
+          const int v = cv(4 * c + a);
+          // Beyond a vein the blood is fresh. Beyond the mitral plane or the
+          // wall it carries what is inside, as the species do.
+          const bool fromVein = opening &&
+            (vein(v) != 0 || vein(v + nodes) != 0 || vein(v + 2 * nodes) != 0);
+          if (!fromVein)
+            value += b[a] * from(v);
+        }
+        value += dt;
+        to(i) = value < cap ? value : cap;
+      });
+  }
+
+  /**
+   * @brief tau_R at the vertices of the wall: the volume-weighted mean of the
+   *        neighbours off the wall, the same construction as c_int of the
+   *        film. At a no-slip vertex the characteristic does not move, so the
+   *        transported value there only counts the steps and carries no
+   *        information; what the film sees is the blood just above it.
+   * @param d Vertex data; residenceAdvected is read, residence written.
+   */
+  void wallResidence(const Nodal& d)
+  {
+    const int nodes = d.nodes;
+    const auto cv = d.cellVertices;
+    const auto offsets = d.nodeOffsets;
+    const auto incident = d.nodeCells;
+    const auto interior = d.interior;
+    const auto volume = d.volume;
+    const auto residence = d.residence;
+    const auto before = d.residenceAdvected;
+    ::Kokkos::parallel_for(
+      "AtriumThrombosis::wallResidence", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        if (interior(i))
+        {
+          residence(i) = before(i);
+          return;
+        }
+        Real sum = 0, weight = 0;
+        for (int j = offsets(i); j < offsets(i + 1); ++j)
+        {
+          for (int a = 0; a < 4; ++a)
+          {
+            const int v = cv(4 * incident(j) + a);
+            if (!interior(v))
+              continue;
+            const Real w = volume(v);
+            sum += w * before(v);
+            weight += w;
+          }
+        }
+        residence(i) = weight > 0 ? sum / weight : before(i);
       });
   }
 
@@ -2521,6 +2804,22 @@ namespace
     real("a0", P.antithrombin0);
     real("g0", P.fibrinogen0);
     real("d_p", P.diffusivity);
+    real("k_tm_half", P.thrombomodulinHalf);
+    real("d_x", P.diffusivityXa);
+    real("c_iia", P.occupancyIIa);
+    real("c_xa", P.occupancyXa);
+    real("hep_iia", P.heparinIIa);
+    real("hep_xa", P.heparinXa);
+    real("warfarin", P.warfarin);
+    real("k_tau", P.residenceHalf);
+    real("tau_max", P.residenceMax);
+    real("tau_spin", P.residenceSpin);
+    if (kv.count("v21"))
+      P.v21 = kv["v21"] != "0";
+    if (kv.count("apc"))
+      P.proteinC = kv["apc"] != "0";
+    if (kv.count("residence"))
+      P.residence = kv["residence"] != "0";
     count("replay_every", P.replayEvery);
     count("species_every", P.speciesEvery);
     real("film_xi", P.filmLength);
@@ -2724,7 +3023,10 @@ namespace
       // between rhythms has to come from the appendage alone.
       std::cout << "[species] share of the dose emitted by the region: "
                 << 100 * regionActive / activeArea << " % (its share of the area: "
-                << 100 * regionArea / wallArea << " %)" << std::endl;
+                << 100 * regionArea / wallArea << " %)";
+      if (P.residenceHalf > 0)
+        std::cout << " -- before Phi(tau_R), which lowers it further off the region";
+      std::cout << std::endl;
     }
 
     // 2. The wall. Where the mesh does not resolve the film (delta_c < h_w)
@@ -2823,9 +3125,6 @@ namespace
     toDevice(wallActivation.data(), nodal.activation);
     toDevice(layerSource.data(), nodal.source);
     toDevice(layerSink.data(), nodal.sink);
-    toDevice(wallActivation.data(), nodal.activation);
-    toDevice(layerSource.data(), nodal.source);
-    toDevice(layerSink.data(), nodal.sink);
     return true;
   }
 
@@ -2841,12 +3140,53 @@ namespace
   {
     advectSpecies(nodal, replay, snapshots, phase, substeps, replayDt,
       chem.prothrombin0, Real(0), chem.fibrinogen0, Real(0));
+    if (nodal.residence.extent(0) > 0)
+    {
+      advectResidence(nodal, replay, snapshots, phase, substeps, replayDt, dt,
+        P.residenceMax);
+      wallResidence(nodal);
+    }
     reactSpecies(nodal, chem, dt, P.xaFlux, P.thrombomodulin);
     if (nodal.filmDelta.extent(0) > 0)
-      filmSpecies(nodal, chem, dt, P.xaFlux, P.thrombomodulin);
+      filmSpecies(nodal, chem, dt, P.xaFlux, P.thrombomodulin, P.residenceHalf);
     if (P.diffusion)
       diffuseSpecies(nodal, dt, chem.diffusivity);
     wallSpecies(nodal);
+  }
+
+  /// @brief Mean tau_R over the wall of the region and over the rest of the
+  ///        wall (s). The contrast between the two is what the module is for.
+  void measureResidence(const Nodal& d, Real& inRegion, Real& offRegion)
+  {
+    const int nodes = d.nodes;
+    const auto residence = d.residence;
+    const auto interior = d.interior;
+    const auto region = d.region;
+    const auto area = d.filmArea;
+    const bool weighted = area.extent(0) > 0;
+    Real sr = 0, wr = 0, sb = 0, wb = 0;
+    ::Kokkos::parallel_reduce(
+      "AtriumThrombosis::measureResidence", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i, Real& ar, Real& br, Real& ab, Real& bb) {
+        if (interior(i))
+          return;
+        const Real w = weighted ? area(i) : Real(1);
+        if (!(w > 0))
+          return;
+        if (region(i))
+        {
+          ar += w * residence(i);
+          br += w;
+        }
+        else
+        {
+          ab += w * residence(i);
+          bb += w;
+        }
+      },
+      sr, wr, sb, wb);
+    inRegion = wr > 0 ? sr / wr : Real(0);
+    offRegion = wb > 0 ? sb / wb : Real(0);
   }
 
   /// @brief measure() with the film: maxima over both, fibrin of both.
@@ -3341,6 +3681,12 @@ int main(int argc, char** argv)
         nodal.species = RealView("AtriumThrombosis::species", 4 * nodes);
         nodal.speciesAdvected = RealView("AtriumThrombosis::speciesAdvected", 4 * nodes);
         nodal.fibrin = RealView("AtriumThrombosis::fibrin", nodes);
+        if (P.residence || P.residenceHalf > 0)
+        {
+          nodal.residence = RealView("AtriumThrombosis::residence", nodes);
+          nodal.residenceAdvected =
+            RealView("AtriumThrombosis::residenceAdvected", nodes);
+        }
         std::vector<int> inside(nodes), off(nodes);
         for (size_t i = 0; i < nodes; ++i)
         {
@@ -3574,6 +3920,7 @@ int main(int argc, char** argv)
     GridFunction activationField(qh);
     GridFunction filmThrombinField(qh); ///< T of the film (mol/m^3), 0 off it.
     GridFunction filmFibrinField(qh);   ///< delta F of the film (mol/m^2).
+    GridFunction residenceField(qh);    ///< tau_R (s).
     Chemistry chem;
     chem.xaFloor = P.xaFloor;
     chem.xaRate = P.xaRate;
@@ -3589,6 +3936,21 @@ int main(int argc, char** argv)
     chem.fibrinogen0 = P.fibrinogen0;
     chem.prothrombinRef = P.prothrombin0;
     chem.diffusivity = P.diffusivity;
+    chem.v21 = P.v21;
+    chem.thrombomodulinHalf = P.thrombomodulinHalf;
+    chem.proteinC = P.proteinC;
+    chem.diffusivityXa = P.diffusivityXa;
+    chem.thrombinOccupancy = P.occupancyIIa;
+    chem.xaOccupancy = P.occupancyXa;
+    chem.heparinIIa = P.heparinIIa;
+    chem.heparinXa = P.heparinXa;
+    chem.warfarin = P.warfarin;
+    if (P.species && P.v21 && !P.film)
+    {
+      std::cerr << "v21 puts thrombomodulin in the film (chi of eq. 20); "
+                   "it cannot run with film=0." << std::endl;
+      return EXIT_FAILURE;
+    }
     if (P.species)
     {
       const auto zero = HostVector(HostVector::Zero(nodes));
@@ -3598,6 +3960,7 @@ int main(int argc, char** argv)
       activationField.setData(zero);
       filmThrombinField.setData(zero);
       filmFibrinField.setData(zero);
+      residenceField.setData(zero);
       prothrombinField.setData(HostVector(HostVector::Constant(nodes, chem.prothrombin0)));
       if (chem.antithrombin0 < chem.prothrombin0)
       {
@@ -3635,6 +3998,8 @@ int main(int argc, char** argv)
           .add("activation", activationField)
           .add("film_thrombin", filmThrombinField)
           .add("film_fibrin", filmFibrinField);
+        if (P.residence || P.residenceHalf > 0)
+          grid.add("residence", residenceField);
       }
     }
     xdmf.write(stepOffset * dt).flush();
@@ -4244,6 +4609,40 @@ int main(int argc, char** argv)
                   << " s, Pe_cell ~ " << 1e-2 * hMin / chem.diffusivity << std::endl;
       }
 
+      if (nodal.residence.extent(0) > 0)
+      {
+        // tau_R starts at the ceiling, not at zero: a washed region falls to
+        // its own value within one transit, while a pocket that never empties
+        // would need tau_max seconds to fill from below and would hold E down
+        // everywhere meanwhile. The spin-up then takes the field to its cyclic
+        // steady state before any chemistry runs. It is advection only, so it
+        // costs a few hundred kernel launches and nothing else.
+        ::Kokkos::deep_copy(nodal.residence, P.residenceMax);
+        const size_t spin =
+          static_cast<size_t>(std::llround(P.residenceSpin * P.period / dtChem));
+        for (size_t k = 1; k <= spin; ++k)
+        {
+          const long phase = static_cast<long>(std::llround(k * dtChem / replayDt)) %
+            static_cast<long>(snapshots);
+          advectResidence(nodal, replay, static_cast<int>(snapshots),
+            static_cast<int>(phase), static_cast<int>(substeps), replayDt, dtChem,
+            P.residenceMax);
+          wallResidence(nodal);
+        }
+        Real tauRegion = 0, tauBody = 0;
+        measureResidence(nodal, tauRegion, tauBody);
+        std::cout << "[species] tau_R spun up over " << P.residenceSpin
+                  << " periods (" << spin << " steps), cap " << P.residenceMax
+                  << " s: " << tauRegion << " s on the wall of the region, "
+                  << tauBody << " s off it";
+        if (P.residenceHalf > 0)
+          std::cout << "; E is multiplied by tau_R/(" << P.residenceHalf
+                    << " + tau_R), i.e. by " << tauRegion / (P.residenceHalf + tauRegion)
+                    << " in the region and " << tauBody / (P.residenceHalf + tauBody)
+                    << " off it";
+        std::cout << std::endl;
+      }
+
       std::ofstream scsv(P.output + "_species.csv");
       // maxThrombin and the fibrin columns include the film; the last four
       // columns give the film alone.
@@ -4305,6 +4704,8 @@ int main(int argc, char** argv)
               filmThrombinField.setData(ft);
               filmFibrinField.setData(ff);
             }
+            if (nodal.residence.extent(0) > 0)
+              residenceField.setData(toHost(nodal.residence));
             xdmf.write(endOfFlow + tBlood).flush();
             std::cout << "[species] t=" << tBlood << " s  max T = " << 1e6 * m.maxThrombin
                       << " nM (region " << 1e6 * m.maxThrombinRegion << ", film "
@@ -4312,6 +4713,15 @@ int main(int argc, char** argv)
                       << 1e6 * rate << " nM/s  fibrin = " << m.fibrin << " mol ("
                       << 100 * (m.fibrin > 0 ? m.fibrinRegion / m.fibrin : Real(0))
                       << " % in the region)  " << seconds << " s" << std::endl;
+            if (nodal.residence.extent(0) > 0)
+            {
+              Real tauRegion = 0, tauBody = 0;
+              measureResidence(nodal, tauRegion, tauBody);
+              std::cout << "[species] tau_R on the wall: " << tauRegion
+                        << " s in the region, " << tauBody << " s off it (ratio "
+                        << (tauBody > 0 ? tauRegion / tauBody : Real(0)) << ")"
+                        << std::endl;
+            }
           }
         }
       }

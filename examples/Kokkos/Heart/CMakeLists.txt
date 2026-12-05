@@ -56,4 +56,18 @@ if (TARGET Rodin::Kokkos::PETSc)
     Rodin::Variational
     Rodin::IO
     )
+
+
+  # Standalone checks of the coagulation model and of the residence time. They
+  # compile the structs and the kernels of AtriumThrombosis.cpp verbatim
+  # (chem_extract.inc, chem_v1_extract.inc, foot_extract.inc,
+  # residence_extract.inc) with Kokkos stubbed out by a serial loop, so they
+  # need neither a GPU nor Rodin and run in under a second. What they check is
+  # the shipped code, not a transcription of it.
+  add_executable(TestPTAGXChemistryV21 test_v21.cpp)
+  target_include_directories(TestPTAGXChemistryV21 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_executable(TestPTAGXResidence test_residence.cpp)
+  target_include_directories(TestPTAGXResidence PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME PTAGXChemistryV21 COMMAND TestPTAGXChemistryV21)
+  add_test(NAME PTAGXResidence COMMAND TestPTAGXResidence)
 endif()
