@@ -463,11 +463,62 @@ static void wall()
     maxWall, naive);
 }
 
+// ---------------------------------------------------------------------------
+// 5. The trap: a spin-up that is too short reports its initial condition.
+//
+// tau_R is started at the ceiling, so a region settles from above over several
+// exchange times. In a box of length L swept at U the exact mean of x/U over
+// the vertices is close to L/(2U), and the exchange time is L/U. Spinning for
+// a small fraction of L/U leaves the field essentially where it started, and
+// the number that comes out is the ceiling and not the flow.
+//
+// This is not hypothetical. The first version of the solver spun for three
+// cardiac periods, 2.55 s of blood against a ceiling of 600 s, and reported
+// 550 s on the wall of the appendage -- 8 % away from its initial value and
+// perhaps twenty times the true residence. The check below pins the two ends
+// of that mistake so it cannot come back unnoticed.
+// ---------------------------------------------------------------------------
+static Real spunMean(Real transits)
+{
+  const Real Lx = 0.1, U = 0.01, dt = 0.3, cap = 600;  // one transit = 10 s
+  Box m = box(40, 4, 4, Lx, 0.01, 0.01, false);
+  const RealView replay = replayOf(m, U, false);
+  for (int i = 0; i < m.nodes; ++i)
+    m.d.residence(i) = cap;                            // the solver's start
+  const long steps = static_cast<long>(transits * (Lx / U) / dt);
+  for (long n = 0; n < steps; ++n)
+  {
+    advectResidence(m.d, replay, 1, 0, 1, dt, dt, cap);
+    wallResidence(m.d);
+  }
+  Real sum = 0;
+  for (int i = 0; i < m.nodes; ++i)
+    sum += m.d.residence(i);
+  return sum / m.nodes;
+}
+
+static void spinUp()
+{
+  std::printf("\nan under-spun tau_R reports its initial condition\n");
+  const Real exact = 0.1 / (2 * 0.01);                 // mean of x/U = L/(2U)
+  const Real brief = spunMean(0.05);                   // the old bug
+  const Real settled = spunMean(6.0);
+  check(brief > 10 * exact,
+    "0.05 transits: still the ceiling, not the flow", brief, 600.0);
+  // The converged field is x/U plus the inlet offset bounded by one step, so
+  // its mean is L/(2U) + that offset: dt is the tolerance, not a percentage.
+  check(std::fabs(settled - exact) < 0.3,
+    "6 transits: L/(2U) to within one step", settled, exact);
+  std::printf("       %.4g s after 0.05 transits, %.4g s after 6, exact %.4g s"
+    " (+%.3g of inlet offset)\n", brief, settled, exact, settled - exact);
+}
+
 int main()
 {
   uniformFlow();
   quiescent();
   wall();
+  spinUp();
   std::printf("\n%s (%d failures)\n",
     failures ? "SOME CHECKS FAILED" : "all checks passed", failures);
   return failures ? 1 : 0;

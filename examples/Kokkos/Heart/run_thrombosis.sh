@@ -39,8 +39,9 @@
 # tocar la dinámica, que es la forma de filtrar el mapa de riesgo sin cambiar
 # nada. K_TAU>0 además multiplica la activación por tau_R/(K_TAU + tau_R), de
 # modo que un parche de pared necesita cizalle bajo Y sangre vieja. TAU_MAX
-# (600 s) es el tope del campo y TAU_SPIN (3) los periodos de arranque de
-# tau_R antes de que empiece la química.
+# (600 s) es el tope del campo. TAU_SPIN (2400 s de sangre) es el máximo del
+# arranque de tau_R, que se detiene antes al converger; el log dice si
+# convergió, y un valor que no convergió todavía carga su condición inicial.
 set -uo pipefail
 [ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
 export LC_ALL=C
@@ -71,7 +72,7 @@ V21=${V21:-0}
 RESIDENCE=${RESIDENCE:-0}
 K_TAU=${K_TAU:--1}
 TAU_MAX=${TAU_MAX:-600}
-TAU_SPIN=${TAU_SPIN:-3}
+TAU_SPIN=${TAU_SPIN:-2400}
 C_IIA=${C_IIA:-0}
 C_XA=${C_XA:-0}
 HEP_IIA=${HEP_IIA:-0}

@@ -245,7 +245,8 @@
  * film (1; 0: the lumped layer), film_xi (5e-3 m), e_law (hill; sigmoid),
  * hill_n (3), tau_ref (median; mean), v21 (0), k_tm_half (1e-5), apc (1),
  * d_x (D_P), c_iia (0), c_xa (0), hep_iia (0), hep_xa (0), warfarin (0),
- * k_tau (-1: off), tau_max (600 s), tau_spin (3 periods), residence (0),
+ * k_tau (-1: off), tau_max (600 s), tau_spin (2400 s), tau_tol (1e-3),
+ * residence (0),
  * seed (none; x,y,z,r,T in mesh units and mol/m^3), species_every (100 steps
  * between rows of the CSV and fields of the XDMF).
  *
@@ -284,6 +285,13 @@
  * atrial mesh) the lumped layer of version 1 still emits without Phi. The two
  * paths are mutually exclusive, so there is no double counting, but the layer
  * is outside the module.
+ *
+ * tau_R is spun up to a cyclic steady state before the chemistry starts,
+ * iterating until the wall means of the region and of the rest stop moving by
+ * more than tau_tol over a period, and giving up after tau_spin seconds of
+ * blood. The log says which of the two happened: a value that has not
+ * converged still carries its initial condition and must not be read as a
+ * measurement of the flow.
  *
  * Species output: <output>_species.csv, one row per species step, with the
  * maxima and the volume integrals of the whole atrium and of the region, and
@@ -460,7 +468,8 @@ namespace
       // Residence time. See "Residence time" in the file header.
       Real residenceHalf = -1;      ///< K_tau (s); <= 0 leaves E untouched.
       Real residenceMax = 600;      ///< Ceiling of tau_R (s).
-      Real residenceSpin = 3;       ///< Periods of tau_R before the chemistry.
+      Real residenceSpin = 2400;    ///< Most seconds of blood of the tau_R spin-up.
+      Real residenceTol = 1e-3;     ///< Relative change per period that ends it.
       bool residence = false;       ///< Transport tau_R (implied by K_tau > 0).
       // Wall. See "The wall" and "The film" in the file header.
       bool film = true;             ///< Wall film; 0: the lumped layer of before.
@@ -2814,6 +2823,7 @@ namespace
     real("k_tau", P.residenceHalf);
     real("tau_max", P.residenceMax);
     real("tau_spin", P.residenceSpin);
+    real("tau_tol", P.residenceTol);
     if (kv.count("v21"))
       P.v21 = kv["v21"] != "0";
     if (kv.count("apc"))
@@ -4613,34 +4623,67 @@ int main(int argc, char** argv)
       {
         // tau_R starts at the ceiling, not at zero: a washed region falls to
         // its own value within one transit, while a pocket that never empties
-        // would need tau_max seconds to fill from below and would hold E down
-        // everywhere meanwhile. The spin-up then takes the field to its cyclic
-        // steady state before any chemistry runs. It is advection only, so it
-        // costs a few hundred kernel launches and nothing else.
+        // would have to fill from below and would hold E down everywhere
+        // meanwhile. From either end the field needs several exchange times to
+        // settle, and in a pocket the exchange time is minutes, so the spin-up
+        // runs to a CYCLIC STEADY STATE and not for a fixed few periods: it
+        // iterates until the two wall means stop moving, checking once per
+        // period, and gives up at tau_spin seconds of blood. It is advection
+        // only -- two kernels per step, no chemistry, no film, no diffusion --
+        // so even a thousand seconds of it is cheap next to one species step.
+        //
+        // Getting this wrong is silent and expensive. Spinning for three
+        // periods (2.55 s of blood against a ceiling of 600 s) leaves the
+        // pocket within 8 % of its initial value, and the number that comes
+        // out is the initial condition, not the flow. The log below therefore
+        // says whether it converged, and warns when the ceiling binds.
         ::Kokkos::deep_copy(nodal.residence, P.residenceMax);
-        const size_t spin =
-          static_cast<size_t>(std::llround(P.residenceSpin * P.period / dtChem));
-        for (size_t k = 1; k <= spin; ++k)
+        const size_t perPeriod =
+          std::max<size_t>(1, static_cast<size_t>(std::llround(P.period / dtChem)));
+        const size_t most =
+          std::max<size_t>(perPeriod,
+            static_cast<size_t>(std::llround(P.residenceSpin / dtChem)));
+        Real tauRegion = 0, tauBody = 0, wasRegion = P.residenceMax, wasBody = P.residenceMax;
+        size_t k = 0;
+        bool settled = false;
+        while (k < most && !settled)
         {
+          ++k;
           const long phase = static_cast<long>(std::llround(k * dtChem / replayDt)) %
             static_cast<long>(snapshots);
           advectResidence(nodal, replay, static_cast<int>(snapshots),
             static_cast<int>(phase), static_cast<int>(substeps), replayDt, dtChem,
             P.residenceMax);
           wallResidence(nodal);
+          if (k % perPeriod)
+            continue;
+          measureResidence(nodal, tauRegion, tauBody);
+          const Real moved =
+            std::max(std::fabs(tauRegion - wasRegion) / std::max(tauRegion, Real(1e-9)),
+                     std::fabs(tauBody - wasBody) / std::max(tauBody, Real(1e-9)));
+          settled = moved < P.residenceTol;
+          wasRegion = tauRegion;
+          wasBody = tauBody;
         }
-        Real tauRegion = 0, tauBody = 0;
         measureResidence(nodal, tauRegion, tauBody);
-        std::cout << "[species] tau_R spun up over " << P.residenceSpin
-                  << " periods (" << spin << " steps), cap " << P.residenceMax
-                  << " s: " << tauRegion << " s on the wall of the region, "
-                  << tauBody << " s off it";
+        std::cout << "[species] tau_R " << (settled ? "converged" : "DID NOT CONVERGE")
+                  << " after " << k * dtChem << " s of blood (" << k << " steps), cap "
+                  << P.residenceMax << " s: " << tauRegion
+                  << " s on the wall of the region, " << tauBody << " s off it, ratio "
+                  << (tauBody > 0 ? tauRegion / tauBody : Real(0)) << std::endl;
+        if (!settled)
+          std::cout << "[species] tau_R: raise tau_spin (now " << P.residenceSpin
+                    << " s); the value reported still carries its initial condition"
+                    << std::endl;
+        if (tauRegion > 0.95 * P.residenceMax)
+          std::cout << "[species] tau_R: the region is pinned at the ceiling, so its "
+                       "true residence is longer; raise tau_max to measure it"
+                    << std::endl;
         if (P.residenceHalf > 0)
-          std::cout << "; E is multiplied by tau_R/(" << P.residenceHalf
-                    << " + tau_R), i.e. by " << tauRegion / (P.residenceHalf + tauRegion)
+          std::cout << "[species] E is multiplied by tau_R/(" << P.residenceHalf
+                    << " + tau_R): by " << tauRegion / (P.residenceHalf + tauRegion)
                     << " in the region and " << tauBody / (P.residenceHalf + tauBody)
-                    << " off it";
-        std::cout << std::endl;
+                    << " off it" << std::endl;
       }
 
       std::ofstream scsv(P.output + "_species.csv");
