@@ -246,8 +246,8 @@
  * hill_n (3; 2 in version 2.2), tau_ref (median; mean), v21 (0),
  * k_tm_half (1e-5), beta (1), f_xi (-1: off), apc (1),
  * d_x (D_P), c_iia (0), c_xa (0), hep_iia (0), hep_xa (0), warfarin (0),
- * k_tau (-1: off), tau_max (600 s), tau_spin (2400 s), tau_tol (1e-3),
- * residence (0),
+ * k_tau (-1: off), tau_max (600 s), tau_spin (20000 s), tau_tol (1e-3),
+ * tau_freeze (1), residence (0),
  * seed (none; x,y,z,r,T in mesh units and mol/m^3), species_every (100 steps
  * between rows of the CSV and fields of the XDMF).
  *
@@ -305,12 +305,16 @@
  * paths are mutually exclusive, so there is no double counting, but the layer
  * is outside the module.
  *
- * tau_R is spun up to a cyclic steady state before the chemistry starts,
- * iterating until the wall means of the region and of the rest stop moving by
- * more than tau_tol over a period, and giving up after tau_spin seconds of
- * blood. The log says which of the two happened: a value that has not
- * converged still carries its initial condition and must not be read as a
- * measurement of the flow.
+ * tau_R is spun up to a cyclic steady state before the chemistry starts and
+ * then held fixed (tau_freeze). The criterion is the drift rate
+ * d<tau_R>/dt, dimensionless because both are times: it is exactly 1 at the
+ * start, since with no exchange every parcel ages a second per second, and
+ * falls to zero at the steady state. Iteration stops below tau_tol or after
+ * tau_spin seconds of blood, and the log says which. A field that is still
+ * drifting is not a measurement of the flow, and if it drifts through the
+ * species phase it also moves the denominator of I_dist and the E(tau_R) of
+ * the wall law while the chemistry runs, which is how a numerical artefact
+ * gets read as a migrating front.
  *
  * Species output: <output>_species.csv, one row per species step, with the
  * maxima and the volume integrals of the whole atrium and of the region, and
@@ -489,8 +493,9 @@ namespace
       // Residence time. See "Residence time" in the file header.
       Real residenceHalf = -1;      ///< K_tau (s); <= 0 leaves E untouched.
       Real residenceMax = 600;      ///< Ceiling of tau_R (s).
-      Real residenceSpin = 2400;    ///< Most seconds of blood of the tau_R spin-up.
-      Real residenceTol = 1e-3;     ///< Relative change per period that ends it.
+      Real residenceSpin = 20000;   ///< Most seconds of blood of the tau_R spin-up.
+      Real residenceTol = 1e-3;     ///< Drift rate d<tau_R>/dt that ends it.
+      bool residenceFreeze = true;  ///< Hold tau_R fixed through the chemistry.
       bool residence = false;       ///< Transport tau_R (implied by K_tau > 0).
       // Wall. See "The wall" and "The film" in the file header.
       bool film = true;             ///< Wall film; 0: the lumped layer of before.
@@ -2908,6 +2913,8 @@ namespace
     real("tau_max", P.residenceMax);
     real("tau_spin", P.residenceSpin);
     real("tau_tol", P.residenceTol);
+    if (kv.count("tau_freeze"))
+      P.residenceFreeze = kv["tau_freeze"] != "0";
     if (kv.count("v21"))
       P.v21 = kv["v21"] != "0";
     if (kv.count("apc"))
@@ -3234,7 +3241,13 @@ namespace
   {
     advectSpecies(nodal, replay, snapshots, phase, substeps, replayDt,
       chem.prothrombin0, Real(0), chem.fibrinogen0, Real(0));
-    if (nodal.residence.extent(0) > 0)
+    // tau_R is frozen at its cyclic steady state by default: it is a property
+    // of the flow, which the species phase replays unchanged, so re-advecting
+    // it can only add drift to a field that is supposed to be stationary --
+    // and that drift moves the denominator of I_dist and the E(tau_R) of the
+    // wall law while the chemistry is running. tau_freeze=0 keeps advecting
+    // it, which is the way to see whether the spin-up really converged.
+    if (nodal.residence.extent(0) > 0 && !P.residenceFreeze)
     {
       advectResidence(nodal, replay, snapshots, phase, substeps, replayDt, dt,
         P.residenceMax);
@@ -4770,8 +4783,24 @@ int main(int argc, char** argv)
         const size_t most =
           std::max<size_t>(perPeriod,
             static_cast<size_t>(std::llround(P.residenceSpin / dtChem)));
-        Real tauRegion = 0, tauBody = 0, wasRegion = -1, wasBody = -1;
-        size_t k = 0;
+        // The criterion is the DRIFT RATE d<tau_R>/dt, which is dimensionless
+        // because both are times: it starts at exactly 1 (with no exchange
+        // every parcel ages one second per second) and falls to zero at the
+        // cyclic steady state, so tol = 1e-3 means the mean is still moving a
+        // thousand times slower than the clock.
+        //
+        // What this replaces was dimensionally wrong and it cost a run. The
+        // first version compared the RELATIVE CHANGE PER PERIOD, which shrinks
+        // with the window and can therefore be satisfied by making the window
+        // short enough: with a period of 0.85 s, a mean of 242 s and a drift
+        // of 0.26 s/s it comes to 0.097 %, just under a tolerance of 0.1 %. It
+        // declared convergence on a field that was still climbing, which then
+        // kept climbing through the species phase -- 359 to 409 s over 190 s
+        // of blood -- moving the denominator of I_dist under the metric and
+        // changing E(tau_R) in the middle of the simulation.
+        Real tauRegion = 0, tauBody = 0, wasRegion = 0, wasBody = 0;
+        Real drift = 1;
+        size_t k = 0, checked = 0;
         bool settled = false;
         while (k < most && !settled)
         {
@@ -4785,23 +4814,26 @@ int main(int argc, char** argv)
           if (k % perPeriod)
             continue;
           measureResidence(nodal, tauRegion, tauBody);
-          const Real moved =
-            std::max(std::fabs(tauRegion - wasRegion) / std::max(tauRegion, Real(1e-9)),
-                     std::fabs(tauBody - wasBody) / std::max(tauBody, Real(1e-9)));
-          settled = moved < P.residenceTol;
+          const Real elapsed = (k - checked) * dtChem;
+          drift = std::max(std::fabs(tauRegion - wasRegion),
+                           std::fabs(tauBody - wasBody)) / elapsed;
+          settled = checked > 0 && drift < P.residenceTol;
           wasRegion = tauRegion;
           wasBody = tauBody;
+          checked = k;
         }
         measureResidence(nodal, tauRegion, tauBody);
         std::cout << "[species] tau_R " << (settled ? "converged" : "DID NOT CONVERGE")
                   << " after " << k * dtChem << " s of blood (" << k << " steps), cap "
                   << P.residenceMax << " s: " << tauRegion
                   << " s on the wall of the region, " << tauBody << " s off it, ratio "
-                  << (tauBody > 0 ? tauRegion / tauBody : Real(0)) << std::endl;
+                  << (tauBody > 0 ? tauRegion / tauBody : Real(0))
+                  << ", drift " << drift << " s/s" << std::endl;
         if (!settled)
-          std::cout << "[species] tau_R: raise tau_spin (now " << P.residenceSpin
-                    << " s); the value reported still carries its initial condition"
-                    << std::endl;
+          std::cout << "[species] tau_R: STILL DRIFTING at " << drift
+                    << " s/s; raise tau_spin (now " << P.residenceSpin
+                    << " s). Both the denominator of I_dist and E(tau_R) would "
+                       "move under the run." << std::endl;
         if (tauRegion > 0.95 * P.residenceMax)
           std::cout << "[species] tau_R: the region is pinned at the ceiling, so its "
                        "true residence is longer; raise tau_max to measure it"

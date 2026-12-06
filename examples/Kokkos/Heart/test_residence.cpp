@@ -513,12 +513,89 @@ static void spinUp()
     " (+%.3g of inlet offset)\n", brief, settled, exact, settled - exact);
 }
 
+// ---------------------------------------------------------------------------
+// 6. The two convergence criteria, side by side on the same field.
+//
+// The spin-up has to decide when tau_R has stopped moving. The first version
+// of the solver compared the RELATIVE CHANGE PER PERIOD,
+//     |tau(t) - tau(t - w)| / tau  <  tol,
+// which is (dtau/dt) w / tau and therefore shrinks with the window: it can be
+// satisfied by making w small, whatever the field is doing. In the atrium, with
+// w = 0.85 s and a mean of 242 s still climbing at 0.26 s/s, it came to 0.097 %
+// against a tolerance of 0.1 % and declared victory. The field then kept
+// climbing right through the chemistry.
+//
+// The criterion now is the DRIFT RATE dtau/dt, dimensionless because both are
+// times: exactly 1 at the start -- with no exchange a parcel ages a second per
+// second -- and zero at the steady state. No window to game.
+//
+// This check runs both on the same box and pins the difference.
+// ---------------------------------------------------------------------------
+static void criteria()
+{
+  std::printf("\nthe drift-rate criterion against the per-period one\n");
+  const Real Lx = 0.1, U = 0.01, dt = 0.1, cap = 1e6;
+  const Real window = 3 * dt;             // the "period" of the old criterion
+  const Real tol = 1e-3;
+
+  Box m = box(40, 4, 4, Lx, 0.01, 0.01, false);
+  const RealView replay = replayOf(m, U, false);
+  const auto mean = [&] {
+    Real s = 0;
+    for (int i = 0; i < m.nodes; ++i)
+      s += m.d.residence(i);
+    return s / m.nodes;
+  };
+
+  Real was = 0, driftAtOld = -1, errorAtNew = -1, settled = 0;
+  bool firedOld = false, firedNew = false;
+  const Real asymptote = 0.1 / (2 * 0.01);  // L/(2U), to within the inlet offset
+  for (long n = 1; n <= 20000; ++n)
+  {
+    advectResidence(m.d, replay, 1, 0, 1, dt, dt, cap);
+    wallResidence(m.d);
+    if (n % 3)
+      continue;
+    const Real now = mean();
+    const Real drift = std::fabs(now - was) / window;
+    const Real relative = std::fabs(now - was) / std::max(now, Real(1e-9));
+    if (!firedOld && n > 3 && relative < tol)
+    {
+      firedOld = true;
+      driftAtOld = drift;
+    }
+    if (!firedNew && n > 3 && drift < tol)
+    {
+      firedNew = true;
+      errorAtNew = std::fabs(now - asymptote);
+      settled = now;
+    }
+    was = now;
+  }
+  check(firedOld && firedNew, "both criteria fire eventually",
+    firedOld + firedNew, 2);
+  // The old one fires while the field is still moving far faster than the
+  // tolerance it claims to enforce. That gap IS the bug.
+  check(driftAtOld > 10 * tol,
+    "the per-period rule fires while still drifting fast", driftAtOld, tol);
+  // The new one only fires once the mean is where it belongs. The target is
+  // L/(2U) plus the inlet offset that the first check of this file bounds by
+  // one step, so one step is the tolerance here too, not a percentage.
+  check(errorAtNew >= 0 && errorAtNew < dt,
+    "the drift rule fires at L/(2U), within one step", errorAtNew, dt);
+  std::printf("       per-period fired at drift %.4g s/s against a tolerance of"
+    " %.4g: %.0fx too loose\n", driftAtOld, tol, driftAtOld / tol);
+  std::printf("       drift rule settled at %.4g s, L/(2U) = %.4g, offset %.3g\n",
+    settled, asymptote, settled - asymptote);
+}
+
 int main()
 {
   uniformFlow();
   quiescent();
   wall();
   spinUp();
+  criteria();
   std::printf("\n%s (%d failures)\n",
     failures ? "SOME CHECKS FAILED" : "all checks passed", failures);
   return failures ? 1 : 0;
