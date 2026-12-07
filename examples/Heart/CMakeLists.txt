@@ -19,6 +19,9 @@ target_link_libraries(PoroelasticWall_Radial
   Rodin::Alert
   )
 
+add_executable(PoroelasticWall_Layers PoroelasticWall_Layers.cpp)
+target_link_libraries(PoroelasticWall_Layers PRIVATE Rodin::Heart Rodin::Alert)
+
 add_executable(CoronarySolid CoronarySolid.cpp)
 target_link_libraries(CoronarySolid
   PUBLIC
