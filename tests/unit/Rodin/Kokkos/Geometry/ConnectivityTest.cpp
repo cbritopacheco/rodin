@@ -259,7 +259,7 @@ namespace Rodin::Tests::Unit
     for (size_t d = 0; d <= 3; ++d)
     {
       size_t count = 0;
-      resident.downloadPolytopes(d,
+      resident.download(d,
         [&](Index i, Geometry::Polytope::Type geometry,
           const Geometry::Polytope::Key& key) {
           EXPECT_EQ(i, count++);
@@ -271,10 +271,10 @@ namespace Rodin::Tests::Unit
         });
       EXPECT_EQ(count, resident.getCount(d));
     }
-    const auto relation = resident.downloadIncidence(2, 3);
+    const auto relation = resident.download(2, 3);
     EXPECT_FALSE(relation.empty());
     EXPECT_EQ(relation, resident.getIncidence(2, 3));
-    EXPECT_TRUE(resident.downloadIncidence(1, 3).empty());
+    EXPECT_TRUE(resident.download(1, 3).empty());
   }
 
   /// @brief Revisions follow explicit mutations, including edits through a retained reference.

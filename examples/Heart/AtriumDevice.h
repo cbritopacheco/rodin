@@ -303,9 +303,11 @@ namespace Rodin::Examples::Heart
         // The projections and the wall shear keep their problems, whose
         // bodies only are assigned again.
         const bool transient = m_cfg.transientPattern >= 1;
-        m_scalarProjection.getAssembly().setTransientPattern(transient);
-        m_vectorProjection.getAssembly().setTransientPattern(transient);
-        m_wss.getAssembly().setTransientPattern(transient);
+        m_scalarProjection.getAssembly().setPattern(
+          Assembly::Pattern::Transient, transient);
+        m_vectorProjection.getAssembly().setPattern(
+          Assembly::Pattern::Transient, transient);
+        m_wss.getAssembly().setPattern(Assembly::Pattern::Transient, transient);
         const size_t budget = static_cast<size_t>(m_cfg.sortBudget) << 20;
         m_scalarProjection.getAssembly().setSortBudget(budget);
         m_vectorProjection.getAssembly().setSortBudget(budget);
@@ -418,8 +420,10 @@ namespace Rodin::Examples::Heart
           (void)ierr;
         }
         // The flow problem may have been assigned since the last assembly.
-        m_flow.getAssembly().setParkedPattern(m_cfg.transientPattern == 1);
-        m_flow.getAssembly().setTransientPattern(m_cfg.transientPattern >= 2);
+        m_flow.getAssembly().setPattern(
+          Assembly::Pattern::Parked, m_cfg.transientPattern == 1);
+        m_flow.getAssembly().setPattern(
+          Assembly::Pattern::Transient, m_cfg.transientPattern >= 2);
         m_flow.assemble();
         if (m_cfg.nest && m_cfg.velocityBlocks)
         {

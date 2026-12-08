@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <vector>
+#include "Rodin/Configure.h"
 #include "Rodin/QF/QuadratureFormula.h"
 #include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Utility.h"
@@ -258,7 +259,7 @@ namespace Rodin::Kokkos::Variational
       }
 
       /// @brief Most threads per block of the integration kernels.
-      static constexpr unsigned IntegrationThreads = 256;
+      static constexpr unsigned IntegrationThreads = RODIN_KOKKOS_INTEGRATION_THREADS;
 
       /**
        * @brief Builds the range policy of an integration kernel, one thread

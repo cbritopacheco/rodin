@@ -206,14 +206,14 @@ namespace Rodin::Tests::Unit
       DirichletBC(pp, RealFunction(1)).on(2);
     EXPECT_EQ(
       MatSetType(nstokes.getLinearSystem().getOperator(), MATNEST), PETSC_SUCCESS);
-    // From the second assembly on, the sorted pattern is released after
-    // every assembly: the blocks keep their nonzeros and the same values.
+    // The blocks keep their nonzeros and values across storage policy changes.
     PetscObjectState nonzeros = 0;
-    for (size_t pass = 0; pass < 6; ++pass)
+    for (size_t pass = 0; pass < 8; ++pass)
     {
-      // Parked columns first, then a pattern released after every assembly.
-      nstokes.getAssembly().setParkedPattern(pass < 3);
-      nstokes.getAssembly().setTransientPattern(pass > 2);
+      // Park, release, enable both options, then return to the resident pattern.
+      nstokes.getAssembly().setPattern(Assembly::Pattern::Parked, pass < 3 || pass == 5);
+      nstokes.getAssembly().setPattern(
+        Assembly::Pattern::Transient, pass >= 3 && pass <= 5);
       // Sorted by many row ranges, the pattern stays the same.
       nstokes.getAssembly().setSortBudget(pass == 4 ? 4096 : 0);
       nstokes.assemble();
@@ -994,13 +994,13 @@ namespace Rodin::Tests::Unit
     {
       SCOPED_TRACE(bucket);
       const Order order("test COO order", count);
-      Assembler::sortPattern(
+      Assembler::Pattern::sort(
         execution, columns, segments, offsets, rows, cols, order, bucket);
       const auto hostOrder =
         ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace{}, order);
       for (size_t i = 0; i < count; ++i)
         ASSERT_EQ(hostOrder(i), expected[i]) << "entry " << i;
-      const auto starts = Assembler::distinctStarts(execution, rows, cols, order);
+      const auto starts = Assembler::getDistinctStarts(execution, rows, cols, order);
       const auto values = Kokkos::Internal::upload<PetscScalar>(
         execution, count, "test values", [](PetscScalar* out) {
           // Equal coordinates repeat every 23 * 11 entries. Their values

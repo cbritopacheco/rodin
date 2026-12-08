@@ -14,6 +14,7 @@
 
 #include <array>
 #include <atomic>
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -415,7 +416,8 @@ namespace Rodin::Geometry
        * and the vertices of each polytope of dimension @p d.
        */
       template <class Function>
-      void downloadPolytopes(size_t d, Function&& function) const
+        requires std::invocable<Function&, Index, Polytope::Type, const Polytope::Key&>
+      void download(size_t d, Function&& function) const
       {
         assert(d <= m_dimension);
         const Index begin = m_offsets[d];
@@ -446,7 +448,7 @@ namespace Rodin::Geometry
        * @param d Source dimension. @param dp Target dimension.
        * @returns Host relation, empty when it is not resident.
        */
-      Incidence downloadIncidence(size_t d, size_t dp) const
+      Incidence download(size_t d, size_t dp) const
       {
         check(d, dp);
         Incidence relation;
@@ -475,7 +477,7 @@ namespace Rodin::Geometry
         const auto pair = std::make_pair(d, dp);
         auto it = m_relations.find(pair);
         if (it == m_relations.end())
-          it = m_relations.emplace(pair, downloadIncidence(d, dp)).first;
+          it = m_relations.emplace(pair, download(d, dp)).first;
         return it->second;
       }
 

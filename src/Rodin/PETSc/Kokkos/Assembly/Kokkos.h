@@ -62,6 +62,13 @@ namespace Rodin::Assembly::Internal
 
 namespace Rodin::Assembly
 {
+  /// @brief Storage options for the sorted PETSc coordinate pattern.
+  enum class Pattern
+  {
+    Transient, ///< Release the pattern and sort again at the next assembly.
+    Parked ///< Keep the order and park distinct columns on the host.
+  };
+
   /**
    * @ingroup KokkosAssemblySpecializations
    * @brief Device assembly of a PETSc bilinear form on a Kokkos mesh.
@@ -404,34 +411,18 @@ namespace Rodin::Assembly
       Kokkos& operator=(Kokkos&& other) = default;
 
       /**
-       * @brief Sets whether the sorted pattern is released after every
-       * assembly and sorted again at the next one.
-       *
-       * The solver then has the room of the pattern, as large as the list
-       * of entries, at the cost of one sort per assembly. The matrix keeps
-       * its nonzeros and receives the same values.
-       * @param transient Whether the pattern is released.
-       * @returns Reference to this assembler.
+       * @brief Controls pattern storage between assemblies. Transient takes precedence
+       * when both options are enabled.
+       * @param option Pattern storage option.
+       * @param enabled Whether the option is enabled.
+       * @return Reference to this assembler.
        */
-      Kokkos& setTransientPattern(bool transient)
+      Kokkos& setPattern(Pattern option, bool enabled)
       {
-        m_transient = transient;
-        return *this;
-      }
-
-      /**
-       * @brief Sets whether the columns of the sorted pattern are parked on
-       * the host after every assembly, and the grouping of the right-hand
-       * side released.
-       *
-       * The next assembly writes the values in place as before, and groups
-       * the right-hand side again.
-       * @param parked Whether the columns are parked.
-       * @returns Reference to this assembler.
-       */
-      Kokkos& setParkedPattern(bool parked)
-      {
-        m_parked = parked;
+        if (option == Pattern::Transient)
+          m_transient = enabled;
+        else
+          m_parked = enabled;
         return *this;
       }
 
@@ -570,9 +561,9 @@ namespace Rodin::Assembly
         system.finish(m_cache, m_coefficients, doMatrix ? axb.getOperator() : nullptr,
           doVector ? axb.getVector() : nullptr);
         if (m_transient)
-          system.releasePattern(m_cache);
+          system.getPattern(m_cache).release();
         else if (m_parked)
-          system.parkPattern(m_cache);
+          system.getPattern(m_cache).park();
       }
 
       typename SystemType::CacheType m_cache;
@@ -672,34 +663,18 @@ namespace Rodin::Assembly
       Kokkos& operator=(Kokkos&& other) = default;
 
       /**
-       * @brief Sets whether the sorted pattern is released after every
-       * assembly and sorted again at the next one.
-       *
-       * The solver then has the room of the pattern, as large as the list
-       * of entries, at the cost of one sort per assembly. The matrix keeps
-       * its nonzeros and receives the same values.
-       * @param transient Whether the pattern is released.
-       * @returns Reference to this assembler.
+       * @brief Controls pattern storage between assemblies. Transient takes precedence
+       * when both options are enabled.
+       * @param option Pattern storage option.
+       * @param enabled Whether the option is enabled.
+       * @return Reference to this assembler.
        */
-      Kokkos& setTransientPattern(bool transient)
+      Kokkos& setPattern(Pattern option, bool enabled)
       {
-        m_transient = transient;
-        return *this;
-      }
-
-      /**
-       * @brief Sets whether the columns of the sorted pattern are parked on
-       * the host after every assembly, and the grouping of the right-hand
-       * side released.
-       *
-       * The next assembly writes the values in place as before, and groups
-       * the right-hand side again.
-       * @param parked Whether the columns are parked.
-       * @returns Reference to this assembler.
-       */
-      Kokkos& setParkedPattern(bool parked)
-      {
-        m_parked = parked;
+        if (option == Pattern::Transient)
+          m_transient = enabled;
+        else
+          m_parked = enabled;
         return *this;
       }
 
@@ -894,9 +869,9 @@ namespace Rodin::Assembly
         system.finish(m_cache, m_coefficients, doMatrix ? axb.getOperator() : nullptr,
           doVector ? axb.getVector() : nullptr);
         if (m_transient)
-          system.releasePattern(m_cache);
+          system.getPattern(m_cache).release();
         else if (m_parked)
-          system.parkPattern(m_cache);
+          system.getPattern(m_cache).park();
       }
 
       typename SystemType::CacheType m_cache;

@@ -915,7 +915,7 @@ namespace Rodin::Kokkos::Variational::Internal
        * @param vdim Vector dimension, zero for a scalar space only.
        */
       LagrangeMirror(const MeshType& mesh, size_t vdim)
-        : m_mesh(downloadMesh(mesh)),
+        : m_mesh(download(mesh)),
           m_scalar(std::integral_constant<size_t, K>{}, *m_mesh),
           m_dofs(m_scalar, mesh.getContext().getExecutionSpace())
       {
@@ -964,7 +964,7 @@ namespace Rodin::Kokkos::Variational::Internal
        * @throws Alert::Exception If the mesh has pyramids or a required
        * incidence is missing or dirty.
        */
-      static std::shared_ptr<const HostMeshType> downloadMesh(const MeshType& mesh)
+      static std::shared_ptr<const HostMeshType> download(const MeshType& mesh)
       {
         using Type = ::Rodin::Geometry::Polytope::Type;
         if (mesh.getPolytopeCount(Type::Pyramid) > 0)

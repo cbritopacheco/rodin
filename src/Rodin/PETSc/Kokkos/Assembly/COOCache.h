@@ -99,6 +99,7 @@ namespace Rodin::Assembly::Internal
    * @brief Calls the function with the views of the permutation sorting a
    * list and of the starts of its distinct coordinates.
    *
+   * @pre The order sorts the coordinates and starts indexes the distinct runs.
    * Both have the width that the list size allows, so that only the two
    * pairs of equal widths are instantiated.
    * @param order Permutation sorting the list.
@@ -107,7 +108,7 @@ namespace Rodin::Assembly::Internal
    * @return Result of the call.
    */
   template <class MemorySpace, class Function>
-  decltype(auto) visitSorted(const COOOrder<MemorySpace>& order,
+  decltype(auto) visit(const COOOrder<MemorySpace>& order,
     const COOOrder<MemorySpace>& starts, Function&& function)
   {
     assert((order.wide.extent(0) > 0) == (starts.wide.extent(0) > 0));

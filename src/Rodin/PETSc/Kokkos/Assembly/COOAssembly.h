@@ -417,98 +417,6 @@ namespace Rodin::Assembly::Internal
         ::Kokkos::fence("Rodin PETSc system");
       }
 
-      /**
-       * @brief Releases the sorted pattern and the lists derived from it,
-       * which the next assembly sorts again from the listed coordinates.
-       *
-       * The matrix keeps the nonzeros it was given, so that the next
-       * assembly writes its values in place when the pattern is the same.
-       * The sort keeps the order of the duplicates of a coordinate, and the
-       * values are summed as before.
-       * @param cache Buffers and pattern of the previous assemblies.
-       */
-      void releasePattern(CacheType& cache) const
-      {
-        if (!cache.indexed || cache.expanded || !m_operators.empty())
-          return;
-        cache.distinct = cache.starts.size() ? cache.starts.size() - 1 : 0;
-        cache.order = {};
-        cache.starts = {};
-        cache.rows = {};
-        cache.cols = {};
-        cache.runStarts = {};
-        cache.runRows = {};
-        cache.distinctCols = {};
-        cache.parkedCols = {};
-        cache.released = false;
-        // The eliminated entries are positions in the sorted pattern.
-        cache.movedEntries = {};
-        cache.clearedEntries = {};
-        cache.movedRows = {};
-        cache.movedCols = {};
-        cache.elimination = {std::numeric_limits<std::uint64_t>::max(), 0};
-        cache.eliminationCount = 0;
-        // The contributions are grouped again at the next assembly.
-        cache.groupedRows = {};
-        cache.groupedPositions = {};
-        cache.groupStarts = {};
-        cache.groupKeys = {};
-        cache.vectorSegments.clear();
-        cache.unsorted = true;
-      }
-
-      /**
-       * @brief Parks the columns of the distinct coordinates on the host and
-       * releases the grouping of the right-hand side, which the next
-       * assembly lists again.
-       *
-       * The sorted pattern stays on the device, so that the next assembly
-       * writes the values in place. The columns are only read to list the
-       * coordinates again or to preallocate a new matrix.
-       * @param cache Buffers and pattern of the previous assemblies.
-       */
-      void parkPattern(CacheType& cache) const
-      {
-        if (!cache.indexed || cache.unsorted || !cache.released)
-          return;
-        if constexpr (!std::is_same_v<MemorySpace, ::Kokkos::HostSpace>)
-        {
-          if (cache.distinctCols.extent(0) > 0)
-          {
-            cache.parkedCols = ::Kokkos::View<PetscInt*, ::Kokkos::HostSpace>(
-              ::Kokkos::view_alloc(
-                ::Kokkos::WithoutInitializing, std::string("Rodin parked COO cols")),
-              cache.distinctCols.extent(0));
-            ::Kokkos::deep_copy(m_execution, cache.parkedCols, cache.distinctCols);
-            m_execution.fence("Rodin parked COO cols");
-            cache.distinctCols = {};
-          }
-        }
-        cache.groupedRows = {};
-        cache.groupedPositions = {};
-        cache.groupStarts = {};
-        cache.groupKeys = {};
-        cache.vectorSegments.clear();
-      }
-
-      /**
-       * @brief Brings the parked columns of the distinct coordinates back to
-       * the device.
-       * @param cache Buffers and pattern of the previous assemblies.
-       */
-      void unparkPattern(CacheType& cache) const
-      {
-        if (cache.parkedCols.extent(0) == 0)
-          return;
-        cache.distinctCols = ::Kokkos::View<PetscInt*, MemorySpace>(
-          ::Kokkos::view_alloc(m_execution, ::Kokkos::WithoutInitializing,
-            std::string("Rodin distinct COO cols")),
-          cache.parkedCols.extent(0));
-        ::Kokkos::deep_copy(m_execution, cache.distinctCols, cache.parkedCols);
-        m_execution.fence("Rodin unparked COO cols");
-        cache.parkedCols = {};
-      }
-
       /// @brief Adds the block offsets to the coordinates of entry e.
       template <class Indices>
       struct Shift
@@ -789,9 +697,8 @@ namespace Rodin::Assembly::Internal
        * list allows.
        */
       template <class Indices, class Fixed>
-      static COOOrder<MemorySpace> selectEntries(const ExecutionSpace& execution,
-        size_t count, const Indices& rows, const Indices& cols, const Fixed& fixed,
-        bool moved)
+      static COOOrder<MemorySpace> select(const ExecutionSpace& execution, size_t count,
+        const Indices& rows, const Indices& cols, const Fixed& fixed, bool moved)
       {
         const auto select = [&](auto& res) {
           using Entries = std::decay_t<decltype(res)>;
@@ -1447,50 +1354,6 @@ namespace Rodin::Assembly::Internal
         }
       };
 
-      /**
-       * @brief Sorts the coordinates by row then column.
-       * @param execution Execution space instance of the kernel.
-       * @param columns Column count of the system.
-       * @param segments Segments of the coordinates.
-       * @param offsets Position of the first entry of every segment, the
-       * entries past the last segment being stored in rank order.
-       * @param rows Row coordinates. @param cols Column coordinates.
-       * @param order Receives the indices of the sorted coordinates.
-       * @param map Indices by which the coordinates are sorted, themselves
-       * by default.
-       *
-       * The coordinates are handed to the sort in rank order, so that the
-       * duplicates of a coordinate follow one another as the integrators
-       * ranked them, whatever the spacing of their entries.
-       */
-      template <class Indices>
-      static void sortPattern(const ExecutionSpace& execution, size_t columns,
-        const std::vector<COOSegment>& segments, const std::vector<size_t>& offsets,
-        const Indices& rows, const Indices& cols, COOOrder<MemorySpace>& order,
-        const PatternMap& map = {}, size_t blockSize = SortBlockSize)
-      {
-        const size_t count = rows.extent(0);
-        order = {};
-        if (count <= std::numeric_limits<std::uint32_t>::max())
-        {
-          order.narrow = decltype(order.narrow)(
-            ::Kokkos::view_alloc(
-              execution, ::Kokkos::WithoutInitializing, std::string("Rodin COO order")),
-            count);
-          sortPattern(execution, columns, segments, offsets, rows, cols, order.narrow,
-            blockSize, map);
-        }
-        else
-        {
-          order.wide = decltype(order.wide)(
-            ::Kokkos::view_alloc(
-              execution, ::Kokkos::WithoutInitializing, std::string("Rodin COO order")),
-            count);
-          sortPattern(execution, columns, segments, offsets, rows, cols, order.wide,
-            blockSize, map);
-        }
-      }
-
       /// @brief Coordinate followed by the original contribution rank.
       struct PatternKey
       {
@@ -1516,7 +1379,7 @@ namespace Rodin::Assembly::Internal
       };
 
       /**
-       * @brief Largest number of coordinates that sortPattern() sorts at
+       * @brief Largest number of coordinates that Pattern::sort() sorts at
        * once.
        *
        * The key array is limited to the same one-GiB budget as the former
@@ -1621,95 +1484,6 @@ namespace Rodin::Assembly::Internal
         }
       };
 
-      /**
-       * @brief Sorts the coordinates into the given indices.
-       * @param execution Execution space instance of the kernel.
-       * @param columns Column count of the system.
-       * @param segments Segments of the coordinates.
-       * @param offsets Position of the first entry of every segment.
-       * @param rows Row coordinates.
-       * @param cols Column coordinates.
-       * @param order Receives the indices of the sorted coordinates.
-       * @param blockSize Target maximum number of coordinates sorted at once.
-       * @param map Indices by which the coordinates are sorted, themselves
-       * by default, the column count bounding the mapped columns.
-       *
-       * The rows are split in ranges of at most SortBlockSize coordinates,
-       * by halving, and the ranges are sorted one after the other in row
-       * order. Contribution rank breaks coordinate ties, so every bucket
-       * size and backend produces the same permutation.
-       */
-      template <class Indices, class Order>
-      static void sortPattern(const ExecutionSpace& execution, size_t columns,
-        const std::vector<COOSegment>& segments, const std::vector<size_t>& offsets,
-        const Indices& rows, const Indices& cols, const Order& order,
-        size_t blockSize = SortBlockSize, const PatternMap& map = {})
-      {
-        const size_t count = rows.extent(0);
-        if (count == 0)
-          return;
-        Index smallest = 0;
-        Index largest = 0;
-        ::Kokkos::parallel_reduce("Rodin::Assembly::Kokkos::PETSc::rowBounds",
-          Range(execution, 0, count), RowBounds<Indices>{rows, map},
-          ::Kokkos::Min<Index>(smallest), ::Kokkos::Max<Index>(largest));
-        struct Rows
-        {
-          Index low;
-          Index high;
-          size_t count;
-        };
-        std::vector<Rows> pending{{smallest, largest + 1, count}};
-        ::Kokkos::View<PatternKey*, MemorySpace> keys;
-        size_t sorted = 0;
-        while (!pending.empty())
-        {
-          const Rows range = pending.back();
-          pending.pop_back();
-          if (range.count == 0)
-            continue;
-          if (range.count > blockSize && range.high - range.low > 1)
-          {
-            const Index middle = range.low + (range.high - range.low) / 2;
-            size_t below = 0;
-            ::Kokkos::parallel_reduce("Rodin::Assembly::Kokkos::PETSc::rowCount",
-              Range(execution, 0, count), RowCount<Indices>{rows, range.low, middle, map},
-              below);
-            pending.push_back({middle, range.high, range.count - below});
-            pending.push_back({range.low, middle, below});
-            continue;
-          }
-          if (keys.extent(0) < range.count)
-          {
-            keys = {};
-            keys = ::Kokkos::View<PatternKey*, MemorySpace>(
-              ::Kokkos::view_alloc(
-                execution, ::Kokkos::WithoutInitializing, std::string("Rodin COO keys")),
-              std::max(range.count, std::min(count, blockSize)));
-          }
-          const auto block =
-            ::Kokkos::subview(order, std::make_pair(sorted, sorted + range.count));
-          size_t listed = 0;
-          for (size_t s = 0; s <= segments.size(); ++s)
-          {
-            const size_t begin = offsets[s];
-            const size_t size = (s < segments.size() ? offsets[s + 1] : count) - begin;
-            const size_t spacing = s < segments.size() ? segments[s].spacing : 1;
-            size_t found = 0;
-            ::Kokkos::parallel_scan("Rodin::Assembly::Kokkos::PETSc::keys",
-              Range(execution, 0, size),
-              PatternKeys<Indices, decltype(block)>{begin, size, spacing, range.low,
-                range.high, listed, keys, rows, cols, columns, block, map},
-              found);
-            listed += found;
-          }
-          ::Kokkos::Experimental::sort_by_key(execution,
-            ::Kokkos::subview(keys, std::make_pair(size_t(0), range.count)), block,
-            PatternLess{});
-          sorted += range.count;
-        }
-      }
-
       /// @brief Whether the sorted coordinate i differs from the previous one.
       template <class Indices, class Order>
       struct DistinctHead
@@ -1796,7 +1570,7 @@ namespace Rodin::Assembly::Internal
        */
       template <class Indices, class Order>
       static ::Kokkos::View<typename Order::non_const_value_type*, MemorySpace>
-      distinctStarts(const ExecutionSpace& execution, const Indices& rows,
+      getDistinctStarts(const ExecutionSpace& execution, const Indices& rows,
         const Indices& cols, const Order& order)
       {
         using Starts = ::Kokkos::View<typename Order::non_const_value_type*, MemorySpace>;
@@ -1817,7 +1591,7 @@ namespace Rodin::Assembly::Internal
 
       /**
        * @brief Finds where each distinct coordinate starts in the sorted
-       * coordinates, as distinctStarts(), on the width of the order.
+       * coordinates, as getDistinctStarts(), on the width of the order.
        * @param execution Execution space instance of the kernel.
        * @param rows Row coordinates.
        * @param cols Column coordinates.
@@ -1825,14 +1599,14 @@ namespace Rodin::Assembly::Internal
        * @returns Starts of the distinct coordinates, followed by the list size.
        */
       template <class Indices>
-      static COOOrder<MemorySpace> distinctStarts(const ExecutionSpace& execution,
+      static COOOrder<MemorySpace> getDistinctStarts(const ExecutionSpace& execution,
         const Indices& rows, const Indices& cols, const COOOrder<MemorySpace>& order)
       {
         COOOrder<MemorySpace> starts;
         if (order.wide.extent(0) > 0)
-          starts.wide = distinctStarts(execution, rows, cols, order.wide);
+          starts.wide = getDistinctStarts(execution, rows, cols, order.wide);
         else
-          starts.narrow = distinctStarts(execution, rows, cols, order.narrow);
+          starts.narrow = getDistinctStarts(execution, rows, cols, order.narrow);
         return starts;
       }
 
@@ -2235,8 +2009,7 @@ namespace Rodin::Assembly::Internal
             ::Kokkos::view_alloc(
               m_execution, ::Kokkos::WithoutInitializing, std::string(label)),
             distinct);
-          visitSorted(
-            cache.order, cache.starts, [&](const auto& order, const auto& starts) {
+          visit(cache.order, cache.starts, [&](const auto& order, const auto& starts) {
               listDistinct(m_execution, coordinates, order, starts, released);
             });
           m_execution.fence("Rodin distinct COO coordinates");
@@ -2245,7 +2018,7 @@ namespace Rodin::Assembly::Internal
         {
           ::Kokkos::View<PetscInt*, MemorySpace> rows;
           release(cache.rows, rows, "Rodin distinct COO rows");
-          compressRows(cache, rows);
+          compress(cache, rows);
         }
         release(cache.cols, cache.distinctCols, "Rodin distinct COO cols");
         cache.parkedCols = {};
@@ -2258,7 +2031,7 @@ namespace Rodin::Assembly::Internal
        * @param cache Receives the runs.
        * @param rows Rows of the distinct coordinates.
        */
-      void compressRows(
+      void compress(
         CacheType& cache, const ::Kokkos::View<PetscInt*, MemorySpace>& rows) const
       {
         using Rows = ::Kokkos::View<PetscInt*, MemorySpace>;
@@ -2309,7 +2082,7 @@ namespace Rodin::Assembly::Internal
       {
         if (!cache.released)
           return;
-        unparkPattern(cache);
+        getPattern(cache).unpark();
         cache.rows = decltype(cache.rows)(
           ::Kokkos::view_alloc(
             m_execution, ::Kokkos::WithoutInitializing, std::string("Rodin COO rows")),
@@ -2319,8 +2092,7 @@ namespace Rodin::Assembly::Internal
             m_execution, ::Kokkos::WithoutInitializing, std::string("Rodin COO cols")),
           cache.listed);
         const auto distinctRows = expandRows(cache);
-        visitSorted(
-          cache.order, cache.starts, [&](const auto& order, const auto& starts) {
+        visit(cache.order, cache.starts, [&](const auto& order, const auto& starts) {
             restore(m_execution, order, starts, distinctRows, cache.distinctCols,
               cache.rows, cache.cols);
         });
@@ -2471,9 +2243,9 @@ namespace Rodin::Assembly::Internal
           }
           if (changed)
           {
-            sortPattern(cache, offsets);
+            getPattern(cache).sort(offsets);
             cache.starts =
-              distinctStarts(m_execution, cache.rows, cache.cols, cache.order);
+              getDistinctStarts(m_execution, cache.rows, cache.cols, cache.order);
             cache.matrix = -1;
             ++cache.pattern;
           }
@@ -2508,8 +2280,10 @@ namespace Rodin::Assembly::Internal
               m_execution, ::Kokkos::subview(next, range), host(listedEntries));
             listDiagonal(m_execution, tail, diagonal, next, next);
             if (!changed && !cache.unsorted)
+            {
               changed =
                 countChanges(m_execution, next, next, coordinates, coordinates) > 0;
+            }
             for (size_t s = 0; s < segments.size() && !changed && cache.unsorted; ++s)
             {
               if (!movable[s])
@@ -2554,9 +2328,9 @@ namespace Rodin::Assembly::Internal
           cache.indexed = true;
           if (changed || cache.unsorted)
           {
-            sortPattern(cache, offsets);
+            getPattern(cache).sort(offsets);
             cache.starts =
-              distinctStarts(m_execution, cache.rows, cache.cols, cache.order);
+              getDistinctStarts(m_execution, cache.rows, cache.cols, cache.order);
           }
           // The matrix keeps its nonzeros when the released pattern is
           // sorted again into as many distinct coordinates.
@@ -2592,9 +2366,9 @@ namespace Rodin::Assembly::Internal
         {
           restoreCoordinates(cache);
           cache.movedEntries =
-            selectEntries(m_execution, count, cache.rows, cache.cols, cache.fixed, true);
+            select(m_execution, count, cache.rows, cache.cols, cache.fixed, true);
           cache.clearedEntries =
-            selectEntries(m_execution, count, cache.rows, cache.cols, cache.fixed, false);
+            select(m_execution, count, cache.rows, cache.cols, cache.fixed, false);
           // The moved entries keep their coordinates, read at every assembly.
           const size_t moved = cache.movedEntries.size();
           resize(cache.movedRows, moved, "Rodin eliminated rows");
@@ -2670,9 +2444,9 @@ namespace Rodin::Assembly::Internal
         std::swap(cache.expandedCols, cache.nextExpandedCols);
         if (changed)
         {
-          sortPattern(m_execution, m_cols, {}, {0}, cache.expandedRows,
+          Pattern::sort(m_execution, m_cols, {}, {0}, cache.expandedRows,
             cache.expandedCols, cache.expandedOrder);
-          cache.expandedStarts = distinctStarts(
+          cache.expandedStarts = getDistinctStarts(
             m_execution, cache.expandedRows, cache.expandedCols, cache.expandedOrder);
           cache.matrix = -1;
         }
@@ -3153,6 +2927,7 @@ namespace Rodin::Assembly::Internal
       /// @brief Most fields of the rows, or of the columns, of a nested matrix.
       static constexpr size_t NestedFields = 4;
 
+    public:
       /// @brief Sums the values of the distinct coordinate u into its block.
       template <class Order, class Indices, class Scalars>
       struct NestedMerge
@@ -3216,6 +2991,7 @@ namespace Rodin::Assembly::Internal
         }
       };
 
+    private:
       /**
        * @brief Lays out a nested matrix with one block per pair of fields, the
        * distinct coordinates of each block being its compressed rows.
@@ -3351,8 +3127,10 @@ namespace Rodin::Assembly::Internal
               const PetscInt end = j + 1 < fc ? splits[r * fc + j + 1] : offsets[r + 1];
               pointers[r - first] = positions[r * fc + j];
               for (PetscInt u = begin; u < end; ++u)
+              {
                 columns[static_cast<size_t>(positions[r * fc + j] + u - begin)] =
                   cols(u) - shift;
+              }
             }
             pointers[height] = static_cast<PetscInt>(counts[i * fc + j]);
             ierr = MatSetOption(B, MAT_NEW_NONZERO_LOCATION_ERR, PETSC_FALSE);
@@ -3429,7 +3207,7 @@ namespace Rodin::Assembly::Internal
        * @param values Values of the list.
        */
       template <class Scalars>
-      void fillNested(CacheType& cache, ::Mat A, const COOOrder<MemorySpace>& order,
+      void fill(CacheType& cache, ::Mat A, const COOOrder<MemorySpace>& order,
         const COOOrder<MemorySpace>& starts, const Scalars& values) const
       {
 #ifdef RODIN_PETSC_KOKKOS_MATRIX_VIEW
@@ -3455,7 +3233,7 @@ namespace Rodin::Assembly::Internal
             assert(ierr == PETSC_SUCCESS);
             blocks[b] = views[b].data();
           }
-          visitSorted(order, starts, [&](const auto& o, const auto& s) {
+          visit(order, starts, [&](const auto& o, const auto& s) {
             using O = std::decay_t<decltype(o)>;
             using S = std::decay_t<decltype(s)>;
             ::Kokkos::parallel_for("Rodin::Assembly::Kokkos::PETSc::mergeNested",
@@ -3608,7 +3386,7 @@ namespace Rodin::Assembly::Internal
                 ::Kokkos::view_alloc(m_execution, ::Kokkos::WithoutInitializing,
                   std::string("Rodin PETSc coordinates")),
                 distinct);
-              visitSorted(order, starts, [&](const auto& o, const auto& s) {
+              visit(order, starts, [&](const auto& o, const auto& s) {
                 listDistinct(m_execution, coordinates, o, s, listed);
               });
               ::Kokkos::deep_copy(m_execution, host, listed);
@@ -3666,7 +3444,7 @@ namespace Rodin::Assembly::Internal
           if (nested)
           {
             cache.merged = {};
-            fillNested(cache, A, order, starts, values);
+            fill(cache, A, order, starts, values);
             return;
           }
           if (cache.direct)
@@ -3682,7 +3460,7 @@ namespace Rodin::Assembly::Internal
             const ::Kokkos::View<PetscScalar*, MemorySpace,
               ::Kokkos::MemoryTraits<::Kokkos::Unmanaged>>
               target(a.data(), a.extent(0));
-            visitSorted(order, starts, [&](const auto& o, const auto& s) {
+            visit(order, starts, [&](const auto& o, const auto& s) {
               merge(m_execution, o, s, values, target, cache.positions);
             });
             m_execution.fence("Rodin PETSc matrix");
@@ -3701,9 +3479,9 @@ namespace Rodin::Assembly::Internal
 #endif
 
         if (nested)
-          fillNested(cache, A, order, starts, values);
+          fill(cache, A, order, starts, values);
         resize(cache.merged, starts.size() - 1, "Rodin COO merged values");
-        visitSorted(order, starts, [&](const auto& o, const auto& s) {
+        visit(order, starts, [&](const auto& o, const auto& s) {
           merge(m_execution, o, s, values, cache.merged);
         });
         m_execution.fence("Rodin COO merge");
@@ -3760,41 +3538,294 @@ namespace Rodin::Assembly::Internal
         (void)ierr;
       }
 
-      /**
-       * @brief Sorts the listed coordinates by their row then their column
-       * in the PETSc layout, which orders the distinct coordinates as the
-       * compressed rows of the matrix.
-       * @param cache Buffers and pattern, holding the listed coordinates.
-       * @param offsets Position of the first entry of every segment.
-       */
-      void sortPattern(CacheType& cache, const std::vector<size_t>& offsets) const
+    public:
+      /// @brief Operations on the cached coordinate pattern of a PETSc assembly.
+      class Pattern
       {
-        PatternMap map;
-        size_t columns = m_cols;
-        if (m_distribution)
-        {
-          const auto upload = [&](
-                                const std::vector<PetscInt>& indices, const char* label) {
-            ::Kokkos::View<PetscInt*, MemorySpace> res(
-              ::Kokkos::view_alloc(
-                m_execution, ::Kokkos::WithoutInitializing, std::string(label)),
-              indices.size());
-            ::Kokkos::deep_copy(m_execution, res,
-              ::Kokkos::View<const PetscInt*, ::Kokkos::HostSpace,
-                ::Kokkos::MemoryTraits<::Kokkos::Unmanaged>>(
-                indices.data(), indices.size()));
-            m_execution.fence("Rodin PETSc indices");
-            return res;
-          };
-          map.rows = upload(m_distribution->getPETScIndices(), "Rodin PETSc row indices");
-          map.cols = upload(getColumns().getPETScIndices(), "Rodin PETSc column indices");
-          columns = std::max(columns, static_cast<size_t>(getColumns().size));
-        }
-        sortPattern(m_execution, columns, cache.segments, offsets, cache.rows, cache.cols,
-          cache.order, map, m_sortBlock);
+        public:
+          /**
+           * @brief Binds the pattern to its assembly and cached coordinates.
+           * @param system Assembly providing the execution space and distribution.
+           * @param cache Storage of the listed and sorted coordinates.
+           */
+          Pattern(const COOAssembly& system, CacheType& cache)
+            : m_system(system),
+              m_cache(cache)
+          {}
+
+          /**
+           * @brief Releases the sorted pattern and the lists derived from it,
+           * which the next assembly sorts again from the listed coordinates.
+           *
+           * The matrix keeps the nonzeros it was given, so that the next
+           * assembly writes its values in place when the pattern is the same.
+           * The sort keeps the order of the duplicates of a coordinate, and the
+           * values are summed as before.
+           */
+          void release()
+          {
+            if (!m_cache.indexed || m_cache.expanded || !m_system.m_operators.empty())
+              return;
+            m_cache.distinct = m_cache.starts.size() ? m_cache.starts.size() - 1 : 0;
+            m_cache.order = {};
+            m_cache.starts = {};
+            m_cache.rows = {};
+            m_cache.cols = {};
+            m_cache.runStarts = {};
+            m_cache.runRows = {};
+            m_cache.distinctCols = {};
+            m_cache.parkedCols = {};
+            m_cache.released = false;
+            // The eliminated entries are positions in the sorted pattern.
+            m_cache.movedEntries = {};
+            m_cache.clearedEntries = {};
+            m_cache.movedRows = {};
+            m_cache.movedCols = {};
+            m_cache.elimination = {std::numeric_limits<std::uint64_t>::max(), 0};
+            m_cache.eliminationCount = 0;
+            // The contributions are grouped again at the next assembly.
+            m_cache.groupedRows = {};
+            m_cache.groupedPositions = {};
+            m_cache.groupStarts = {};
+            m_cache.groupKeys = {};
+            m_cache.vectorSegments.clear();
+            m_cache.unsorted = true;
+          }
+
+          /**
+           * @brief Parks the columns of the distinct coordinates on the host and
+           * releases the grouping of the right-hand side, which the next
+           * assembly lists again.
+           *
+           * The sorted pattern stays on the device, so that the next assembly
+           * writes the values in place. The columns are only read to list the
+           * coordinates again or to preallocate a new matrix.
+           */
+          void park()
+          {
+            if (!m_cache.indexed || m_cache.unsorted || !m_cache.released)
+              return;
+            if constexpr (!std::is_same_v<MemorySpace, ::Kokkos::HostSpace>)
+            {
+              if (m_cache.distinctCols.extent(0) > 0)
+              {
+                m_cache.parkedCols = ::Kokkos::View<PetscInt*, ::Kokkos::HostSpace>(
+                  ::Kokkos::view_alloc(
+                    ::Kokkos::WithoutInitializing, std::string("Rodin parked COO cols")),
+                  m_cache.distinctCols.extent(0));
+                ::Kokkos::deep_copy(
+                  m_system.m_execution, m_cache.parkedCols, m_cache.distinctCols);
+                m_system.m_execution.fence("Rodin parked COO cols");
+                m_cache.distinctCols = {};
+              }
+            }
+            m_cache.groupedRows = {};
+            m_cache.groupedPositions = {};
+            m_cache.groupStarts = {};
+            m_cache.groupKeys = {};
+            m_cache.vectorSegments.clear();
+          }
+
+          /**
+           * @brief Brings the parked columns of the distinct coordinates back to
+           * the device.
+           */
+          void unpark()
+          {
+            if (m_cache.parkedCols.extent(0) == 0)
+              return;
+            m_cache.distinctCols = ::Kokkos::View<PetscInt*, MemorySpace>(
+              ::Kokkos::view_alloc(m_system.m_execution, ::Kokkos::WithoutInitializing,
+                std::string("Rodin distinct COO cols")),
+              m_cache.parkedCols.extent(0));
+            ::Kokkos::deep_copy(
+              m_system.m_execution, m_cache.distinctCols, m_cache.parkedCols);
+            m_system.m_execution.fence("Rodin unparked COO cols");
+            m_cache.parkedCols = {};
+          }
+
+          /**
+           * @brief Sorts the listed coordinates by their row then their column
+           * in the PETSc layout, which orders the distinct coordinates as the
+           * compressed rows of the matrix.
+           * @param offsets Position of the first entry of every segment.
+           */
+          void sort(const std::vector<size_t>& offsets)
+          {
+            PatternMap map;
+            size_t columns = m_system.m_cols;
+            if (m_system.m_distribution)
+            {
+              const auto upload = [&](const std::vector<PetscInt>& indices,
+                                    const char* label) {
+                ::Kokkos::View<PetscInt*, MemorySpace> res(
+                  ::Kokkos::view_alloc(m_system.m_execution,
+                    ::Kokkos::WithoutInitializing, std::string(label)),
+                  indices.size());
+                ::Kokkos::deep_copy(m_system.m_execution, res,
+                  ::Kokkos::View<const PetscInt*, ::Kokkos::HostSpace,
+                    ::Kokkos::MemoryTraits<::Kokkos::Unmanaged>>(
+                    indices.data(), indices.size()));
+                m_system.m_execution.fence("Rodin PETSc indices");
+                return res;
+              };
+              map.rows = upload(
+                m_system.m_distribution->getPETScIndices(), "Rodin PETSc row indices");
+              map.cols = upload(
+                m_system.getColumns().getPETScIndices(), "Rodin PETSc column indices");
+              columns =
+                std::max(columns, static_cast<size_t>(m_system.getColumns().size));
+            }
+            sort(m_system.m_execution, columns, m_cache.segments, offsets, m_cache.rows,
+              m_cache.cols, m_cache.order, map, m_system.m_sortBlock);
+          }
+
+          /**
+           * @brief Sorts the coordinates by row then column.
+           * @param execution Execution space instance of the kernel.
+           * @param columns Column count of the system.
+           * @param segments Segments of the coordinates.
+           * @param offsets Position of the first entry of every segment, the
+           * entries past the last segment being stored in rank order.
+           * @param rows Row coordinates. @param cols Column coordinates.
+           * @param order Receives the indices of the sorted coordinates.
+           * @param blockSize Maximum number of sort keys per row range.
+           * @param map Indices by which the coordinates are sorted, themselves
+           * by default.
+           *
+           * The coordinates are handed to the sort in rank order, so that the
+           * duplicates of a coordinate follow one another as the integrators
+           * ranked them, whatever the spacing of their entries.
+           */
+          template <class Indices>
+          static void sort(const ExecutionSpace& execution, size_t columns,
+            const std::vector<COOSegment>& segments, const std::vector<size_t>& offsets,
+            const Indices& rows, const Indices& cols, COOOrder<MemorySpace>& order,
+            const PatternMap& map = {}, size_t blockSize = SortBlockSize)
+          {
+            const size_t count = rows.extent(0);
+            order = {};
+            if (count <= std::numeric_limits<std::uint32_t>::max())
+            {
+              order.narrow = decltype(order.narrow)(
+                ::Kokkos::view_alloc(execution, ::Kokkos::WithoutInitializing,
+                  std::string("Rodin COO order")),
+                count);
+              sort(execution, columns, segments, offsets, rows, cols, order.narrow,
+                blockSize, map);
+            }
+            else
+            {
+              order.wide = decltype(order.wide)(
+                ::Kokkos::view_alloc(execution, ::Kokkos::WithoutInitializing,
+                  std::string("Rodin COO order")),
+                count);
+              sort(execution, columns, segments, offsets, rows, cols, order.wide,
+                blockSize, map);
+            }
+          }
+
+          /**
+           * @brief Sorts the coordinates into the given indices.
+           * @param execution Execution space instance of the kernel.
+           * @param columns Column count of the system.
+           * @param segments Segments of the coordinates.
+           * @param offsets Position of the first entry of every segment.
+           * @param rows Row coordinates.
+           * @param cols Column coordinates.
+           * @param order Receives the indices of the sorted coordinates.
+           * @param blockSize Target maximum number of coordinates sorted at once.
+           * @param map Indices by which the coordinates are sorted, themselves
+           * by default, the column count bounding the mapped columns.
+           *
+           * The rows are split in ranges of at most SortBlockSize coordinates,
+           * by halving, and the ranges are sorted one after the other in row
+           * order. Contribution rank breaks coordinate ties, so every bucket
+           * size and backend produces the same permutation.
+           */
+          template <class Indices, class Order>
+          static void sort(const ExecutionSpace& execution, size_t columns,
+            const std::vector<COOSegment>& segments, const std::vector<size_t>& offsets,
+            const Indices& rows, const Indices& cols, const Order& order,
+            size_t blockSize = SortBlockSize, const PatternMap& map = {})
+          {
+            const size_t count = rows.extent(0);
+            if (count == 0)
+              return;
+            Index smallest = 0;
+            Index largest = 0;
+            ::Kokkos::parallel_reduce("Rodin::Assembly::Kokkos::PETSc::rowBounds",
+              Range(execution, 0, count), RowBounds<Indices>{rows, map},
+              ::Kokkos::Min<Index>(smallest), ::Kokkos::Max<Index>(largest));
+            struct Rows
+            {
+              Index low;
+              Index high;
+              size_t count;
+            };
+            std::vector<Rows> pending{{smallest, largest + 1, count}};
+            ::Kokkos::View<PatternKey*, MemorySpace> keys;
+            size_t sorted = 0;
+            while (!pending.empty())
+            {
+              const Rows range = pending.back();
+              pending.pop_back();
+              if (range.count == 0)
+                continue;
+              if (range.count > blockSize && range.high - range.low > 1)
+              {
+                const Index middle = range.low + (range.high - range.low) / 2;
+                size_t below = 0;
+                ::Kokkos::parallel_reduce("Rodin::Assembly::Kokkos::PETSc::rowCount",
+                  Range(execution, 0, count),
+                  RowCount<Indices>{rows, range.low, middle, map}, below);
+                pending.push_back({middle, range.high, range.count - below});
+                pending.push_back({range.low, middle, below});
+                continue;
+              }
+              if (keys.extent(0) < range.count)
+              {
+                keys = {};
+                keys = ::Kokkos::View<PatternKey*, MemorySpace>(
+                  ::Kokkos::view_alloc(execution, ::Kokkos::WithoutInitializing,
+                    std::string("Rodin COO keys")),
+                  std::max(range.count, std::min(count, blockSize)));
+              }
+              const auto block =
+                ::Kokkos::subview(order, std::make_pair(sorted, sorted + range.count));
+              size_t listed = 0;
+              for (size_t s = 0; s <= segments.size(); ++s)
+              {
+                const size_t begin = offsets[s];
+                const size_t size =
+                  (s < segments.size() ? offsets[s + 1] : count) - begin;
+                const size_t spacing = s < segments.size() ? segments[s].spacing : 1;
+                size_t found = 0;
+                ::Kokkos::parallel_scan("Rodin::Assembly::Kokkos::PETSc::keys",
+                  Range(execution, 0, size),
+                  PatternKeys<Indices, decltype(block)>{begin, size, spacing, range.low,
+                    range.high, listed, keys, rows, cols, columns, block, map},
+                  found);
+                listed += found;
+              }
+              ::Kokkos::Experimental::sort_by_key(execution,
+                ::Kokkos::subview(keys, std::make_pair(size_t(0), range.count)), block,
+                PatternLess{});
+              sorted += range.count;
+            }
+          }
+
+        private:
+          const COOAssembly& m_system;
+          CacheType& m_cache;
+      };
+
+      /// @brief Accesses the cached pattern. @param cache Assembly storage. @return Bound pattern.
+      Pattern getPattern(CacheType& cache) const
+      {
+        return Pattern(*this, cache);
       }
 
-    public:
       /**
        * @brief Sets the device room of the keys of the pattern sort, the
        * sort scratch being proportional to it.

@@ -722,7 +722,7 @@ namespace Rodin::Geometry
         }
         for (size_t d = 1; d <= getDimension(); ++d)
         {
-          m_connectivity.downloadPolytopes(
+          m_connectivity.download(
             d, [&](Index, Polytope::Type geometry, const Polytope::Key& key) {
               IndexArray vertices(key.size());
               for (Index a = 0; a < key.size(); ++a)
@@ -733,7 +733,7 @@ namespace Rodin::Geometry
         auto output = builder.finalize();
         for (size_t d = 0; d <= getDimension(); ++d)
         {
-          m_connectivity.downloadPolytopes(
+          m_connectivity.download(
             d, [&](Index i, Polytope::Type geometry, const Polytope::Key& vertices) {
               const Index entity = m_connectivity.getOffset(d) + i;
               output.setAttribute({d, i},
@@ -762,7 +762,7 @@ namespace Rodin::Geometry
           {
             if (!m_connectivity.isPrepared(d, dp))
               continue;
-            auto relation = m_connectivity.downloadIncidence(d, dp);
+            auto relation = m_connectivity.download(d, dp);
             if (!relation.empty())
               output.getConnectivity().setIncidence({d, dp}, std::move(relation));
           }

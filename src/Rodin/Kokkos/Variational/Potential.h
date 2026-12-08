@@ -755,11 +755,15 @@ namespace Rodin::Kokkos::Variational
             if (index)
             {
               if (rows.extent(0))
+              {
                 rows(e) =
                   testIndices[l / testVDim] + (l % testVDim) * testDOFs.getStride();
+              }
               if (cols.extent(0))
+              {
                 cols(e) =
                   trialIndices[m / trialVDim] + (m % trialVDim) * trialDOFs.getStride();
+              }
             }
           };
           if (te == tr &&

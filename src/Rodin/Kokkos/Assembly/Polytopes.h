@@ -169,9 +169,9 @@ namespace Rodin::Assembly
         if (m_located && *m_located == located)
           return m_count;
         m_region = region;
-        m_count = locate(execution, mesh.getView(), region, dimension, m_attributes,
-          m_offsets, count, trialDOFs, trialVDim, testDOFs, testVDim, m_spacing,
-          m_selected, m_launchCount);
+        m_count =
+          locate(execution, mesh.getView(), region, dimension, m_attributes, m_offsets,
+            count, trialDOFs, trialVDim, testDOFs, testVDim, m_spacing, m_selected);
         m_located = located;
         return m_count;
       }
@@ -243,11 +243,13 @@ namespace Rodin::Assembly
        * @brief Gets the number of indices an integration kernel is launched
        * over.
        * @return Number of selected polytopes when getSelected() lists them,
-       * the polytope count otherwise.
+       * the polytope count for an unrestricted launch, or zero for an empty selection.
        */
       Index getLaunchCount() const
       {
-        return m_launchCount;
+        if (m_count == 0)
+          return 0;
+        return m_selected.extent(0) ? m_selected.extent(0) : m_polytopeCount;
       }
 
       /**
@@ -381,7 +383,6 @@ namespace Rodin::Assembly
        * @param selection Set to the integrated polytopes when they are not all
        * the polytopes, so that the kernels skip the others without a launch,
        * and to an empty view otherwise.
-       * @param launch Set to the number of indices to launch the kernels over.
        * @return Number of entries.
        */
       template <class TrialDOFs, class TestDOFs>
@@ -391,11 +392,9 @@ namespace Rodin::Assembly
         const AttributesType& attributes,
         const ::Kokkos::View<Index*, MemorySpace>& offsets, Index count,
         const TrialDOFs& trialDOFs, Index trialVDim, const TestDOFs& testDOFs,
-        Index testVDim, size_t& spacing, ::Kokkos::View<Index*, MemorySpace>& selection,
-        Index& launch)
+        Index testVDim, size_t& spacing, ::Kokkos::View<Index*, MemorySpace>& selection)
       {
         selection = ::Kokkos::View<Index*, MemorySpace>();
-        launch = 0;
         if (count == 0)
         {
           spacing = 1;
@@ -416,7 +415,6 @@ namespace Rodin::Assembly
           QuadratureType::policy(execution, count),
           EntryOffsets<TrialDOFs, TestDOFs>{local, offsets, uniform}, total);
         spacing = uniform ? selected : 1;
-        launch = selected < count ? selected : count;
         if (0 < selected && selected < count)
         {
           // Boundary and interface integrals select a small and scattered
@@ -429,17 +427,16 @@ namespace Rodin::Assembly
           Index listed = 0;
           ::Kokkos::parallel_scan("Rodin selected polytopes",
             QuadratureType::policy(execution, count),
-            SelectedPolytopes<TrialDOFs, TestDOFs>{local, selection}, listed);
+            Selected<TrialDOFs, TestDOFs>{local, selection}, listed);
           assert(listed == selected);
           (void)listed;
         }
         return uniform ? size_t(selected) * smallest : total;
       }
 
-    private:
       /// @brief Lists the integrated polytopes in increasing order.
       template <class TrialDOFs, class TestDOFs>
-      struct SelectedPolytopes
+      struct Selected
       {
         /// @brief Entry count of a polytope.
         EntryCount<TrialDOFs, TestDOFs> count;
@@ -463,6 +460,7 @@ namespace Rodin::Assembly
         }
       };
 
+    private:
       /// @brief What the offsets of the last integration were computed for.
       struct Located
       {
@@ -491,7 +489,6 @@ namespace Rodin::Assembly
       size_t m_count = 0;
       size_t m_spacing = 1;
       ::Kokkos::View<Index*, MemorySpace> m_selected;
-      Index m_launchCount = 0;
   };
 }
 

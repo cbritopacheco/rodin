@@ -759,8 +759,10 @@ namespace Rodin::Solid
                 if (rows.extent(0))
                   rows(e) = row;
                 if (cols.extent(0))
+                {
                   cols(e) =
                     trialIndices[tr / vdim] + (tr % vdim) * trialDOFs.getStride();
+                }
               }
             }
           }
@@ -2282,8 +2284,10 @@ namespace Rodin::Solid
                 if (rows.extent(0))
                   rows(e) = row;
                 if (cols.extent(0))
+                {
                   cols(e) =
                     trialIndices[tr / vdim] + (tr % vdim) * trialDOFs.getStride();
+                }
               }
             }
           }
