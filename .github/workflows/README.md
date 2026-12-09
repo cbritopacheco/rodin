@@ -46,8 +46,8 @@ restricted to the main branches. The path-scoped Copilot setup check follows
 the same branch and draft policy. Existing manual and reusable entry points
 remain available for explicit invocation.
 
-The labeler retains its trusted `pull_request_target` execution path and skips
-draft PRs. The reports/recovery and badge helpers handle main-branch push runs.
+The labeler runs on the default branch after PR Preflight and selects open,
+ready PRs matching the source repository, branch and commit. The reports/recovery and badge helpers handle main-branch push runs.
 CodeQL remains under GitHub-managed default setup and its event policy.
 
 ## Linux dependencies and disk headroom

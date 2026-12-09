@@ -1,20 +1,19 @@
-# Label only from trusted base-branch rules; never check out pull-request code here.
 name: Labeler
 'on':
-  pull_request_target:
-    branches: [master, develop]
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  workflow_run:
+    workflows: [Preflight]
+    types: [completed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: Labeler-${{ github.event.pull_request.number }}
+  group: Labeler-${{ github.event.workflow_run.id }}
   cancel-in-progress: true
 
 jobs:
   label:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event.workflow_run.event == 'pull_request' }}
     name: Apply Labels
     runs-on: ubuntu-24.04
     permissions:
@@ -22,8 +21,30 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: actions/labeler@b8dd2d9be0f68b860e7dae5dae7d772984eacd6d # v6.2.0
+      - name: Find current ready pull requests for this head
+        id: pulls
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          SOURCE_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          SOURCE_REF: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          numbers=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "head=$SOURCE_OWNER:$SOURCE_REF" -f per_page=100 | \
+            jq -r '.[] | select(.draft == false and .head.repo.full_name == env.SOURCE_REPO
+              and .head.ref == env.SOURCE_REF and .head.sha == env.SOURCE_SHA
+              and (.base.ref == "master" or .base.ref == "develop")) | .number')
+          {
+            echo 'numbers<<END'
+            echo "$numbers"
+            echo 'END'
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.pulls.outputs.numbers != ''
+        uses: actions/labeler@b8dd2d9be0f68b860e7dae5dae7d772984eacd6d # v6.2.0
         with:
+          pr-number: ${{ steps.pulls.outputs.numbers }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           sync-labels: false
           dot: true
