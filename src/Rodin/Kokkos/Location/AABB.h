@@ -16,8 +16,9 @@
 #include <limits>
 
 #include "Rodin/Kokkos/Geometry/Mesh.h"
+#include "Rodin/Location/AABB.h"
 
-namespace Rodin::Kokkos::Location
+namespace Rodin::Location
 {
   /**
    * @brief Batched physical point location on a local resident simplicial mesh.
@@ -29,15 +30,15 @@ namespace Rodin::Kokkos::Location
    * @tparam Backend Kokkos execution backend.
    */
   template <class Backend>
-  class AABB
+  class AABB<Geometry::Mesh<Context::Kokkos<Context::Local, Backend>>> final
   {
-    using Mesh = ::Rodin::Geometry::Mesh<Context::Kokkos<Context::Local, Backend>>;
+    using Mesh = Geometry::Mesh<Context::Kokkos<Context::Local, Backend>>;
     using Execution = typename Mesh::ExecutionSpace;
     using Space = typename Mesh::MemorySpace;
-    using Vector = Geometry::Vector;
+    using Vector = Kokkos::Geometry::Vector;
     using Policy = ::Kokkos::RangePolicy<Execution, ::Kokkos::IndexType<Index>>;
-    using MeshView = View<::Rodin::Geometry::MeshBase>;
-    using Type = ::Rodin::Geometry::Polytope::Type;
+    using MeshView = Kokkos::View<Geometry::MeshBase>;
+    using Type = Geometry::Polytope::Type;
 
     struct Box
     {
@@ -74,7 +75,7 @@ namespace Rodin::Kokkos::Location
           m_mesh(mesh.getView()),
           m_count(mesh.getCellCount()),
           m_first(std::bit_ceil(m_count)),
-          m_boxes("Rodin cell hierarchy", 2 * m_first)
+          m_boxes(::Kokkos::view_alloc(m_execution, "Rodin cell hierarchy"), 2 * m_first)
       {
         const Index d = mesh.getDimension();
         if (d != mesh.getSpaceDimension() || d == 0 || d > 3)
@@ -154,7 +155,7 @@ namespace Rodin::Kokkos::Location
        */
       Results locate(const Points& points) const
       {
-        Results results("Rodin located points", points.extent(0));
+        Results results(::Kokkos::view_alloc(m_execution, "Rodin located points"), points.extent(0));
         const auto boxes = m_boxes;
         const auto mesh = m_mesh;
         const Index first = m_first, count = m_count, d = mesh.getDimension();
@@ -256,9 +257,6 @@ namespace Rodin::Kokkos::Location
       ::Kokkos::View<Box*, Space> m_boxes;
   };
 
-  template <class Backend>
-  AABB(const ::Rodin::Geometry::Mesh<Context::Kokkos<Context::Local, Backend>>&)
-    -> AABB<Backend>;
 }
 
 #endif

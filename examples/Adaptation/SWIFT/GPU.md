@@ -10,12 +10,14 @@ For discrete targets on a local resident mesh, point location and field
 evaluation are now available independently of SWIFT and characteristic tracing:
 
 ```cpp
-Rodin::Kokkos::Location::AABB locator(mesh);
+Rodin::Location::AABB locator(mesh);
 auto hits = locator.locate(points);
 locator.evaluate(hits, targetView, values);
 locator.evaluate(hits, gradientView, gradients);
 ```
 
+Include `Rodin/Kokkos/Location/AABB.h` (or `Rodin/Kokkos.h`). The mesh
+selects the resident specialization and supplies its execution instance.
 Here `points` is a resident array of physical coordinate vectors. The field
 views and output arrays use the same mesh and execution space. A miss leaves
 its output entries untouched: inspect `hits(i).found()` on the device before

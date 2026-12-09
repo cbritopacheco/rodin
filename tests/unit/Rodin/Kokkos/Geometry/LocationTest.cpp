@@ -46,7 +46,10 @@ namespace Rodin::Tests::Unit
       input(n + 1)(0) = std::numeric_limits<Real>::quiet_NaN();
       input(n + 2) = Vector();
       ::Kokkos::deep_copy(points, input);
-      const Kokkos::Location::AABB index(mesh);
+      const Location::AABB index(mesh);
+      static_assert(std::is_same_v<decltype(index), const Location::AABB<DeviceMesh>>);
+      const Location::AABB hostIndex(source);
+      static_assert(std::is_same_v<decltype(hostIndex), const Location::AABB<HostMesh>>);
       const auto hits = index.locate(points);
       ::Kokkos::View<Real*, TestMemorySpace> values("values", n + 3);
       ::Kokkos::deep_copy(values, Real(-999));
@@ -58,6 +61,12 @@ namespace Rodin::Tests::Unit
       for (Index i = 0; i < n; ++i)
       {
         ASSERT_EQ(cells(i).cell, i);
+        Math::SpatialPoint physical(d);
+        for (Index a = 0; a < d; ++a)
+          physical(a) = input(i)(a);
+        const auto hostHit = hostIndex.locate(physical);
+        ASSERT_TRUE(hostHit);
+        EXPECT_EQ(hostHit->getPolytope().getIndex(), cells(i).cell);
         Real expected = 2;
         for (Index a = 0; a < d; ++a)
         {
@@ -96,7 +105,7 @@ namespace Rodin::Tests::Unit
       input(i)(0) = shared + (Real(i) - 1) * dx;
     }
     ::Kokkos::deep_copy(points, input);
-    const Kokkos::Location::AABB index(mesh);
+    const Location::AABB index(mesh);
     const auto hits = index.locate(points);
     const auto cells = ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace{}, hits);
     EXPECT_EQ(cells(0).cell, 0u);
@@ -131,7 +140,7 @@ namespace Rodin::Tests::Unit
         input(i)(k) = p(k);
     }
     ::Kokkos::deep_copy(points, input);
-    const Kokkos::Location::AABB index(mesh);
+    const Location::AABB index(mesh);
     const auto hits = index.locate(points);
     ::Kokkos::View<Real*, TestMemorySpace> values("target values", n);
     ::Kokkos::View<Vector*, TestMemorySpace> gradients("target gradients", n);
@@ -161,6 +170,6 @@ namespace Rodin::Tests::Unit
   {
     const auto source = HostMesh::UniformGrid(Polytope::Type::Quadrilateral, {2, 2});
     const DeviceMesh mesh(TestContext{}, source);
-    EXPECT_THROW((void)Kokkos::Location::AABB(mesh), Alert::Exception);
+    EXPECT_THROW((void)Location::AABB(mesh), Alert::Exception);
   }
 }
