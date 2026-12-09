@@ -20,6 +20,7 @@
 #include "Kokkos/Math.h"
 #include "Kokkos/Variational.h"
 #include "Kokkos/Assembly.h"
+#include "Kokkos/Adaptation/SWIFT/Loss.h"
 #include "Kokkos/IO/GridFunctionPrinter.h"
 #include "Kokkos/IO/GridFunctionLoader.h"
 

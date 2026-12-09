@@ -6,6 +6,9 @@ fitted to a circle or lobed circle in two dimensions, or a sphere or lobed
 sphere in three dimensions. The
 mesh topology is retained; the outer box boundary is free to move.
 
+The [GPU implementation notes](GPU.md) distinguish the available Kokkos
+components from the work needed for fitting and level-set shape optimisation.
+
 `InterfaceFitting.cpp` is the introductory P1 tutorial. It creates a unit-square
 mesh, defines a circle and its gradient, classifies an internal interface,
 solves for a vector P1 displacement and writes reference/fitted mesh blocks.

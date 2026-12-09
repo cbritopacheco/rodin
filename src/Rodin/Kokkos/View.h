@@ -26,6 +26,7 @@ namespace Rodin::Kokkos
    *
    * | Represented type | Representation |
    * |------------------|----------------|
+   * | Adaptation::SWIFT::Loss | Copied scale and pointwise Welsch evaluation. |
    * | Geometry::Mesh<Context::Kokkos<Distribution, Backend>> | Typed borrowed mesh. |
    * | Geometry::Connectivity<Context::Kokkos<Context::Local, Backend>> | Typed borrowed connectivity. |
    * | Geometry::MeshBase, Geometry::ConnectivityBase | Backend-independent borrowed kernel interfaces. |

@@ -57,6 +57,7 @@ if (Kokkos_ENABLE_CUDA AND Kokkos_CXX_COMPILER_ID STREQUAL "NVIDIA")
 endif()
 
 target_sources(RodinKokkos INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Adaptation/SWIFT/Loss.h>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Assembly/Polytopes.h>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Geometry/IncidenceDescriptor.h>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Geometry/Region.h>
