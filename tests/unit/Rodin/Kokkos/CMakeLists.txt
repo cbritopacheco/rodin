@@ -1,4 +1,5 @@
 add_subdirectory(Context)
+add_subdirectory(Adaptation)
 add_subdirectory(Math)
 add_subdirectory(Geometry)
 add_subdirectory(Assembly)
