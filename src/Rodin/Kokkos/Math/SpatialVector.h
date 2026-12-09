@@ -13,6 +13,7 @@
  */
 
 #include <Kokkos_Core.hpp>
+#include "Rodin/Configure.h"
 #include "Rodin/Types.h"
 
 namespace Rodin::Kokkos::Math
@@ -25,6 +26,9 @@ namespace Rodin::Kokkos::Math
   class SpatialVector
   {
     public:
+      /// @brief Largest active dimension.
+      static constexpr Index MaxSize = RODIN_MAXIMAL_SPACE_DIMENSION;
+
       /// @brief Constructs the empty coordinate tuple of a reference point.
       KOKKOS_INLINE_FUNCTION SpatialVector()
         : m_size(0),
@@ -39,7 +43,7 @@ namespace Rodin::Kokkos::Math
         : m_size(size),
           m_data{}
       {
-        KOKKOS_ASSERT(size <= 3);
+        KOKKOS_ASSERT(size <= MaxSize);
       }
 
       /// @brief Returns the active dimension. @return Coordinate count.
@@ -73,7 +77,11 @@ namespace Rodin::Kokkos::Math
       KOKKOS_INLINE_FUNCTION Real operator()(Index i) const
       {
         KOKKOS_ASSERT(i < m_size);
-        return m_data[i];
+        // Selected rather than indexed on the device, so that a dynamic index
+        // does not keep the vector in scratch memory.
+        KOKKOS_IF_ON_DEVICE(
+          (return i == 0 ? m_data[0] : (i == 1 ? m_data[1] : m_data[2]);))
+        KOKKOS_IF_ON_HOST((return m_data[i];))
       }
 
       /**
@@ -98,7 +106,7 @@ namespace Rodin::Kokkos::Math
 
     private:
       Index m_size;
-      ::Kokkos::Array<Real, 3> m_data;
+      ::Kokkos::Array<Real, MaxSize> m_data;
   };
 }
 

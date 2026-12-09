@@ -341,6 +341,15 @@ namespace Rodin::Variational
       }
 
       /**
+       * @brief Returns the assembly strategy, to set its options.
+       * @returns A reference to the assembly strategy.
+       */
+      AssemblyType& getAssembly()
+      {
+        return m_assembly;
+      }
+
+      /**
        * @brief Creates a heap-allocated copy of this problem.
        * @returns Pointer to a newly allocated copy; the caller owns the returned object.
        */
@@ -794,6 +803,15 @@ namespace Rodin::Variational
       const LinearSystemType& getLinearSystem() const override
       {
         return m_axb;
+      }
+
+      /**
+       * @brief Returns the assembly strategy, to set its options.
+       * @returns A reference to the assembly strategy.
+       */
+      AssemblyType& getAssembly()
+      {
+        return *m_assembly;
       }
 
       /**

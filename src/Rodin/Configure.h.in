@@ -294,6 +294,9 @@
  */
 #cmakedefine RODIN_USE_SCOTCH
 
+/// @brief Maximum threads per Kokkos integration block.
+#define RODIN_KOKKOS_INTEGRATION_THREADS @RODIN_KOKKOS_INTEGRATION_THREADS@
+
 /// @brief Indicates the maximal space dimension.
 #define RODIN_MAXIMAL_SPACE_DIMENSION 3
 

@@ -28,6 +28,7 @@
 #include "Rodin/Variational/H1/Jacobian.h"
 #include "Rodin/Variational/H1/ShapeFunction.h"
 
+#include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Geometry/Mesh.h"
 
 #include "DOFs.h"
@@ -148,14 +149,14 @@ namespace Rodin::Kokkos::Variational
         Geometry::Vector result(gi.size());
         if (i == j)
         {
-          for (Index c = 0; c < gi.size(); ++c)
-            result(c) = (4 * li - 1) * gi(c);
+          Math::forEachIndex(
+            gi.size(), [&](Index c) { result(c) = (4 * li - 1) * gi(c); });
           return result;
         }
         const Real lj = ip.getBasis(j);
         const auto& gj = ip.getGradient(j);
-        for (Index c = 0; c < gi.size(); ++c)
-          result(c) = 4 * (lj * gi(c) + li * gj(c));
+        Math::forEachIndex(
+          gi.size(), [&](Index c) { result(c) = 4 * (lj * gi(c) + li * gj(c)); });
         return result;
       }
 
@@ -172,8 +173,8 @@ namespace Rodin::Kokkos::Variational
         KOKKOS_ASSERT(q < getCount(d));
         Geometry::Vector result = getReferenceVertex(polytope, m_first[d][q]);
         const Geometry::Vector other = getReferenceVertex(polytope, m_second[d][q]);
-        for (Index k = 0; k < result.size(); ++k)
-          result(k) = (result(k) + other(k)) / 2;
+        Math::forEachIndex(
+          result.size(), [&](Index k) { result(k) = (result(k) + other(k)) / 2; });
         return result;
       }
 
@@ -564,14 +565,18 @@ namespace Rodin::Kokkos::Variational
         // The P1 basis reproduces the reference coordinates.
         const Index sdim = ip.getGradient(0).size();
         Geometry::Vector result(sdim);
-        for (Index a = 0; a < ip.getCount(); ++a)
+        for (Index a = 0;
+             a < Math::getUpperBound(ip.getCount(), std::remove_cvref_t<Point>::Capacity);
+             ++a)
         {
+          if (a >= ip.getCount())
+            continue;
           Real weight = 0;
-          for (Index k = 0; k < rdim; ++k)
+          Math::forEachIndex(rdim, [&](Index k) {
             weight += reference[k] * Geometry::getReferenceVertexCoordinate(type, a, k);
-          const Geometry::Vector& gradient = ip.getGradient(a);
-          for (Index s = 0; s < sdim; ++s)
-            result(s) += weight * gradient(s);
+          });
+          const Geometry::Vector gradient = ip.getGradient(a);
+          Math::forEachIndex(sdim, [&](Index s) { result(s) += weight * gradient(s); });
         }
         return result;
       }
@@ -617,12 +622,11 @@ namespace Rodin::Kokkos::Variational
       KOKKOS_INLINE_FUNCTION static Powers getPowers(const Geometry::Vector& r)
       {
         Powers powers;
-        for (Index k = 0; k < r.size(); ++k)
-        {
+        Math::forEachIndex(r.size(), [&](Index k) {
           powers[k][0] = 1;
           for (Index p = 1; p <= K; ++p)
             powers[k][p] = powers[k][p - 1] * r(k);
-        }
+        });
         return powers;
       }
 
@@ -776,6 +780,17 @@ namespace Rodin::Kokkos::Variational
         return result;
       }
 
+      /**
+       * @brief Gets the number of local degrees of freedom of a geometry.
+       * @param g Reference geometry.
+       * @return Number of nodes, zero for the unsupported pyramid.
+       */
+      KOKKOS_INLINE_FUNCTION static constexpr Index getCount(
+        ::Rodin::Geometry::Polytope::Type g)
+      {
+        return LagrangeBasis<K, MemorySpace>::getCount(g);
+      }
+
       /// @brief Gets the offset between components. @return Scalar space size.
       KOKKOS_INLINE_FUNCTION Index getStride() const
       {
@@ -900,22 +915,22 @@ namespace Rodin::Kokkos::Variational::Internal
        * @param vdim Vector dimension, zero for a scalar space only.
        */
       LagrangeMirror(const MeshType& mesh, size_t vdim)
-        : m_mesh(downloadMesh(mesh)),
-          m_scalar(std::integral_constant<size_t, K>{}, m_mesh),
+        : m_mesh(download(mesh)),
+          m_scalar(std::integral_constant<size_t, K>{}, *m_mesh),
           m_dofs(m_scalar, mesh.getContext().getExecutionSpace())
       {
         if (vdim > 0)
-          m_vector.emplace(std::integral_constant<size_t, K>{}, m_mesh, vdim);
+          m_vector.emplace(std::integral_constant<size_t, K>{}, *m_mesh, vdim);
       }
 
       /**
-       * @brief Not copyable, the host spaces referring to the owned host mesh.
+       * @brief Not copyable, the host spaces referring to the held host mesh.
        * @param other Mirror not copied.
        */
       LagrangeMirror(const LagrangeMirror& other) = delete;
 
       /**
-       * @brief Not copy assignable, the host spaces referring to the owned host mesh.
+       * @brief Not copy assignable, the host spaces referring to the held host mesh.
        * @param other Mirror not copied.
        * @return Reference to this mirror.
        */
@@ -942,13 +957,14 @@ namespace Rodin::Kokkos::Variational::Internal
 
     private:
       /**
-       * @brief Copies the prepared mesh to the host for numbering.
+       * @brief Copies the prepared mesh to the host for numbering, the
+       * spaces built on the same unchanged mesh sharing one copy.
        * @param mesh Resident mesh.
        * @return Host copy of @p mesh.
        * @throws Alert::Exception If the mesh has pyramids or a required
        * incidence is missing or dirty.
        */
-      static HostMeshType downloadMesh(const MeshType& mesh)
+      static std::shared_ptr<const HostMeshType> download(const MeshType& mesh)
       {
         using Type = ::Rodin::Geometry::Polytope::Type;
         if (mesh.getPolytopeCount(Type::Pyramid) > 0)
@@ -968,10 +984,10 @@ namespace Rodin::Kokkos::Variational::Internal
                                << Alert::Raise;
           }
         }
-        return mesh.download();
+        return mesh.share();
       }
 
-      HostMeshType m_mesh;
+      std::shared_ptr<const HostMeshType> m_mesh;
       ScalarSpace m_scalar;
       std::optional<VectorSpace> m_vector;
       LagrangeDOFs<K, MemorySpace> m_dofs;

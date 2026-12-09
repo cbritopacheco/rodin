@@ -16,7 +16,9 @@
 #include <algorithm>
 #include <array>
 #include <vector>
+#include "Rodin/Configure.h"
 #include "Rodin/QF/QuadratureFormula.h"
+#include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Utility.h"
 #include "View/IntegrationPoint.h"
 
@@ -84,6 +86,7 @@ namespace Rodin::Kokkos::Variational
           m_orders[g] = order(polytope);
           const auto& qf =
             QF::QuadratureFormula::get(m_orders[g], polytope.getGeometry());
+          m_size = std::max<Index>(m_size, qf.getSize());
           for (size_t qp = 0; qp < qf.getSize(); ++qp)
           {
             weights.push_back(qf.getWeight(qp));
@@ -140,6 +143,15 @@ namespace Rodin::Kokkos::Variational
         return m_minimum;
       }
 
+      /**
+       * @brief Gets the largest number of quadrature points of a geometry.
+       * @return Point count, zero on an empty mesh.
+       */
+      Index getMaximumPointCount() const
+      {
+        return m_size;
+      }
+
       /// @param g Reference geometry. @return First quadrature point of the geometry.
       KOKKOS_INLINE_FUNCTION Index begin(Index g) const
       {
@@ -169,8 +181,8 @@ namespace Rodin::Kokkos::Variational
       {
         const Index rdim = cell.getDimension();
         Rodin::Kokkos::Geometry::Vector reference(rdim);
-        for (Index k = 0; k < rdim; ++k)
-          reference(k) = m_points(q * ReferenceStride + k);
+        Rodin::Kokkos::Math::forEachIndex(
+          rdim, [&](Index k) { reference(k) = m_points(q * ReferenceStride + k); });
         return reference;
       }
 
@@ -243,6 +255,30 @@ namespace Rodin::Kokkos::Variational
         return ::Kokkos::Experimental::require(
           ::Kokkos::RangePolicy<ExecutionSpace, ::Kokkos::IndexType<Index>>(
             execution, 0, count),
+          ::Kokkos::Experimental::WorkItemProperty::HintLightWeight);
+      }
+
+      /// @brief Most threads per block of the integration kernels.
+      static constexpr unsigned IntegrationThreads = RODIN_KOKKOS_INTEGRATION_THREADS;
+
+      /**
+       * @brief Builds the range policy of an integration kernel, one thread
+       * per polytope.
+       *
+       * Without a bound, HIP compiles a kernel for blocks of 1024 threads,
+       * which caps a gfx90a wavefront at 128 vector registers: the local
+       * matrix of a polytope then spills to scratch memory. Blocks of
+       * IntegrationThreads threads leave the registers to the local arrays.
+       *
+       * @param execution Execution space instance.
+       * @param count Iteration count.
+       * @return Range policy over @f$ [0, count) @f$.
+       */
+      static auto getIntegrationPolicy(const ExecutionSpace& execution, Index count)
+      {
+        return ::Kokkos::Experimental::require(
+          ::Kokkos::RangePolicy<ExecutionSpace, ::Kokkos::IndexType<Index>,
+            ::Kokkos::LaunchBounds<IntegrationThreads, 1>>(execution, 0, count),
           ::Kokkos::Experimental::WorkItemProperty::HintLightWeight);
       }
 
@@ -324,6 +360,7 @@ namespace Rodin::Kokkos::Variational
       std::array<size_t, GeometryCount> m_orders{};
       Index m_vertices = 0;
       Index m_minimum = 0;
+      Index m_size = 0;
   };
 }
 

@@ -62,6 +62,13 @@ namespace Rodin::Assembly::Internal
 
 namespace Rodin::Assembly
 {
+  /// @brief Storage options for the sorted PETSc coordinate pattern.
+  enum class Pattern
+  {
+    Transient, ///< Release the pattern and sort again at the next assembly.
+    Parked ///< Keep the order and park distinct columns on the host.
+  };
+
   /**
    * @ingroup KokkosAssemblySpecializations
    * @brief Device assembly of a PETSc bilinear form on a Kokkos mesh.
@@ -361,7 +368,10 @@ namespace Rodin::Assembly
        * @param other Object to copy from.
        */
       Kokkos(const Kokkos& other)
-        : Parent(other)
+        : Parent(other),
+          m_transient(other.m_transient),
+          m_parked(other.m_parked),
+          m_sortBudget(other.m_sortBudget)
       {}
 
       /**
@@ -371,7 +381,10 @@ namespace Rodin::Assembly
       Kokkos(Kokkos&& other)
         : Parent(std::move(other)),
           m_cache(std::move(other.m_cache)),
-          m_coefficients(std::move(other.m_coefficients))
+          m_coefficients(std::move(other.m_coefficients)),
+          m_transient(other.m_transient),
+          m_parked(other.m_parked),
+          m_sortBudget(other.m_sortBudget)
       {}
 
       /**
@@ -384,6 +397,9 @@ namespace Rodin::Assembly
         Parent::operator=(other);
         m_cache = {};
         m_coefficients = {};
+        m_transient = other.m_transient;
+        m_parked = other.m_parked;
+        m_sortBudget = other.m_sortBudget;
         return *this;
       }
 
@@ -393,6 +409,35 @@ namespace Rodin::Assembly
        * @returns Reference to this assembler.
        */
       Kokkos& operator=(Kokkos&& other) = default;
+
+      /**
+       * @brief Controls pattern storage between assemblies. Transient takes precedence
+       * when both options are enabled.
+       * @param option Pattern storage option.
+       * @param enabled Whether the option is enabled.
+       * @return Reference to this assembler.
+       */
+      Kokkos& setPattern(Pattern option, bool enabled)
+      {
+        if (option == Pattern::Transient)
+          m_transient = enabled;
+        else
+          m_parked = enabled;
+        return *this;
+      }
+
+      /**
+       * @brief Sets the device room of the keys of the pattern sort, which
+       * sorts the coordinates by row ranges fitting it. The pattern does not
+       * depend on it.
+       * @param bytes Room of the keys, the default one when zero.
+       * @returns Reference to this assembler.
+       */
+      Kokkos& setSortBudget(size_t bytes)
+      {
+        m_sortBudget = bytes;
+        return *this;
+      }
 
       /**
        * @brief Integrates the problem on the device and builds its system.
@@ -460,6 +505,7 @@ namespace Rodin::Assembly
           cols = trial.getSize();
         }
         SystemType system(trial.getMesh().getContext().getExecutionSpace(), rows, cols);
+        system.setSortBudget(m_sortBudget);
         if constexpr (IsDistributed)
         {
           if (&trial.getMesh() != &test.getMesh() || rows != cols)
@@ -514,10 +560,23 @@ namespace Rodin::Assembly
         }
         system.finish(m_cache, m_coefficients, doMatrix ? axb.getOperator() : nullptr,
           doVector ? axb.getVector() : nullptr);
+        if (m_transient)
+          system.getPattern(m_cache).release();
+        else if (m_parked)
+          system.getPattern(m_cache).park();
       }
 
       typename SystemType::CacheType m_cache;
       typename SystemType::CoefficientCache m_coefficients;
+
+      /// @brief Whether the sorted pattern is released after every assembly.
+      bool m_transient = false;
+
+      /// @brief Whether the columns of the pattern are parked on the host.
+      bool m_parked = false;
+
+      /// @brief Device room of the keys of the pattern sort, default when zero.
+      size_t m_sortBudget = 0;
   };
 
   /**
@@ -561,7 +620,10 @@ namespace Rodin::Assembly
        * @param other Object to copy from.
        */
       Kokkos(const Kokkos& other)
-        : Parent(other)
+        : Parent(other),
+          m_transient(other.m_transient),
+          m_parked(other.m_parked),
+          m_sortBudget(other.m_sortBudget)
       {}
 
       /**
@@ -571,7 +633,10 @@ namespace Rodin::Assembly
       Kokkos(Kokkos&& other)
         : Parent(std::move(other)),
           m_cache(std::move(other.m_cache)),
-          m_coefficients(std::move(other.m_coefficients))
+          m_coefficients(std::move(other.m_coefficients)),
+          m_transient(other.m_transient),
+          m_parked(other.m_parked),
+          m_sortBudget(other.m_sortBudget)
       {}
 
       /**
@@ -584,6 +649,9 @@ namespace Rodin::Assembly
         Parent::operator=(other);
         m_cache = {};
         m_coefficients = {};
+        m_transient = other.m_transient;
+        m_parked = other.m_parked;
+        m_sortBudget = other.m_sortBudget;
         return *this;
       }
 
@@ -593,6 +661,35 @@ namespace Rodin::Assembly
        * @returns Reference to this assembler.
        */
       Kokkos& operator=(Kokkos&& other) = default;
+
+      /**
+       * @brief Controls pattern storage between assemblies. Transient takes precedence
+       * when both options are enabled.
+       * @param option Pattern storage option.
+       * @param enabled Whether the option is enabled.
+       * @return Reference to this assembler.
+       */
+      Kokkos& setPattern(Pattern option, bool enabled)
+      {
+        if (option == Pattern::Transient)
+          m_transient = enabled;
+        else
+          m_parked = enabled;
+        return *this;
+      }
+
+      /**
+       * @brief Sets the device room of the keys of the pattern sort, which
+       * sorts the coordinates by row ranges fitting it. The pattern does not
+       * depend on it.
+       * @param bytes Room of the keys, the default one when zero.
+       * @returns Reference to this assembler.
+       */
+      Kokkos& setSortBudget(size_t bytes)
+      {
+        m_sortBudget = bytes;
+        return *this;
+      }
 
       /**
        * @brief Integrates the problem on the device and builds its system.
@@ -713,6 +810,7 @@ namespace Rodin::Assembly
         SystemType system(
           u1.getFiniteElementSpace().getMesh().getContext().getExecutionSpace(), rows,
           cols);
+        system.setSortBudget(m_sortBudget);
         if constexpr (IsDistributed)
           system.distribute(std::move(distribution));
         for (auto& dbc : pb.getDBCs())
@@ -755,17 +853,38 @@ namespace Rodin::Assembly
           Internal::prepareSystem(axb, owned, input.getTotalTestSize(), owned,
             input.getTotalTrialSize(), doVector);
           axb.setFieldStarts(system.getDistribution().getFieldStarts());
+          // On a single process the fields start where they do without a
+          // distribution, so that a nested operator takes the same blocks.
+          int processes = 0;
+          MPI_Comm_size(system.getDistribution().comm, &processes);
+          if (processes == 1)
+            system.setFields(testOffsets, trialOffsets);
         }
         else
         {
+          // A nested operator takes one block per pair of fields.
+          system.setFields(testOffsets, trialOffsets);
           Internal::prepareSystem(axb, rows, cols, doVector);
         }
         system.finish(m_cache, m_coefficients, doMatrix ? axb.getOperator() : nullptr,
           doVector ? axb.getVector() : nullptr);
+        if (m_transient)
+          system.getPattern(m_cache).release();
+        else if (m_parked)
+          system.getPattern(m_cache).park();
       }
 
       typename SystemType::CacheType m_cache;
       typename SystemType::CoefficientCache m_coefficients;
+
+      /// @brief Whether the sorted pattern is released after every assembly.
+      bool m_transient = false;
+
+      /// @brief Whether the columns of the pattern are parked on the host.
+      bool m_parked = false;
+
+      /// @brief Device room of the keys of the pattern sort, default when zero.
+      size_t m_sortBudget = 0;
   };
 }
 
