@@ -52,7 +52,9 @@ BORE = {"FPC8": 101.6e-3, "FPC16": 191.0e-3}  # m, radius
 # The seat designs are named everywhere (meshes, run folders, reports, video)
 # by the key of make_meshes.py --seat; "cad" is the original seat (folder FPC8_openNNN).
 DESIGN = {"": "cad", "cad": "cad", "fillet": "fillet", "chamfer": "chamfer", "upramp": "upramp",
-          "rampup": "rampup", "rampdn": "rampdn", "lip": "lip", "lipb": "lipb", "lipr": "lipr"}
+          "rampup": "rampup", "rampdn": "rampdn", "lip": "lip", "lipb": "lipb", "lipr": "lipr",
+          "bevel": "bevel"}
+ORDER = ("cad", "fillet", "chamfer", "upramp", "rampup", "rampdn", "lip", "lipb", "lipr", "bevel")
 
 
 def fluid_params(log):
@@ -258,7 +260,8 @@ def main():
     pdf.savefig(fig); plt.close(fig)
     # ---- metrics against the design ------------------------------------------
     openings = sorted({r_["opening_pct"] for r_ in rows})
-    designs = [d_ for d_ in ("cad", "fillet", "chamfer", "upramp", "rampup", "rampdn", "lip", "lipb", "lipr") if any(r_["design"] == d_ for r_ in rows)]
+    present = {r_["design"] for r_ in rows}
+    designs = [d_ for d_ in ORDER if d_ in present] + sorted(present - set(ORDER))
     fig, axs = plt.subplots(1, 3, figsize=(11.7, 4.2))
     for ax, key, title in zip(axs, ("u_mean", "f_slow_0.1", "f_unyielded"),
                               ("ū en la zona del sello [m/s]", "fracción con ū < 0.1 m/s", "fracción sin fluir (τ < τ_y)")):
@@ -268,7 +271,7 @@ def main():
             ax.bar(x + (i - 0.5 * (len(openings) - 1)) * wd, vals, wd, label="%d %%" % o)
         ax.set_xticks(x); ax.set_xticklabels([DESIGN.get(d_, d_) for d_ in designs])
         ax.set_title(title, fontsize=10); ax.grid(axis="y", alpha=0.3); ax.legend(fontsize=8)
-    fig.suptitle("Diseños del asiento: FPC8, pulpa Bingham", fontsize=11); fig.tight_layout()
+    fig.suptitle("Diseños del asiento: %s, pulpa Bingham" % ", ".join(sorted({r_["valve"] for r_ in rows})), fontsize=11); fig.tight_layout()
     pdf.savefig(fig); plt.close(fig)
     # ---- pocket profile against the angle --------------------------------------
     fig, axs = plt.subplots(1, len(openings), figsize=(11.7, 4.2), squeeze=False)
