@@ -2010,8 +2010,8 @@ namespace Rodin::Assembly::Internal
               m_execution, ::Kokkos::WithoutInitializing, std::string(label)),
             distinct);
           visit(cache.order, cache.starts, [&](const auto& order, const auto& starts) {
-              listDistinct(m_execution, coordinates, order, starts, released);
-            });
+            listDistinct(m_execution, coordinates, order, starts, released);
+          });
           m_execution.fence("Rodin distinct COO coordinates");
           coordinates = {};
         };
@@ -2093,8 +2093,8 @@ namespace Rodin::Assembly::Internal
           cache.listed);
         const auto distinctRows = expandRows(cache);
         visit(cache.order, cache.starts, [&](const auto& order, const auto& starts) {
-            restore(m_execution, order, starts, distinctRows, cache.distinctCols,
-              cache.rows, cache.cols);
+          restore(m_execution, order, starts, distinctRows, cache.distinctCols,
+            cache.rows, cache.cols);
         });
         cache.runStarts = {};
         cache.runRows = {};
