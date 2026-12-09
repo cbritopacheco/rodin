@@ -380,8 +380,10 @@ transfer; an exhausted or missing artifact remains a hard failure.
 
 The downloader's official client dependency is pinned in a lockfile and installed
 once per runner in `RUNNER_TEMP`; its JavaScript action uses Node 24.
-Client 4.0.0 rejects interrupted streams that could leave 2.3.2 with an unresolved
-promise and a successful process exit. The planning job tests both a complete ZIP
+The uploader uses the matcher supported by `@actions/glob` 0.6.1.
+The package manifest overrides `glob` for `archiver-utils` 5.0.2, whose
+declared range excludes the security fixes. The upload tests exercise that
+helper's wildcard expansion and exclusions. The planning job tests both a complete ZIP
 transfer and an interrupted transfer against the real pinned client on localhost.
 The latter must reject before process exit; mock-client tests also protect exact
 name resolution, retry cleanup and mandatory-artifact handling.

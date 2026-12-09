@@ -100,6 +100,13 @@ test('exact missing-artifact deletion is allowed; non-overwrite never deletes', 
   assert.equal(deletes, 1);
 });
 
+test('the archive helper expands and excludes files with its pinned glob dependency', async t => {
+  const {root} = await fixture(t);
+  const {file} = require(path.join(clientRoot, 'node_modules/archiver-utils'));
+  await fs.writeFile(path.join(root, 'payload', 'skip.bin'), 'excluded');
+  assert.deepEqual(file.expand({cwd: root}, ['payload/*.bin', '!payload/skip.bin']), ['payload/data.bin']);
+});
+
 test('glob exclusions, hidden files, multiple roots and single-file layout are preserved', async t => {
   const f = await fixture(t);const folder = path.join(f.root, 'payload');
   await fs.writeFile(path.join(folder, 'excluded.log'), 'exclude');
