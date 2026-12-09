@@ -328,16 +328,32 @@ namespace Rodin::Kokkos::Variational
           quadrature.visitStaticGeometry(mesh.getSpaceDimension(), [&](auto shape) {
             using Shape = decltype(shape);
             constexpr Index N = Rodin::Kokkos::Geometry::StaticBasis<Shape::Value>::Count;
-            constexpr Index Capacity = IntegrationPointView::Capacity;
-            if constexpr (TrialDOFsType::getCapacity(N) <= Capacity &&
-              TestDOFsType::getCapacity(N) <= Capacity)
+            // The capacity of the spaces is not bounded by the P1 basis cached
+            // by the point, so that P2 on tetrahedra takes these kernels too.
+            // Spaces binding their capacity on every polytope of the
+            // geometry, such as H1 on simplices, have static bounds too.
+            using TrialGeometryDOFs = typename TrialDOFsType::DOFsType;
+            using TestGeometryDOFs = typename TestDOFsType::DOFsType;
+            constexpr bool exactCount = requires {
+              typename std::enable_if_t<TrialGeometryDOFs::getCount(Shape::Value) ==
+                TrialGeometryDOFs::getCapacity(N)>;
+              typename std::enable_if_t<TestGeometryDOFs::getCount(Shape::Value) ==
+                TestGeometryDOFs::getCapacity(N)>;
+            };
+            if constexpr (!p1 && exactCount)
             {
-              integratePolytopes<N, p1, Shape>(mesh, m_polytopes, trial, test, trialDOFs,
-                trialVDim, testDOFs, testVDim, values, offset, sign, accumulate, compact,
-                rows, cols);
-              return true;
+              if (maximal)
+              {
+                integratePolytopes<N, true, Shape>(mesh, m_polytopes, trial, test,
+                  trialDOFs, trialVDim, testDOFs, testVDim, values, offset, sign,
+                  accumulate, compact, rows, cols);
+                return true;
+              }
             }
-            return false;
+            integratePolytopes<N, p1, Shape>(mesh, m_polytopes, trial, test, trialDOFs,
+              trialVDim, testDOFs, testVDim, values, offset, sign, accumulate, compact,
+              rows, cols);
+            return true;
           }))
           return;
         if constexpr (p1)
@@ -425,20 +441,40 @@ namespace Rodin::Kokkos::Variational
         std::declval<const IntegrationPointView&>(), Index(0), Index(0))))>;
 
       /**
-       * @brief Gets the team scratch bytes of one quadrature point.
-       * @return Bytes of an integration point, its weight and the test and
-       * trial basis values at this point.
+       * @brief Operator bound to an integration point (bindBasis()), whose
+       * functions are evaluated once at the point.
+       * @tparam Space Test or trial operator.
+       */
+      template <class Space>
+      using BoundBasis = decltype(Rodin::Kokkos::Variational::bindBasis(
+        std::declval<const Space&>(), std::declval<const IntegrationPointView&>()));
+
+      /**
+       * @brief Gets the team scratch bytes of the values of one quadrature
+       * point of a group.
+       * @return Bytes of the test and trial basis values at a point.
        */
       template <Index Vertices, class Trial, class Test>
       static constexpr size_t getTeamPointBytes()
       {
         using TestValue = StoredValue<Test, Trial, Test>;
         using TrialValue = StoredValue<Trial, Trial, Test>;
-        return sizeof(IntegrationPointView) + sizeof(Real) +
-          TestDOFsType::getCapacity(Vertices) *
+        return TestDOFsType::getCapacity(Vertices) *
           getComponentCapacity<TestFESType, Trial, Test>() * sizeof(TestValue) +
           TrialDOFsType::getCapacity(Vertices) *
           getComponentCapacity<TrialFESType, Trial, Test>() * sizeof(TrialValue);
+      }
+
+      /**
+       * @brief Gets the team scratch bytes of one bound quadrature point.
+       * @return Bytes of an integration point, its weight and the test and
+       * trial operators bound to it.
+       */
+      template <class Trial, class Test>
+      static constexpr size_t getTeamBindBytes()
+      {
+        return sizeof(IntegrationPointView) + sizeof(Real) + sizeof(BoundBasis<Test>) +
+          sizeof(BoundBasis<Trial>);
       }
 
       /**
@@ -455,9 +491,10 @@ namespace Rodin::Kokkos::Variational
       /**
        * @brief Integrates the polytopes of at most Vertices vertices.
        *
-       * When Exact, both spaces are P1, every polytope has Vertices vertices
-       * and both vector dimensions are maximal, so the local loops have
-       * static bounds. Shape is the geometry tag of the integration points.
+       * When Exact, every polytope has Vertices vertices, both spaces bind
+       * their capacity on it (P1, or H1 on a single geometry) and both
+       * vector dimensions are maximal, so the local loops have static
+       * bounds. Shape is the geometry tag of the integration points.
        *
        * @param mesh Resident mesh.
        * @param polytopes Selected polytopes, located by prepare().
@@ -506,13 +543,17 @@ namespace Rodin::Kokkos::Variational
       }
 
       /**
-       * @brief Integrates the polytopes with one team per polytope.
+       * @brief Integrates the polytopes with one team per batch of polytopes.
        *
-       * The quadrature points are taken by groups of P points. The threads
-       * of the team build the integration points of a group in team scratch
-       * memory, one point per thread, then evaluate the test and trial basis
-       * functions at these points, one pair of a point and a basis function
-       * per thread. Each thread then accumulates in registers the entries of
+       * The threads of the team first build the integration points of all
+       * the polytopes of its batch in team scratch memory and bind the test
+       * and trial operators to them, one point per thread, so that the
+       * functions of the operators are evaluated once per point with the
+       * team occupied. The polytopes of the batch are then integrated one
+       * after the other. Their quadrature points are taken by groups of P
+       * points, whose test and trial basis functions are evaluated from the
+       * bound operators, one pair of a point and a basis function per
+       * thread. Each thread then accumulates in registers the entries of
        * rank @f$ k @f$ such that @f$ k \equiv r \pmod T @f$, for its rank r
        * in a team of T threads. The local matrix is covered by blocks of
        * TeamEntries entries per thread, or TeamWideEntries beyond
@@ -553,28 +594,54 @@ namespace Rodin::Kokkos::Variational
         using Policy = typename Kernel::Policy;
         static_assert(std::is_trivially_copyable_v<typename Kernel::TestValue> &&
           std::is_trivially_copyable_v<typename Kernel::TrialValue> &&
-          std::is_trivially_destructible_v<IntegrationPointView>);
+          std::is_trivially_destructible_v<IntegrationPointView> &&
+          std::is_trivially_destructible_v<typename Kernel::TestBasis> &&
+          std::is_trivially_destructible_v<typename Kernel::TrialBasis>);
         constexpr Index TrialCapacity = Kernel::TrialCapacity;
         constexpr Index TestCapacity = Kernel::TestCapacity;
         constexpr Index E = Kernel::E;
         const auto& execution = mesh.getContext().getExecutionSpace();
-        const size_t scratch = Kernel::P * Kernel::PointBytes + 4 * Kernel::Alignment;
-        const int level = scratch <= size_t(Policy::scratch_size_max(0)) ? 0 : 1;
+        const Index launches = polytopes.getLaunchCount();
+        const Index stride =
+          std::max<Index>(1, polytopes.getQuadrature().getMaximumPointCount());
+        // About TeamEntries / 2 entries per thread balance the occupancy against
+        // the passes over the quadrature.
+        const Index wanted = std::min<Index>(
+          (2 * TrialCapacity * TestCapacity + 32 * E - 1) / (32 * E) * 32, 1024);
+        // The points of several polytopes are bound together, about one point
+        // per two threads, so that the evaluations of the functions of the
+        // operators at these points occupy the team.
+        constexpr size_t BindBytes = Kernel::BindBytes;
+        const Index batch = std::max<Index>(1, (wanted + 2 * stride - 1) / (2 * stride));
+        // The values of a group are read by every entry and stay in the fast
+        // level, before the bound points.
+        const size_t valueScratch =
+          Kernel::P * Kernel::PointBytes + 3 * Kernel::Alignment;
+        // The team copies of the operators come with the bound points.
+        const size_t bindScratch = batch * stride * BindBytes + 5 * Kernel::Alignment +
+          sizeof(Test) + alignof(Test) + sizeof(Trial) + alignof(Trial);
+        const size_t fast = Policy::scratch_size_max(0);
+        const int level = valueScratch <= fast ? 0 : 1;
+        const int bindLevel = level == 0 && valueScratch + bindScratch <= fast ? 0 : 1;
+        const size_t scratch0 =
+          (level == 0 ? valueScratch : 0) + (bindLevel == 0 ? bindScratch : 0);
+        const size_t scratch1 =
+          (level == 1 ? valueScratch : 0) + (bindLevel == 1 ? bindScratch : 0);
         const Kernel kernel{mesh.getView(), polytopes.getQuadrature(),
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trial, test, trialDOFs,
           trialVDim, testDOFs, testVDim, values, offset, sign, accumulate, compact,
-          rows.extent(0) > 0, rows, cols, level};
-        Policy policy(execution, polytopes.getPolytopeCount(), ::Kokkos::AUTO);
-        policy.set_scratch_size(level, ::Kokkos::PerTeam(scratch));
-        // About TeamEntries / 2 entries per thread balance the occupancy against
-        // the passes over the quadrature.
-        const Index wanted =
-          (2 * TrialCapacity * TestCapacity + 32 * E - 1) / (32 * E) * 32;
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols, level,
+          polytopes.getSelected(), launches, batch, stride, bindLevel};
+        const Index league = (launches + batch - 1) / batch;
+        Policy policy(execution, league, ::Kokkos::AUTO);
+        policy.set_scratch_size(0, ::Kokkos::PerTeam(scratch0));
+        policy.set_scratch_size(1, ::Kokkos::PerTeam(scratch1));
         const int maximum = policy.team_size_max(kernel, ::Kokkos::ParallelForTag());
-        int threads = std::max(1, std::min(maximum, int(std::min<Index>(wanted, 1024))));
-        Policy launch(execution, polytopes.getPolytopeCount(), threads);
-        launch.set_scratch_size(level, ::Kokkos::PerTeam(scratch));
+        const int threads = std::max(1, std::min(maximum, int(wanted)));
+        Policy launch(execution, league, threads);
+        launch.set_scratch_size(0, ::Kokkos::PerTeam(scratch0));
+        launch.set_scratch_size(1, ::Kokkos::PerTeam(scratch1));
         ::Kokkos::parallel_for("Rodin bilinear form team integration", launch, kernel);
       }
 
@@ -616,9 +683,11 @@ namespace Rodin::Kokkos::Variational
           polytopes.getQuadrature(), polytopes.getAttributes(), polytopes.getOffsets(),
           polytopes.getSpacing(), polytopes.getRegion(), polytopes.getDimension(), trial,
           test, trialDOFs, trialVDim, testDOFs, testVDim, values, offset, sign,
-          accumulate, compact, rows.extent(0) > 0, rows, cols};
+          accumulate, compact, rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols,
+          polytopes.getSelected()};
         ::Kokkos::parallel_for("Rodin bilinear form integration",
-          QuadratureType::policy(execution, polytopes.getPolytopeCount()), kernel);
+          QuadratureType::getIntegrationPolicy(execution, polytopes.getLaunchCount()),
+          kernel);
       }
 
       /**
@@ -642,12 +711,12 @@ namespace Rodin::Kokkos::Variational
        * having rank (te * ntr + tr) * copies + t.
        *
        * @param values Values of the entries.
-       * @param rows Rows of the entries, written when @p index.
-       * @param cols Columns of the entries, written when @p index.
+       * @param rows Rows of the entries, written when @p index unless empty.
+       * @param cols Columns of the entries, written when @p index unless empty.
        * @param base Position of the first entry of the polytope.
        * @param spacing Distance between consecutive entries of the polytope.
        * @param accumulate Whether to add to the values.
-       * @param index Whether to write the rows and columns.
+       * @param index Whether to write the rows or the columns.
        * @param testIndices Global scalar test degrees of freedom of the polytope.
        * @param testStride Global distance between the components of a test
        * degree of freedom.
@@ -700,8 +769,10 @@ namespace Rodin::Kokkos::Variational
             }
             if (index)
             {
-              rows(e) = testIndices[i / testVDim] + (i % testVDim) * testStride;
-              cols(e) = trialIndices[j / trialVDim] + (j % trialVDim) * trialStride;
+              if (rows.extent(0))
+                rows(e) = testIndices[i / testVDim] + (i % testVDim) * testStride;
+              if (cols.extent(0))
+                cols(e) = trialIndices[j / trialVDim] + (j % trialVDim) * trialStride;
             }
           }
         }
@@ -844,6 +915,17 @@ namespace Rodin::Kokkos::Variational
         /// @brief Integration point type of the geometry tag.
         using PointType = Rodin::Kokkos::Variational::KernelPointView<Shape>;
 
+        /// @brief Test operator bound to an integration point of the group.
+        using TestBasis = decltype(Rodin::Kokkos::Variational::bindBasis(
+          std::declval<const Test&>(), std::declval<const PointType&>()));
+
+        /// @brief Trial operator bound to an integration point of the group.
+        using TrialBasis = decltype(Rodin::Kokkos::Variational::bindBasis(
+          std::declval<const Trial&>(), std::declval<const PointType&>()));
+
+        static_assert(sizeof(TestBasis) == sizeof(BoundBasis<Test>) &&
+          sizeof(TrialBasis) == sizeof(BoundBasis<Trial>));
+
         /// @brief Team policy of the kernel launch.
         using Policy = ::Kokkos::TeamPolicy<ExecutionSpace, ::Kokkos::IndexType<Index>>;
 
@@ -866,6 +948,9 @@ namespace Rodin::Kokkos::Variational
 
         /// @brief Team scratch bytes of one quadrature point of a group.
         static constexpr size_t PointBytes = getTeamPointBytes<Vertices, Trial, Test>();
+
+        /// @brief Team scratch bytes of one bound quadrature point.
+        static constexpr size_t BindBytes = getTeamBindBytes<Trial, Test>();
         // Groups that do not fit TeamScratch go to the slower scratch level.
         /// @brief Number of quadrature points of a group that fit TeamScratch.
         static constexpr Index Fit = getTeamPoints<Vertices, Trial, Test>();
@@ -886,8 +971,9 @@ namespace Rodin::Kokkos::Variational
           TrialCapacity * TestCapacity > LocalCapacity ? TeamWideEntries : TeamEntries;
 
         /// @brief Alignment of the arrays in team scratch memory.
-        static constexpr size_t Alignment = std::max({alignof(TestValue),
-          alignof(TrialValue), alignof(IntegrationPointView), alignof(Real)});
+        static constexpr size_t Alignment = std::max(
+          {alignof(TestValue), alignof(TrialValue), alignof(IntegrationPointView),
+            alignof(Real), alignof(TestBasis), alignof(TrialBasis)});
 
         /// @brief Device mesh.
         ::Rodin::Kokkos::View<::Rodin::Geometry::MeshBase> view;
@@ -955,17 +1041,124 @@ namespace Rodin::Kokkos::Variational
         /// @brief Team scratch level holding the groups of quadrature points.
         int level;
 
+        /// @brief Integrated polytopes by launch index, empty for the identity.
+        ::Kokkos::View<Index*, MemorySpace> selected;
+
+        /// @brief Number of launched polytopes.
+        Index launches;
+
+        /// @brief Number of polytopes integrated by a team.
+        Index batch;
+
+        /// @brief Largest number of quadrature points of a polytope.
+        Index stride;
+
+        /// @brief Team scratch level holding the bound points.
+        int bindLevel;
+
         /**
-         * @brief Integrates the polytope of a team if it is selected.
-         * @param team Team handle, whose league rank is the polytope index.
+         * @brief Gets the polytope of a launch index.
+         * @param l Launch index. @return Polytope index.
+         */
+        KOKKOS_INLINE_FUNCTION Index getPolytope(Index l) const
+        {
+          return selected.extent(0) > 0 ? selected(l) : l;
+        }
+
+        /**
+         * @brief Integrates the selected polytopes of a team.
+         * @param team Team handle, whose league rank gives the launch indices.
          */
         KOKKOS_INLINE_FUNCTION void operator()(const Member& team) const
         {
-          const Index p = team.league_rank();
-          const auto polytope = view.getPolytope(dimension, p);
-          if (!Rodin::Kokkos::Geometry::isIntegrated(
+          const Index rank = team.team_rank();
+          const Index threads = team.team_size();
+          const Index l0 = team.league_rank() * batch;
+          const Index n = launches - l0 < batch ? launches - l0 : batch;
+          auto* const points =
+            static_cast<PointType*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              batch * stride * sizeof(PointType), Alignment));
+          auto* const weights =
+            static_cast<Real*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              batch * stride * sizeof(Real), Alignment));
+          auto* const testBases =
+            static_cast<TestBasis*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              batch * stride * sizeof(TestBasis), Alignment));
+          auto* const trialBases =
+            static_cast<TrialBasis*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              batch * stride * sizeof(TrialBasis), Alignment));
+          auto* const phi =
+            static_cast<TestValue*>(team.team_scratch(level).get_shmem_aligned(
+              P * TestCapacity * sizeof(TestValue), Alignment));
+          auto* const psi =
+            static_cast<TrialValue*>(team.team_scratch(level).get_shmem_aligned(
+              P * TrialCapacity * sizeof(TrialValue), Alignment));
+          // The bound operators keep references to the operators and are read
+          // by other threads. The kernel object may be a private copy of each
+          // thread, so the operators are bound from a copy of the team.
+          auto* const testCopy =
+            static_cast<Test*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              sizeof(Test), alignof(Test)));
+          auto* const trialCopy =
+            static_cast<Trial*>(team.team_scratch(bindLevel).get_shmem_aligned(
+              sizeof(Trial), alignof(Trial)));
+          if (rank == 0)
+          {
+            new (testCopy) Test(test);
+            new (trialCopy) Trial(trial);
+          }
+          team.team_barrier();
+          // The functions of the operators are evaluated once per point, and
+          // the points of all the polytopes of the team are bound together so
+          // that these evaluations occupy the team.
+          for (Index i = rank; i < n * stride; i += threads)
+          {
+            const Index m = i / stride;
+            const Index c = i - m * stride;
+            const auto polytope = view.getPolytope(dimension, getPolytope(l0 + m));
+            const Index g = static_cast<Index>(polytope.getGeometry());
+            const Index q = quadrature.begin(g) + c;
+            if (q >= quadrature.end(g) ||
+              !Rodin::Kokkos::Geometry::isIntegrated(
                 view, region, polytope, attributes))
-            return;
+              continue;
+            new (points + i)
+              PointType(polytope, quadrature.getReference(polytope, q), Shape{});
+            weights[i] = quadrature.getWeight(q) * points[i].getDistortion();
+            new (testBases + i)
+              TestBasis(Rodin::Kokkos::Variational::bindBasis(*testCopy, points[i]));
+            new (trialBases + i)
+              TrialBasis(Rodin::Kokkos::Variational::bindBasis(*trialCopy, points[i]));
+          }
+          for (Index m = 0; m < n; ++m)
+          {
+            const Index p = getPolytope(l0 + m);
+            const auto polytope = view.getPolytope(dimension, p);
+            if (!Rodin::Kokkos::Geometry::isIntegrated(
+                  view, region, polytope, attributes))
+              continue;
+            integrate(team, polytope, p, weights + m * stride, testBases + m * stride,
+              trialBases + m * stride, phi, psi);
+          }
+        }
+
+        /**
+         * @brief Integrates a polytope whose points are bound.
+         * @param team Team handle.
+         * @param polytope Integrated polytope.
+         * @param p Index of the polytope.
+         * @param weights Weights of the points, including the distortion.
+         * @param testBases Test operator bound to the points.
+         * @param trialBases Trial operator bound to the points.
+         * @param phi Test values of a group of points.
+         * @param psi Trial values of a group of points.
+         */
+        template <class Polytope>
+        KOKKOS_INLINE_FUNCTION void integrate(const Member& team,
+          const Polytope& polytope, Index p, const Real* weights,
+          const TestBasis* testBases, const TrialBasis* trialBases, TestValue* phi,
+          TrialValue* psi) const
+        {
           KOKKOS_ASSERT(Exact ? polytope.getVertices().size() == Vertices
                               : polytope.getVertices().size() <= Vertices);
           const auto trialIndices = trialDOFs.bind(polytope);
@@ -985,24 +1178,12 @@ namespace Rodin::Kokkos::Variational
           const Index g = static_cast<Index>(polytope.getGeometry());
           const Index rank = team.team_rank();
           const Index threads = team.team_size();
-          auto* const points =
-            static_cast<PointType*>(team.team_scratch(level).get_shmem_aligned(
-              P * sizeof(PointType), Alignment));
-          auto* const weights = static_cast<Real*>(
-            team.team_scratch(level).get_shmem_aligned(P * sizeof(Real), Alignment));
-          auto* const phi =
-            static_cast<TestValue*>(team.team_scratch(level).get_shmem_aligned(
-              P * TestCapacity * sizeof(TestValue), Alignment));
-          auto* const psi =
-            static_cast<TrialValue*>(team.team_scratch(level).get_shmem_aligned(
-              P * TrialCapacity * sizeof(TrialValue), Alignment));
           const Index entries = nte * ntr;
-          const Index begin = quadrature.begin(g);
-          const Index end = quadrature.end(g);
+          const Index points = quadrature.end(g) - quadrature.begin(g);
           const size_t base = offset + offsets(p);
           // Groups of balanced sizes, at most P points each.
-          const Index groups = (end - begin + P - 1) / P;
-          const Index size = groups > 0 ? (end - begin + groups - 1) / groups : 0;
+          const Index groups = (points + P - 1) / P;
+          const Index size = groups > 0 ? (points + groups - 1) / groups : 0;
           const auto write = [&](Index te, Index tr, Real v) {
             BilinearIntegral::writeEntries(values, rows, cols, base, spacing,
               accumulate, index, testIndices, testDOFs.getStride(), testComponents,
@@ -1012,38 +1193,29 @@ namespace Rodin::Kokkos::Variational
           for (Index first = 0; first < entries; first += threads * E)
           {
             Real local[E] = {};
-            for (Index q0 = begin; q0 < end; q0 += size)
+            for (Index q0 = 0; q0 < points; q0 += size)
             {
-              const Index count = end - q0 < size ? end - q0 : size;
-              // The points and the values of the previous group are no longer read.
-              team.team_barrier();
-              for (Index c = rank; c < count; c += threads)
-              {
-                new (points + c) PointType(
-                  polytope, quadrature.getReference(polytope, q0 + c), Shape{});
-                weights[c] = quadrature.getWeight(q0 + c) * points[c].getDistortion();
-              }
+              const Index count = points - q0 < size ? points - q0 : size;
+              // The bound points, or the values of the previous group, are read.
               team.team_barrier();
               // Separate loops keep the lanes of a warp on the same basis.
               for (Index i = rank; i < count * nte; i += threads)
               {
                 const Index c = i / nte;
                 const Index te = i - c * nte;
-                const auto basis =
-                  Rodin::Kokkos::Variational::bindBasis(test, points[c]);
                 phi[c * TestCapacity + te] =
                   Rodin::Kokkos::Variational::getStored<Diagonal>(
-                    basis.getBasis(te / testComponents, te % testComponents));
+                    testBases[q0 + c].getBasis(
+                      te / testComponents, te % testComponents));
               }
               for (Index i = rank; i < count * ntr; i += threads)
               {
                 const Index c = i / ntr;
                 const Index tr = i - c * ntr;
-                const auto basis =
-                  Rodin::Kokkos::Variational::bindBasis(trial, points[c]);
                 psi[c * TrialCapacity + tr] =
                   Rodin::Kokkos::Variational::getStored<Diagonal>(
-                    basis.getBasis(tr / trialComponents, tr % trialComponents));
+                    trialBases[q0 + c].getBasis(
+                      tr / trialComponents, tr % trialComponents));
               }
               team.team_barrier();
               RODIN_KOKKOS_UNROLL
@@ -1059,7 +1231,10 @@ namespace Rodin::Kokkos::Variational
                     const auto& u = psi[c * TrialCapacity + tr];
                     const auto& v = phi[c * TestCapacity + te];
                     if (Rodin::Kokkos::Variational::overlaps(u, v))
-                      local[j] += weights[c] * Rodin::Kokkos::Variational::dot(u, v);
+                    {
+                      local[j] +=
+                        weights[q0 + c] * Rodin::Kokkos::Variational::dot(u, v);
+                    }
                   }
                 }
               }
@@ -1163,12 +1338,16 @@ namespace Rodin::Kokkos::Variational
         /// @brief Column indices, trial degrees of freedom.
         ::Kokkos::View<Index*, MemorySpace> cols;
 
+        /// @brief Integrated polytopes by launch index, empty for the identity.
+        ::Kokkos::View<Index*, MemorySpace> selected;
+
         /**
          * @brief Integrates a polytope if it is selected.
-         * @param p Polytope index.
+         * @param i Launch index.
          */
-        KOKKOS_INLINE_FUNCTION void operator()(Index p) const
+        KOKKOS_INLINE_FUNCTION void operator()(Index i) const
         {
+          const Index p = selected.extent(0) > 0 ? selected(i) : i;
           const auto polytope = view.getPolytope(dimension, p);
           if (!Rodin::Kokkos::Geometry::isIntegrated(
                 view, region, polytope, attributes))

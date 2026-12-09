@@ -339,6 +339,8 @@ namespace Rodin::Geometry
           other.m_layoutOffsets = {};
           other.m_connectivity = ConnectivityType(other.m_context);
           other.m_sdim = 0;
+          m_shared.reset();
+          other.m_shared.reset();
         }
         return *this;
       }
@@ -464,6 +466,7 @@ namespace Rodin::Geometry
         m_controls = Array<Real>();
         m_transformations.clear();
         m_quadratures.clear();
+        m_shared.reset();
       }
 
       /// @param vertex Vertex index. @returns Coordinates copied from resident memory.
@@ -533,6 +536,7 @@ namespace Rodin::Geometry
           static_cast<unsigned char>(attribute.has_value()));
         execution.fence("Rodin attribute update");
         m_revision = getRevision().next();
+        m_shared.reset();
         return *this;
       }
 
@@ -540,6 +544,7 @@ namespace Rodin::Geometry
       Mesh& setPolytopeTransformation(const std::pair<size_t, Index> entity,
         PolytopeTransformation* transformation) override
       {
+        m_shared.reset();
         std::unique_ptr<PolytopeTransformation> map(transformation);
         assert(entity.second < getPolytopeCount(entity.first));
         const Index index = m_connectivity.getOffset(entity.first) + entity.second;
@@ -646,7 +651,7 @@ namespace Rodin::Geometry
                   m_controls, std::make_pair(first, first + vertices.size() * sdim)));
             }
             execution.fence("Rodin host query");
-            return makeTransformation(dimension, index, vertices.size(),
+            return makeTransformation(getGeometry(dimension, index), vertices.size(),
               [&](Index a, size_t s) { return host(a * sdim + s); });
           });
       }
@@ -693,9 +698,8 @@ namespace Rodin::Geometry
       Mesh<Rodin::Context::Local> download() const
       {
         // One transfer per resident table: reading entity by entity costs a
-        // copy and a synchronization per value.
-        for (size_t d = 0; d <= getDimension(); ++d)
-          m_connectivity.materialize(d);
+        // copy and a synchronization per value. The polytopes and the
+        // incidences are not kept on the host by the connectivity.
         const auto mirror = [](const auto& source) {
           return ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace{}, source);
         };
@@ -718,41 +722,39 @@ namespace Rodin::Geometry
         }
         for (size_t d = 1; d <= getDimension(); ++d)
         {
-          for (Index i = 0; i < getPolytopeCount(d); ++i)
-          {
-            const auto& key = m_connectivity.getPolytope(d, i);
-            IndexArray vertices(key.size());
-            for (Index a = 0; a < key.size(); ++a)
-              vertices(a) = key[a];
-            builder.polytope(getGeometry(d, i), vertices);
-          }
+          m_connectivity.download(
+            d, [&](Index, Polytope::Type geometry, const Polytope::Key& key) {
+              IndexArray vertices(key.size());
+              for (Index a = 0; a < key.size(); ++a)
+                vertices(a) = key[a];
+              builder.polytope(geometry, vertices);
+            });
         }
         auto output = builder.finalize();
         for (size_t d = 0; d <= getDimension(); ++d)
         {
-          for (Index i = 0; i < getPolytopeCount(d); ++i)
-          {
-            const Index entity = m_connectivity.getOffset(d) + i;
-            output.setAttribute({d, i},
-              present(entity) ? Optional<Attribute>(attributes(entity))
-                              : Optional<Attribute>());
-            const auto& vertices = m_connectivity.getPolytope(d, i);
-            std::unique_ptr<PolytopeTransformation> map;
-            if (kinds(entity) == GeometryKind::Identity)
-              map = std::make_unique<IdentityTransformation>(d);
-            else if (kinds(entity) == GeometryKind::VertexP1)
-            {
-              map = makeTransformation(d, i, vertices.size(),
-                [&](Index a, size_t s) { return coordinates(vertices[a] * sdim + s); });
-            }
-            else
-            {
-              const Index first = controlOffsets(entity) * sdim;
-              map = makeTransformation(d, i, vertices.size(),
-                [&](Index a, size_t s) { return controls(first + a * sdim + s); });
-            }
-            output.setPolytopeTransformation({d, i}, map.release());
-          }
+          m_connectivity.download(
+            d, [&](Index i, Polytope::Type geometry, const Polytope::Key& vertices) {
+              const Index entity = m_connectivity.getOffset(d) + i;
+              output.setAttribute({d, i},
+                present(entity) ? Optional<Attribute>(attributes(entity))
+                                : Optional<Attribute>());
+              std::unique_ptr<PolytopeTransformation> map;
+              if (kinds(entity) == GeometryKind::Identity)
+                map = std::make_unique<IdentityTransformation>(d);
+              else if (kinds(entity) == GeometryKind::VertexP1)
+              {
+                map = makeTransformation(geometry, vertices.size(),
+                  [&](Index a, size_t s) { return coordinates(vertices[a] * sdim + s); });
+              }
+              else
+              {
+                const Index first = controlOffsets(entity) * sdim;
+                map = makeTransformation(geometry, vertices.size(),
+                  [&](Index a, size_t s) { return controls(first + a * sdim + s); });
+              }
+              output.setPolytopeTransformation({d, i}, map.release());
+            });
         }
         for (size_t d = 0; d <= getDimension(); ++d)
         {
@@ -760,9 +762,9 @@ namespace Rodin::Geometry
           {
             if (!m_connectivity.isPrepared(d, dp))
               continue;
-            const auto& relation = m_connectivity.getIncidence(d, dp);
+            auto relation = m_connectivity.download(d, dp);
             if (!relation.empty())
-              output.getConnectivity().setIncidence({d, dp}, Incidence(relation));
+              output.getConnectivity().setIncidence({d, dp}, std::move(relation));
           }
         }
         if (const auto name = getName())
@@ -777,6 +779,25 @@ namespace Rodin::Geometry
       void download(Mesh<Rodin::Context::Local>& destination) const
       {
         destination = download();
+      }
+
+      /**
+       * @brief Copies the mesh back to the host once for all its holders.
+       *
+       * The copy is downloaded again only when no holder keeps the previous
+       * one or when this mesh changed since, the copies already handed out
+       * being left as they are. The holders share one copy: one that
+       * prepares an incidence on it prepares it for all of them. Not
+       * thread safe.
+       * @returns Host copy equal to download() when it was made.
+       */
+      std::shared_ptr<const Mesh<Rodin::Context::Local>> share() const
+      {
+        if (auto copy = m_shared.lock())
+          return copy;
+        auto copy = std::make_shared<Mesh<Rodin::Context::Local>>(download());
+        m_shared = copy;
+        return copy;
       }
 
       /// @param path Output path. @param format Existing Rodin file format.
@@ -1208,14 +1229,14 @@ namespace Rodin::Geometry
     private:
       /**
        * @brief Builds the host P1 map of an entity from its control points.
-       * @param d Entity dimension. @param i Entity index.
+       * @param geometry Geometry of the entity.
        * @param count Number of control points.
        * @param point Coordinate @p s of control point @p a, as `point(a, s)`.
        * @returns Owned parametric map.
        */
       template <class Point>
       std::unique_ptr<PolytopeTransformation> makeTransformation(
-        size_t d, Index i, size_t count, const Point& point) const
+        Polytope::Type geometry, size_t count, const Point& point) const
       {
         PointCloud points(m_sdim, count);
         for (Index a = 0; a < count; ++a)
@@ -1224,7 +1245,7 @@ namespace Rodin::Geometry
             points(s, a) = point(a, s);
         }
         return std::make_unique<ParametricTransformation<Variational::RealP1Element>>(
-          std::move(points), Variational::RealP1Element(getGeometry(d, i)));
+          std::move(points), Variational::RealP1Element(geometry));
       }
 
       /**
@@ -1303,6 +1324,7 @@ namespace Rodin::Geometry
       /// @brief Initializes host compatibility cache buckets.
       void initializeCaches()
       {
+        m_shared.reset();
         m_revision = getRevision().next();
         m_transformations.initialize(getDimension());
         m_quadratures.initialize(getDimension());
@@ -1451,6 +1473,9 @@ namespace Rodin::Geometry
       Revision m_revision;
       PolytopeTransformationIndex m_transformations;
       PolytopeQuadratureIndex m_quadratures;
+
+      /// @brief Host copy handed out by share(), while some holder keeps it.
+      mutable std::weak_ptr<Mesh<Rodin::Context::Local>> m_shared;
   };
 }
 

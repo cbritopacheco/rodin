@@ -14,6 +14,7 @@
 
 #include "Distribution.h"
 #include <petscvec.h>
+#include <cassert>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -55,14 +56,15 @@ namespace Rodin::Assembly::Internal
   };
 
   /**
-   * @brief Permutation sorting a coordinate list, as indices in the list.
+   * @brief Positions in a coordinate list, such as the permutation sorting
+   * it or the start of each distinct coordinate in the sorted list.
    *
-   * The indices are stored on 32 bits when the list is short enough, which
-   * halves the traffic of the permutation in the sums of the values per
+   * The positions are stored on 32 bits when the list is short enough, which
+   * halves their room and their traffic in the sums of the values per
    * coordinate, and on the width of Index otherwise. One of the two views
-   * is empty.
+   * is empty, the narrow one when the list is short.
    *
-   * @tparam MemorySpace Kokkos memory space of the indices.
+   * @tparam MemorySpace Kokkos memory space of the positions.
    */
   template <class MemorySpace>
   struct COOOrder
@@ -85,7 +87,35 @@ namespace Rodin::Assembly::Internal
         return function(wide);
       return function(narrow);
     }
+
+    /// @brief Number of positions. @return Extent of the view in use.
+    size_t size() const
+    {
+      return wide.extent(0) > 0 ? wide.extent(0) : narrow.extent(0);
+    }
   };
+
+  /**
+   * @brief Calls the function with the views of the permutation sorting a
+   * list and of the starts of its distinct coordinates.
+   *
+   * @pre The order sorts the coordinates and starts indexes the distinct runs.
+   * Both have the width that the list size allows, so that only the two
+   * pairs of equal widths are instantiated.
+   * @param order Permutation sorting the list.
+   * @param starts Start of each distinct coordinate, and the list size.
+   * @param function Callable taking the views of the order and the starts.
+   * @return Result of the call.
+   */
+  template <class MemorySpace, class Function>
+  decltype(auto) visit(const COOOrder<MemorySpace>& order,
+    const COOOrder<MemorySpace>& starts, Function&& function)
+  {
+    assert((order.wide.extent(0) > 0) == (starts.wide.extent(0) > 0));
+    if (order.wide.extent(0) > 0)
+      return function(order.wide, starts.wide);
+    return function(order.narrow, starts.narrow);
+  }
 
   struct COODistribution;
 
@@ -148,6 +178,39 @@ namespace Rodin::Assembly::Internal
     PetscInt64 matrix = -1;
 
     /**
+     * @brief Whether the matrix holds the distinct coordinates as its own
+     * compressed rows, its values being written in place.
+     */
+    bool direct = false;
+
+    /// @brief Nonzero state of the matrix after it was last filled in place.
+    PetscObjectState nonzeros = 0;
+
+    /**
+     * @brief Position of each distinct coordinate in the compressed rows of
+     * the matrix filled in place, empty when they are in the same order.
+     */
+    ::Kokkos::View<PetscInt*, MemorySpace> positions;
+
+    /**
+     * @brief Start of each row of a nested matrix in the distinct
+     * coordinates, followed by their count, empty for another matrix.
+     */
+    ::Kokkos::View<PetscInt*, MemorySpace> nestedRows;
+
+    /**
+     * @brief First distinct coordinate of each column field in each row of a
+     * nested matrix, row after row.
+     */
+    ::Kokkos::View<PetscInt*, MemorySpace> nestedSplits;
+
+    /**
+     * @brief Position of the first coordinate of each column field of each
+     * row of a nested matrix in the values of its block, row after row.
+     */
+    ::Kokkos::View<PetscInt*, MemorySpace> nestedStarts;
+
+    /**
      * @brief PETSc identifier of the distributed right-hand side
      * preallocated with the local coordinates, or -1.
      */
@@ -179,11 +242,37 @@ namespace Rodin::Assembly::Internal
      */
     bool released = false;
 
-    /// @brief Rows of the distinct coordinates, kept while they are released.
-    ::Kokkos::View<PetscInt*, MemorySpace> distinctRows;
+    /**
+     * @brief Whether the sorted pattern was released after the last
+     * assembly, the matrix keeping its nonzeros, so that the next one sorts
+     * the listed coordinates again.
+     */
+    bool unsorted = false;
 
-    /// @brief Columns of the distinct coordinates, kept as distinctRows.
+    /// @brief Number of distinct coordinates of the released pattern.
+    size_t distinct = 0;
+
+    /**
+     * @brief Start of every run of distinct coordinates sharing their row,
+     * followed by the distinct count, kept while the coordinates are
+     * released.
+     *
+     * The pattern is sorted by row, so that the runs are as few as the
+     * rows.
+     */
+    ::Kokkos::View<Index*, MemorySpace> runStarts;
+
+    /// @brief Row of every run of distinct coordinates, kept as runStarts.
+    ::Kokkos::View<PetscInt*, MemorySpace> runRows;
+
+    /// @brief Columns of the distinct coordinates, kept as runStarts.
     ::Kokkos::View<PetscInt*, MemorySpace> distinctCols;
+
+    /**
+     * @brief Columns of the distinct coordinates parked on the host between
+     * assemblies, distinctCols being then empty.
+     */
+    ::Kokkos::View<PetscInt*, ::Kokkos::HostSpace> parkedCols;
 
     /// @brief Row coordinates of the restricted segments, packed as nextRows.
     ::Kokkos::View<Index*, MemorySpace> restrictedRows;
@@ -211,9 +300,9 @@ namespace Rodin::Assembly::Internal
 
     /**
      * @brief Start in the sorted coordinates of each distinct coordinate,
-     * and the list size.
+     * and the list size, as wide as order.
      */
-    ::Kokkos::View<Index*, MemorySpace> starts;
+    COOOrder<MemorySpace> starts;
 
     /// @brief Sum of the values of each distinct coordinate.
     ::Kokkos::View<PetscScalar*, MemorySpace> merged;
@@ -235,6 +324,12 @@ namespace Rodin::Assembly::Internal
 
     /// @brief Contributions to the right-hand side.
     ::Kokkos::View<Real*, MemorySpace> contributionValues;
+
+    /**
+     * @brief Number of contributions of the last assembly, the capacity
+     * the released list takes again at once.
+     */
+    size_t contributionHint = 0;
 
     /// @brief Number of listed contributions to the right-hand side.
     size_t contributions = 0;
@@ -294,17 +389,20 @@ namespace Rodin::Assembly::Internal
     /// @brief Number of entries the eliminated entries were listed in.
     size_t eliminationCount = 0;
 
-    /// @brief Entries of a free row and a fixed column, by increasing position.
-    ::Kokkos::View<Index*, MemorySpace> movedEntries;
+    /**
+     * @brief Entries of a free row and a fixed column, by increasing
+     * position, on 32 bits when the list allows.
+     */
+    COOOrder<MemorySpace> movedEntries;
 
-    /// @brief Row of each entry of movedEntries.
-    ::Kokkos::View<Index*, MemorySpace> movedRows;
+    /// @brief Row of each entry of movedEntries, in the PETSc index type.
+    ::Kokkos::View<PetscInt*, MemorySpace> movedRows;
 
-    /// @brief Column of each entry of movedEntries.
-    ::Kokkos::View<Index*, MemorySpace> movedCols;
+    /// @brief Column of each entry of movedEntries, as movedRows.
+    ::Kokkos::View<PetscInt*, MemorySpace> movedCols;
 
-    /// @brief Entries of a fixed row.
-    ::Kokkos::View<Index*, MemorySpace> clearedEntries;
+    /// @brief Entries of a fixed row, as movedEntries.
+    COOOrder<MemorySpace> clearedEntries;
 
     /// @brief Whether the matrix was preallocated with the expanded pattern.
     bool expanded = false;
@@ -327,8 +425,11 @@ namespace Rodin::Assembly::Internal
     /// @brief Expanded coordinates sorted by row then column.
     COOOrder<MemorySpace> expandedOrder;
 
-    /// @brief Start of each distinct expanded coordinate, and the list size.
-    ::Kokkos::View<Index*, MemorySpace> expandedStarts;
+    /**
+     * @brief Start of each distinct expanded coordinate, and the list size,
+     * as wide as expandedOrder.
+     */
+    COOOrder<MemorySpace> expandedStarts;
 
     /**
      * @brief Ghosted vector of two entries per row summing the fixed degrees
