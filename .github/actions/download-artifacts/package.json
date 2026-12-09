@@ -3,7 +3,12 @@
   "private": true,
   "version": "1.0.0",
   "dependencies": {
-    "@actions/artifact": "4.0.0",
-    "@actions/glob": "0.5.0"
+    "@actions/artifact": "6.3.1",
+    "@actions/glob": "0.6.1"
+  },
+  "overrides": {
+    "archiver-utils@5.0.2": {
+      "glob": "14.0.9"
+    }
   }
 }
