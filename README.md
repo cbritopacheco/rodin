@@ -8,7 +8,7 @@
   </a>
 </p>
 
-<p align="center"><strong>A modern C++ FEM library for shape and topology optimization.</strong></p>
+<p align="center"><strong>A modern C++ finite element library for shape optimisation, multiphysics and distributed GPU computing</strong></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="Boost Software License 1.0" src="https://img.shields.io/badge/license-BSL--1.0-green"></a>
@@ -23,9 +23,7 @@ Contributions, issue reports and documentation improvements are welcome.
 
 ## Getting started
 
-The [getting started
-  guide](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-getting-started-installation.html) covers installation, a first solve and the
-  main library objects:
+The [getting started guide](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-getting-started-installation.html) covers installation, a first solve and the main library objects:
 
 - **[Installation and setup](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-getting-started-installation.html)** - Platform-specific installation instructions and verification
 - **[First steps](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-getting-started-first-steps.html)** - Project structure and a first Rodin program
@@ -71,6 +69,9 @@ Rodin can be easily installed from source on Linux and macOS systems.
 - OpenMP (for parallel execution)
 - SuiteSparse (for additional linear solvers)
 - MPI (for distributed computing)
+- PETSc (for distributed Krylov solvers and preconditioners)
+- Kokkos 4.2+, with Kokkos-Kernels, for assembly and solvers on NVIDIA, AMD
+  or Intel GPUs (validated with Kokkos 5.2.2)
 
 ### Quick Install
 
@@ -256,11 +257,18 @@ int main(int, char**)
 }
 ```
 
-<p align="center">
-  <img src="doc/README/Poisson.png" alt="Poisson solution on the unit square" width="360" style="max-width:100%;height:auto;">
-  <br>
-  <em>Solution of the Poisson equation in 2D.</em>
-</p>
+<table align="center" width="100%">
+  <tr>
+    <td align="center" width="9999">
+      <img src="doc/README/Poisson.gif" alt="Rotating Poisson solution on the unit square" width="360" style="max-width:100%;height:auto;">
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      Solution of the Poisson equation in 2D.
+    </td>
+  </tr>
+</table>
 
 ### Full high level mesh access and functionalities
 
@@ -362,6 +370,19 @@ Rodin provides many powerful features for finite element analysis.
 - Gauss-Legendre quadrature
 - See the [complete list of quadrature formulas](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/namespace_rodin_1_1_q_f.html)
 
+**GPU and Distributed Computing:**
+- Meshes resident in GPU memory, with assembly and solvers on NVIDIA (CUDA),
+  AMD (HIP) and Intel (SYCL) GPUs through Kokkos
+- P1, H1 and P0g spaces on the GPU, with multi-field systems
+- Distributed meshes and spaces with MPI, on the CPU or with one GPU per
+  process
+- GPU solvers: Kokkos-Kernels CG and GMRES, hypre BoomerAMG, PETSc Krylov
+  solvers and preconditioners, and the direct solvers cuDSS (NVIDIA) and
+  rocSOLVER (AMD)
+- See the [Kokkos guide](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-kokkos.html), with its
+  [known limitations and workarounds](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-kokkos.html#guides-kokkos-limitations),
+  and the [MPI guide](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-mpi.html)
+
 **Advanced Mesh Operations:**
 - SubMesh extraction for domain decomposition
 - Mesh partitioning for parallel computing
@@ -389,6 +410,12 @@ Rodin provides comprehensive documentation covering all aspects of the library.
 - [Queries](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-meshes-queries.html) - Geometric measurements
 - [I/O](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-meshes-io.html) - File formats and operations
 - [Utilities](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-meshes-utilities.html) - Advanced operations
+
+**Solvers and Parallel Computing:**
+- [Solvers](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-solvers.html) - Direct and iterative solvers, on the CPU and the GPU
+- [MPI](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-mpi.html) - Distributed meshes, spaces and systems
+- [Kokkos](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-kokkos.html) - GPU assembly and solvers on CUDA, HIP and SYCL
+- [Backends](https://cbritopacheco.github.io/rodin/docs/refs/heads/master/guides-backends.html) - Supported configurations
 
 ### Examples
 
@@ -457,21 +484,24 @@ manager.
 
 ## CMake options
 
-| Option                 | Description                                       |
-|------------------------|---------------------------------------------------|
-| RODIN_BUILD_EXAMPLES   | Builds the examples in the `examples/` directory. |
-| RODIN_BUILD_DOC        | Builds the documentation using Doxygen            |
-| RODIN_USE_MCSS         | Builds the documentation using Doxygen and m.css  |
-| RODIN_BUILD_SRC        | Build the Rodin source code                       |
-| RODIN_BUILD_EXAMPLES   | Build the Rodin examples                          |
-| RODIN_BUILD_DOC        | Build the Rodin documentation                     |
-| RODIN_USE_MCSS         | Use m.css style documentation                     |
-| RODIN_WITH_PLOT        | Build the Rodin::Plot module                      |
-| RODIN_USE_MPI          | Build with MPI support                            |
-| RODIN_USE_OPENMP       | Build with OpenMP support                         |
-| RODIN_USE_SUITESPARSE  | Build with SuiteSparse support                    |
-| RODIN_SILENCE_WARNINGS | Silence warnings outputted by Rodin               |
-| RODIN_BUILD_PY         | Build Python bindings                             |
+| Option                  | Description                                    |
+|-------------------------|------------------------------------------------|
+| RODIN_BUILD_SRC         | Build the Rodin source code                    |
+| RODIN_BUILD_EXAMPLES    | Build the examples in the `examples/` directory |
+| RODIN_BUILD_DOC         | Build the documentation with Doxygen           |
+| RODIN_USE_MCSS          | Build the documentation with m.css             |
+| RODIN_USE_MPI           | Build with MPI support                          |
+| RODIN_USE_PETSC         | Build with PETSc support (ON by default)       |
+| RODIN_USE_KOKKOS        | Build the Rodin::Kokkos GPU module             |
+| RODIN_USE_HYPRE         | Build with hypre support (BoomerAMG)           |
+| RODIN_USE_CUDSS         | Build with the NVIDIA cuDSS direct solver      |
+| RODIN_USE_ROCSOLVER     | Build with the AMD rocSOLVER direct solver     |
+| RODIN_USE_OPENMP        | Build with OpenMP support                      |
+| RODIN_USE_UMFPACK       | Build with the SuiteSparse UMFPACK solver      |
+| RODIN_SILENCE_WARNINGS  | Silence warnings outputted by Rodin            |
+| RODIN_WITH_PY           | Build Python bindings                          |
+
+[INSTALL.md](INSTALL.md#cmake-configuration-options) lists every option.
 
 ## Benchmark machine
 

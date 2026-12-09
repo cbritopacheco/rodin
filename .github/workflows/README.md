@@ -16,7 +16,7 @@ can share compilation without sharing runtime state.
 | Dedicated family workflows (for example [TestConvergence.yml](TestConvergence.yml)) | Generated single-family execution workflows, preserving numerical commands and rank partitions. |
 | [TestDirectoryBuild.yml](TestDirectoryBuild.yml) | Compile module/study-type groups using unchanged common objects. |
 | [CoveragePublish.yml](CoveragePublish.yml) | Validate every expected lane contribution and submit an incremental production line union to Codecov. |
-| [Build.yml](Build.yml) | Independent compilation checks across build types, threading and backend configurations. |
+| [Build.yml](Build.yml) | Independent CPU compilation checks across build types, threading and backend configurations, plus CUDA, HIP and SYCL compilation of Kokkos tests and examples in the images of `dev/docker/kokkos`. |
 | [Style.yml](Style.yml) | Formatting, house-style, naming and documentation-warning checks, including their tooling regressions. |
 | [Documentation.yml](Documentation.yml) | Independent documentation build and publication on master/develop pushes; build and checks only on pull requests. |
 | [Benchmarks.yml](Benchmarks.yml) | Validates performance benchmarks on ready PRs and main-branch pushes; publishes complete campaigns from master/develop. |
@@ -46,8 +46,8 @@ restricted to the main branches. The path-scoped Copilot setup check follows
 the same branch and draft policy. Existing manual and reusable entry points
 remain available for explicit invocation.
 
-The labeler retains its trusted `pull_request_target` execution path and skips
-draft PRs. The reports/recovery and badge helpers handle main-branch push runs.
+The labeler runs on the default branch after PR Preflight and selects open,
+ready PRs matching the source repository, branch and commit. The reports/recovery and badge helpers handle main-branch push runs.
 CodeQL remains under GitHub-managed default setup and its event policy.
 
 ## Linux dependencies and disk headroom
@@ -99,18 +99,84 @@ the configured compiler major version and all numerical test selections. All
 dedicated execution lanes request this same environment from the restored build
 definition; they do not maintain separate compiler or package setup steps.
 
-Index attempts have a 90-second budget and complete package-download attempts a
-300-second budget. GNU `timeout` terminates the privileged APT process group
-before fallback. After the runner's original sources, fallback uses the official
+Index refresh attempts have a 180-second budget; local APT policy and plan
+queries retain a 90-second budget. Complete package-download attempts have a
+300-second live-mirror budget and a 900-second signed-snapshot budget. The
+MatrixRanges cold cache needed roughly 200 MB and timed out while still
+receiving about 100–170 kB/s. Completed archives carry over to the next attempt.
+GNU `timeout` terminates the privileged APT process group before fallback.
+After the runner's original sources, fallback uses the official
 Ubuntu archive and then its kernel.org mirror, retaining suites, components,
 signing keys and exact resolved versions. Ubuntu `mirror+file:` source indirection
 is resolved to the selected fallback transport; otherwise all attempts would
 keep consulting the original failing mirror list. Candidate-version discovery
 and installation-plan simulation use those same selected source definitions.
 Mirror fallback leaves the remaining third-party source definitions unchanged.
+When a hosted runner has no active Ubuntu binary sources, the copied
+configuration supplies the runner release's standard Ubuntu pockets and
+components using the existing Ubuntu archive keyring. This also covers live
+installs where an empty update otherwise leaves packages such as `lcov`
+without candidates.
+Snapshot environments resolve Ubuntu mirror lists and point copied Ubuntu
+sources directly at the timestamped signed snapshot archive. Their source-local
+`Snapshot: no` / `snapshot=no` setting disables additional discovery of live
+indexes and preserves signature validation. Shared bundle producers try the
+timestamped endpoint once, then use the signed live mirror sequence if that
+endpoint fails and no cached bundle was available.
+Index and download failures wait 30 and 120 seconds before the remaining
+attempts, each with up to 30 seconds of jitter. This spreads matrix requests
+across short service outages even when every source maps to the same snapshot.
+The network refresh budget accommodates the observed slow but progressing
+snapshot downloads while remaining bounded. Index refreshes omit translations
+and command-not-found metadata.
 Final installation is offline, allows no package removals and has a
 900-second budget; configuration failures are not retried as download failures.
 Exhausted mirrors fail the job rather than skip its tests.
+
+Test and benchmark jobs check out the root repository before running
+`dev/ci_submodules.py`. Recursive submodule hydration retains the recorded
+gitlink commits and retries only transient transport failures, with five
+300-second attempts and 15/30/60/120-second delays. Authentication, missing
+commits and unknown failures remain fatal. `dev/ci_lfs.py` applies the same
+retry schedule to selected resource paths, including temporary hosted DNS
+resolver failures.
+
+Linux Kokkos builds, shared test builds and executions, installation checks,
+and benchmark jobs sample runner resources from checkout to the final step.
+Their collapsed **Runner resource usage** summary reports elapsed observation
+time, average host CPU utilization, sampled peak host memory used and minimum
+available memory, the kernel cgroup memory high-water mark, and changes in
+cgroup OOM event/kill counters. CPU utilization is normalized to all logical
+CPUs; host measurements include containers and the runner itself. Host memory
+used is `MemTotal - MemAvailable`, sampled every 15 seconds, so short peaks can
+be missed. The cgroup high-water mark can include pre-sampling usage. Missing
+measurements are explicitly unavailable; reset counters are not reported as
+zero. Diagnostics never change build/test outcomes and require no extra
+artifact uploads. A lost runner can prevent the final summary from running.
+Benchmark failure summaries also include the existing process-scoped GNU time
+user/system CPU time, CPU percentage and peak RSS; that percentage can exceed
+100% and is distinct from normalized host utilization.
+
+Compiler selection verifies matching GCC/G++ versions before exporting them.
+If `cmake --version` stalls, it retries up to three 30-second attempts with
+2- and 4-second delays. A nonzero exit fails immediately; exhausted timeouts
+fail before compiler variables are exported.
+
+If a snapshot runner has no active Ubuntu binary source, provisioning writes a
+fallback into its private source directory using the runner's Ubuntu codename,
+the existing Ubuntu archive keyring, and the same pinned snapshot. Vendor
+sources and system configuration are retained. A missing keyring or unknown
+codename fails closed. Binary package indexes are explicitly enabled for both
+APT downloads and policy queries, even if an inherited setting disables them.
+Candidate resolution is part of each refresh attempt,
+so an apparently successful update with missing packages is not accepted as a
+valid plan. Source-copy diagnostics make this case visible in the job log.
+
+A timed-out submodule attempt may leave a repository without a current
+revision. Before retrying, the helper spends at most 60 seconds recovering
+only submodules without a valid HEAD, fetching and checking out the enclosing
+repository's exact gitlink. It does not force checkout, remove worktrees or
+advance to a branch tip; an untracked-file conflict remains fatal.
 
 Disk checks log available space and require **8 GiB of free headroom**. This is
 a conservative initial policy, not a measured peak for every hierarchy group.
@@ -121,6 +187,11 @@ They never delete dependency archives or Rodin build/coverage artifacts. If the
 allowlisted cleanup cannot supply enough space, the job fails explicitly. Local
 and self-hosted machines are never cleaned by this helper. Dependency setup and
 artifact restoration recheck headroom, replacing unconditional bulk deletion.
+Before extraction, restoration reserves the archive's expanded regular-file size
+in addition to the 8 GiB floor. After a successful execution-build restore, the
+runner deletes its downloaded `ci-runtime-inputs` copy and rechecks headroom.
+The extracted build, coverage notes, manifests and remote artifacts remain intact.
+Execution jobs also report final workspace and temporary-directory disk usage.
 
 Change package lists in `test-environment/action.yml` for shared environments,
 or in `../ci/targeted-lanes.yml` for dedicated lanes, then regenerate dedicated
@@ -248,11 +319,20 @@ compatibility. Compilation stops at `Unit / Rodin / <Module>`,
 `Manufactured / Rodin / <Module>` and `Convergence / H`, `/ P`, `/ HP` or
 `/ Isoparametric`. Selected descendants normally share their group's single
 artifact; direct root targets retain a separate parent group. The optional
-Release build with both sanitizers divides the oversized Variational producer
-into numbered parts of at most 24 executables. This configuration selected 133
-executables and lost its runner after four hours of compilation. Each part
-restores the same common libraries, and dependent lanes wait for the group.
-Execution lanes retain their existing partitions. Test enable switches register a superset
+Debug and Release builds divide the oversized Variational
+producer into numbered parts of at most 24 executables. Release previously lost
+its runner during compilation; Debug exhausted disk space with ASan alone and
+with both sanitizers, and later without sanitizers. Each
+part restores the same common libraries, and dependent lanes wait for the group.
+
+The 3D P1 manufactured elasticity group runs tetrahedron, hexahedron, pyramid and
+wedge cases in four independent geometry jobs. Every build, threading, sanitizer
+and backend configuration retains all its original regular and slow cases.
+The jobs reuse the same compiled executable and retain the six-hour job limit.
+Each geometry has a distinct producer receipt; coverage finalization requires
+all four and checks their selections against the complete invocation manifest.
+
+Test enable switches register a superset
 without changing production ABI; original configuration-specific
 inventories and runtime selectors remain required.
 
@@ -280,7 +360,7 @@ restores their compatible artifacts. CMake regeneration is suppressed;
 execution lanes do not rebuild test targets.
 
 Execution lanes download only the exact archive names in their build index.
-Single-artifact steps use the named download action; multi-artifact steps use
+Benchmark build/execution and documentation/benchmark publication downloads use
 [the exact-name downloader](../actions/download-artifacts/action.yml). It uses
 GitHub's official artifact client with the current-run runtime credentials,
 resolves each name once, then downloads that artifact ID. It never lists every
@@ -293,6 +373,11 @@ with fresh staging on each attempt. A missing name fails immediately. Each
 artifact gets its own subdirectory. Restoration still requires `manifest.json`
 and `build.tar.gz`; source/configuration, runtime compatibility and archive
 SHA256 validation remain mandatory. Incomplete restoration fails the lane.
+Benchmark and publication inputs use the same three-attempt transfer policy as
+coverage inputs. Each retry discards partial extraction and obtains a fresh
+transfer URL for the resolved artifact ID. A reported digest mismatch fails the
+transfer; an exhausted or missing artifact remains a hard failure.
+
 The downloader's official client dependency is pinned in a lockfile and installed
 once per runner in `RUNNER_TEMP`; its JavaScript action uses Node 24.
 Client 4.0.0 rejects interrupted streams that could leave 2.3.2 with an unresolved
@@ -319,11 +404,13 @@ lanes, not an average of their percentages. Tests and benchmarks may exercise
 production code but their own source lines are excluded from the denominator.
 Coverage describes compiled code and its instantiated templates.
 
-Coverage counters retain atomic updates for threaded execution. Instrumented
-processes can require a different watchdog from ordinary builds: the local
-curved cubic-pyramid Stokes rate test uses the existing one-hour high-order
-pyramid budget when coverage is enabled. Its refinement hierarchy, numerical
-criteria and distributed counterparts are unchanged.
+Coverage counters retain atomic updates for threaded execution. The local
+curved cubic-pyramid PETSc Stokes traction history uses a one-hour watchdog
+under serial coverage and a two-hour watchdog under threaded coverage. It
+finished in 1,997 seconds on `develop` and hit the one-hour limit in the PR
+campaign while all four MPI cases passed. The threaded local and MPI histories
+run in separate jobs so the local allowance does not consume the MPI budget.
+Both jobs retain the same refinement histories, numerical criteria and ranks.
 
 `dev/ci_artifacts.py` derives exact producer artifact names from the same plans
 used to schedule execution. A publisher downloads every required contribution
@@ -453,9 +540,16 @@ build, reconnecting the new pages to the latest complete benchmark histories.
 It does not wait for benchmark builds, execution or pooling. After successful pooling, **Publish documentation and benchmarks**
 updates only complete benchmark histories; it cannot replace newer documentation. Missing or failed
 benchmark contributions leave the previous complete results intact. The independent documentation and benchmark workflows hold the same `rodin-gh-pages-publication` lock
-while writing and deploying. Each publisher uploads the locked `gh-pages`
-checkout as its own Pages artifact and uses `actions/deploy-pages` in that
-same job. This avoids a second hosted-runner queue for a legacy Pages build;
+while writing and deploying. Each publisher stages the documentation and
+static assets from the locked `gh-pages` checkout, uploads them as a Pages
+artifact, and deploys its exact artifact ID in that same job. Benchmark
+histories stay in the published Git tree. Staged benchmark pages load them
+from raw GitHub at the exact `gh-pages` commit, keeping the site within the
+GitHub Pages size limit. Each publication pushes a fresh `gh-pages` commit,
+including reruns with identical site files. Its SHA identifies the Pages API
+deployment version and the served snapshot marker.
+The deployment retains the workflow OIDC token and protected
+environment. This avoids a second hosted-runner queue for a legacy Pages build;
 that queue delayed one deployment by almost eleven hours. A successful branch
 push alone is never treated as deployment success. After the deployment action
 succeeds, `dev/deploy_pages.py` checks the served `rodin-publication.json` marker
@@ -472,8 +566,7 @@ Repository setup for these publishers:
   and require `pages: write` and `id-token: write`.
 
 The local workflow repair does not change these repository settings. A legacy
-Pages source fails preparation with an actionable diagnostic. The automatic documentation and complete-benchmark publishers, together with
-the manual documentation publisher, use the same artifact deployment path.
+Pages source fails preparation with an actionable diagnostic. The automatic documentation and complete-benchmark publishers use the same artifact deployment path.
 The unused include-dependency-graph workflow has been removed.
 
 Component histories live
@@ -651,8 +744,8 @@ missing endpoints remain unavailable until the first publisher initializes them.
 
 ### Artifact-client bootstrap resilience
 
-The exact-name downloader and its Plan regression checks install the unchanged
-lockfile-pinned client through `dev/ci_artifact_client.py`. Successful installs
+The exact-name downloader, retrying uploader and Plan regression checks install
+the shared lockfile-pinned client through `dev/ci_artifact_client.py`. Successful installs
 are reused on the runner only when the lockfile marker and installed package
 are present. A failed invocation is retried at most twice for recognized
 network resets, DNS failures, timeouts or registry 502/503/504 responses.
@@ -660,9 +753,112 @@ Lockfile, dependency-resolution, integrity and engine errors fail immediately.
 The success marker is written only after npm succeeds and the package exists.
 Install scripts remain disabled.
 
+Repository-owned build, result, coverage and diagnostic uploads use
+[`upload-artifacts`](../actions/upload-artifacts/action.yml). It permits three
+whole-upload attempts with 2- and 4-second delays for network resets, timeouts,
+rate limits and retryable service errors. The official client also retains its
+own bounded request retries. Permission, quota, validation, cancellation and
+missing-required-file failures are not retried. Exhaustion fails the step and
+its producer; mandatory contributions remain required by finalization.
+
+An upload configured with `overwrite: true` clears its exact existing artifact
+name before each attempt. A finalized upload whose acknowledgment was lost can
+therefore be replaced on retry. A failed lookup or deletion is never treated as
+proof of absence unless the client reports `ArtifactNotFoundError`. Successful
+outputs contain the finalized artifact ID, URL and ZIP digest. Input paths,
+exclusions, hidden-file defaults, compression and retention retain their existing
+settings. Pages snapshot packaging continues to use `upload-pages-artifact`.
+
+The Plan job exercises real ZIP uploads to a local HTTP service, including
+injected connection resets during artifact creation and finalization. These
+checks require no GitHub credentials or remote artifact writes.
+
 Benchmark execution also emits memory readings every minute to its live job
 log and `benchmark-diagnostics/memory.log`. Host availability and cgroup limits
 and OOM counters are recorded where exposed. Missing counters remain unknown.
 The monitor is stopped when the lane exits. These measurements help distinguish
 resource exhaustion from hosted runner interruptions; they do not prevent a
 runner shutdown or replace the existing single-retry policy.
+
+Explicit resource hydration uses `dev/ci_lfs.py` with five attempts, 300 seconds
+per attempt, and 15-, 30-, 60- and 120-second backoffs for transient network/server
+failures, including GitHub's LFS batch timeout response. The retry span is 225
+seconds; the worst-case total with all command
+watchdogs exhausted is 1,725 seconds. Manufactured 3D elasticity partitions
+generate their meshes with `UniformGrid` and skip resource hydration. Authentication, missing objects, quota and unknown errors fail
+immediately. Exhaustion fails the job; required resources remain mandatory.
+GoogleTest discovery has a 60-second default startup allowance. Explicit
+`DISCOVERY_TIMEOUT` values and all test execution watchdogs remain unchanged.
+
+MPI Poisson registers nine complete cases independently on each of seven
+geometries and four MPI ranks. All 252 entries retain their numerical checks and
+300-second watchdogs; no refinement history is subdivided.
+
+All build-index and test-plan downloads use the pinned exact-name downloader.
+Transient artifact lookup failures receive three attempts with two- and
+four-second backoffs. Missing artifacts, authorization and unknown lookup errors
+fail immediately. Transfer retries retain their separate three-attempt bound,
+clean staging and digest verification. Single-artifact metadata restores merge
+verified contents into their original destinations while retaining workspace
+sources. A failed lookup or transfer never publishes partial input.
+
+The distributed named vector P2 form oracle retains its tetrahedral grid,
+material parameters, two reassembly passes and independent full-matrix
+comparisons. Its Debug build with coverage has a 300-second per-case allowance
+at each existing MPI rank. Hosted Debug/coverage runs took 90--111 seconds,
+with the three-rank check exceeding the former 120-second limit twice.
+Other named-form cases and configurations retain 120 seconds. Compiler flags,
+coverage instrumentation and numerical acceptance thresholds are unchanged.
+
+The local curved P3 mixed-traction hexahedron history retains all three
+refinements and numerical requirements. Coverage runs have a 3,600-second
+allowance. Its first two hosted levels took 25 and 194 seconds before the final level exhausted the
+former 1,800-second limit. MPI cases and non-coverage watchdogs remain unchanged.
+The threaded local P3 pyramid history timed out at 3,600 seconds during its
+finest refinement in both the `master` run of the PR's base commit and PR CI.
+The `develop` run of the same commit passed. The test has a 7,200-second coverage
+allowance in a job separate from the MPI histories. The threaded, three-rank
+PETSc Stokes pyramid pressure spectrum runs the finest affine and curved
+studies in separate jobs from the coarser points and controls. On one PR runner
+the affine study took 9,806 seconds and the combined job ran out of time during
+the finest curved study. Both studies retain their existing test watchdogs,
+MPI ranks and two independent order evaluations.
+
+Linux jobs and shared-build runner identities pin `ubuntu-24.04`. This preserves
+the validated Python 3.12.0 and Boost 1.74 environment after `ubuntu-latest`
+moved to Ubuntu 26.04. Runner changes require reviewing dependency availability
+and rerunning the complete configurations; compiler, numerical and coverage
+requirements remain unchanged.
+
+### Stable package snapshots for shared builds
+
+Each common test or benchmark build first looks for an exact package bundle in
+the GitHub Actions cache. The key includes the Ubuntu snapshot timestamp,
+requested packages, architecture, runner image and provisioning code. On a
+miss, APT resolves and downloads the exact versions from the signed
+[Ubuntu snapshot service](https://snapshot.ubuntu.com/). A snapshot index or
+archive outage triggers a fresh plan against signed Ubuntu mirrors. Only
+bundles from the configured snapshot populate the reusable cache.
+
+The producer publishes its complete plan and matching package archives in
+the current run. Component builds and execution jobs restore that bundle,
+verify every archive checksum and install with empty APT sources and indexes.
+This preserves the producer’s compiler and runtime versions even when the
+published bundle came from the live archive. Installation prohibits package
+removals and retains runtime-library hash validation. Configuration failures
+from dpkg still fail the job.
+
+When the package plan selects a systemd runtime library, the bundle also
+includes the installed binaries from the systemd source package. This lets
+APT satisfy the consumer’s exact-version dependencies on images with a
+different systemd update.
+
+The 2026-11-12 campaign built against glibc `2.39-0ubuntu8.9`; consumers several
+hours later resolved `2.39-0ubuntu8.12`. The shared bundle keeps both stages on
+the same exact glibc version.
+
+Explicit CTest fixture producers declared under `examples/` set the
+`RODIN_TEST_OWNER` target property to their owning test directory and declare
+`RODIN_TEST_PROFILES`. They then participate in the same executable manifest,
+build selection, runtime inventory and fixture-preserving CTest execution as
+ordinary test targets.

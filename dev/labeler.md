@@ -10,10 +10,11 @@ are included. Label synchronization is disabled: existing manual labels,
 including labels also managed by these rules, are preserved. The action can
 create newly introduced labels using its scoped issue-write permission.
 
-The write-enabled workflow uses `pull_request_target` and reads rules from the
-trusted base commit. It never checks out or executes pull-request code. Changes
-to its action version and rules take effect after merging into the target
-branch. The separate read-only
+The write-enabled workflow runs from the default branch after Preflight. It
+looks up open, ready pull requests targeting master or develop by source
+repository, branch and commit, then passes their numbers to the pinned action.
+It reads trusted rules without checking out PR code or downloading artifacts.
+The read-only
 [Preflight workflow](../.github/workflows/Preflight.yml) tests proposed
 changes before that merge.
 
@@ -33,7 +34,7 @@ for tests and brown for developer tools:
 | :--- | :----------- | :----- |
 | Core modules | Blue | Core, Geometry, Math, QF, FormLanguage, Variational, Assembly, Solver and IO |
 | Models | Green | Adaptation, Advection, Distance, Eikonal, Heart, Hilbert, Solid and linear elasticity |
-| Integrations and dependencies | Yellow-gold | MFEM, MMG, MPI, PETSc, Scotch, dependencies and Python bindings |
+| Integrations and dependencies | Yellow-gold | Kokkos, MFEM, MMG, MPI, PETSc, Scotch, dependencies and Python bindings |
 | Shared services | Muted purple | Alert, Context, Utility, Location and Serialization |
 | Tests and validation | Grey | Unit, manufactured, convergence, installation, NAFEMS, benchmarks and Test helpers |
 | Developer tooling | Brown | CI, CMake, developer tooling, resources and Codex |

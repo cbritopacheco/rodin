@@ -18,7 +18,7 @@ jobs:
   Plan:
     if: ${{ !github.event.pull_request.draft }}
     name: CMake / CI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       configurations_baseline: ${{ steps.common.outputs.configurations_baseline }}
       configurations_complex: ${{ steps.common.outputs.configurations_complex }}
@@ -32,18 +32,18 @@ jobs:
       configurations_ranges_complex: ${{ steps.common.outputs.configurations_ranges_complex }}
       configurations_ranges_real: ${{ steps.common.outputs.configurations_ranges_real }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         lfs: false
     - name: Install CI planning dependency
       run: python3 dev/ci_environment.py python
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v5
       with:
         node-version: '24'
     - name: Verify pinned artifact client handles interrupted streams
       run: |
         python3 dev/ci_artifact_client.py --action .github/actions/download-artifacts --client .github/actions/download-artifacts
-        node --test --test-concurrency=1 dev/test_ci_artifact_stream.js
+        node --test --test-concurrency=1 dev/test_ci_artifact_stream.js dev/test_ci_artifact_upload_stream.js
     - name: Verify dependency graph and publish graph navigation
       run: python3 dev/ci_schedule.py --summary
     - name: Verify scoped discovery and incremental coverage guards
@@ -54,7 +54,7 @@ jobs:
     - name: Plan common compilation configurations
       id: common
       run: python3 dev/ci_build_graph.py prepare
-    - uses: actions/upload-artifact@v4
+    - uses: ./.github/actions/upload-artifacts
       with:
         overwrite: true
         name: ci-test-plan
@@ -221,7 +221,7 @@ jobs:
     strategy:
       matrix:
         os:
-        - ubuntu-latest
+        - ubuntu-24.04
         compiler:
         - gcc-12
         - gcc-13
@@ -238,10 +238,15 @@ jobs:
       RODIN_INSTALL_RESOURCES: 'OFF'
     steps:
     - name: Checkout repository and submodules
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
+    - name: Start resource monitor
+      continue-on-error: true
+      run: python3 dev/ci_resource_monitor.py start
+    - name: Initialize pinned submodules
+      run: python3 dev/ci_submodules.py
     - uses: ./.github/actions/prepare-apt
     - name: Setup Cpp (C++ / C)
       uses: aminya/setup-cpp@v1
@@ -260,7 +265,7 @@ jobs:
         RODIN_INSTALL_RESOURCES: ${{ env.RODIN_INSTALL_RESOURCES }}
     - name: Archive installation artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: ./.github/actions/upload-artifacts
       with:
         overwrite: true
         name: installation-test-failure-${{ matrix.compiler }}-mpi${{ matrix.mpi }}-petsc${{ matrix.petsc }}
@@ -270,6 +275,10 @@ jobs:
 
           '
         retention-days: 7
+    - name: Summarize resource usage
+      if: always()
+      continue-on-error: true
+      run: python3 dev/ci_resource_monitor.py finish
     name: Installation / Ubuntu (OS=${{ matrix.os }}, Compiler=${{ matrix.compiler }}, MPI=${{ matrix.mpi }}, PETSc=${{ matrix.petsc
       }})
   InstallationMacOS:
@@ -293,10 +302,12 @@ jobs:
       RODIN_INSTALL_RESOURCES: 'OFF'
     steps:
     - name: Checkout repository and submodules
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
+    - name: Initialize pinned submodules
+      run: python3 dev/ci_submodules.py
     - name: Setup Python
       run: 'brew list -1 | grep python | while read formula; do brew unlink $formula; brew link --overwrite $formula; done
         || true
@@ -325,7 +336,7 @@ jobs:
         RODIN_INSTALL_RESOURCES: ${{ env.RODIN_INSTALL_RESOURCES }}
     - name: Archive installation artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: ./.github/actions/upload-artifacts
       with:
         overwrite: true
         name: installation-test-failure-macos-mpi${{ matrix.mpi }}-petsc${{ matrix.petsc }}
@@ -354,16 +365,17 @@ jobs:
     - Configurations_ranges_real
     - InstallationUbuntu
     - InstallationMacOS
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         lfs: false
     - name: Download expected plan
-      uses: actions/download-artifact@v4
+      uses: ./.github/actions/download-artifacts
       with:
-        name: ci-test-plan
+        names: '["ci-test-plan"]'
         path: .
+        merge-single: true
     - name: Plan exact shared-build indices
       run: python3 dev/ci_artifacts.py indices --output ci-index-inputs.json
     - name: Download every shared-build index
@@ -383,14 +395,14 @@ jobs:
         CI_JOB_RESULTS: ${{ toJSON(needs.*.result) }}
       run: python3 dev/ci_coverage.py finalize
     - name: Publish complete coverage summary
-      uses: actions/upload-artifact@v4
+      uses: ./.github/actions/upload-artifacts
       with:
         overwrite: true
         name: coverage-final-summary
         path: coverage-summary.json
         if-no-files-found: error
     - name: Finalize Codecov status
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@v6
       with:
         run_command: send-notifications
         token: ${{ secrets.CODECOV_TOKEN }}

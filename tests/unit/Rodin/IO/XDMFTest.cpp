@@ -106,6 +106,40 @@ namespace Rodin::Tests::Unit
     }
   }
 
+  TEST_F(XDMFTest, IndexedNodalOutputUsesTheCurrentHostMirror)
+  {
+    struct MirroredMesh : LocalMesh
+    {
+      size_t points = 2;
+
+      LocalMesh download() const
+      {
+        return LocalMesh::UniformGrid(Polytope::Type::Triangle, {points, points});
+      }
+    } mesh;
+    XDMF writer(m_directory / "mirrored");
+    auto grid = writer.grid();
+    grid.setMesh(mesh, XDMF::MeshPolicy::Transient);
+    ASSERT_TRUE(grid.hasMesh());
+    grid.add(
+      "Index", 1, [](Index vertex, std::span<Real> value) { value[0] = Real(vertex); });
+    grid.write(0);
+    mesh.points = 3;
+    grid.write(1);
+    writer.close();
+    for (const auto& [suffix, count] :
+      {std::pair{"000000", size_t(4)}, std::pair{"000001", size_t(9)}})
+    {
+      const auto path = m_directory / (std::string("mirrored.Index.") + suffix + ".h5");
+      const auto file = HDF5::File(H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT));
+      ASSERT_TRUE(file);
+      const auto values = HDF5::readVectorDataset<HDF5::F64>(
+        file.get(), HDF5::Path::GridFunctionValuesData);
+      ASSERT_EQ(values.size(), count);
+      EXPECT_EQ(values.back(), Real(count - 1));
+    }
+  }
+
   TEST_F(XDMFTest, PerGridWritesPermitSequentialMeshLifetimes)
   {
     XDMF writer(m_directory / "sequential");
@@ -697,6 +731,46 @@ namespace Rodin::Tests::Unit
     EXPECT_EQ(newXML.str().find("Time Value=\"0\""), std::string::npos);
     EXPECT_NE(newXML.str().find("Name=\"new\""), std::string::npos);
     EXPECT_NE(newXML.str().find("Time Value=\"3\""), std::string::npos);
+  }
+
+  /// @brief Flushing after each step writes the document a single flush writes.
+  TEST_F(XDMFTest, RepeatedFlushesMatchOneFlush)
+  {
+    Mesh mesh = LocalMesh::UniformGrid(Polytope::Type::Segment, {3});
+    P1 fes(mesh);
+    GridFunction field(fes);
+    field = 1.0;
+    const auto path = m_directory / "steps.xdmf";
+    const auto read = [&]() {
+      std::ifstream input(path.string(), std::ios::binary);
+      return std::string((std::istreambuf_iterator<char>(input)), {});
+    };
+
+    XDMF writer(m_directory / "steps");
+    writer.grid("first").setMesh(mesh).add("u", field);
+    writer.grid("second").setMesh(mesh).add("v", field);
+    for (int step = 0; step < 4; ++step)
+      writer.write(step).flush();
+    const std::string incremental = read();
+    EXPECT_NE(incremental.find("Time Value=\"3\""), std::string::npos);
+
+    // A change of padding rewrites the whole document.
+    writer.setPadding(6).flush();
+    EXPECT_EQ(read(), incremental);
+
+    // A document changed by someone else is rewritten too.
+    {
+      std::ofstream output(path.string(), std::ios::trunc);
+      output << "<Xdmf/>";
+    }
+    writer.flush();
+    EXPECT_EQ(read(), incremental);
+
+    writer.write(4.0).close();
+    const std::string closed = read();
+    EXPECT_EQ(closed.find("</Xdmf>"), closed.size() - 8);
+    EXPECT_NE(closed.find("Time Value=\"4\""), std::string::npos);
+    EXPECT_EQ(closed.rfind("<?xml"), 0u);
   }
 
   /// @brief Per-grid patterns and padding control transient file references.

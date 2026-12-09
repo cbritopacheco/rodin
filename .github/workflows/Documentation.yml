@@ -18,12 +18,12 @@ jobs:
     permissions:
       contents: write
       actions: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       MAKEFLAGS: "-j2"
     steps:
       - name: Checkout repository and submodules
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
           lfs: false
@@ -43,7 +43,7 @@ jobs:
           --documentation running --source-run "$RUN" --source-sha "$SHA"
           --source-attempt "$ATTEMPT"
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: 3.12.0
           cache: 'pip'
@@ -75,7 +75,7 @@ jobs:
         run: cmake --build ${{github.workspace}}/build --target RodinDoxygen
       - name: Verify rendered module and template navigation
         run: python3 dev/check_documentation_navigation.py
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: documentation
@@ -115,7 +115,7 @@ jobs:
       name: Documentation and benchmarks
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           lfs: false
       - name: Mark documentation publication as running
@@ -131,15 +131,15 @@ jobs:
           python3 dev/ci_badges.py --documentation-only --branch "$BRANCH"
           --documentation running --source-run "$RUN" --source-sha "$SHA"
           --source-attempt "$ATTEMPT"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install -r doc/requirements.txt
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/download-artifacts
         with:
-          name: documentation
-          path: documentation-site
-      - uses: actions/checkout@v4
+          names: '["documentation"]'
+          path: documentation-inputs
+      - uses: actions/checkout@v5
         with:
           ref: gh-pages
           path: .ci-pages
@@ -147,19 +147,18 @@ jobs:
       - name: Integrate documentation with the latest complete benchmark histories
         env:
           REF: ${{ github.ref }}
-        run: python3 dev/benchmark_publish.py --documentation-only --site documentation-site --pages .ci-pages --ref "$REF"
+        run: python3 dev/benchmark_publish.py --documentation-only --site documentation-inputs/documentation --pages .ci-pages --ref "$REF"
       - name: Publish documentation Pages update
         working-directory: .ci-pages
         env:
           SHA: ${{ github.sha }}
+          RUN: ${{ github.run_id }}.${{ github.run_attempt }}
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish documentation $SHA"
-            git push origin HEAD:gh-pages
-          fi
+          git commit --allow-empty -m "Publish documentation $SHA (run $RUN)"
+          git push origin HEAD:gh-pages
       - name: Publish documentation and benchmarks
         id: deployment
         uses: ./.github/actions/publish-pages

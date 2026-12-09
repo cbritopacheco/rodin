@@ -17,12 +17,12 @@ jobs:
     name: Infrastructure checks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           lfs: false
       - name: Initialize pinned search engine
         run: git submodule update --init third-party/m.css
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install -r doc/requirements.txt
@@ -48,10 +48,10 @@ jobs:
     if: ${{ (always()) && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           lfs: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install -r doc/requirements.txt
@@ -75,7 +75,7 @@ jobs:
           names-file: benchmark-result-names.json
           path: benchmark-inputs
       - run: python3 dev/benchmark_ci.py pool --artifacts benchmark-inputs --output benchmark-complete
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: benchmark-complete
@@ -101,18 +101,18 @@ jobs:
         env:
           POOL: ${{ needs.Pool.result }}
         run: test "$POOL" = success
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           lfs: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install -r doc/requirements.txt
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/download-artifacts
         with:
-          name: benchmark-complete
-          path: benchmark-complete
-      - uses: actions/checkout@v4
+          names: '["benchmark-complete"]'
+          path: benchmark-inputs
+      - uses: actions/checkout@v5
         with:
           ref: gh-pages
           path: .ci-pages
@@ -121,19 +121,18 @@ jobs:
         env:
           REF: ${{ github.ref }}
           RUN: ${{ github.run_id }}.${{ github.run_attempt }}
-        run: python3 dev/benchmark_publish.py --results benchmark-complete --site ".ci-pages/docs/$REF" --pages .ci-pages --ref "$REF" --run "$RUN"
+        run: python3 dev/benchmark_publish.py --results benchmark-inputs/benchmark-complete --site ".ci-pages/docs/$REF" --pages .ci-pages --ref "$REF" --run "$RUN"
       - name: Publish one atomic Pages update
         working-directory: .ci-pages
         env:
           SHA: ${{ github.sha }}
+          RUN: ${{ github.run_id }}.${{ github.run_attempt }}
         run: |
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish complete benchmark campaign $SHA"
-            git push origin HEAD:gh-pages
-          fi
+          git commit --allow-empty -m "Publish complete benchmark campaign $SHA (run $RUN)"
+          git push origin HEAD:gh-pages
       - name: Publish documentation and benchmarks
         id: deployment
         uses: ./.github/actions/publish-pages

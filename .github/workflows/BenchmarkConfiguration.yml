@@ -15,23 +15,29 @@ jobs:
     outputs:
       groups: ${{ steps.build.outputs.groups }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          submodules: recursive
+          submodules: false
           lfs: false
-      - uses: actions/setup-python@v5
+      - name: Start resource monitor
+        continue-on-error: true
+        run: python3 dev/ci_resource_monitor.py start
+      - name: Initialize pinned submodules
+        run: python3 dev/ci_submodules.py
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install -r doc/requirements.txt
       - uses: ./.github/actions/benchmark-environment
         with:
           configuration: ${{ inputs.configuration }}
+          publish: 'true'
       - name: Configure and build shared libraries
         id: build
         env:
           CONFIGURATION: ${{ inputs.configuration }}
         run: python3 dev/benchmark_ci.py prepare --configuration "$CONFIGURATION" --output benchmark-common
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: benchmark-common-${{ inputs.configuration }}
@@ -39,12 +45,16 @@ jobs:
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: benchmark-plan-common-${{ inputs.configuration }}
           path: benchmark-common/plan.json
           if-no-files-found: error
+      - name: Summarize resource usage
+        if: always()
+        continue-on-error: true
+        run: python3 dev/ci_resource_monitor.py finish
   Groups:
     name: ${{ matrix.group.label }}
     needs: Common

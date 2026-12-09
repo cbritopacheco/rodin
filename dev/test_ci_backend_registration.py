@@ -22,7 +22,7 @@ GEOMETRIES = ["Segment", "Triangle", "Quadrilateral", "Tetrahedron", "Pyramid", 
 
 
 class BackendRegistrationTest(unittest.TestCase):
-    def configure(self, directory, petsc=True, complex=False, coverage=False):
+    def configure(self, directory, petsc=True, complex=False, coverage=False, build_type=None, multithreaded=False):
         temporary = tempfile.TemporaryDirectory(prefix="rodin-ci-registration-")
         self.addCleanup(temporary.cleanup)
         source = Path(temporary.name)
@@ -38,19 +38,22 @@ class BackendRegistrationTest(unittest.TestCase):
             + f'set(RODIN_USE_PETSC {"ON" if petsc else "OFF"})\nset(RODIN_USE_MPI ON)\n'
             + f'set(RODIN_CONVERGENCE_PETSC_COMPLEX {"ON" if complex else "OFF"})\n'
             + f'set(RODIN_CODE_COVERAGE {"ON" if coverage else "OFF"})\n'
+            + f'set(RODIN_MULTITHREADED {"ON" if multithreaded else "OFF"})\n'
             + 'set(MPIEXEC_EXECUTABLE /usr/bin/true)\nset(MPIEXEC_NUMPROC_FLAG -n)\n'
             + f'include("{ROOT / "tests/convergence/PETScRefinement.cmake"}")\n'
             + ''.join(f'add_subdirectory("{ROOT / entry}" {folder})\n' for entry, folder in zip(directories, folders)))
         build = source / "build"
-        subprocess.run(["cmake", "-S", str(source), "-B", str(build)],
-                       check=True, capture_output=True, text=True)
+        command = ["cmake", "-S", str(source), "-B", str(build)]
+        if build_type:
+            command.append('-DCMAKE_BUILD_TYPE=' + build_type)
+        subprocess.run(command, check=True, capture_output=True, text=True)
         tests = {}
         for folder in folders:
             commands = ci.commands((build / folder / "CTestTestfile.cmake").read_text())
             tests.update({args[0]: args[1:] for command, args, *_ in commands if command == "add_test"})
         return tests, build
 
-    def test_pyramid_elasticity_split_preserves_cases_ranks_and_coverage_budgets(self):
+    def test_elasticity_cases_are_independent_and_preserve_ranks_and_coverage_budgets(self):
         source = (ROOT / "tests/convergence/h/PETScLinearElasticity/LinearElasticity.cpp").read_text()
         local = re.findall(r'TEST_P\(PETScLinearElasticityLocalTest,\s*(\w+)\)', source)
         mpi = re.findall(r'TEST_P\(PETScLinearElasticityMPITest,\s*(\w+)\)', source)
@@ -72,7 +75,8 @@ class BackendRegistrationTest(unittest.TestCase):
                 cases = mpi if context == "MPI" else local
                 matched = [(geometry, case) for geometry, case in itertools.product(GEOMETRIES, cases)
                            if fnmatch.fnmatchcase(f"AllGeometries/PETScLinearElasticity{context}Test.{case}/{geometry}", selected)]
-                self.assertTrue(matched, name)
+                self.assertEqual(len(matched), 1, name)
+                self.assertNotIn('*', selected, name)
                 for geometry, case in matched:
                     actual[context, rank, geometry, case] += 1
                 if matched[0][0] == "Pyramid":
@@ -84,6 +88,27 @@ class BackendRegistrationTest(unittest.TestCase):
                 if rank:
                     self.assertEqual(properties[name]["PROCESSORS"], str(rank))
             self.assertEqual(actual, expected)
+
+    def test_mpi_poisson_cases_are_independent_and_complete_at_every_rank(self):
+        source = (ROOT / 'tests/convergence/h/PETScMPIPoisson/Poisson.cpp').read_text()
+        cases = re.findall(r'TEST_P\(PETScMPIPoissonTest,\s*(\w+)\)', source)
+        self.assertEqual(len(cases), 9)
+        tests, build = self.configure('tests/convergence/h/PETScMPIPoisson')
+        properties = self.properties(build)
+        actual = Counter()
+        for name, command in tests.items():
+            rank = int(command[command.index('-n') + 1])
+            selected = next(arg.split('=', 1)[1] for arg in command if arg.startswith('--gtest_filter='))
+            matches = [(case, geometry) for case, geometry in itertools.product(cases, GEOMETRIES)
+                       if fnmatch.fnmatchcase(f'AllGeometries/PETScMPIPoissonTest.{case}/{geometry}', selected)]
+            self.assertEqual(len(matches), 1, name)
+            self.assertNotIn('*', selected)
+            actual[(rank,) + matches[0]] += 1
+            self.assertIn('--gtest_fail_if_no_test_selected', command)
+            self.assertEqual(properties[name]['TIMEOUT'], '300')
+            self.assertEqual(properties[name]['PROCESSORS'], str(rank))
+            self.assertEqual(set(properties[name]['LABELS'].split(';')), {'convergence', 'petsc', 'distributed'})
+        self.assertEqual(actual, Counter(itertools.product([1, 2, 3, 4], cases, GEOMETRIES)))
 
     def test_named_mpi_oracles_are_disjoint_and_keep_every_rank(self):
         source = (ROOT / "tests/unit/Rodin/PETSc/MPIFormTest.cpp").read_text()
@@ -112,6 +137,23 @@ class BackendRegistrationTest(unittest.TestCase):
                 counts.update(matches)
                 self.assertIn("--gtest_fail_if_no_test_selected", command)
             self.assertEqual(counts, Counter(cases))
+
+    def test_only_debug_coverage_vector_p2_named_oracle_gets_extended_budget(self):
+        for build_type, coverage in itertools.product(['Debug', 'Release'], [False, True]):
+            with self.subTest(build_type=build_type, coverage=coverage):
+                tests, build = self.configure('tests/unit/Rodin/PETSc',
+                                              coverage=coverage, build_type=build_type)
+                properties = self.properties(build)
+                for rank in [2, 3, 4]:
+                    for case in ['NamedScalarP1MatchesIntegrals', 'NamedScalarP2MatchesIntegrals',
+                                 'NamedVectorP1MatchesIntegrals', 'NamedVectorP2MatchesIntegrals']:
+                        name = f'RodinPETScMPINamedFormTest_{case}_np{rank}'
+                        expected = 300 if build_type == 'Debug' and coverage and case == 'NamedVectorP2MatchesIntegrals' else 120
+                        self.assertEqual(properties[name]['TIMEOUT'], str(expected))
+                        self.assertEqual(properties[name]['PROCESSORS'], str(rank))
+                        self.assertIn(f'--gtest_filter=PETSc_MPI_Form.{case}', tests[name])
+                        self.assertIn('--gtest_fail_if_no_test_selected', tests[name])
+                    self.assertEqual(properties[f'RodinPETScMPIFormTest_np{rank}']['TIMEOUT'], '120')
 
     @staticmethod
     def properties(build):
@@ -182,26 +224,25 @@ class BackendRegistrationTest(unittest.TestCase):
         flags = (build / f"cases/CMakeFiles/{target}.dir/flags.make").read_text()
         self.assertIn("-DRODIN_ELASTICITY_BOUNDARY_CURVED", flags)
 
-    def test_local_curved_p3_pyramid_coverage_budget_preserves_other_commands(self):
-        baseline, build = self.configure("tests/convergence/isoparametric/LinearElasticity", coverage=False)
-        original = self.properties(build)
-        baseline_build = str(build)
-        covered, build = self.configure("tests/convergence/isoparametric/LinearElasticity", coverage=True)
-        properties = self.properties(build)
-        self.assertEqual(covered.keys(), baseline.keys())
-        selected = "RodinConvergenceIsoparametricPETScLinearElasticityBoundary_MixedTractionP3Rates_Pyramid"
-        for name in covered:
-            self.assertEqual([arg.replace(str(build), "<build>") for arg in covered[name]],
-                             [arg.replace(baseline_build, "<build>") for arg in baseline[name]], name)
-            expected = dict(original[name])
-            if name == selected:
-                self.assertEqual(expected["TIMEOUT"], "1800")
-                expected["TIMEOUT"] = "3600"
-            self.assertEqual(properties[name], expected, name)
-        for rank in [1, 2, 3, 4]:
-            name = f"RodinConvergenceIsoparametricPETScLinearElasticityBoundary_MPI_np{rank}_MixedTractionP3Rates_Pyramid"
-            self.assertEqual(properties[name]["TIMEOUT"], "1800")
-            self.assertEqual(properties[name]["PROCESSORS"], str(rank))
+    def test_local_curved_p3_coverage_budgets_preserve_other_commands(self):
+        directory = "tests/convergence/isoparametric/LinearElasticity"
+        for multithreaded in [False, True]:
+            baseline, baseline_build = self.configure(directory, multithreaded=multithreaded)
+            original = self.properties(baseline_build)
+            covered, build = self.configure(directory, coverage=True, multithreaded=multithreaded)
+            properties = self.properties(build)
+            self.assertEqual(covered.keys(), baseline.keys())
+            prefix = 'RodinConvergenceIsoparametricPETScLinearElasticityBoundary_MixedTractionP3Rates_'
+            budgets = {prefix + 'Hexahedron': '3600',
+                       prefix + 'Pyramid': '7200' if multithreaded else '3600'}
+            for name in covered:
+                self.assertEqual([arg.replace(str(build), "<build>") for arg in covered[name]],
+                                 [arg.replace(str(baseline_build), "<build>") for arg in baseline[name]], name)
+                expected = dict(original[name])
+                if name in budgets:
+                    self.assertEqual(expected["TIMEOUT"], "1800")
+                    expected["TIMEOUT"] = budgets[name]
+                self.assertEqual(properties[name], expected, name)
 
     def test_curved_traction_budgets_preserve_studies_and_ranks(self):
         tests, build = self.configure("tests/convergence/isoparametric/LinearElasticity")
@@ -331,9 +372,12 @@ class BackendRegistrationTest(unittest.TestCase):
         real = {n for n in real if not re.search(r"Boundary_|StokesStability_", n)}
         complex_tests, _ = self.configure("tests/convergence/isoparametric/Helmholtz", complex=True)
         complex_tests = {n for n in complex_tests if n.startswith("RodinConvergenceIsoparametricPETScHelmholtzBoundary_")}
-        for family, suite, step_name, names in [
-            ("PETScConvergence", "bulk", "Run PETSc convergence suite", real),
-            ("PETScComplexConvergence", "curved_boundary", "Run curved complex PETSc Helmholtz boundary suite", complex_tests),
+        boundary, _ = self.configure("tests/convergence/h/PETScHelmholtz", complex=True)
+        boundary = {n for n in boundary if n.startswith("RodinConvergenceHPETScHelmholtzBoundary_")}
+        for family, suites, step_name, names in [
+            ("PETScConvergence", {"bulk"}, "Run PETSc convergence suite", real),
+            ("PETScComplexConvergence", {"curved_boundary"}, "Run curved complex PETSc Helmholtz boundary suite", complex_tests),
+            ("PETScComplexConvergence", {"boundary", "boundary_pyramid"}, "Run complex PETSc Helmholtz boundary suite", boundary),
         ]:
             self.assertTrue(names)
             job = jobs[family]
@@ -345,7 +389,7 @@ class BackendRegistrationTest(unittest.TestCase):
                 for mt in ["ON", "OFF"]:
                     counts = Counter()
                     for row in job["strategy"]["matrix"]["include"]:
-                        if row["multithreaded"] != mt or row["suite"] != suite:
+                        if row["multithreaded"] != mt or row["suite"] not in suites:
                             continue
                         command = re.sub(r'\$\{\{\s*matrix\.(\w+)\s*\}\}', lambda m: str(row.get(m[1], "")), step)
                         args = subprocess.check_output(["bash", "-ec", command], text=True,
@@ -354,8 +398,41 @@ class BackendRegistrationTest(unittest.TestCase):
                         exclude = re.compile(args[args.index("-E") + 1]) if "-E" in args else None
                         selected = {n for n in names if include.search(n) and not (exclude and exclude.search(n))}
                         self.assertTrue(selected, row)
+                        if row["suite"] in {"boundary", "boundary_pyramid"}:
+                            self.assertEqual({n.endswith("_Pyramid") for n in selected},
+                                             {row["suite"] == "boundary_pyramid"})
                         counts.update(selected)
                     self.assertEqual(counts, Counter({n: 1 for n in names}))
+
+    def test_complex_affine_pyramid_cases_preserve_filters_ranks_and_watchdog(self):
+        tests, build = self.configure("tests/convergence/h/PETScHelmholtz", complex=True)
+        prefix = "RodinConvergenceHPETScHelmholtzBoundary"
+        properties = {}
+        for command, args, *_ in ci.commands((build / "cases" / "CTestTestfile.cmake").read_text()):
+            if command == "set_tests_properties":
+                boundary = args.index("PROPERTIES")
+                values = dict(zip(args[boundary + 1::2], args[boundary + 2::2]))
+                for name in args[:boundary]:
+                    properties.setdefault(name, {}).update(values)
+        cases = [f"{kind}P{degree}Rates" for kind in ["MixedNeumann", "Impedance"] for degree in range(1, 4)]
+        for rank in range(5):
+            context = f"{prefix}_MPI_np{rank}" if rank else prefix
+            fixture = "AllGeometries/" + ("MPITest." if rank else "LocalTest.")
+            all_test = f"{context}_Pyramid"
+            self.assertNotIn(all_test, tests)
+            rate_filters = [f"{fixture}{case}/Pyramid" for case in cases]
+            for case, filters in zip(cases + ["Controls"], rate_filters + [
+                    f"{fixture}*/Pyramid-" + ":".join(rate_filters)]):
+                name = f"{context}_{case}_Pyramid"
+                self.assertIn("--gtest_filter=" + filters, tests[name])
+                self.assertIn("--gtest_fail_if_no_test_selected", tests[name])
+                self.assertEqual(properties[name]["TIMEOUT"], "1800")
+                self.assertEqual(properties[name]["RESOURCE_LOCK"], "petsc_refinement_pyramid")
+                if rank:
+                    self.assertEqual(properties[name]["PROCESSORS"], str(rank))
+            for geometry in set(GEOMETRIES) - {"Pyramid"}:
+                name = f"{context}_{geometry}"
+                self.assertIn(f"--gtest_filter={fixture}*/{geometry}", tests[name])
 
     def test_curved_boundary_lanes_cover_configured_names_including_controls(self):
         modules = ["Diffusion", "ReactionDiffusion", "LinearElasticity", "NonlinearPoisson", "Stokes"]
@@ -378,8 +455,13 @@ class BackendRegistrationTest(unittest.TestCase):
                     args = subprocess.check_output(["bash", "-ec", command], text=True,
                         env=dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"])).splitlines()
                     include = re.compile(args[args.index("-R") + 1])
-                    selected = {n for n in names if include.search(n)}
+                    exclude = re.compile(args[args.index("-E") + 1]) if "-E" in args else None
+                    selected = {n for n in names if include.search(n) and not (exclude and exclude.search(n))}
                     self.assertTrue(selected, row)
+                    if (row["physics"], row["geometry"], row["selection"], row["study"]) == (
+                            "Stokes", "tetrahedron", "local", "P3P2Rates"):
+                        self.assertEqual(mt, "ON")
+                        self.assertEqual(selected, {"RodinConvergenceIsoparametricPETScStokesBoundary_P3P2Rates_Tetrahedron"})
                     counts.update(selected)
                 self.assertEqual(counts, Counter({n: 1 for n in names}))
 
@@ -474,6 +556,27 @@ class BackendRegistrationTest(unittest.TestCase):
             name = f"RodinConvergenceIsoparametricPETScStokesBoundary_MPI_np{rank}_P3P2Rates_Pyramid"
             self.assertIn(str(rank), configurations[1][0][name])
             self.assertEqual(properties[1][name]["PROCESSORS"], str(rank))
+
+    def test_curved_stokes_local_watchdogs_follow_coverage_and_threading(self):
+        reference = None
+        prefix = 'RodinConvergenceIsoparametricPETScStokesBoundary_P3P2Rates_'
+        for coverage, threaded in itertools.product([False, True], repeat=2):
+            tests, build = self.configure('tests/convergence/isoparametric/Stokes',
+                                          coverage=coverage, multithreaded=threaded)
+            commands = {name: [arg.replace(str(build.parent), '<FIXTURE>') for arg in args]
+                        for name, args in tests.items()}
+            properties = self.properties(build)
+            self.assertEqual(properties[prefix + 'Hexahedron']['TIMEOUT'], '3600' if coverage and threaded else '1800')
+            self.assertEqual(properties[prefix + 'Tetrahedron']['TIMEOUT'], '3600' if coverage and threaded else '1800')
+            pyramid_timeout = '7200' if coverage and threaded else '3600' if coverage else '1800'
+            self.assertEqual(properties[prefix + 'Pyramid']['TIMEOUT'], pyramid_timeout)
+            for geometry, rank in itertools.product(['Hexahedron', 'Pyramid', 'Tetrahedron'], range(1, 5)):
+                name = f'RodinConvergenceIsoparametricPETScStokesBoundary_MPI_np{rank}_P3P2Rates_{geometry}'
+                self.assertEqual(properties[name]['TIMEOUT'], '1800')
+                self.assertEqual(properties[name]['PROCESSORS'], str(rank))
+            if reference is None:
+                reference = commands
+            self.assertEqual(commands, reference)
 
     def test_expanded_jobs_fit_github_matrix_limit(self):
         jobs = yaml.safe_load((ROOT / ".github/ci/targeted-lanes.yml").read_text())["jobs"]

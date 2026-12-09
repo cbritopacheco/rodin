@@ -15,8 +15,8 @@ permissions:
 jobs:
   PETScComplexConvergence:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.suite == 'curved_boundary' && 240 || startsWith(matrix.suite, 'curved_helmholtz') && 180 ||
-      120 }}
+    timeout-minutes: ${{ (matrix.suite == 'curved_boundary' || matrix.suite == 'boundary_pyramid') && 240 || startsWith(matrix.suite,
+      'curved_helmholtz') && 180 || 120 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.matrix) }}
@@ -25,10 +25,15 @@ jobs:
       RODIN_COVERAGE: ${{ matrix.suite == 'submesh' && 'ON' || 'OFF' }}
       OMP_NUM_THREADS: 2
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
+    - name: Start resource monitor
+      continue-on-error: true
+      run: python3 dev/ci_resource_monitor.py start
+    - name: Initialize pinned submodules
+      run: python3 dev/ci_submodules.py
     - name: Restore shared test build
       uses: ./.github/actions/test-build
       with:
@@ -50,10 +55,12 @@ jobs:
       run: ctest --test-dir build/tests -R '^RodinConvergenceIsoparametricPETSc(MPI)?P0Projection_' --output-on-failure --no-tests=error
         -j 1
     - name: Run complex PETSc Helmholtz boundary suite
-      if: matrix.suite == 'boundary'
-      run: "context_pattern=''\nif [ \"${{ matrix.context }}\" != local ]; then context_pattern='MPI_${{ matrix.context }}_';\
-        \ fi\nctest --test-dir build/tests -R \"^RodinConvergenceHPETScHelmholtzBoundary_${context_pattern}[A-Za-z]+$\" \\\
-        \n  --output-on-failure --no-tests=error -j 1\n"
+      if: matrix.suite == 'boundary' || matrix.suite == 'boundary_pyramid'
+      run: "case \"${{ matrix.context }}\" in\n  local) context_pattern='' ;;\n  np1|np2|np3|np4) context_pattern='MPI_${{\
+        \ matrix.context }}_' ;;\n  *) exit 1 ;;\nesac\ncase \"${{ matrix.suite }}\" in\n  boundary) test_pattern='(Segment|Triangle|Quadrilateral|Tetrahedron|Hexahedron|Wedge)'\
+        \ ;;\n  boundary_pyramid) test_pattern='[A-Za-z][A-Za-z0-9]*_Pyramid' ;;\n  *) exit 1 ;;\nesac\nctest --test-dir build/tests\
+        \ \\\n  -R \"^RodinConvergenceHPETScHelmholtzBoundary_${context_pattern}${test_pattern}$\" \\\n  --output-on-failure\
+        \ --no-tests=error -j 1\n"
     - name: Discover coverage tests without runtime profiles
       if: matrix.suite == 'submesh'
       env:
@@ -73,7 +80,7 @@ jobs:
         --output-on-failure --no-tests=error -j 1
     - name: Retain complex H1 restriction diagnostics
       if: always() && matrix.suite == 'submesh'
-      uses: actions/upload-artifact@v4
+      uses: ./.github/actions/upload-artifacts
       with:
         overwrite: true
         name: petsc-complex-h1-restriction-diagnostics-mt${{ matrix.multithreaded }}
@@ -94,4 +101,8 @@ jobs:
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         definition: '{"job":"${{ github.job }}","matrix":${{ toJSON(matrix) }}}'
+    - name: Summarize resource usage
+      if: always()
+      continue-on-error: true
+      run: python3 dev/ci_resource_monitor.py finish
     name: ${{ matrix.path }} (MT=${{ matrix.multithreaded }}, Suite=${{ matrix.suite }}, Context=${{ matrix.context }})

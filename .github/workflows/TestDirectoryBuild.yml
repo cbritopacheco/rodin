@@ -24,18 +24,24 @@ jobs:
       OPENBLAS_NUM_THREADS: 1
       OMP_WAIT_POLICY: PASSIVE
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          submodules: recursive
+          submodules: false
           lfs: false
+      - name: Start resource monitor
+        continue-on-error: true
+        run: python3 dev/ci_resource_monitor.py start
+      - name: Initialize pinned submodules
+        run: python3 dev/ci_submodules.py
       - name: Check compilation disk headroom
         run: python3 dev/ci_environment.py disk
       - name: Hydrate discovery resources
-        run: git lfs pull --include="resources/medit/Square.medit.mesh,resources/mfem/Square.mfem.mesh,resources/mfem/SquareWithHole.mfem.mesh,resources/mfem/StarSquare.mfem.mesh,resources/examples/ShapeOptimization/LevelSetCantilever2D.mfem.mesh,resources/tests/mfem/h1/**"
-      - uses: actions/download-artifact@v4
+        run: python3 dev/ci_lfs.py --include="resources/medit/Square.medit.mesh,resources/mfem/Square.mfem.mesh,resources/mfem/SquareWithHole.mfem.mesh,resources/mfem/StarSquare.mfem.mesh,resources/examples/ShapeOptimization/LevelSetCantilever2D.mfem.mesh,resources/tests/mfem/h1/**"
+      - uses: ./.github/actions/download-artifacts
         with:
-          name: ci-build-index-${{ inputs.common }}
+          names: '["ci-build-index-${{ inputs.common }}"]'
           path: .
+          merge-single: true
       - name: Resolve directory configuration
         id: configuration
         env:
@@ -44,19 +50,21 @@ jobs:
       - uses: ./.github/actions/test-environment
         with:
           definition: ${{ steps.configuration.outputs.definition }}
+          bundle-id: ${{ inputs.common }}
       - name: Check disk headroom after dependency installation
         run: python3 dev/ci_environment.py disk
       - name: Download this configuration's common objects
-        uses: actions/download-artifact@v4
+        uses: ./.github/actions/download-artifacts
         with:
-          name: ci-common-${{ inputs.common }}
+          names: '["ci-common-${{ inputs.common }}"]'
           path: ci-runtime-inputs/ci-common-${{ inputs.common }}
+          merge-single: true
       - name: Compile directory executables using common objects
         env:
           BUILD_ID: ${{ inputs.id }}
           CI_RESTORED_ARTIFACTS: ${{ github.workspace }}/ci-runtime-inputs
         run: python3 dev/ci_build_graph.py directory --id "$BUILD_ID"
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: ci-build-${{ inputs.id }}
@@ -64,9 +72,13 @@ jobs:
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: ci-built-${{ inputs.id }}
           path: ci-built-record/
           if-no-files-found: error
+      - name: Summarize resource usage
+        if: always()
+        continue-on-error: true
+        run: python3 dev/ci_resource_monitor.py finish

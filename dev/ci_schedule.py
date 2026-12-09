@@ -27,7 +27,8 @@ import ci_tests as tests
 ROOT = tests.ROOT
 # Source scheduling bounds for optional directories. Configured manifests still
 # certify every selected target and reject an omitted producer.
-DIRECTORY_REQUIREMENTS = {'unit/Rodin/Scotch': 'RODIN_USE_SCOTCH'}
+DIRECTORY_REQUIREMENTS = {'unit/Rodin/Scotch': 'RODIN_USE_SCOTCH',
+                          'unit/Rodin/Kokkos': 'RODIN_USE_KOKKOS'}
 
 
 def key(prefix, value):
@@ -87,6 +88,8 @@ def execution_key(request, family):
     job, matrix = request['job'], request['matrix']
     selection = (matrix['group'] if job in ['Ordinary', 'ConvergenceBaseline'] else
                  graph.specification(job, matrix)['targets'])
+    if job == 'Ordinary' and matrix.get('partition'):
+        selection = [selection, matrix['partition']]
     return key('e', [job, family, selection])
 
 
@@ -121,8 +124,10 @@ def layout(variant=None):
                 raise ValueError('Dedicated targets need explicit source dependency edges: ' + str(missing))
             dependencies = {declared[t] for t in required}
             label = ' + '.join(tests.display_group(s) for s in sorted(dependencies))
-        dependencies = {s for s in dependencies if s not in DIRECTORY_REQUIREMENTS or
-                        spec['cmake'].get(DIRECTORY_REQUIREMENTS[s]) == 'ON'}
+        dependencies = {s for s in dependencies if all(
+                        spec['cmake'].get(option) == 'ON'
+                        for directory, option in DIRECTORY_REQUIREMENTS.items()
+                        if s == directory or s.startswith(directory + '/'))}
         executions[identity] = {'job': job, 'family': family, 'name': label,
                                 'dependencies': sorted({key('b', graph.build_group(s)) for s in dependencies})}
     required = {k for e in executions.values() for k in e['dependencies']}
@@ -203,7 +208,7 @@ def configuration_workflow(variant=None):
         {'name': 'Bind configured targets to independent hierarchy edges', 'id': 'schedule',
          'env': {'COMMON_ID': expression('inputs.id')},
          'run': 'python3 dev/ci_schedule.py --prepare "$COMMON_ID"'},
-        {'uses': 'actions/upload-artifact@v4', 'with': {'overwrite': True,
+        {'uses': './.github/actions/upload-artifacts', 'with': {'overwrite': True,
          'name': 'ci-build-index-${{ inputs.id }}', 'path': 'ci-build-index.json', 'if-no-files-found': 'error'}}]
     jobs = {'Common': common}
     for identity, producer in sorted(producers.items(), key=lambda x: x[1]['path']):
@@ -222,7 +227,7 @@ def configuration_workflow(variant=None):
             job.update({'strategy': {'fail-fast': False, 'matrix': expression('fromJSON(needs.Common.outputs.' + identity + ')')},
                         'uses': './.github/workflows/TestGroup.yml',
                         'with': {k: expression('matrix.' + k) for k in ['family', 'backend', 'profile', 'group',
-                                 'build_type', 'multithreaded', 'asan', 'ubsan', 'id', 'name', 'baseline']}})
+                                 'build_type', 'multithreaded', 'asan', 'ubsan', 'id', 'name', 'baseline', 'partition']}})
         else:
             job.update({'uses': './.github/workflows/Test' + execution['job'] + '.yml',
                         'with': {'matrix': expression('needs.Common.outputs.' + identity)}})

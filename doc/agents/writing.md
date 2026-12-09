@@ -1,18 +1,18 @@
 # Scientific writing norms
 
-Scientific prose should use a formal, impersonal, explanatory applied-
-mathematics style. Geometric precision, visible logical progression, and
-attention to numerical realization should be combined. The intended reader is
-mathematically trained but may not know the construction; necessary reasoning
-should therefore be explicit without replacing technical content with analogy.
+Write for an applied mathematician who can program but has not seen this
+construction. Start where that reader has a question. If a level-set function
+specifies a boundary, for example, what remains unknown is how the mesh should
+move. That difficulty gives the reader a reason to consider a displacement
+problem. A general statement about the importance of mesh adaptation does not.
 
 ## Voice and claims
 
-- Prefer impersonal narration and passive constructions for authorial actions,
-  modelling choices, derivations, and computational procedures. Direct
-  statements remain appropriate when mathematical objects are the subjects.
-- Do not use first-person claims, direct address, empty phrases such as “it can
-  be seen,” or promotional language.
+- Let the subject identify who or what acts. “The classifier selects the
+  interface edges” describes an operation. “We choose a positive weight”
+  identifies a modelling decision when other choices are possible. Use the
+  imperative for an instruction to the reader. Avoid an editorial “we” where
+  the result itself is the subject.
 - Preserve the distinction between definitions, assumptions, proved results,
   formal derivations, approximations, and numerical observations. State the
   scope and hypotheses where they affect the claim.
@@ -39,28 +39,25 @@ notation, qualified identifiers, URLs, citations and literal program output.
 This rule applies to guides, tutorials, captions, headings and API descriptions.
 
 
-## Exposition
+## Mathematical exposition
 
-Organize arguments around the mathematical need:
+Introduce an object once, at its first use, with its role and the assumptions
+needed there. Let the mathematical problem determine the order, rather than
+the order in which the code allocates its objects. Explain the chosen form
+before comparing it with alternatives. Keep implementation details beside the
+step the reader will perform or the result they help interpret.
 
-    setting → difficulty → consequence → construction → interpretation
+Use one name for one object. If a guide introduces the *classified interface*,
+do not rename it the *skeleton* in the next paragraph. Unpack noun clusters:
+“the quadrature nodes of the reference cell” makes the relation clearer than
+“reference cell-quadrature nodes.” Preserve distinctions that affect the
+argument, such as a reference cell and its deformed image.
 
-Introduce the relevant objects and operations before explaining the obstruction
-to a direct treatment. Introduce a construction as a response to that
-obstruction, then state what it permits and what remains unresolved. Choose the
-level of abstraction that exposes the mechanism with the least unnecessary
-machinery. In extensions, distinguish unchanged structure from genuinely new
-ingredients.
-
-Introduce every object with its role and type. State domains, codomains,
-spaces, geometry, boundary partitions, configurations, parameters, and
-dependencies when they matter. Distinguish geometry from parametrization,
-reference from current configurations, continuous fields from discrete
-approximations, and local from global finite-element spaces. Keep notation and
-terminology stable.
-
-Displayed equations should be part of complete sentences. State their purpose
-and explain the non-obvious consequence rather than repeating their symbols.
+Use `:=` for a definition and `=` for an identity or an equation to solve.
+Introduce a parameter by what it controls; give its units or scale where they
+affect its use. A displayed equation belongs to its sentence. Introduce the
+question it answers and explain the consequence rather than reading the
+symbols back. Number an equation only when the text refers to it.
 Explain transitions that use assumptions, cancellations, changes of variables,
 derivative transfers, or elimination. Make the differentiation variable and
 quantities held fixed explicit; absent explicit dependence is not necessarily
@@ -80,6 +77,12 @@ normalization, and remaining confounders. Define norms on their actual spaces
 and domains, and distinguish a norm of a difference from a difference of norms.
 Separate observation from interpretation; explanations should be identified as
 such unless the evidence establishes causation.
+
+Use the results paragraph to answer the experimental question. Put parameter
+grids and detailed measurements in tables; quote a number in prose when its
+value matters to the conclusion. Captions identify the quantities, panels,
+symbols and conditions needed to read the figure. Discuss what the comparison
+shows in the text.
 
 ## Doxygen layout
 
@@ -112,26 +115,33 @@ contracts, mathematical content, or existing cross-references.
 
 Use the site's bundled Manrope font for figure titles, captions, axes and
 legends. Write mathematical expressions in TeX, including labels inside
-figures. Mathematical glyphs retain mathematical typography; prose retains
-Manrope. Use `examples/plot_style.py` for Matplotlib figures and the shared
+figures. Mathematical glyphs use the Computer Modern LaTeX font; prose retains
+Manrope. Use high-contrast lettering adapted to the light and dark themes. Use `examples/plot_style.py` for Matplotlib figures and the shared
 ParaView renderer's Manrope font file for scientific field plots. Keep
 backgrounds transparent, include mesh edges when they clarify the field,
-and reserve space for labels and color bars.
+and reserve space for labels and color bars. Use Turbo for solution fields
+and numerical plots, including curve colors sampled from Turbo. Retain common
+field ranges in comparisons. Categorical regions and mesh outlines keep their
+consistent categorical colors.
 
 Export comparisons as individual panels and group related figures with
 `rodin-mesh-stages`. Use two panels per desktop row, center the final panel
-when the count is odd, and stack panels on narrow screens. Single figures use
-the same width as one desktop column. Keep each caption with its panel.
+when the count is odd, and stack panels on narrow screens. Frame each pair
+together, including its captions. Standalone figures can use up to 36rem of
+the content width. Trim empty figure margins so that plots and meshes use
+the available space. Keep each caption with its panel.
 Plot P0 fields using one value and flat color per original cell; preserve the
 point/cell data association of all exported fields and the cell-local samples
 of discontinuous higher-order fields.
 
+Documentation videos must be encoded at **30 or 60 fps**, with **30 fps** as
+the default. Preserve simulation-time playback when interpolating or resampling
+recorded snapshots. Keep transparent backgrounds with alpha-capable WebM/VP9.
+
 ## Editing checklist
 
-Before completion, verify that the main question and construction are visible,
-the need for each substantial construction is explained, non-obvious steps are
-justified, qualifications survive summaries and conclusions, comparisons have
-clear measures and references, notation is consistent, and no unsupported
-content has been introduced. Preserve mathematical meaning, assumptions,
-attribution, and certainty during revision; flag substantive omissions instead
-of inventing missing information.
+Read the paragraph immediately before each new construction. What does the
+reader still need to know, and does the next sentence answer it? Cut repeated
+motivation before cutting the reason for a modelling choice. Check that the
+revision preserves assumptions, API contracts, attribution and the strength
+of each claim.

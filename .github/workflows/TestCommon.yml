@@ -20,24 +20,32 @@ jobs:
       OPENBLAS_NUM_THREADS: 1
       OMP_WAIT_POLICY: PASSIVE
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          submodules: recursive
+          submodules: false
           lfs: false
+      - name: Start resource monitor
+        continue-on-error: true
+        run: python3 dev/ci_resource_monitor.py start
+      - name: Initialize pinned submodules
+        run: python3 dev/ci_submodules.py
       - uses: ./.github/actions/test-environment
         with:
           definition: ${{ inputs.definition }}
+          bundle-id: ${{ inputs.id }}
+          publish: 'true'
       - name: Install pinned lane planning dependency
         run: python3 dev/ci_environment.py python
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/download-artifacts
         with:
-          name: ci-test-plan
+          names: '["ci-test-plan"]'
           path: .
+          merge-single: true
       - name: Compile common libraries once
         env:
           DEFINITION: ${{ inputs.definition }}
         run: python3 dev/ci_build_graph.py common --definition "$DEFINITION"
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: ci-common-${{ inputs.id }}
@@ -45,9 +53,13 @@ jobs:
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifacts
         with:
           overwrite: true
           name: ci-common-manifest-${{ fromJSON(inputs.definition).mode }}-${{ inputs.id }}
           path: ci-common-record/
           if-no-files-found: error
+      - name: Summarize resource usage
+        if: always()
+        continue-on-error: true
+        run: python3 dev/ci_resource_monitor.py finish

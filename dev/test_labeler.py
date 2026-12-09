@@ -23,7 +23,7 @@ MODULES = {
     'Adaptation': 'adaptation', 'Advection': 'advection', 'Alert': 'alerts',
     'Assembly': 'assembly', 'Context': 'context', 'Distance': 'distance',
     'Eikonal': 'eikonal', 'FormLanguage': 'form-language', 'Geometry': 'geometry',
-    'Heart': 'heart', 'Hilbert': 'hilbert', 'IO': 'io', 'Location': 'location',
+    'Heart': 'heart', 'Hilbert': 'hilbert', 'IO': 'io', 'Kokkos': 'kokkos', 'Location': 'location',
     'Math': 'math', 'MFEM': 'mfem', 'MMG': 'mmg', 'MPI': 'mpi', 'PETSc': 'petsc',
     'QF': 'qf', 'Scotch': 'scotch', 'Serialization': 'serialization', 'Solid': 'solid',
     'Solver': 'solver', 'Test': 'test', 'Utility': 'utility', 'Variational': 'variational',
@@ -53,7 +53,7 @@ class LabelCatalogTest(unittest.TestCase):
                 ['core', 'geometry', 'math', 'qf', 'form-language', 'variational', 'assembly', 'solver', 'io'],
                 ['alerts', 'context', 'utility', 'location', 'serialization'],
                 ['adaptation', 'advection', 'distance', 'eikonal', 'heart', 'hilbert', 'solid', 'linear-elasticity'],
-                ['mfem', 'mmg', 'mpi', 'petsc', 'scotch', 'dependencies', 'python'],
+                ['kokkos', 'mfem', 'mmg', 'mpi', 'petsc', 'scotch', 'dependencies', 'python'],
                 ['unit-tests', 'manufactured-tests', 'convergence', 'installation', 'nafems', 'benchmarks', 'test'],
                 ['ci', 'cmake', 'developer-tooling', 'resources', 'codex'],
                 ['docs', 'examples'], ['bug', 'hotfix'],
@@ -196,17 +196,17 @@ class LabelerTest(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as folder:
                 work = Path(folder)
-                (work / 'event.json').write_text(json.dumps({'pull_request': {'number': 368}}))
+                (work / 'event.json').write_text(json.dumps({'workflow_run': {'event': 'pull_request'}}))
                 (work / 'outputs').touch()
                 env = {key: value for key, value in os.environ.items() if not key.startswith(
                     ('GITHUB_', 'INPUT_', 'ACTIONS_')) and key.upper() not in
                     {'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NODE_ENV'}}
                 env.update({
-                    'GITHUB_REPOSITORY': 'owner/rodin', 'GITHUB_EVENT_NAME': 'pull_request_target',
+                    'GITHUB_REPOSITORY': 'owner/rodin', 'GITHUB_EVENT_NAME': 'workflow_run',
                     'GITHUB_EVENT_PATH': str(work / 'event.json'), 'GITHUB_SHA': 'b' * 40,
                     'GITHUB_WORKSPACE': folder, 'GITHUB_OUTPUT': str(work / 'outputs'),
                     'GITHUB_API_URL': f'http://127.0.0.1:{server.server_port}',
-                    'INPUT_REPO-TOKEN': 'local-test-token', 'INPUT_CONFIGURATION-PATH': '.github/labeler.yml',
+                    'INPUT_PR-NUMBER': '368', 'INPUT_REPO-TOKEN': 'local-test-token', 'INPUT_CONFIGURATION-PATH': '.github/labeler.yml',
                     'INPUT_SYNC-LABELS': 'false', 'INPUT_DOT': 'true', 'NO_PROXY': '127.0.0.1,localhost',
                 })
                 result = subprocess.run([self.node, str(self.action / 'dist/index.js')], cwd=folder,
@@ -316,14 +316,35 @@ class LabelerTest(unittest.TestCase):
         self.assertEqual(self.label_files(['src/Rodin/Math/Only.h'], existing=['bug', 'geometry'],
                                          late=['help wanted']), {'bug', 'geometry', 'help wanted', 'math'})
 
+    def test_labeler_selects_only_current_ready_pull_requests(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/Labeler.yml').read_text())
+        lookup = next(step['run'] for step in workflow['jobs']['label']['steps'] if step.get('id') == 'pulls')
+        def pull(number, repo='fork/rodin', sha='current', base='develop', draft=False):
+            return dict(number=number, draft=draft, base=dict(ref=base),
+                        head=dict(repo=dict(full_name=repo), ref='feature', sha=sha))
+
+        candidates = [pull(384), pull(385, base='master'), pull(386, repo='other/rodin'),
+                      pull(387, sha='previous'), pull(388, draft=True), pull(389, base='other')]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'output'
+            env = dict(os.environ, GITHUB_REPOSITORY='upstream/rodin', GITHUB_OUTPUT=str(output),
+                       SOURCE_REPO='fork/rodin', SOURCE_OWNER='fork', SOURCE_REF='feature', SOURCE_SHA='current')
+            for entries, numbers in [(candidates, '384\n385'), ([], '')]:
+                subprocess.run(['bash', '-eo', 'pipefail', '-c', 'gh() { cat; }\n' + lookup],
+                               input=json.dumps(entries), text=True, env=env, check=True)
+                self.assertEqual(output.read_text(), f'numbers<<END\n{numbers}\nEND\n')
+                output.unlink()
+
     def test_workflows_use_same_pinned_action_and_separate_write_permissions(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/Labeler.yml').read_text())
         job = workflow['jobs']['label']
-        self.assertEqual(set(workflow['on']), {'pull_request_target'})
+        self.assertEqual(workflow['on'], {'workflow_run': {'workflows': ['Preflight'], 'types': ['completed']}})
+        self.assertIn("workflow_run.event == 'pull_request'", job['if'])
         self.assertFalse(any('actions/checkout@' in s.get('uses', '') for s in job['steps']))
         action = next(s for s in job['steps'] if s.get('uses', '').startswith('actions/labeler@'))
         revision = action['uses'].split('@')[1]
         self.assertRegex(revision, r'^[a-f0-9]{40}$')
+        self.assertEqual(action['with']['pr-number'], '${{ steps.pulls.outputs.numbers }}')
         self.assertIs(action['with']['dot'], True)
         self.assertIs(action['with']['sync-labels'], False)
         self.assertEqual(job['permissions'], {'contents': 'read', 'pull-requests': 'write', 'issues': 'write'})
