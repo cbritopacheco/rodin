@@ -38,6 +38,7 @@ namespace Rodin::Location
    * |----------------|-------------|
    * | @ref AABB "AABB<MeshType>" | Local geometry, optionally restricted to supplied indices. |
    * | @ref AABB "AABB<MPIMesh>" (MPI header) | Owned shard entities with MPI-attached results; also derived MPI meshes. |
+   * | Local Kokkos mesh (Rodin/Kokkos/Location/AABB.h) | Batched resident queries on affine simplices. |
    *
    * @section AABBArchitecture Architecture
    *
@@ -151,13 +152,15 @@ namespace Rodin::Location
           m_projectionPruning(false),
           m_index(mesh.getDimension() + 1)
       {
-        // A missing MPI extension must fail at compile time rather than invoke
-        // collective MPI counts through the generic local implementation.
+        // A missing backend specialization must not silently select host queries.
         if constexpr (requires { mesh.getContext(); })
         {
           using MeshContext = std::remove_cvref_t<decltype(mesh.getContext())>;
           static_assert(!std::is_same_v<MeshContext, Context::MPI>,
             "Include Rodin/MPI/Location.h to locate points in an MPI mesh.");
+          static_assert(!Context::IsKokkos<MeshContext>::value,
+            "Kokkos meshes require a resident locator. For a local Kokkos mesh "
+            "include Rodin/Kokkos/Location/AABB.h.");
         }
         computeScale();
       }
