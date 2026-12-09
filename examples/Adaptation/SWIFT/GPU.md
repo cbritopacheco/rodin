@@ -4,8 +4,32 @@ The fitting and shape-optimisation examples still run on the CPU. The first
 device component is `Rodin::Kokkos::View<Adaptation::SWIFT::Loss>`. It copies
 the fixed scale once and evaluates the same cost, weight, influence and
 curvature as the host loss inside a kernel. It does not dispatch the fitting
-solver or transfer residuals. The following is an implementation plan, not a
-list of supported accelerator features.
+solver or transfer residuals.
+
+For discrete targets on a local resident mesh, point location and field
+evaluation are now available independently of SWIFT and characteristic tracing:
+
+```cpp
+Rodin::Kokkos::Location::AABB locator(mesh);
+auto hits = locator.locate(points);
+locator.evaluate(hits, targetView, values);
+locator.evaluate(hits, gradientView, gradients);
+```
+
+Here `points` is a resident array of physical coordinate vectors. The field
+views and output arrays use the same mesh and execution space. A miss leaves
+its output entries untouched: inspect `hits(i).found()` on the device before
+using them. A point on a shared face selects the lowest containing cell index,
+including for one-sided gradients. This rule does not prescribe a flow
+boundary policy or an extension of the target.
+
+The index currently handles full-dimensional affine segments, triangles and
+tetrahedra. Geometry order and field order are independent: a quadratic field
+does not require a quadratic geometric map. Rebuild the index and discard
+old locations after changing the geometry or topology. Box order follows cell
+numbering; pruning efficiency depends on its spatial locality. MPI location,
+curved geometry and integration into the fitting and transport loops are not
+implemented here.
 
 ## What should stay resident?
 
@@ -21,7 +45,7 @@ invalidate incidence, degree-of-freedom numbering or the matrix pattern.
 | State, adjoint and descent field | Kokkos variational forms, assembly, sparse solvers and PETSc COO assembly. The CPU cantilever solves elasticity and extends its derivative to the volume. | Express the objective, boundary loads, derivative and extension in supported device forms. Reuse state operators where the adjoint permits it. Verify the directional derivative of the complete objective. |
 | Distance and classification | The cantilever uses `Distance::Eikonal`; SWIFT uses a classified interface. | Distance reconstruction needs its own backend or an explicit transfer. The host graph cut may remain: transfer cell evidence to it and return labels and selected faces once per classification. |
 | Transport | `Variational::Flow` traces characteristics; `Advection::Lagrangian` evaluates the transported field and projects it. | Batch starting points on the resident mesh. Preserve signed time, integration stages, face crossings, boundary policy, correction and exit status. Port the projection too. In MPI, continue traces on the owning rank; a partition face is not a physical boundary. |
-| Fitting observations | SWIFT evaluates the target and its gradient at displaced interface points. Kokkos already has finite-element and grid-function views. | Supply device-callable analytic targets and a batched locator for discrete targets. Preserve extension and trace conventions. Reuse cell inversion and basis evaluation with transport, **not** its time integrator. Verify curved geometry, not only higher-order fields on straight cells. |
+| Fitting observations | SWIFT evaluates the target and its gradient at displaced interface points. Kokkos can now locate batches on affine simplices and evaluate both views. | Connect the resident queries to SWIFT, including analytic targets, extension and trace conventions. Reuse cell inversion and basis evaluation with transport, **not** its time integrator. Extend location to curved geometry. |
 | Newton and line search | `SWIFT::Problem`, `Distribution`, `Hinge::Problem` and `LinearSolver` currently own the host path. | Reuse resident assembly and solver storage. Preserve the global centered-strain correction, including global moment sums in MPI. Cache frozen hinge data within an outer step. Reduce trial energy, minimum Jacobian and maximum distortion on their original point sets. Check solver status before accepting an increment. |
 
 Accelerating a fluid state equation is not the same as accelerating

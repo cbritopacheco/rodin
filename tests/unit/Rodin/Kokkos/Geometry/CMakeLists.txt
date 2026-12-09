@@ -1,4 +1,4 @@
-add_executable(RodinKokkosGeometryMeshTest MeshTest.cpp ../Main.cpp)
+add_executable(RodinKokkosGeometryMeshTest MeshTest.cpp LocationTest.cpp ../Main.cpp)
 target_link_libraries(RodinKokkosGeometryMeshTest PRIVATE
   GTest::gtest Rodin::Kokkos Rodin::Variational)
 rodin_discover_tests(RodinKokkosGeometryMeshTest
