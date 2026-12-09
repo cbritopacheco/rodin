@@ -55,7 +55,7 @@ UBUNTU_URI = re.compile(r'https?://(?:(?:azure\.archive|[a-z0-9-]+\.ec2\.archive
 YAML_VERSION = '6.0.2'
 # Shared build campaigns must not cross a live archive security update. Refresh
 # this signed Ubuntu snapshot deliberately for producers and consumers together.
-SHARED_APT_SNAPSHOT = '20261113T000000Z'
+SHARED_APT_SNAPSHOT = '20261208T000000Z'
 UBUNTU_KEYRING = Path('/usr/share/keyrings/ubuntu-archive-keyring.gpg')
 # A wheel install normally takes seconds. Bound network stalls to three minutes
 # per attempt and retry whole pip invocations, including malformed index JSON.

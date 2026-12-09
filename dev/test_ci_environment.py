@@ -947,7 +947,7 @@ class EnvironmentTest(unittest.TestCase):
 
     def test_slow_snapshot_download_has_a_bounded_larger_budget(self):
         with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(environment, 'sources', return_value=['-o', 'APT::Snapshot=20261113T000000Z']), \
+                patch.object(environment, 'sources', return_value=['-o', 'APT::Snapshot=' + environment.SHARED_APT_SNAPSHOT]), \
                 patch.object(environment, 'apt') as apt:
             root = Path(tmp)
             (root / 'plan.json').write_text(json.dumps({'source_index': 0, 'versions': {'petsc-dev': '1'}}))
