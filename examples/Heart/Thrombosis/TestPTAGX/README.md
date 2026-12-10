@@ -26,6 +26,14 @@ cd build && cmake . && make PTAGXBench LeftAtrium2DPTAGX
 cd ../examples/Heart/Thrombosis/TestPTAGX
 ```
 
+En un Mac (o cualquier PC sin GPU), todo en un paso: compila `PTAGXBench` si hace falta, corre E1–E5 en `<test>/results_<tag>` y abre un informe HTML (`report_<tag>/index.html`) con veredictos, figuras y tablas:
+
+```bash
+bash bench_mac.sh                       # E1-E5, PTAGX_MODEL=final
+ONLY=E1,E2 JOBS=6 bash bench_mac.sh     # algunos tests
+BUILD=0 RUN=0 bash bench_mac.sh         # solo rehacer el informe
+```
+
 Todo, con el veredicto de cada test apenas termina y un resumen al final:
 
 ```bash

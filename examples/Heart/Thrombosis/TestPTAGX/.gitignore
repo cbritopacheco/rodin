@@ -1,0 +1,4 @@
+# Salidas locales de bench_mac.sh / run_final.sh
+*/results_*/
+*/run_*.log
+report_*/
