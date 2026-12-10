@@ -60,10 +60,19 @@ if [ "$BUILD" = 1 ] && [ "$needs_bench" = 1 ] && [ "$RUN" = 1 ]; then
   command -v mpicxx > /dev/null || die "falta MPI (brew install open-mpi)"
   if [ ! -f "$BUILD_DIR/CMakeCache.txt" ]; then
     GEN=""; command -v ninja > /dev/null && GEN="-G Ninja"
+    # PETSc compilado a mano (PETSC_DIR/PETSC_ARCH, por defecto ~/petsc) y
+    # HDF5/OpenMP de Homebrew; los recursos LFS no hacen falta para el banco.
+    # Se usa "set --" y no un arreglo: con set -u, bash 3.2 no expande uno vacío.
+    PETSC_DIR=${PETSC_DIR:-$HOME/petsc}; PETSC_ARCH=${PETSC_ARCH:-arch-darwin-c-opt}
+    set --
+    lib=$(ls "$PETSC_DIR/$PETSC_ARCH"/lib/libpetsc.dylib "$PETSC_DIR/$PETSC_ARCH"/lib/libpetsc.so 2> /dev/null | head -1)
+    [ -n "$lib" ] && set -- "-DPETSc_INCLUDE_DIR=$PETSC_DIR/include;$PETSC_DIR/$PETSC_ARCH/include" "-DPETSc_LIBRARY=$lib"
+    [ -d /opt/homebrew/opt/hdf5 ] && set -- "$@" "-DCMAKE_PREFIX_PATH=/opt/homebrew/opt/hdf5;/opt/homebrew/opt/libomp"
     # shellcheck disable=SC2086
     cmake -S "$REPO" -B "$BUILD_DIR" $GEN -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_C_COMPILER="$(command -v mpicc)" -DCMAKE_CXX_COMPILER="$(command -v mpicxx)" \
-      -DRODIN_USE_MPI=ON -DRODIN_USE_PETSC=ON -DRODIN_BUILD_EXAMPLES=ON ${CMAKE_ARGS:-} \
+      -DRODIN_USE_MPI=ON -DRODIN_USE_PETSC=ON -DRODIN_BUILD_EXAMPLES=ON \
+      -DRODIN_INSTALL_RESOURCES=OFF "$@" ${CMAKE_ARGS:-} \
       || die "cmake falló"
   fi
   # Si ya está al día no hace nada; si cambió algún CMakeLists, reconfigura solo.
