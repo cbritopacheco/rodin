@@ -70,7 +70,7 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_assembly.html">Assembly</a><span>›</span>Internal</div><h1>COOOrder</h1><p class="rodin-reference-brief">Permutation sorting a coordinate list, as indices in the list.</p><p class="rodin-reference-include">Defined in <a href="_c_o_o_cache_8h.html"><code>Rodin/PETSc/Kokkos/Assembly/COOCache.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_assembly.html">Assembly</a><span>›</span>Internal</div><h1>COOOrder</h1><p class="rodin-reference-brief">Positions in a coordinate list, such as the permutation sorting it or the start of each distinct coordinate in the sorted list.</p><p class="rodin-reference-include">Defined in <a href="_c_o_o_cache_8h.html"><code>Rodin/PETSc/Kokkos/Assembly/COOCache.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">MemorySpace</span><span class="o">&gt;</span>
 <span class="k">struct</span><span class="w"> </span><span class="nc">COOOrder</span><span class="p">;</span>
 </pre>
@@ -81,7 +81,7 @@
           <tbody>
             <tr>
               <td style="width: 1%">MemorySpace</td>
-              <td>Kokkos memory space of the indices.</td>
+              <td>Kokkos memory space of the positions.</td>
             </tr>
           </tbody>
         </table>
@@ -97,7 +97,7 @@
             </li>
           </ul>
         </nav>
-<p>The indices are stored on 32 bits when the list is short enough, which halves the traffic of the permutation in the sums of the values per coordinate, and on the width of Index otherwise. One of the two views is empty.</p>
+<p>The positions are stored on 32 bits when the list is short enough, which halves their room and their traffic in the sums of the values per coordinate, and on the width of Index otherwise. One of the two views is empty, the narrow one when the list is short.</p>
         <section id="pub-methods">
           <h2><a href="#pub-methods">Public functions</a></h2>
           <dl class="m-doc">
@@ -106,6 +106,10 @@
               <span class="m-doc-wrap-bumper">auto <a href="#ad429fbaff9fcbb11721a1b2143b9a0c3" class="m-doc">visit</a>(</span><span class="m-doc-wrap">Function&amp;&amp; function) const -&gt; decltype(auto)</span>
             </dt>
             <dd>Calls the function with the view that holds the indices.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#a259cb5a711406a8c3e5d937eb9350cca" class="m-doc">size</a>(</span><span class="m-doc-wrap">) const -&gt; size_t</span>
+            </dt>
+            <dd>Number of positions.</dd>
           </dl>
         </section>
         <section id="pub-attribs">
@@ -150,6 +154,21 @@
               </tfoot>
             </table>
           </div></section>
+          <section class="m-doc-details" id="a259cb5a711406a8c3e5d937eb9350cca"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper">size_t </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a259cb5a711406a8c3e5d937eb9350cca" class="m-doc-self">size</a>(</span><span class="m-doc-wrap">) const</span></span>
+            </h3>
+            <p>Number of positions.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <tfoot>
+                <tr>
+                  <th style="width: 1%">Returns</th>
+                  <td>Extent of the view in use.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
         </section>
       </div>
     </div>
@@ -189,7 +208,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

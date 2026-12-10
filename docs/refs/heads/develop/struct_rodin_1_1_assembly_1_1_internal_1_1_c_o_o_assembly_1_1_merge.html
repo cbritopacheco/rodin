@@ -73,7 +73,8 @@
         <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_assembly.html">Assembly</a><span>›</span>Internal<span>›</span><a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html">COOAssembly</a></div><h1>Merge</h1><p class="rodin-reference-brief">Sums the values of the distinct coordinate u.</p><p class="rodin-reference-include">Defined in <a href="_c_o_o_assembly_8h.html"><code>Rodin/PETSc/Kokkos/Assembly/COOAssembly.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Order</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Indices</span><span class="p">,</span>
-<span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Scalars</span><span class="o">&gt;</span>
+<span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Scalars</span><span class="p">,</span>
+<span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Merged</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Scalars</span><span class="o">&gt;</span>
 <span class="k">struct</span><span class="w"> </span><span class="nc">Merge</span><span class="p">;</span>
 </pre>
         <nav class="m-block m-default">
@@ -112,10 +113,14 @@
               Scalars <a href="#a1a2941d7f8dc8da6a94151e8e0c30486" class="m-doc-self">values</a>
             </dt>
             <dd>Values of the coordinate list.</dd>
-            <dt id="a0af5d702619920b83fb0ca64e93d1d82">
-              Scalars <a href="#a0af5d702619920b83fb0ca64e93d1d82" class="m-doc-self">merged</a>
+            <dt id="a87e9000d59be2bf9915dadb095f8dbb7">
+              Merged <a href="#a87e9000d59be2bf9915dadb095f8dbb7" class="m-doc-self">merged</a>
             </dt>
             <dd>Receives the sum of each distinct coordinate.</dd>
+            <dt id="a8007fb1e2cf9088e1def2b5423779cb5">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; <a href="#a8007fb1e2cf9088e1def2b5423779cb5" class="m-doc-self">positions</a>
+            </dt>
+            <dd>Position of each sum in merged, empty for the identity.</dd>
           </dl>
         </section>
         <section>
@@ -177,7 +182,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

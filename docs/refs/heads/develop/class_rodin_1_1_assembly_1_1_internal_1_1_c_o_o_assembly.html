@@ -134,22 +134,22 @@
             </dt>
             <dd>Clears entry e when its row is fixed and lists its value when its column alone is fixed, at the scanned position.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Fixed&gt;</div>
+              <div class="m-doc-template">template&lt;class Indices, class Fixed, class Entries&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_entry_selection.html" class="m-doc">EntrySelection</a>
             </dt>
             <dd>Lists the entries of a free row and a fixed column, or those of a fixed row, at their scanned positions.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Values, class Scalars&gt;</div>
+              <div class="m-doc-template">template&lt;class Entries, class Indices, class Values, class Scalars&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_moved_elimination.html" class="m-doc">MovedElimination</a>
             </dt>
             <dd>Moves the value of a listed entry of a free row and a fixed column to the right-hand side.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Results&gt;</div>
+              <div class="m-doc-template">template&lt;class Entries, class Indices, class Results&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_entry_coordinates.html" class="m-doc">EntryCoordinates</a>
             </dt>
             <dd>Copies the coordinates of a listed entry.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Scalars&gt;</div>
+              <div class="m-doc-template">template&lt;class Entries, class Scalars&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_cleared_elimination.html" class="m-doc">ClearedElimination</a>
             </dt>
             <dd>Clears a listed entry of a fixed row.</dd>
@@ -204,6 +204,10 @@
             </dt>
             <dd>Counts coordinate e when it differs between two patterns.</dd>
             <dt>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_map.html" class="m-doc">PatternMap</a>
+            </dt>
+            <dd>Indices by which the coordinates are sorted, such as their indices in the PETSc layout, the coordinates themselves when empty.</dd>
+            <dt>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_key.html" class="m-doc">PatternKey</a>
             </dt>
             <dd>Coordinate followed by the original contribution rank.</dd>
@@ -215,12 +219,12 @@
               <div class="m-doc-template">template&lt;class Indices&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_row_bounds.html" class="m-doc">RowBounds</a>
             </dt>
-            <dd>Finds the smallest and the largest row coordinates.</dd>
+            <dd>Finds the smallest and the largest mapped row coordinates.</dd>
             <dt>
               <div class="m-doc-template">template&lt;class Indices&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_row_count.html" class="m-doc">RowCount</a>
             </dt>
-            <dd>Counts the coordinates whose row lies in a range.</dd>
+            <dd>Counts the coordinates whose mapped row lies in a range.</dd>
             <dt>
               <div class="m-doc-template">template&lt;class Indices, class Order&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_keys.html" class="m-doc">PatternKeys</a>
@@ -242,20 +246,44 @@
             </dt>
             <dd>Writes the sorted coordinate i at the scanned position when it starts a distinct one.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Order, class Coordinates&gt;</div>
+              <div class="m-doc-template">template&lt;class Indices, class Order, class Starts, class Coordinates&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_distinct_list.html" class="m-doc">DistinctList</a>
             </dt>
             <dd>Lists the distinct coordinate u in the PETSc index type.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Order, class Coordinates&gt;</div>
+              <div class="m-doc-template">template&lt;class Coordinates&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_run_count.html" class="m-doc">RunCount</a>
+            </dt>
+            <dd>Counts the runs of equal rows in the distinct coordinates.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Coordinates, class Starts, class Rows&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_run_list.html" class="m-doc">RunList</a>
+            </dt>
+            <dd>Lists the runs of equal rows in the distinct coordinates.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Starts, class Rows&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_run_expansion.html" class="m-doc">RunExpansion</a>
+            </dt>
+            <dd>Writes the row of run r at its distinct coordinates.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Indices, class Order, class Starts, class Coordinates&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_restoration.html" class="m-doc">Restoration</a>
             </dt>
             <dd>Writes the distinct coordinate u at its entries of the list.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars&gt;</div>
+              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars, class Merged = Scalars&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_merge.html" class="m-doc">Merge</a>
             </dt>
             <dd>Sums the values of the distinct coordinate u.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_nested_merge.html" class="m-doc">NestedMerge</a>
+            </dt>
+            <dd>Sums the values of the distinct coordinate u into its block.</dd>
+            <dt>
+              class <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern.html" class="m-doc">Pattern</a>
+            </dt>
+            <dd>Operations on the cached coordinate pattern of a PETSc assembly.</dd>
             <dt id="a175d38764a967e2e19f4a110897a0871">
               using <a href="#a175d38764a967e2e19f4a110897a0871" class="m-doc-self">ContextType</a> = <a href="class_rodin_1_1_context_1_1_kokkos.html" class="m-doc">::<wbr />Rodin::<wbr />Context::<wbr />Kokkos</a>&lt;<a href="class_rodin_1_1_context_1_1_local.html" class="m-doc">::<wbr />Rodin::<wbr />Context::<wbr />Local</a>, Backend&gt;
             </dt>
@@ -312,7 +340,7 @@
             <dt>
               static size_t <a href="#a146a578510aef370bae9bf8bfb879def" class="m-doc">SortBlockSize</a> <span class="m-label m-flat m-primary">constexpr</span>
             </dt>
-            <dd>Largest number of coordinates that sortPattern() sorts at once.</dd>
+            <dd>Largest number of coordinates that Pattern::sort() sorts at once.</dd>
           </dl>
         </section>
         <section id="pub-static-methods">
@@ -364,6 +392,15 @@
               const Values&amp; values,
               const Scalars&amp; coo,
               const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_contributions.html" class="m-doc">Contributions</a>&amp; res)</span>
+            </div></details></dd>
+            <dt><a href="#a9d0cdfaf373ad4bbf4b1ca55b29e7ec7" class="m-doc">select</a></dt><dd>Lists by increasing position the entries of a free row and a fixed column, or those of a fixed row.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Indices, class Fixed&gt;</div>
+              <span class="m-doc-wrap-bumper">static auto <a href="#a9d0cdfaf373ad4bbf4b1ca55b29e7ec7" class="m-doc">select</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              size_t count,
+              const Indices&amp; rows,
+              const Indices&amp; cols,
+              const Fixed&amp; fixed,
+              bool moved) -&gt; <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;</span>
             </div></details></dd>
             <dt><a href="#a0fe71084a014625b0101cc2b414a830d" class="m-doc">countEntry</a></dt><dd>Number of contributions of an entry of a linear integrator.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
               <div class="m-doc-template">template&lt;class Indices, class Values, class Fixed&gt;</div>
@@ -472,54 +509,39 @@
               size_t begin = 0,
               size_t end = std::numeric_limits&lt;size_t&gt;::max()) -&gt; size_t</span>
             </div></details></dd>
-            <dt><a href="#a54300c5de7a6b6053e5dae9c71dfa6f1" class="m-doc">sortPattern</a></dt><dd>Sorts the coordinates by row then column.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+            <dt><a href="#ad5ef5a8c0b2101d2fd7da00bde086b42" class="m-doc">getDistinctStarts</a></dt><dd>Finds where each distinct coordinate starts in the sorted coordinates, as getDistinctStarts(), on the width of the order.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
               <div class="m-doc-template">template&lt;class Indices&gt;</div>
-              <span class="m-doc-wrap-bumper">static void <a href="#a54300c5de7a6b6053e5dae9c71dfa6f1" class="m-doc">sortPattern</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              size_t columns,
-              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
-              const std::vector&lt;size_t&gt;&amp; offsets,
+              <span class="m-doc-wrap-bumper">static auto <a href="#ad5ef5a8c0b2101d2fd7da00bde086b42" class="m-doc">getDistinctStarts</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Indices&amp; rows,
               const Indices&amp; cols,
-              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; order)</span>
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; order) -&gt; <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;</span>
             </div></details></dd>
-            <dt><a href="#a2623d16ced939230bb03e16fd6c06d47" class="m-doc">sortPattern</a></dt><dd>Sorts the coordinates into the given indices.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <div class="m-doc-template">template&lt;class Indices, class Order&gt;</div>
-              <span class="m-doc-wrap-bumper">static void <a href="#a2623d16ced939230bb03e16fd6c06d47" class="m-doc">sortPattern</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              size_t columns,
-              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
-              const std::vector&lt;size_t&gt;&amp; offsets,
-              const Indices&amp; rows,
-              const Indices&amp; cols,
+            <dt><a href="#a57e3057fcddea202726a3f5c639b0c4f" class="m-doc">listDistinct</a></dt><dd>Lists the rows or the columns of the distinct coordinates in the PETSc index type.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Indices, class Order, class Starts, class Coordinates&gt;</div>
+              <span class="m-doc-wrap-bumper">static void <a href="#a57e3057fcddea202726a3f5c639b0c4f" class="m-doc">listDistinct</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              const Indices&amp; coordinates,
               const Order&amp; order,
-              size_t blockSize = <a href="#a146a578510aef370bae9bf8bfb879def" class="m-doc">SortBlockSize</a>)</span>
+              const Starts&amp; starts,
+              const Coordinates&amp; distinct)</span>
             </div></details></dd>
-            <dt><a href="#a38df2ea92cd97514b8ec0917a89c5c12" class="m-doc">listDistinct</a></dt><dd>Lists the distinct coordinates in the PETSc index type.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <div class="m-doc-template">template&lt;class Indices, class Order, class Coordinates&gt;</div>
-              <span class="m-doc-wrap-bumper">static void <a href="#a38df2ea92cd97514b8ec0917a89c5c12" class="m-doc">listDistinct</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              const Indices&amp; rows,
-              const Indices&amp; cols,
+            <dt><a href="#afd30cff6d92b57f7cbab9143d5661300" class="m-doc">restore</a></dt><dd>Lists the coordinates again from the distinct ones, the inverse of listDistinct().<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Indices, class Order, class Starts, class Coordinates&gt;</div>
+              <span class="m-doc-wrap-bumper">static void <a href="#afd30cff6d92b57f7cbab9143d5661300" class="m-doc">restore</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Order&amp; order,
-              const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; starts,
-              const Coordinates&amp; distinctRows,
-              const Coordinates&amp; distinctCols)</span>
-            </div></details></dd>
-            <dt><a href="#a227c654bb131971eea261bccfcf15dbc" class="m-doc">restore</a></dt><dd>Lists the coordinates again from the distinct ones, the inverse of listDistinct().<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <div class="m-doc-template">template&lt;class Indices, class Order, class Coordinates&gt;</div>
-              <span class="m-doc-wrap-bumper">static void <a href="#a227c654bb131971eea261bccfcf15dbc" class="m-doc">restore</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              const Order&amp; order,
-              const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; starts,
+              const Starts&amp; starts,
               const Coordinates&amp; distinctRows,
               const Coordinates&amp; distinctCols,
               const Indices&amp; rows,
               const Indices&amp; cols)</span>
             </div></details></dd>
-            <dt><a href="#a166e49ac6630810a56320ce0f0a52b7c" class="m-doc">merge</a></dt><dd>Sums the values of each distinct coordinate.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars&gt;</div>
-              <span class="m-doc-wrap-bumper">static void <a href="#a166e49ac6630810a56320ce0f0a52b7c" class="m-doc">merge</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+            <dt><a href="#aa581622f532f38ccabf6b4960dc70ea7" class="m-doc">merge</a></dt><dd>Sums the values of each distinct coordinate.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars, class Merged&gt;</div>
+              <span class="m-doc-wrap-bumper">static void <a href="#aa581622f532f38ccabf6b4960dc70ea7" class="m-doc">merge</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Order&amp; order,
               const Indices&amp; starts,
               const Scalars&amp; values,
-              const Scalars&amp; merged)</span>
+              const Merged&amp; merged,
+              const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; positions = {})</span>
             </div></details></dd>
           </dl>
         </section>
@@ -571,6 +593,11 @@
             </dt>
             <dd>Gets the distribution of a distributed system.</dd>
             <dt>
+              <span class="m-doc-wrap-bumper">void <a href="#a1546f5ec58df0bdf5b266add8a570c5f" class="m-doc">setFields</a>(</span><span class="m-doc-wrap">const std::vector&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>&gt;&amp; rows,
+              const std::vector&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>&gt;&amp; cols)</span>
+            </dt>
+            <dd>Sets the fields of the rows and of the columns, so that a nested matrix receives one block per pair of fields.</dd>
+            <dt>
               <span class="m-doc-wrap-bumper">void <a href="#a2f1f0d95b0d290ba7882fa72a03486c7" class="m-doc">add</a>(</span><span class="m-doc-wrap"><a href="class_rodin_1_1_variational_1_1_local_bilinear_form_integrator_base.html" class="m-doc">Variational::<wbr />LocalBilinearFormIntegratorBase</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>&gt;&amp; lbfi,
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> row,
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> col)</span>
@@ -606,22 +633,21 @@
               ::Vec b)</span>
             </dt>
             <dd>Integrates, eliminates the constraints and fills the PETSc objects.</dd>
-            <dt><a href="#a7c34b79d92fd94fe12a4ffa22a7d08f3" class="m-doc">selectEntries</a></dt><dd>Lists by increasing position the entries of a free row and a fixed column, or those of a fixed row.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
-              <div class="m-doc-template">template&lt;class Indices, class Fixed&gt;</div>
-              <span class="m-doc-wrap-bumper">auto <a href="#a7c34b79d92fd94fe12a4ffa22a7d08f3" class="m-doc">selectEntries</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              size_t count,
-              const Indices&amp; rows,
-              const Indices&amp; cols,
-              const Fixed&amp; fixed,
-              bool moved) -&gt; <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;</span>
-            </div></details></dd>
-            <dt><a href="#a23db4795764b5e71ca42ba7e7893e5a6" class="m-doc">distinctStarts</a></dt><dd>Finds where each distinct coordinate starts in the sorted coordinates.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+            <dt><a href="#a335bb6dd8ec2bea29fc53cbbe93041c3" class="m-doc">getDistinctStarts</a></dt><dd>Finds where each distinct coordinate starts in the sorted coordinates.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
               <div class="m-doc-template">template&lt;class Indices, class Order&gt;</div>
-              <span class="m-doc-wrap-bumper">auto <a href="#a23db4795764b5e71ca42ba7e7893e5a6" class="m-doc">distinctStarts</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              <span class="m-doc-wrap-bumper">auto <a href="#a335bb6dd8ec2bea29fc53cbbe93041c3" class="m-doc">getDistinctStarts</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Indices&amp; rows,
               const Indices&amp; cols,
-              const Order&amp; order) -&gt; <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;</span>
+              const Order&amp; order) -&gt; <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;typename Order::non_const_value_type*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;</span>
             </div></details></dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#a1e1962e9e3a19103ba98a87684141cf1" class="m-doc">getPattern</a>(</span><span class="m-doc-wrap"><a href="#a95217f88c86703f54044894c73b2fb88" class="m-doc">CacheType</a>&amp; cache) const -&gt; <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern.html" class="m-doc">Pattern</a></span>
+            </dt>
+            <dd>Accesses the cached pattern.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">void <a href="#a6b6acf5ee42802fc77ac153bdfe7b187" class="m-doc">setSortBudget</a>(</span><span class="m-doc-wrap">size_t bytes)</span>
+            </dt>
+            <dd>Sets the device room of the keys of the pattern sort, the sort scratch being proportional to it.</dd>
           </dl>
         </section>
         <section>
@@ -882,6 +908,58 @@
                   <td>Receives the moved values, in coordinate order.</td>
                 </tr>
               </tbody>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a9d0cdfaf373ad4bbf4b1ca55b29e7ec7"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class Backend&gt;
+                template&lt;class Indices, class Fixed&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">static <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a9d0cdfaf373ad4bbf4b1ca55b29e7ec7" class="m-doc-self">select</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              size_t count,
+              const Indices&amp; rows,
+              const Indices&amp; cols,
+              const Fixed&amp; fixed,
+              bool moved)</span></span>
+            </h3>
+            <p>Lists by increasing position the entries of a free row and a fixed column, or those of a fixed row.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">execution</td>
+                  <td>Execution space instance of the kernels.</td>
+                </tr>
+                <tr>
+                  <td>count</td>
+                  <td>Number of entries in the list.</td>
+                </tr>
+                <tr>
+                  <td>rows</td>
+                  <td>Row coordinates.</td>
+                </tr>
+                <tr>
+                  <td>cols</td>
+                  <td>Column coordinates.</td>
+                </tr>
+                <tr>
+                  <td>fixed</td>
+                  <td>Flags of the fixed degrees of freedom.</td>
+                </tr>
+                <tr>
+                  <td>moved</td>
+                  <td>Whether the entries whose value moves to the right-hand side are listed, rather than those of a fixed row.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Positions of the selected entries, on 32 bits when the list allows.</td>
+                </tr>
+              </tfoot>
             </table>
           </div></section>
           <section class="m-doc-details" id="a0fe71084a014625b0101cc2b414a830d"><div>
@@ -1605,130 +1683,18 @@ $ d_j $
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a54300c5de7a6b6053e5dae9c71dfa6f1"><div>
+          <section class="m-doc-details" id="ad5ef5a8c0b2101d2fd7da00bde086b42"><div>
             <h3>
               <div class="m-doc-template">
                 template&lt;class Backend&gt;
                 template&lt;class Indices&gt;
               </div>
-              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a54300c5de7a6b6053e5dae9c71dfa6f1" class="m-doc-self">sortPattern</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              size_t columns,
-              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
-              const std::vector&lt;size_t&gt;&amp; offsets,
+              <span class="m-doc-wrap-bumper">static <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ad5ef5a8c0b2101d2fd7da00bde086b42" class="m-doc-self">getDistinctStarts</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Indices&amp; rows,
               const Indices&amp; cols,
-              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; order)</span></span>
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; order)</span></span>
             </h3>
-            <p>Sorts the coordinates by row then column.</p>
-            <table class="m-table m-fullwidth m-flat">
-              <thead>
-                <tr><th colspan="2">Parameters</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="width: 1%">execution</td>
-                  <td>Execution space instance of the kernel.</td>
-                </tr>
-                <tr>
-                  <td>columns</td>
-                  <td>Column count of the system.</td>
-                </tr>
-                <tr>
-                  <td>segments</td>
-                  <td>Segments of the coordinates.</td>
-                </tr>
-                <tr>
-                  <td>offsets</td>
-                  <td>Position of the first entry of every segment, the entries past the last segment being stored in rank order.</td>
-                </tr>
-                <tr>
-                  <td>rows</td>
-                  <td>Row coordinates.</td>
-                </tr>
-                <tr>
-                  <td>cols</td>
-                  <td>Column coordinates.</td>
-                </tr>
-                <tr>
-                  <td>order</td>
-                  <td>Receives the indices of the sorted coordinates.</td>
-                </tr>
-              </tbody>
-            </table>
-<p>The coordinates are handed to the sort in rank order, so that the duplicates of a coordinate follow one another as the integrators ranked them, whatever the spacing of their entries.</p>
-          </div></section>
-          <section class="m-doc-details" id="a2623d16ced939230bb03e16fd6c06d47"><div>
-            <h3>
-              <div class="m-doc-template">
-                template&lt;class Backend&gt;
-                template&lt;class Indices, class Order&gt;
-              </div>
-              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a2623d16ced939230bb03e16fd6c06d47" class="m-doc-self">sortPattern</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              size_t columns,
-              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
-              const std::vector&lt;size_t&gt;&amp; offsets,
-              const Indices&amp; rows,
-              const Indices&amp; cols,
-              const Order&amp; order,
-              size_t blockSize = <a href="#a146a578510aef370bae9bf8bfb879def" class="m-doc">SortBlockSize</a>)</span></span>
-            </h3>
-            <p>Sorts the coordinates into the given indices.</p>
-            <table class="m-table m-fullwidth m-flat">
-              <thead>
-                <tr><th colspan="2">Parameters</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="width: 1%">execution</td>
-                  <td>Execution space instance of the kernel.</td>
-                </tr>
-                <tr>
-                  <td>columns</td>
-                  <td>Column count of the system.</td>
-                </tr>
-                <tr>
-                  <td>segments</td>
-                  <td>Segments of the coordinates.</td>
-                </tr>
-                <tr>
-                  <td>offsets</td>
-                  <td>Position of the first entry of every segment.</td>
-                </tr>
-                <tr>
-                  <td>rows</td>
-                  <td>Row coordinates.</td>
-                </tr>
-                <tr>
-                  <td>cols</td>
-                  <td>Column coordinates.</td>
-                </tr>
-                <tr>
-                  <td>order</td>
-                  <td>Receives the indices of the sorted coordinates.</td>
-                </tr>
-                <tr>
-                  <td>blockSize</td>
-                  <td>Target maximum number of coordinates sorted at once.</td>
-                </tr>
-              </tbody>
-            </table>
-<p>The rows are split in ranges of at most SortBlockSize coordinates, by halving, and the ranges are sorted one after the other in row order. Contribution rank breaks coordinate ties, so every bucket size and backend produces the same permutation.</p>
-          </div></section>
-          <section class="m-doc-details" id="a38df2ea92cd97514b8ec0917a89c5c12"><div>
-            <h3>
-              <div class="m-doc-template">
-                template&lt;class Backend&gt;
-                template&lt;class Indices, class Order, class Coordinates&gt;
-              </div>
-              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a38df2ea92cd97514b8ec0917a89c5c12" class="m-doc-self">listDistinct</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              const Indices&amp; rows,
-              const Indices&amp; cols,
-              const Order&amp; order,
-              const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; starts,
-              const Coordinates&amp; distinctRows,
-              const Coordinates&amp; distinctCols)</span></span>
-            </h3>
-            <p>Lists the distinct coordinates in the PETSc index type.</p>
+            <p>Finds where each distinct coordinate starts in the sorted coordinates, as getDistinctStarts(), on the width of the order.</p>
             <table class="m-table m-fullwidth m-flat">
               <thead>
                 <tr><th colspan="2">Parameters</th></tr>
@@ -1750,30 +1716,65 @@ $ d_j $
                   <td>order</td>
                   <td>Indices of the sorted coordinates.</td>
                 </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Starts of the distinct coordinates, followed by the list size.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a57e3057fcddea202726a3f5c639b0c4f"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class Backend&gt;
+                template&lt;class Indices, class Order, class Starts, class Coordinates&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a57e3057fcddea202726a3f5c639b0c4f" class="m-doc-self">listDistinct</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              const Indices&amp; coordinates,
+              const Order&amp; order,
+              const Starts&amp; starts,
+              const Coordinates&amp; distinct)</span></span>
+            </h3>
+            <p>Lists the rows or the columns of the distinct coordinates in the PETSc index type.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">execution</td>
+                  <td>Execution space instance of the kernel.</td>
+                </tr>
+                <tr>
+                  <td>coordinates</td>
+                  <td>Row or column coordinates.</td>
+                </tr>
+                <tr>
+                  <td>order</td>
+                  <td>Indices of the sorted coordinates.</td>
+                </tr>
                 <tr>
                   <td>starts</td>
                   <td>Start of each distinct coordinate in the sorted coordinates.</td>
                 </tr>
                 <tr>
-                  <td>distinctRows</td>
-                  <td>Receives the rows of the distinct coordinates.</td>
-                </tr>
-                <tr>
-                  <td>distinctCols</td>
-                  <td>Receives the columns of the distinct coordinates.</td>
+                  <td>distinct</td>
+                  <td>Receives the distinct coordinates.</td>
                 </tr>
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a227c654bb131971eea261bccfcf15dbc"><div>
+          <section class="m-doc-details" id="afd30cff6d92b57f7cbab9143d5661300"><div>
             <h3>
               <div class="m-doc-template">
                 template&lt;class Backend&gt;
-                template&lt;class Indices, class Order, class Coordinates&gt;
+                template&lt;class Indices, class Order, class Starts, class Coordinates&gt;
               </div>
-              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a227c654bb131971eea261bccfcf15dbc" class="m-doc-self">restore</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#afd30cff6d92b57f7cbab9143d5661300" class="m-doc-self">restore</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Order&amp; order,
-              const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; starts,
+              const Starts&amp; starts,
               const Coordinates&amp; distinctRows,
               const Coordinates&amp; distinctCols,
               const Indices&amp; rows,
@@ -1816,17 +1817,18 @@ $ d_j $
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a166e49ac6630810a56320ce0f0a52b7c"><div>
+          <section class="m-doc-details" id="aa581622f532f38ccabf6b4960dc70ea7"><div>
             <h3>
               <div class="m-doc-template">
                 template&lt;class Backend&gt;
-                template&lt;class Order, class Indices, class Scalars&gt;
+                template&lt;class Order, class Indices, class Scalars, class Merged&gt;
               </div>
-              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a166e49ac6630810a56320ce0f0a52b7c" class="m-doc-self">merge</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aa581622f532f38ccabf6b4960dc70ea7" class="m-doc-self">merge</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Order&amp; order,
               const Indices&amp; starts,
               const Scalars&amp; values,
-              const Scalars&amp; merged)</span></span>
+              const Merged&amp; merged,
+              const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; positions = {})</span></span>
             </h3>
             <p>Sums the values of each distinct coordinate.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -1853,6 +1855,10 @@ $ d_j $
                 <tr>
                   <td>merged</td>
                   <td>Receives the sum of each distinct coordinate.</td>
+                </tr>
+                <tr>
+                  <td>positions</td>
+                  <td>Position of each sum in merged, empty for the identity.</td>
                 </tr>
               </tbody>
             </table>
@@ -2031,6 +2037,29 @@ $ d_j $
               </tfoot>
             </table>
           </div></section>
+          <section class="m-doc-details" id="a1546f5ec58df0bdf5b266add8a570c5f"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a1546f5ec58df0bdf5b266add8a570c5f" class="m-doc-self">setFields</a>(</span><span class="m-doc-wrap">const std::vector&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>&gt;&amp; rows,
+              const std::vector&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>&gt;&amp; cols)</span></span>
+            </h3>
+            <p>Sets the fields of the rows and of the columns, so that a nested matrix receives one block per pair of fields.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">rows</td>
+                  <td>First row of each test field, in increasing order.</td>
+                </tr>
+                <tr>
+                  <td>cols</td>
+                  <td>First column of each trial field, in increasing order.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
           <section class="m-doc-details" id="a2f1f0d95b0d290ba7882fa72a03486c7"><div>
             <h3>
               
@@ -2199,65 +2228,13 @@ $ d_j $
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a7c34b79d92fd94fe12a4ffa22a7d08f3"><div>
-            <h3>
-              <div class="m-doc-template">
-                template&lt;class Backend&gt;
-                template&lt;class Indices, class Fixed&gt;
-              </div>
-              <span class="m-doc-wrap-bumper"><a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a7c34b79d92fd94fe12a4ffa22a7d08f3" class="m-doc-self">selectEntries</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
-              size_t count,
-              const Indices&amp; rows,
-              const Indices&amp; cols,
-              const Fixed&amp; fixed,
-              bool moved)</span></span>
-            </h3>
-            <p>Lists by increasing position the entries of a free row and a fixed column, or those of a fixed row.</p>
-            <table class="m-table m-fullwidth m-flat">
-              <thead>
-                <tr><th colspan="2">Parameters</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style="width: 1%">execution</td>
-                  <td>Execution space instance of the kernels.</td>
-                </tr>
-                <tr>
-                  <td>count</td>
-                  <td>Number of entries in the list.</td>
-                </tr>
-                <tr>
-                  <td>rows</td>
-                  <td>Row coordinates.</td>
-                </tr>
-                <tr>
-                  <td>cols</td>
-                  <td>Column coordinates.</td>
-                </tr>
-                <tr>
-                  <td>fixed</td>
-                  <td>Flags of the fixed degrees of freedom.</td>
-                </tr>
-                <tr>
-                  <td>moved</td>
-                  <td>Whether the entries whose value moves to the right-hand side are listed, rather than those of a fixed row.</td>
-                </tr>
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th>Returns</th>
-                  <td>Positions of the selected entries.</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div></section>
-          <section class="m-doc-details" id="a23db4795764b5e71ca42ba7e7893e5a6"><div>
+          <section class="m-doc-details" id="a335bb6dd8ec2bea29fc53cbbe93041c3"><div>
             <h3>
               <div class="m-doc-template">
                 template&lt;class Backend&gt;
                 template&lt;class Indices, class Order&gt;
               </div>
-              <span class="m-doc-wrap-bumper"><a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a23db4795764b5e71ca42ba7e7893e5a6" class="m-doc-self">distinctStarts</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              <span class="m-doc-wrap-bumper"><a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;typename Order::non_const_value_type*, <a href="#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a335bb6dd8ec2bea29fc53cbbe93041c3" class="m-doc-self">getDistinctStarts</a>(</span><span class="m-doc-wrap">const <a href="#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
               const Indices&amp; rows,
               const Indices&amp; cols,
               const Order&amp; order)</span></span>
@@ -2288,10 +2265,53 @@ $ d_j $
               <tfoot>
                 <tr>
                   <th>Returns</th>
-                  <td>Starts of the distinct coordinates, followed by the list size.</td>
+                  <td>Starts of the distinct coordinates, followed by the list size, as wide as the order, which holds the size.</td>
                 </tr>
               </tfoot>
             </table>
+          </div></section>
+          <section class="m-doc-details" id="a1e1962e9e3a19103ba98a87684141cf1"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper"><a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern.html" class="m-doc">Pattern</a> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a1e1962e9e3a19103ba98a87684141cf1" class="m-doc-self">getPattern</a>(</span><span class="m-doc-wrap"><a href="#a95217f88c86703f54044894c73b2fb88" class="m-doc">CacheType</a>&amp; cache) const</span></span>
+            </h3>
+            <p>Accesses the cached pattern.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">cache</td>
+                  <td>Assembly storage.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Bound pattern.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a6b6acf5ee42802fc77ac153bdfe7b187"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a6b6acf5ee42802fc77ac153bdfe7b187" class="m-doc-self">setSortBudget</a>(</span><span class="m-doc-wrap">size_t bytes)</span></span>
+            </h3>
+            <p>Sets the device room of the keys of the pattern sort, the sort scratch being proportional to it.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">bytes</td>
+                  <td>Room of the keys, the default one when zero.</td>
+                </tr>
+              </tbody>
+            </table>
+<p>The coordinates are sorted by row ranges that fit the room, in a total order: the pattern does not depend on it.</p>
           </div></section>
         </section>
         <section>
@@ -2301,7 +2321,7 @@ $ d_j $
               
               static size_t Rodin::<wbr />Assembly::<wbr />Internal::<wbr />COOAssembly&lt;Backend&gt;::<wbr /><a href="#a146a578510aef370bae9bf8bfb879def" class="m-doc-self">SortBlockSize</a> <span class="m-label m-primary">constexpr</span>
             </h3>
-            <p>Largest number of coordinates that sortPattern() sorts at once.</p>
+            <p>Largest number of coordinates that Pattern::sort() sorts at once.</p>
 <p>The key array is limited to the same one-GiB budget as the former eight-byte keys. Each key now also stores the contribution rank. Row ranges are halved until they fit this budget; an indivisible single row may exceed it. Sort scratch is proportional to the range.</p>
           </div></section>
         </section>
@@ -2343,7 +2363,7 @@ $ d_j $
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

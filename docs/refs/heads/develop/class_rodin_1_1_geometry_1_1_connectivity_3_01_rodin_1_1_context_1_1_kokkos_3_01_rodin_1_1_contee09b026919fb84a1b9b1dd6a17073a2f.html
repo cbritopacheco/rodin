@@ -282,6 +282,17 @@
             </dt>
             <dd>Materializes the host keys and families of a whole dimension.</dd>
             <dt>
+              <div class="m-doc-template">template&lt;class Function&gt;</div>
+              <span class="m-doc-wrap-bumper">void <a href="#a3c33365255fbf445f44ca76905fb78e5" class="m-doc">download</a>(</span><span class="m-doc-wrap">size_t d,
+              Function&amp;&amp; function) const</span>
+            </dt>
+            <dd>Copies the polytopes of a whole dimension to the host, in one transfer per table, without keeping them as materialize() does.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#a5e664c285ed2f13d71f1da733f8164ba" class="m-doc">download</a>(</span><span class="m-doc-wrap">size_t d,
+              size_t dp) const -&gt; <a href="namespace_rodin_1_1_geometry.html#ad512fb59b831d724819b15e21142baa6" class="m-doc">Incidence</a></span>
+            </dt>
+            <dd>Copies a resident incidence to the host without keeping it as getIncidence() does.</dd>
+            <dt>
               <span class="m-doc-wrap-bumper">auto <a href="#a5334684563c08049e041aae345942dc2" class="m-doc">getIncidence</a>(</span><span class="m-doc-wrap">size_t d,
               size_t dp) const -&gt; const <a href="namespace_rodin_1_1_geometry.html#ad512fb59b831d724819b15e21142baa6" class="m-doc">Incidence</a>&amp; <span class="m-label m-flat m-warning">override</span></span>
             </dt>
@@ -708,6 +719,61 @@
               </tbody>
             </table>
 <p>Copies the vertex lists and the families of the entities of dimension <code>d</code> in one transfer per table, where getPolytope() and getGeometry() read each entity on its own.</p>
+          </div></section>
+          <section class="m-doc-details" id="a3c33365255fbf445f44ca76905fb78e5"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class Backend&gt;
+                template&lt;class Function&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a3c33365255fbf445f44ca76905fb78e5" class="m-doc-self">download</a>(</span><span class="m-doc-wrap">size_t d,
+              Function&amp;&amp; function) const</span></span>
+            </h3>
+            <p>Copies the polytopes of a whole dimension to the host, in one transfer per table, without keeping them as materialize() does.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">d</td>
+                  <td>Entity dimension.</td>
+                </tr>
+                <tr>
+                  <td>function</td>
+                  <td>Called in index order with the index, the geometry and the vertices of each polytope of dimension <code>d</code>.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a5e664c285ed2f13d71f1da733f8164ba"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper"><a href="namespace_rodin_1_1_geometry.html#ad512fb59b831d724819b15e21142baa6" class="m-doc">Incidence</a> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a5e664c285ed2f13d71f1da733f8164ba" class="m-doc-self">download</a>(</span><span class="m-doc-wrap">size_t d,
+              size_t dp) const</span></span>
+            </h3>
+            <p>Copies a resident incidence to the host without keeping it as getIncidence() does.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">d</td>
+                  <td>Source dimension.</td>
+                </tr>
+                <tr>
+                  <td>dp</td>
+                  <td>Target dimension.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Host relation, empty when it is not resident.</td>
+                </tr>
+              </tfoot>
+            </table>
           </div></section>
           <section class="m-doc-details" id="a5334684563c08049e041aae345942dc2"><div>
             <h3>
@@ -1164,7 +1230,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

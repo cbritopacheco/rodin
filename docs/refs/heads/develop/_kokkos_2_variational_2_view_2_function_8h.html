@@ -117,11 +117,6 @@
             </dt>
             <dd>Real function given by a callable taking a device point.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class F&gt;</div>
-              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_1_1_rodin_1_1_variational_1_1_real_function_31e61d9b625ff162f8e4c7a6fb7fcfb29.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::RealFunction&lt;::Rodin::Variational::RealFunction&lt;F&gt;&gt;&gt;</a>
-            </dt>
-            <dd>Real function wrapping a real function, as a vector component.</dd>
-            <dt>
               <div class="m-doc-template">template&lt;&gt;</div>
               struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_1_1_rodin_1_1_variational_1_1_real_function_3_01_real_01_4_01_4.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::RealFunction&lt;Real&gt;&gt;</a>
             </dt>
@@ -146,6 +141,41 @@
               struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_01_1_1_rodin_1_1_variational_1_1_unary_minus_cce6d3bc41d764b87fa6655e5272a690.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::UnaryMinus&lt;::Rodin::Variational::FunctionBase&lt;NestedDerived&gt;&gt;&gt;</a>
             </dt>
             <dd>Negated function.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class NestedDerived&gt;</div>
+              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_01_1_1_rodin_1_1_variational_1_1_transpose_3_29d4b41a602a007d77ad16998540ea07.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::Transpose&lt;::Rodin::Variational::FunctionBase&lt;NestedDerived&gt;&gt;&gt;</a>
+            </dt>
+            <dd>Transpose of a matrix function.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class NestedDerived&gt;</div>
+              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_01_1_1_rodin_1_1_variational_1_1_sqrt_3_1_1_rb1e4159b5b478dec98be2a0c10199745.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::Sqrt&lt;::Rodin::Variational::FunctionBase&lt;NestedDerived&gt;&gt;&gt;</a>
+            </dt>
+            <dd>Square root of a real function.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class BaseDerived, class Number&gt;</div>
+              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_01_1_1_rodin_1_1_variational_1_1_pow_3_1_1_rob723272d30d9b68d8a9df6feb9017cf8.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::Pow&lt;::Rodin::Variational::FunctionBase&lt;BaseDerived&gt;, Number&gt;&gt;</a>
+            </dt>
+            <dd>Power of a real function, of constant exponent.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class LHSDerived, class RHSDerived&gt;</div>
+              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_01_1_1_rodin_1_1_variational_1_1_division_3_1635c84cbb7462e32aba842792e0baa65.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::Division&lt;::Rodin::Variational::FunctionBase&lt;LHSDerived&gt;, ::Rodin::Variational::FunctionBase&lt;RHSDerived&gt;&gt;&gt;</a>
+            </dt>
+            <dd>Quotient of a function by a real function.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class LHSDerived, class RHSDerived&gt;</div>
+              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_1_1_rodin_1_1_variational_1_1_max_3_1_1_rodina965d824c9c759f11da5ce5b80c8885a.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::Max&lt;::Rodin::Variational::FunctionBase&lt;LHSDerived&gt;, ::Rodin::Variational::FunctionBase&lt;RHSDerived&gt;&gt;&gt;</a>
+            </dt>
+            <dd>Maximum of two real functions.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class NestedDerived&gt;</div>
+              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_01_1_1_rodin_1_1_variational_1_1_max_3_1_1_ro05b1d8987fbb78b3c43d72df04fb9dab.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::Max&lt;::Rodin::Variational::FunctionBase&lt;NestedDerived&gt;, Real&gt;&gt;</a>
+            </dt>
+            <dd>Maximum of a real function and a real constant.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class NestedDerived&gt;</div>
+              struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_01_1_1_rodin_1_1_variational_1_1_max_3_01_rea169183501f747baf368a0030f2bd03d5.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::Max&lt;Real, ::Rodin::Variational::FunctionBase&lt;NestedDerived&gt;&gt;&gt;</a>
+            </dt>
+            <dd>Maximum of a real constant and a real function.</dd>
             <dt>
               <div class="m-doc-template">template&lt;&gt;</div>
               struct <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_1_1_rodin_1_1_variational_1_1_real_function_3_01_integer_01_4_01_4.html" class="m-doc">Rodin::Kokkos::Variational::View&lt;::Rodin::Variational::RealFunction&lt;Integer&gt;&gt;</a>
@@ -251,7 +281,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

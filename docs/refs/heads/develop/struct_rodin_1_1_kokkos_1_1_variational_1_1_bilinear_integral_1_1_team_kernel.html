@@ -107,6 +107,12 @@
               using <a href="#afb15650f531adc002db663404cc0a534" class="m-doc-self">PointType</a> = <a href="_kokkos_2_variational_2_view_2_integration_point_8h.html#a3e530813e8d4f42a8ab8680d2a4f1cbc" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />KernelPointView</a>&lt;Shape&gt;
             </dt>
             <dd>Integration point type of the geometry tag.</dd>
+            <dt id="a0179d82dda2ac7319083638c826396b5"><a href="_kokkos_2_variational_2_view_2_common_8h.html#ad7caf689f99a170861b846afdd2f17b1" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />bindBasis</a></dt><dd>Test operator bound to an integration point of the group.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              using <a href="#a0179d82dda2ac7319083638c826396b5" class="m-doc-self">TestBasis</a> = decltype(<a href="_kokkos_2_variational_2_view_2_common_8h.html#ad7caf689f99a170861b846afdd2f17b1" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />bindBasis</a>( std::declval&lt;const <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&amp;&gt;(), std::declval&lt;const <a href="#afb15650f531adc002db663404cc0a534" class="m-doc">PointType</a>&amp;&gt;()))
+            </div></details></dd>
+            <dt id="ad4c9c89a34d877fa6274ed9ef35f8609"><a href="_kokkos_2_variational_2_view_2_common_8h.html#ad7caf689f99a170861b846afdd2f17b1" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />bindBasis</a></dt><dd>Trial operator bound to an integration point of the group.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              using <a href="#ad4c9c89a34d877fa6274ed9ef35f8609" class="m-doc-self">TrialBasis</a> = decltype(<a href="_kokkos_2_variational_2_view_2_common_8h.html#ad7caf689f99a170861b846afdd2f17b1" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />bindBasis</a>( std::declval&lt;const Trial&amp;&gt;(), std::declval&lt;const <a href="#afb15650f531adc002db663404cc0a534" class="m-doc">PointType</a>&amp;&gt;()))
+            </div></details></dd>
             <dt id="a85a99b32dc3f9e7c975af69fa915c652">
               using <a href="#a85a99b32dc3f9e7c975af69fa915c652" class="m-doc-self">Policy</a> = ::Kokkos::TeamPolicy&lt;<a href="class_rodin_1_1_kokkos_1_1_variational_1_1_bilinear_integral.html#ad024797d5b5e20d7be6fa42f3acff127" class="m-doc">ExecutionSpace</a>, ::Kokkos::IndexType&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>&gt;&gt;
             </dt>
@@ -136,6 +142,10 @@
               static size_t <a href="#a6f1badf08e37477cc317b6cf05ed9d6c" class="m-doc-self">PointBytes</a> <span class="m-label m-flat m-primary">constexpr</span>
             </dt>
             <dd>Team scratch bytes of one quadrature point of a group.</dd>
+            <dt id="ac0d8215ccca118f8b366aa19eec52fcb">
+              static size_t <a href="#ac0d8215ccca118f8b366aa19eec52fcb" class="m-doc-self">BindBytes</a> <span class="m-label m-flat m-primary">constexpr</span>
+            </dt>
+            <dd>Team scratch bytes of one bound quadrature point.</dd>
             <dt id="a4f7b04fddd53b308bbe4be27e3e64093">
               static <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> <a href="#a4f7b04fddd53b308bbe4be27e3e64093" class="m-doc-self">Fit</a> <span class="m-label m-flat m-primary">constexpr</span>
             </dt>
@@ -158,9 +168,24 @@
           <h2><a href="#pub-methods">Public functions</a></h2>
           <dl class="m-doc">
             <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#aef44ae534e6af743edef0196dc7fa3e5" class="m-doc">getPolytope</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> l) const -&gt; <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a></span>
+            </dt>
+            <dd>Gets the polytope of a launch index.</dd>
+            <dt>
               <span class="m-doc-wrap-bumper">void <a href="#a7592140bf9304852dd7af778dbe47df2" class="m-doc">operator()</a>(</span><span class="m-doc-wrap">const <a href="#a1a7692f609dfccf7b8eeb70ca7b185ae" class="m-doc">Member</a>&amp; team) const</span>
             </dt>
-            <dd>Integrates the polytope of a team if it is selected.</dd>
+            <dd>Integrates the selected polytopes of a team.</dd>
+            <dt><a href="#a75b6a9823743678887c8c10155dcca0d" class="m-doc">integrate</a></dt><dd>Integrates a polytope whose points are bound.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Polytope&gt;</div>
+              <span class="m-doc-wrap-bumper">void <a href="#a75b6a9823743678887c8c10155dcca0d" class="m-doc">integrate</a>(</span><span class="m-doc-wrap">const <a href="#a1a7692f609dfccf7b8eeb70ca7b185ae" class="m-doc">Member</a>&amp; team,
+              const Polytope&amp; polytope,
+              <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> p,
+              const <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>* weights,
+              const <a href="#a0179d82dda2ac7319083638c826396b5" class="m-doc">TestBasis</a>* testBases,
+              const <a href="#ad4c9c89a34d877fa6274ed9ef35f8609" class="m-doc">TrialBasis</a>* trialBases,
+              <a href="#ab0b156c2e6b8c675e3337c513f2dc927" class="m-doc">TestValue</a>* phi,
+              <a href="#a243f630534f526ba00aafbf9f7f0b67b" class="m-doc">TrialValue</a>* psi) const</span>
+            </div></details></dd>
           </dl>
         </section>
         <section id="pub-attribs">
@@ -254,10 +279,56 @@
               int <a href="#acf4d33ee4cff36f69b924471174dcb11" class="m-doc-self">level</a>
             </dt>
             <dd>Team scratch level holding the groups of quadrature points.</dd>
+            <dt id="a3f774e08f5a29a5777b63bd72a7f5477">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_bilinear_integral.html#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt; <a href="#a3f774e08f5a29a5777b63bd72a7f5477" class="m-doc-self">selected</a>
+            </dt>
+            <dd>Integrated polytopes by launch index, empty for the identity.</dd>
+            <dt id="aedc64cea70d2dd27b98c374cd2a06133">
+              <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> <a href="#aedc64cea70d2dd27b98c374cd2a06133" class="m-doc-self">launches</a>
+            </dt>
+            <dd>Number of launched polytopes.</dd>
+            <dt id="a0646220fc8d29ad822a7e465b3958ab2">
+              <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> <a href="#a0646220fc8d29ad822a7e465b3958ab2" class="m-doc-self">batch</a>
+            </dt>
+            <dd>Number of polytopes integrated by a team.</dd>
+            <dt id="a933c27f9f67a5e930dc4a01e8ee4e4fb">
+              <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> <a href="#a933c27f9f67a5e930dc4a01e8ee4e4fb" class="m-doc-self">stride</a>
+            </dt>
+            <dd>Largest number of quadrature points of a polytope.</dd>
+            <dt id="a29961021dd1e94804f3e91765571508e">
+              int <a href="#a29961021dd1e94804f3e91765571508e" class="m-doc-self">bindLevel</a>
+            </dt>
+            <dd>Team scratch level holding the bound points.</dd>
           </dl>
         </section>
         <section>
           <h2>Function documentation</h2>
+          <section class="m-doc-details" id="aef44ae534e6af743edef0196dc7fa3e5"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> Vertices, bool Exact, class Shape, class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a> _5&gt;
+              </div>
+              <span class="m-doc-wrap-bumper"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />BilinearIntegral::<wbr />TeamKernel&lt;Vertices, Exact, Shape, Trial, _5&gt;::<wbr /></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aef44ae534e6af743edef0196dc7fa3e5" class="m-doc-self">getPolytope</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> l) const</span></span>
+            </h3>
+            <p>Gets the polytope of a launch index.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">l</td>
+                  <td>Launch index.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Polytope index.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
           <section class="m-doc-details" id="a7592140bf9304852dd7af778dbe47df2"><div>
             <h3>
               <div class="m-doc-template">
@@ -265,7 +336,7 @@
               </div>
               <span class="m-doc-wrap-bumper">void Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />BilinearIntegral::<wbr />TeamKernel&lt;Vertices, Exact, Shape, Trial, _5&gt;::<wbr /></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a7592140bf9304852dd7af778dbe47df2" class="m-doc-self">operator()</a>(</span><span class="m-doc-wrap">const <a href="#a1a7692f609dfccf7b8eeb70ca7b185ae" class="m-doc">Member</a>&amp; team) const</span></span>
             </h3>
-            <p>Integrates the polytope of a team if it is selected.</p>
+            <p>Integrates the selected polytopes of a team.</p>
             <table class="m-table m-fullwidth m-flat">
               <thead>
                 <tr><th colspan="2">Parameters</th></tr>
@@ -273,7 +344,63 @@
               <tbody>
                 <tr>
                   <td style="width: 1%">team</td>
-                  <td>Team handle, whose league rank is the polytope index.</td>
+                  <td>Team handle, whose league rank gives the launch indices.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a75b6a9823743678887c8c10155dcca0d"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> Vertices, bool Exact, class Shape, class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a> _5&gt;
+                template&lt;class Polytope&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">void Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />BilinearIntegral::<wbr />TeamKernel&lt;Vertices, Exact, Shape, Trial, _5&gt;::<wbr /></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a75b6a9823743678887c8c10155dcca0d" class="m-doc-self">integrate</a>(</span><span class="m-doc-wrap">const <a href="#a1a7692f609dfccf7b8eeb70ca7b185ae" class="m-doc">Member</a>&amp; team,
+              const Polytope&amp; polytope,
+              <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> p,
+              const <a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>* weights,
+              const <a href="#a0179d82dda2ac7319083638c826396b5" class="m-doc">TestBasis</a>* testBases,
+              const <a href="#ad4c9c89a34d877fa6274ed9ef35f8609" class="m-doc">TrialBasis</a>* trialBases,
+              <a href="#ab0b156c2e6b8c675e3337c513f2dc927" class="m-doc">TestValue</a>* phi,
+              <a href="#a243f630534f526ba00aafbf9f7f0b67b" class="m-doc">TrialValue</a>* psi) const</span></span>
+            </h3>
+            <p>Integrates a polytope whose points are bound.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">team</td>
+                  <td>Team handle.</td>
+                </tr>
+                <tr>
+                  <td>polytope</td>
+                  <td>Integrated polytope.</td>
+                </tr>
+                <tr>
+                  <td>p</td>
+                  <td>Index of the polytope.</td>
+                </tr>
+                <tr>
+                  <td>weights</td>
+                  <td>Weights of the points, including the distortion.</td>
+                </tr>
+                <tr>
+                  <td>testBases</td>
+                  <td>Test operator bound to the points.</td>
+                </tr>
+                <tr>
+                  <td>trialBases</td>
+                  <td>Trial operator bound to the points.</td>
+                </tr>
+                <tr>
+                  <td>phi</td>
+                  <td>Test values of a group of points.</td>
+                </tr>
+                <tr>
+                  <td>psi</td>
+                  <td>Trial values of a group of points.</td>
                 </tr>
               </tbody>
             </table>
@@ -317,7 +444,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

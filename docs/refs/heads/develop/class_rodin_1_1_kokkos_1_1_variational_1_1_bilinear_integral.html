@@ -249,6 +249,10 @@ $ B $
               <div class="m-doc-template">template&lt;class Space, class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&gt;</div>
               using <a href="#a99a5260f3922723a49170ae627571540" class="m-doc">StoredValue</a> = std::decay_t&lt;decltype(<a href="_kokkos_2_variational_2_view_2_common_8h.html#aceb932105c31475ff0d36f24ab549383" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />getStored</a>&lt;<a href="#a2ecd8997e572617d7406cc38473a68c7" class="m-doc">isComponentDiagonal</a>&lt;Trial, <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&gt;()&gt;(std::declval&lt;const Space&amp;&gt;().getBasis( std::declval&lt;const <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_integration_point_view.html" class="m-doc">IntegrationPointView</a>&amp;&gt;(), <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>(0), <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>(0))))&gt;
             </div></details></dd>
+            <dt><a href="_kokkos_2_variational_2_view_2_common_8h.html#ad7caf689f99a170861b846afdd2f17b1" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />bindBasis</a></dt><dd>Operator bound to an integration point (bindBasis()), whose functions are evaluated once at the point.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Space&gt;</div>
+              using <a href="#ac739b75d24aef9a38149d8e5d26fde90" class="m-doc">BoundBasis</a> = decltype(<a href="_kokkos_2_variational_2_view_2_common_8h.html#ad7caf689f99a170861b846afdd2f17b1" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />bindBasis</a>( std::declval&lt;const Space&amp;&gt;(), std::declval&lt;const <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_integration_point_view.html" class="m-doc">IntegrationPointView</a>&amp;&gt;()))
+            </div></details></dd>
           </dl>
         </section>
         <section id="pub-static-methods">
@@ -273,7 +277,12 @@ $ B $
               <div class="m-doc-template">template&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> Vertices, class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&gt;</div>
               <span class="m-doc-wrap-bumper">static auto <a href="#a91726f872076110adc33237d4da39ade" class="m-doc">getTeamPointBytes</a>(</span><span class="m-doc-wrap">) -&gt; size_t <span class="m-label m-flat m-primary">constexpr</span></span>
             </dt>
-            <dd>Gets the team scratch bytes of one quadrature point.</dd>
+            <dd>Gets the team scratch bytes of the values of one quadrature point of a group.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&gt;</div>
+              <span class="m-doc-wrap-bumper">static auto <a href="#a00ed8045eb21f3981b9bfad1d8e4b8c6" class="m-doc">getTeamBindBytes</a>(</span><span class="m-doc-wrap">) -&gt; size_t <span class="m-label m-flat m-primary">constexpr</span></span>
+            </dt>
+            <dd>Gets the team scratch bytes of one bound quadrature point.</dd>
             <dt>
               <div class="m-doc-template">template&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> Vertices, class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&gt;</div>
               <span class="m-doc-wrap-bumper">static auto <a href="#a6d5a07c3e73b872639131a394c5e3e02" class="m-doc">getTeamPoints</a>(</span><span class="m-doc-wrap">) -&gt; <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> <span class="m-label m-flat m-primary">constexpr</span></span>
@@ -297,7 +306,7 @@ $ B $
               const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp; rows,
               const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp; cols)</span>
             </div></details></dd>
-            <dt>class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a></dt><dd>Integrates the polytopes with one team per polytope.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+            <dt>class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a></dt><dd>Integrates the polytopes with one team per batch of polytopes.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
               <div class="m-doc-template">template&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> Vertices, bool Exact = false, class Shape = <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_dynamic_geometry.html" class="m-doc">DynamicGeometry</a>, class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&gt;</div>
               <span class="m-doc-wrap-bumper">static void <a href="#a3fa6b947eff57ec228c5acdbe7092360" class="m-doc">integrateTeams</a>(</span><span class="m-doc-wrap">const <a href="#a9edadbc870ad35add3d3fc2f4dcb5a62" class="m-doc">MeshType</a>&amp; mesh,
               const <a href="#a2bfdeea237e8e00c05b4cc525d33f9c6" class="m-doc">PolytopesType</a>&amp; polytopes,
@@ -426,6 +435,27 @@ $ B $
             </table>
 <p>The payload of a component sparse value for component diagonal integrands (Rodin::Kokkos::Variational::getStored()), the basis value otherwise.</p>
           </div></section>
+          <section class="m-doc-details" id="ac739b75d24aef9a38149d8e5d26fde90"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class LHSDerived, class RHSDerived, Space TrialFES, Space TestFES&gt;
+                template&lt;class Space&gt;
+              </div>
+              using <a href="#ac739b75d24aef9a38149d8e5d26fde90" class="m-doc-self">BoundBasis</a> = decltype(<a href="_kokkos_2_variational_2_view_2_common_8h.html#ad7caf689f99a170861b846afdd2f17b1" class="m-doc">Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />bindBasis</a>( std::declval&lt;const Space&amp;&gt;(), std::declval&lt;const <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_integration_point_view.html" class="m-doc">IntegrationPointView</a>&amp;&gt;()))
+            </h3>
+            <p>Operator bound to an integration point (bindBasis()), whose functions are evaluated once at the point.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Template parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">Space</td>
+                  <td>Test or trial operator.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
         </section>
         <section>
           <h2>Function documentation</h2>
@@ -500,12 +530,30 @@ $ B $
               </div>
               <span class="m-doc-wrap-bumper">static size_t </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a91726f872076110adc33237d4da39ade" class="m-doc-self">getTeamPointBytes</a>(</span><span class="m-doc-wrap">) <span class="m-label m-primary">constexpr</span></span></span>
             </h3>
-            <p>Gets the team scratch bytes of one quadrature point.</p>
+            <p>Gets the team scratch bytes of the values of one quadrature point of a group.</p>
             <table class="m-table m-fullwidth m-flat">
               <tfoot>
                 <tr>
                   <th style="width: 1%">Returns</th>
-                  <td>Bytes of an integration point, its weight and the test and trial basis values at this point.</td>
+                  <td>Bytes of the test and trial basis values at a point.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a00ed8045eb21f3981b9bfad1d8e4b8c6"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class LHSDerived, class RHSDerived, Space TrialFES, Space TestFES&gt;
+                template&lt;class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a>&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">static size_t </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a00ed8045eb21f3981b9bfad1d8e4b8c6" class="m-doc-self">getTeamBindBytes</a>(</span><span class="m-doc-wrap">) <span class="m-label m-primary">constexpr</span></span></span>
+            </h3>
+            <p>Gets the team scratch bytes of one bound quadrature point.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <tfoot>
+                <tr>
+                  <th style="width: 1%">Returns</th>
+                  <td>Bytes of an integration point, its weight and the test and trial operators bound to it.</td>
                 </tr>
               </tfoot>
             </table>
@@ -618,7 +666,7 @@ $ B $
                 </tr>
               </tbody>
             </table>
-<p>When Exact, both spaces are P1, every polytope has Vertices vertices and both vector dimensions are maximal, so the local loops have static bounds. Shape is the geometry tag of the integration points.</p>
+<p>When Exact, every polytope has Vertices vertices, both spaces bind their capacity on it (P1, or H1 on a single geometry) and both vector dimensions are maximal, so the local loops have static bounds. Shape is the geometry tag of the integration points.</p>
           </div></section>
           <section class="m-doc-details" id="a3fa6b947eff57ec228c5acdbe7092360"><div>
             <h3>
@@ -642,7 +690,7 @@ $ B $
               const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp; rows,
               const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp; cols)</span></span>
             </h3>
-            <p>Integrates the polytopes with one team per polytope.</p>
+            <p>Integrates the polytopes with one team per batch of polytopes.</p>
             <table class="m-table m-fullwidth m-flat">
               <thead>
                 <tr><th colspan="2">Parameters</th></tr>
@@ -710,7 +758,7 @@ $ B $
                 </tr>
               </tbody>
             </table>
-<p>The quadrature points are taken by groups of P points. The threads of the team build the integration points of a group in team scratch memory, one point per thread, then evaluate the test and trial basis functions at these points, one pair of a point and a basis function per thread. Each thread then accumulates in registers the entries of rank <svg class="m-math" style="width: 0.676em; height: 0.865em; vertical-align: -0.000em;" viewBox="0 -8.302191 6.489504 8.302191">
+<p>The threads of the team first build the integration points of all the polytopes of its batch in team scratch memory and bind the test and trial operators to them, one point per thread, so that the functions of the operators are evaluated once per point with the team occupied. The polytopes of the batch are then integrated one after the other. Their quadrature points are taken by groups of P points, whose test and trial basis functions are evaluated from the bound operators, one pair of a point and a basis function per thread. Each thread then accumulates in registers the entries of rank <svg class="m-math" style="width: 0.676em; height: 0.865em; vertical-align: -0.000em;" viewBox="0 -8.302191 6.489504 8.302191">
 <title>
 $ k $
 </title>
@@ -1171,7 +1219,7 @@ $ k \equiv r \pmod T $
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

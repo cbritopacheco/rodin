@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Rodin::Kokkos::Variational::LagrangeDOFs class | Rodin</title>
+  <title>Rodin::Kokkos::Variational::Lagrange::DOFs class | Rodin</title>
   <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
   <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
   <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
@@ -70,10 +70,10 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span>Kokkos<span>›</span>Variational</div><h1>LagrangeDOFs</h1><p class="rodin-reference-brief">Degrees of freedom of an H1 space of degree K on the device.</p><p class="rodin-reference-include">Defined in <a href="_kokkos_2_variational_2_h1_8h.html"><code>Rodin/Kokkos/Variational/H1.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span>Kokkos<span>›</span>Variational<span>›</span>Lagrange</div><h1>DOFs</h1><p class="rodin-reference-brief">Degrees of freedom of an H1 space of degree K on the device.</p><p class="rodin-reference-include">Defined in <a href="_lagrange_2_d_o_fs_8h.html"><code>Rodin/Kokkos/Variational/Lagrange/DOFs.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="kt">size_t</span><span class="w"> </span><span class="n">K</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">MemorySpace</span><span class="o">&gt;</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">LagrangeDOFs</span><span class="p">;</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DOFs</span><span class="p">;</span>
 </pre>
         <table class="m-table m-fullwidth m-flat">
           <thead>
@@ -149,7 +149,7 @@ $ n $
 <g id='eq4-page1'>
 <use x='0' y='0' xlink:href='#eq4-g0-110'/>
 </g>
-</svg> is the stride, the size of the scalar space.</p><p>The quadratic simplices keep the closed form of QuadraticBasis, the other polytopes take LagrangeBasis.</p>
+</svg> is the stride, the size of the scalar space.</p><p>The quadratic simplices keep the closed form of QuadraticBasis, the other polytopes take Basis.</p>
         <section id="pub-static-methods">
           <h2><a href="#pub-static-methods">Public static functions</a></h2>
           <dl class="m-doc">
@@ -157,18 +157,22 @@ $ n $
               <span class="m-doc-wrap-bumper">static auto <a href="#a5f13d4dfe9cca3d2acaa45f0f6adbff0" class="m-doc">getCapacity</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> vertices) -&gt; <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> <span class="m-label m-flat m-primary">constexpr</span></span>
             </dt>
             <dd>Gets the number of local degrees of freedom of a polytope.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">static auto <a href="#a06b217c3ffdba931485ca2a14c466df6" class="m-doc">getCount</a>(</span><span class="m-doc-wrap"><a href="class_rodin_1_1_geometry_1_1_polytope.html#a1d1cfd8ffb84e947f82999c682b666a7" class="m-doc">::<wbr />Rodin::<wbr />Geometry::<wbr />Polytope::<wbr />Type</a> g) -&gt; <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> <span class="m-label m-flat m-primary">constexpr</span></span>
+            </dt>
+            <dd>Gets the number of local degrees of freedom of a geometry.</dd>
           </dl>
         </section>
         <section id="typeless-methods">
           <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
           <dl class="m-doc">
-            <dt id="a34e966dd8d236b03e5319289ebed743b">
-              <span class="m-doc-wrap-bumper"><a href="#a34e966dd8d236b03e5319289ebed743b" class="m-doc-self">LagrangeDOFs</a>(</span><span class="m-doc-wrap">) <span class="m-label m-flat m-info">defaulted</span></span>
+            <dt id="ac57018266cb455ef7f831b51fab9e530">
+              <span class="m-doc-wrap-bumper"><a href="#ac57018266cb455ef7f831b51fab9e530" class="m-doc-self">DOFs</a>(</span><span class="m-doc-wrap">) <span class="m-label m-flat m-info">defaulted</span></span>
             </dt>
             <dd>Empty tables.</dd>
             <dt>
               <div class="m-doc-template">template&lt;class FES, class ExecutionSpace&gt;</div>
-              <span class="m-doc-wrap-bumper"><a href="#ab6740620d70e5eb9433c20baa9f3c8fe" class="m-doc">LagrangeDOFs</a>(</span><span class="m-doc-wrap">const FES&amp; fes,
+              <span class="m-doc-wrap-bumper"><a href="#a343a7d401c18705d730294fb8d486b8e" class="m-doc">DOFs</a>(</span><span class="m-doc-wrap">const FES&amp; fes,
               const ExecutionSpace&amp; execution)</span>
             </dt>
             <dd>Copies the numbering of a scalar host space to the device.</dd>
@@ -229,13 +233,37 @@ $ n $
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="ab6740620d70e5eb9433c20baa9f3c8fe"><div>
+          <section class="m-doc-details" id="a06b217c3ffdba931485ca2a14c466df6"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper">static <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a06b217c3ffdba931485ca2a14c466df6" class="m-doc-self">getCount</a>(</span><span class="m-doc-wrap"><a href="class_rodin_1_1_geometry_1_1_polytope.html#a1d1cfd8ffb84e947f82999c682b666a7" class="m-doc">::<wbr />Rodin::<wbr />Geometry::<wbr />Polytope::<wbr />Type</a> g) <span class="m-label m-primary">constexpr</span></span></span>
+            </h3>
+            <p>Gets the number of local degrees of freedom of a geometry.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">g</td>
+                  <td>Reference geometry.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Number of nodes, zero for the unsupported pyramid.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a343a7d401c18705d730294fb8d486b8e"><div>
             <h3>
               <div class="m-doc-template">
                 template&lt;size_t K, class MemorySpace&gt;
                 template&lt;class FES, class ExecutionSpace&gt;
               </div>
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ab6740620d70e5eb9433c20baa9f3c8fe" class="m-doc-self">LagrangeDOFs</a>(</span><span class="m-doc-wrap">const FES&amp; fes,
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a343a7d401c18705d730294fb8d486b8e" class="m-doc-self">DOFs</a>(</span><span class="m-doc-wrap">const FES&amp; fes,
               const ExecutionSpace&amp; execution)</span></span>
             </h3>
             <p>Copies the numbering of a scalar host space to the device.</p>
@@ -423,7 +451,7 @@ $ n $
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

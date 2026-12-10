@@ -122,7 +122,7 @@
           <h2><a href="#pub-methods">Public functions</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">void <a href="#a1644b4192a127056d4f8af8900e83554" class="m-doc">operator()</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> p) const</span>
+              <span class="m-doc-wrap-bumper">void <a href="#aa66bd7526004ee1d8b4533bfe20d86b5" class="m-doc">operator()</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> i) const</span>
             </dt>
             <dd>Integrates a polytope if it is selected.</dd>
           </dl>
@@ -214,16 +214,20 @@
               <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_bilinear_integral.html#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt; <a href="#a8b6286d542fef1fc2153792019a3b57e" class="m-doc-self">cols</a>
             </dt>
             <dd>Column indices, trial degrees of freedom.</dd>
+            <dt id="a3f774e08f5a29a5777b63bd72a7f5477">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_bilinear_integral.html#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt; <a href="#a3f774e08f5a29a5777b63bd72a7f5477" class="m-doc-self">selected</a>
+            </dt>
+            <dd>Integrated polytopes by launch index, empty for the identity.</dd>
           </dl>
         </section>
         <section>
           <h2>Function documentation</h2>
-          <section class="m-doc-details" id="a1644b4192a127056d4f8af8900e83554"><div>
+          <section class="m-doc-details" id="aa66bd7526004ee1d8b4533bfe20d86b5"><div>
             <h3>
               <div class="m-doc-template">
                 template&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> Vertices, bool Exact, class Shape, class Trial, class <a href="namespace_rodin_1_1_test.html" class="m-doc">Test</a> _5&gt;
               </div>
-              <span class="m-doc-wrap-bumper">void Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />BilinearIntegral::<wbr />ThreadKernel&lt;Vertices, Exact, Shape, Trial, _5&gt;::<wbr /></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a1644b4192a127056d4f8af8900e83554" class="m-doc-self">operator()</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> p) const</span></span>
+              <span class="m-doc-wrap-bumper">void Rodin::<wbr />Kokkos::<wbr />Variational::<wbr />BilinearIntegral::<wbr />ThreadKernel&lt;Vertices, Exact, Shape, Trial, _5&gt;::<wbr /></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aa66bd7526004ee1d8b4533bfe20d86b5" class="m-doc-self">operator()</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> i) const</span></span>
             </h3>
             <p>Integrates a polytope if it is selected.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -232,8 +236,8 @@
               </thead>
               <tbody>
                 <tr>
-                  <td style="width: 1%">p</td>
-                  <td>Polytope index.</td>
+                  <td style="width: 1%">i</td>
+                  <td>Launch index.</td>
                 </tr>
               </tbody>
             </table>
@@ -277,7 +281,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

@@ -72,7 +72,8 @@
       <div class="m-col-l-10 m-push-l-1">
         <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_assembly.html">Assembly</a><span>›</span>Internal<span>›</span><a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html">COOAssembly</a></div><h1>EntrySelection</h1><p class="rodin-reference-brief">Lists the entries of a free row and a fixed column, or those of a fixed row, at their scanned positions.</p><p class="rodin-reference-include">Defined in <a href="_c_o_o_assembly_8h.html"><code>Rodin/PETSc/Kokkos/Assembly/COOAssembly.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Indices</span><span class="p">,</span>
-<span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Fixed</span><span class="o">&gt;</span>
+<span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Fixed</span><span class="p">,</span>
+<span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Entries</span><span class="o">&gt;</span>
 <span class="k">struct</span><span class="w"> </span><span class="nc">EntrySelection</span><span class="p">;</span>
 </pre>
         <nav class="m-block m-default">
@@ -117,8 +118,8 @@
               bool <a href="#accdb2d42dce7c47aca0df1d5b3e147ec" class="m-doc-self">moved</a>
             </dt>
             <dd>Whether the entries of a free row and a fixed column are listed.</dd>
-            <dt id="ae66a2ef5bcd10ec814916ad116e69d28">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; <a href="#ae66a2ef5bcd10ec814916ad116e69d28" class="m-doc-self">res</a>
+            <dt id="a4ded7d8c80078dc42a23d632f2b50716">
+              Entries <a href="#a4ded7d8c80078dc42a23d632f2b50716" class="m-doc-self">res</a>
             </dt>
             <dd>Receives the entries, empty to count them.</dd>
           </dl>
@@ -192,7 +193,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

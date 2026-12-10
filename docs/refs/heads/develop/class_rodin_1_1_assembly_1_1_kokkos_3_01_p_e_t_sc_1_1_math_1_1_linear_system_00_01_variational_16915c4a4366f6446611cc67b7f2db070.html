@@ -167,6 +167,15 @@
             </dt>
             <dd>Moves the assembly policy.</dd>
             <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#aa81e904ca37537ef35ff9f516732c4c6" class="m-doc">setPattern</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin_1_1_assembly.html#a4a9ac530bfb378aefcc53c73c63a7560" class="m-doc">Pattern</a> option,
+              bool enabled) -&gt; <a href="#adf3a7c8a3c2cfba5ea9260b893cdf56e" class="m-doc">Kokkos</a>&amp;</span>
+            </dt>
+            <dd>Controls pattern storage between assemblies. Transient takes precedence when both options are enabled.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#a0972e47730da36d20e0d1c805eb0ed36" class="m-doc">setSortBudget</a>(</span><span class="m-doc-wrap">size_t bytes) -&gt; <a href="#adf3a7c8a3c2cfba5ea9260b893cdf56e" class="m-doc">Kokkos</a>&amp;</span>
+            </dt>
+            <dd>Sets the device room of the keys of the pattern sort, which sorts the coordinates by row ranges fitting it. The pattern does not depend on it.</dd>
+            <dt>
               <span class="m-doc-wrap-bumper">void <a href="#a5ad8e8eb9a7e687d7c6610df31753992" class="m-doc">execute</a>(</span><span class="m-doc-wrap"><a href="#a0e2ed914b272429dbc177e1882a866f1" class="m-doc">LinearSystemType</a>&amp; axb,
               const <a href="#a0619bd014adbfe7e508b058eefb69dab" class="m-doc">InputType</a>&amp; input) <span class="m-label m-flat m-warning">override</span></span>
             </dt>
@@ -259,6 +268,59 @@
                 <tr>
                   <td style="width: 1%">other</td>
                   <td>Source assembler.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Reference to this assembler.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="aa81e904ca37537ef35ff9f516732c4c6"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper"><a href="#adf3a7c8a3c2cfba5ea9260b893cdf56e" class="m-doc">Kokkos</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aa81e904ca37537ef35ff9f516732c4c6" class="m-doc-self">setPattern</a>(</span><span class="m-doc-wrap"><a href="namespace_rodin_1_1_assembly.html#a4a9ac530bfb378aefcc53c73c63a7560" class="m-doc">Pattern</a> option,
+              bool enabled)</span></span>
+            </h3>
+            <p>Controls pattern storage between assemblies. Transient takes precedence when both options are enabled.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">option</td>
+                  <td>Pattern storage option.</td>
+                </tr>
+                <tr>
+                  <td>enabled</td>
+                  <td>Whether the option is enabled.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Reference to this assembler.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a0972e47730da36d20e0d1c805eb0ed36"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper"><a href="#adf3a7c8a3c2cfba5ea9260b893cdf56e" class="m-doc">Kokkos</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a0972e47730da36d20e0d1c805eb0ed36" class="m-doc-self">setSortBudget</a>(</span><span class="m-doc-wrap">size_t bytes)</span></span>
+            </h3>
+            <p>Sets the device room of the keys of the pattern sort, which sorts the coordinates by row ranges fitting it. The pattern does not depend on it.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">bytes</td>
+                  <td>Room of the keys, the default one when zero.</td>
                 </tr>
               </tbody>
               <tfoot>
@@ -374,7 +436,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

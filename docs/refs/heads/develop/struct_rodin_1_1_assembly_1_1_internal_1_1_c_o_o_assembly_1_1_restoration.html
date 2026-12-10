@@ -73,6 +73,7 @@
         <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_assembly.html">Assembly</a><span>›</span>Internal<span>›</span><a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html">COOAssembly</a></div><h1>Restoration</h1><p class="rodin-reference-brief">Writes the distinct coordinate u at its entries of the list.</p><p class="rodin-reference-include">Defined in <a href="_c_o_o_assembly_8h.html"><code>Rodin/PETSc/Kokkos/Assembly/COOAssembly.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Indices</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Order</span><span class="p">,</span>
+<span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Starts</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Coordinates</span><span class="o">&gt;</span>
 <span class="k">struct</span><span class="w"> </span><span class="nc">Restoration</span><span class="p">;</span>
 </pre>
@@ -104,8 +105,8 @@
               Order <a href="#a7d595d1f42346d5c8b67a1230240e542" class="m-doc-self">order</a>
             </dt>
             <dd>Indices of the sorted coordinates.</dd>
-            <dt id="a8705f04e44ff6281b1e08936d890e6ed">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt; <a href="#a8705f04e44ff6281b1e08936d890e6ed" class="m-doc-self">starts</a>
+            <dt id="a3cda54d648ff2911bf4f5ae339d8ea22">
+              Starts <a href="#a3cda54d648ff2911bf4f5ae339d8ea22" class="m-doc-self">starts</a>
             </dt>
             <dd>Start of each distinct coordinate in the sorted coordinates.</dd>
             <dt id="a42d03579f745436a41ad9cd05ddcf7de">
@@ -185,7 +186,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

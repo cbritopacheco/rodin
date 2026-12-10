@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Rodin::Assembly::Internal::COOAssembly::Pattern class | Rodin</title>
+  <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
+  <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
+  <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
+  <link rel="icon" href="favicon-monogram.svg" type="image/svg+xml" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#18191c" />
+  <script src="rodin-theme.js"></script><script src="rodin-navigation.js" defer></script><script src="rodin-ci.js" defer></script><script src="rodin-video.js" defer></script>
+</head>
+<body>
+<header><nav id="navigation">
+  <div class="m-container">
+    <div class="m-row">
+      <a href="index.html" id="m-navbar-brand" class="m-col-t-8 m-col-m-none m-left-m">Rodin</a>
+      <div class="m-col-t-4 m-hide-m m-text-right m-nopadr">
+        <a href="#search" class="m-doc-search-icon" title="Search" onclick="return showSearch()"><svg style="height: 0.9rem;" viewBox="0 0 16 16">
+          <path id="m-doc-search-icon-path" d="m6 0c-3.31 0-6 2.69-6 6 0 3.31 2.69 6 6 6 1.49 0 2.85-0.541 3.89-1.44-0.0164 0.338 0.147 0.759 0.5 1.15l3.22 3.79c0.552 0.614 1.45 0.665 2 0.115 0.55-0.55 0.499-1.45-0.115-2l-3.79-3.22c-0.392-0.353-0.812-0.515-1.15-0.5 0.895-1.05 1.44-2.41 1.44-3.89 0-3.31-2.69-6-6-6zm0 1.56a4.44 4.44 0 0 1 4.44 4.44 4.44 4.44 0 0 1-4.44 4.44 4.44 4.44 0 0 1-4.44-4.44 4.44 4.44 0 0 1 4.44-4.44z"/>
+        </svg></a>
+        <a id="m-navbar-show" href="#navigation" title="Show navigation"></a>
+        <a id="m-navbar-hide" href="#" title="Hide navigation"></a>
+      </div>
+      <div id="m-navbar-collapse" class="m-col-t-12 m-show-m m-col-m-none m-right-m">
+        <div class="m-row">
+          <ol class="m-col-t-6 m-col-m-none">
+            <li>
+              <a href="pages.html">Pages</a>
+              <ol>
+                <li><a href="guides-index.html">General concepts</a></li>
+                <li><a href="examples-index.html">Examples and tutorials</a></li>
+                <li><a href="gallery.html">Gallery</a></li>
+                <li><a href="guides-io.html">Input, output, and visualization</a></li>
+                <li><a href="configuration.html">Configuration</a></li>
+                <li><a href="ci-index.html">Continuous integration</a></li>
+                <li><a href="notation-index.html">Notation</a></li>
+                <li><a href="credits-index.html">Credits</a></li>
+              </ol>
+            </li>
+            <li>
+              <a href="modules.html">Modules</a>
+              <ol>
+                <li><a href="namespace_rodin_1_1_geometry.html">Geometry</a></li>
+                <li><a href="namespace_rodin_1_1_variational.html">Variational</a></li>
+                <li><a href="namespace_rodin_1_1_assembly.html">Assembly</a></li>
+                <li><a href="namespace_rodin_1_1_math.html">Math</a></li>
+                <li><a href="namespace_rodin_1_1_q_f.html">Quadrature formulae</a></li>
+                <li><a href="namespace_rodin_1_1_solver.html">Solver</a></li>
+                <li><a href="namespace_rodin_1_1_i_o.html">IO</a></li>
+              </ol>
+            </li>
+          </ol>
+          <ol class="m-col-t-6 m-col-m-none" start="3">
+            <li><a href="annotated.html">Classes</a></li>
+            <li><a href="files.html">Files</a></li>
+            <li><a href="benchmarks/index.html"><svg class="rodin-benchmark-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17 M7 15l4-5 4 3 6-7"></path></svg>Benchmarks</a></li>
+            <li><a href="https://github.com/cbritopacheco/rodin">GitHub</a></li>
+            <li class="m-show-m"><a href="#search" class="m-doc-search-icon" title="Search" onclick="return showSearch()"><svg style="height: 0.9rem;" viewBox="0 0 16 16">
+              <use href="#m-doc-search-icon-path" />
+            </svg></a></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</nav></header>
+<main><article>
+  <div class="m-container m-container-inflatable">
+    <div class="m-row">
+      <div class="m-col-l-10 m-push-l-1">
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span><a href="namespace_rodin_1_1_assembly.html">Assembly</a><span>›</span>Internal<span>›</span><a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html">COOAssembly</a></div><h1>Pattern</h1><p class="rodin-reference-brief">Operations on the cached coordinate pattern of a PETSc assembly.</p><p class="rodin-reference-include">Defined in <a href="_c_o_o_assembly_8h.html"><code>Rodin/PETSc/Kokkos/Assembly/COOAssembly.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">class</span><span class="w"> </span><span class="nc">Pattern</span><span class="p">;</span>
+</pre>
+        <nav class="m-block m-default">
+          <h3>Contents</h3>
+          <ul>
+            <li>
+              Reference
+              <ul>
+                <li><a href="#pub-static-methods">Public static functions</a></li>
+                <li><a href="#typeless-methods">Constructors, destructors, conversion operators</a></li>
+                <li><a href="#pub-methods">Public functions</a></li>
+              </ul>
+            </li>
+          </ul>
+        </nav>
+        <section id="pub-static-methods">
+          <h2><a href="#pub-static-methods">Public static functions</a></h2>
+          <dl class="m-doc">
+            <dt><a href="#a6a13dcf629ebe3076b5bbc0bee0fefcc" class="m-doc">sort</a></dt><dd>Sorts the coordinates by row then column.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Indices&gt;</div>
+              <span class="m-doc-wrap-bumper">static void <a href="#a6a13dcf629ebe3076b5bbc0bee0fefcc" class="m-doc">sort</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              size_t columns,
+              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
+              const std::vector&lt;size_t&gt;&amp; offsets,
+              const Indices&amp; rows,
+              const Indices&amp; cols,
+              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; order,
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_map.html" class="m-doc">PatternMap</a>&amp; map = {},
+              size_t blockSize = <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a146a578510aef370bae9bf8bfb879def" class="m-doc">SortBlockSize</a>)</span>
+            </div></details></dd>
+            <dt><a href="#a2353464c1eed89c2c2833f3fe1a4edd0" class="m-doc">sort</a></dt><dd>Sorts the coordinates into the given indices.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+              <div class="m-doc-template">template&lt;class Indices, class Order&gt;</div>
+              <span class="m-doc-wrap-bumper">static void <a href="#a2353464c1eed89c2c2833f3fe1a4edd0" class="m-doc">sort</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              size_t columns,
+              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
+              const std::vector&lt;size_t&gt;&amp; offsets,
+              const Indices&amp; rows,
+              const Indices&amp; cols,
+              const Order&amp; order,
+              size_t blockSize = <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a146a578510aef370bae9bf8bfb879def" class="m-doc">SortBlockSize</a>,
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_map.html" class="m-doc">PatternMap</a>&amp; map = {})</span>
+            </div></details></dd>
+          </dl>
+        </section>
+        <section id="typeless-methods">
+          <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
+          <dl class="m-doc">
+            <dt>
+              <span class="m-doc-wrap-bumper"><a href="#a81fea9e958910f04427b9849a4254166" class="m-doc">Pattern</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a24cf57457a364598919633f4619554dc" class="m-doc">COOAssembly</a>&amp; system,
+              <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a95217f88c86703f54044894c73b2fb88" class="m-doc">CacheType</a>&amp; cache)</span>
+            </dt>
+            <dd>Binds the pattern to its assembly and cached coordinates.</dd>
+          </dl>
+        </section>
+        <section id="pub-methods">
+          <h2><a href="#pub-methods">Public functions</a></h2>
+          <dl class="m-doc">
+            <dt>
+              <span class="m-doc-wrap-bumper">void <a href="#a23b477d0e2d399f75d585d154c346591" class="m-doc">release</a>(</span><span class="m-doc-wrap">)</span>
+            </dt>
+            <dd>Releases the sorted pattern and the lists derived from it, which the next assembly sorts again from the listed coordinates.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">void <a href="#ac1dcca4ac71308c25b3987f074715609" class="m-doc">park</a>(</span><span class="m-doc-wrap">)</span>
+            </dt>
+            <dd>Parks the columns of the distinct coordinates on the host and releases the grouping of the right-hand side, which the next assembly lists again.</dd>
+            <dt id="a3a00909c860338b488a5142253c9b59b">
+              <span class="m-doc-wrap-bumper">void <a href="#a3a00909c860338b488a5142253c9b59b" class="m-doc-self">unpark</a>(</span><span class="m-doc-wrap">)</span>
+            </dt>
+            <dd>Brings the parked columns of the distinct coordinates back to the device.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">void <a href="#a047e4e2febd2b314900331039b3d53e5" class="m-doc">sort</a>(</span><span class="m-doc-wrap">const std::vector&lt;size_t&gt;&amp; offsets)</span>
+            </dt>
+            <dd>Sorts the listed coordinates by their row then their column in the PETSc layout, which orders the distinct coordinates as the compressed rows of the matrix.</dd>
+          </dl>
+        </section>
+        <section>
+          <h2>Function documentation</h2>
+          <section class="m-doc-details" id="a6a13dcf629ebe3076b5bbc0bee0fefcc"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class Indices&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a6a13dcf629ebe3076b5bbc0bee0fefcc" class="m-doc-self">sort</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              size_t columns,
+              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
+              const std::vector&lt;size_t&gt;&amp; offsets,
+              const Indices&amp; rows,
+              const Indices&amp; cols,
+              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;<a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#abd2285c284ad3cfde965ef4ecc1dab84" class="m-doc">MemorySpace</a>&gt;&amp; order,
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_map.html" class="m-doc">PatternMap</a>&amp; map = {},
+              size_t blockSize = <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a146a578510aef370bae9bf8bfb879def" class="m-doc">SortBlockSize</a>)</span></span>
+            </h3>
+            <p>Sorts the coordinates by row then column.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">execution</td>
+                  <td>Execution space instance of the kernel.</td>
+                </tr>
+                <tr>
+                  <td>columns</td>
+                  <td>Column count of the system.</td>
+                </tr>
+                <tr>
+                  <td>segments</td>
+                  <td>Segments of the coordinates.</td>
+                </tr>
+                <tr>
+                  <td>offsets</td>
+                  <td>Position of the first entry of every segment, the entries past the last segment being stored in rank order.</td>
+                </tr>
+                <tr>
+                  <td>rows</td>
+                  <td>Row coordinates.</td>
+                </tr>
+                <tr>
+                  <td>cols</td>
+                  <td>Column coordinates.</td>
+                </tr>
+                <tr>
+                  <td>order</td>
+                  <td>Receives the indices of the sorted coordinates.</td>
+                </tr>
+                <tr>
+                  <td>map</td>
+                  <td>Indices by which the coordinates are sorted, themselves by default.</td>
+                </tr>
+                <tr>
+                  <td>blockSize</td>
+                  <td>Maximum number of sort keys per row range.</td>
+                </tr>
+              </tbody>
+            </table>
+<p>The coordinates are handed to the sort in rank order, so that the duplicates of a coordinate follow one another as the integrators ranked them, whatever the spacing of their entries.</p>
+          </div></section>
+          <section class="m-doc-details" id="a2353464c1eed89c2c2833f3fe1a4edd0"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class Indices, class Order&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">static void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a2353464c1eed89c2c2833f3fe1a4edd0" class="m-doc-self">sort</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#ab78f7cd66f68a9ce08c3ca5a42e12a90" class="m-doc">ExecutionSpace</a>&amp; execution,
+              size_t columns,
+              const std::vector&lt;<a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_segment.html" class="m-doc">COOSegment</a>&gt;&amp; segments,
+              const std::vector&lt;size_t&gt;&amp; offsets,
+              const Indices&amp; rows,
+              const Indices&amp; cols,
+              const Order&amp; order,
+              size_t blockSize = <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a146a578510aef370bae9bf8bfb879def" class="m-doc">SortBlockSize</a>,
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_map.html" class="m-doc">PatternMap</a>&amp; map = {})</span></span>
+            </h3>
+            <p>Sorts the coordinates into the given indices.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">execution</td>
+                  <td>Execution space instance of the kernel.</td>
+                </tr>
+                <tr>
+                  <td>columns</td>
+                  <td>Column count of the system.</td>
+                </tr>
+                <tr>
+                  <td>segments</td>
+                  <td>Segments of the coordinates.</td>
+                </tr>
+                <tr>
+                  <td>offsets</td>
+                  <td>Position of the first entry of every segment.</td>
+                </tr>
+                <tr>
+                  <td>rows</td>
+                  <td>Row coordinates.</td>
+                </tr>
+                <tr>
+                  <td>cols</td>
+                  <td>Column coordinates.</td>
+                </tr>
+                <tr>
+                  <td>order</td>
+                  <td>Receives the indices of the sorted coordinates.</td>
+                </tr>
+                <tr>
+                  <td>blockSize</td>
+                  <td>Target maximum number of coordinates sorted at once.</td>
+                </tr>
+                <tr>
+                  <td>map</td>
+                  <td>Indices by which the coordinates are sorted, themselves by default, the column count bounding the mapped columns.</td>
+                </tr>
+              </tbody>
+            </table>
+<p>The rows are split in ranges of at most SortBlockSize coordinates, by halving, and the ranges are sorted one after the other in row order. Contribution rank breaks coordinate ties, so every bucket size and backend produces the same permutation.</p>
+          </div></section>
+          <section class="m-doc-details" id="a81fea9e958910f04427b9849a4254166"><div>
+            <h3>
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a81fea9e958910f04427b9849a4254166" class="m-doc-self">Pattern</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a24cf57457a364598919633f4619554dc" class="m-doc">COOAssembly</a>&amp; system,
+              <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly.html#a95217f88c86703f54044894c73b2fb88" class="m-doc">CacheType</a>&amp; cache)</span></span>
+            </h3>
+            <p>Binds the pattern to its assembly and cached coordinates.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">system</td>
+                  <td>Assembly providing the execution space and distribution.</td>
+                </tr>
+                <tr>
+                  <td>cache</td>
+                  <td>Storage of the listed and sorted coordinates.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="a23b477d0e2d399f75d585d154c346591"><div>
+            <h3>
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a23b477d0e2d399f75d585d154c346591" class="m-doc-self">release</a>(</span><span class="m-doc-wrap">)</span></span>
+            </h3>
+            <p>Releases the sorted pattern and the lists derived from it, which the next assembly sorts again from the listed coordinates.</p>
+<p>The matrix keeps the nonzeros it was given, so that the next assembly writes its values in place when the pattern is the same. The sort keeps the order of the duplicates of a coordinate, and the values are summed as before.</p>
+          </div></section>
+          <section class="m-doc-details" id="ac1dcca4ac71308c25b3987f074715609"><div>
+            <h3>
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ac1dcca4ac71308c25b3987f074715609" class="m-doc-self">park</a>(</span><span class="m-doc-wrap">)</span></span>
+            </h3>
+            <p>Parks the columns of the distinct coordinates on the host and releases the grouping of the right-hand side, which the next assembly lists again.</p>
+<p>The sorted pattern stays on the device, so that the next assembly writes the values in place. The columns are only read to list the coordinates again or to preallocate a new matrix.</p>
+          </div></section>
+          <section class="m-doc-details" id="a047e4e2febd2b314900331039b3d53e5"><div>
+            <h3>
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a047e4e2febd2b314900331039b3d53e5" class="m-doc-self">sort</a>(</span><span class="m-doc-wrap">const std::vector&lt;size_t&gt;&amp; offsets)</span></span>
+            </h3>
+            <p>Sorts the listed coordinates by their row then their column in the PETSc layout, which orders the distinct coordinates as the compressed rows of the matrix.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">offsets</td>
+                  <td>Position of the first entry of every segment.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
+        </section>
+      </div>
+    </div>
+  </div>
+</article></main>
+<div class="m-doc-search" id="search">
+  <a href="#!" onclick="return hideSearch()"></a>
+  <div class="m-container">
+    <div class="m-row">
+      <div class="m-col-m-8 m-push-m-2">
+        <div class="m-doc-search-header m-text m-small">
+          <div><span class="m-label m-default">Tab</span> / <span class="m-label m-default">T</span> to search, <span class="m-label m-default">Esc</span> to close</div>
+          <div id="search-symbolcount">&hellip;</div>
+        </div>
+        <div class="m-doc-search-content">
+          <form>
+            <input type="search" name="q" id="search-input" placeholder="Loading &hellip;" disabled="disabled" autofocus="autofocus" autocomplete="off" spellcheck="false" />
+          </form>
+          <noscript class="m-text m-danger m-text-center">Unlike everything else in the docs, the search functionality <em>requires</em> JavaScript.</noscript>
+          <div id="search-help" class="m-text m-dim m-text-center">
+            <p class="m-noindent">Search for symbols, directories, files, pages or
+            modules. You can omit any prefix from the symbol or file path; adding a
+            <code>:</code> or <code>/</code> suffix lists all members of given symbol or
+            directory.</p>
+            <p class="m-noindent">Use <span class="m-label m-dim">&darr;</span>
+            / <span class="m-label m-dim">&uarr;</span> to navigate through the list,
+            <span class="m-label m-dim">Enter</span> to go.
+            <span class="m-label m-dim">Tab</span> autocompletes common prefix, you can
+            copy a link to the result using <span class="m-label m-dim">⌘</span>
+            <span class="m-label m-dim">L</span> while <span class="m-label m-dim">⌘</span>
+            <span class="m-label m-dim">M</span> produces a Markdown link.</p>
+          </div>
+          <div id="search-notfound" class="m-text m-warning m-text-center">Sorry, nothing was found.</div>
+          <ul id="search-results"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="search-v2-ee839b36234c.js"></script>
+<script src="searchdata-v2.js" async="async"></script>
+<footer><nav>
+  <div class="m-container">
+    <div class="m-row">
+      <div class="m-col-l-10 m-push-l-1">
+        <div class="rodin-site-footer">
+  <p>Rodin. Copyright &copy; <a href="https://cbritopacheco.github.io/">Carlos Brito-Pacheco</a> and contributors.</p>
+  <p class="rodin-footer-tools">Created with
+    <a href="https://doxygen.org/" aria-label="Doxygen"><span class="rodin-footer-logo rodin-footer-doxygen" aria-hidden="true"></span><span class="rodin-footer-accessible">Doxygen</span></a>
+    1.15.0 and
+    <a href="https://mcss.mosra.cz/"><strong>m.css</strong></a>.
+  </p>
+  <a class="rodin-ci-link" href="ci-index.html" aria-label="CI" title="CI"><span class="rodin-ci-mark" aria-hidden="true"></span><span class="rodin-ci-label">CI</span></a>
+</div>
+      </div>
+    </div>
+  </div>
+</nav></footer>
+</body>
+</html>

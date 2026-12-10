@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Rodin::Kokkos::Variational::Internal::LagrangeMirror class | Rodin</title>
+  <title>Rodin::Kokkos::Variational::Lagrange::Space class | Rodin</title>
   <link rel="stylesheet" href="mcss-22c93d2587ab.css" />
   <link rel="stylesheet" href="rodin-62701ba7f0b9.css" />
   <link rel="stylesheet" href="rodin-theme-1337632f765f.css" />
@@ -70,10 +70,10 @@
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
-        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span>Kokkos<span>›</span>Variational<span>›</span>Internal</div><h1>LagrangeMirror</h1><p class="rodin-reference-brief">Host copy of a resident mesh with the H1 spaces of degree K built on it.</p><p class="rodin-reference-include">Defined in <a href="_kokkos_2_variational_2_h1_8h.html"><code>Rodin/Kokkos/Variational/H1.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
+        <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span>Kokkos<span>›</span>Variational<span>›</span>Lagrange</div><h1>Space</h1><p class="rodin-reference-brief">Host copy of a resident mesh with the H1 spaces of degree K built on it.</p><p class="rodin-reference-include">Defined in <a href="_space_8h.html"><code>Rodin/Kokkos/Variational/Lagrange/Space.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="kt">size_t</span><span class="w"> </span><span class="n">K</span><span class="p">,</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">Backend</span><span class="o">&gt;</span>
-<span class="k">class</span><span class="w"> </span><a href="class_rodin_1_1_kokkos_1_1_variational_1_1_internal_1_1_lagrange_mirror.html#ab0f0e71dda9ab6c520f4c5818a1bb8d5"><span class="nc">LagrangeMirror</span></a><span class="p">;</span>
+<span class="k">class</span><span class="w"> </span><a href="class_rodin_1_1_kokkos_1_1_variational_1_1_lagrange_1_1_space.html#a04d6547dd93069bca87d612d95514d3a"><span class="nc">Space</span></a><span class="p">;</span>
 </pre>
         <table class="m-table m-fullwidth m-flat">
           <thead>
@@ -133,23 +133,23 @@
           <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper"><a href="#ab0f0e71dda9ab6c520f4c5818a1bb8d5" class="m-doc">LagrangeMirror</a>(</span><span class="m-doc-wrap">const <a href="#a9e93b5a42f5933e703b94833baaf53a2" class="m-doc">MeshType</a>&amp; mesh,
+              <span class="m-doc-wrap-bumper"><a href="#a04d6547dd93069bca87d612d95514d3a" class="m-doc">Space</a>(</span><span class="m-doc-wrap">const <a href="#a9e93b5a42f5933e703b94833baaf53a2" class="m-doc">MeshType</a>&amp; mesh,
               size_t vdim)</span>
             </dt>
             <dd>Builds the host spaces and copies the numbering to the device.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper"><a href="#a128a66c987aeb88c35bb5f7a670ff92b" class="m-doc">LagrangeMirror</a>(</span><span class="m-doc-wrap">const LagrangeMirror&amp; other) <span class="m-label m-flat m-danger">deleted</span></span>
+              <span class="m-doc-wrap-bumper"><a href="#a31c34c73fca3264f3af895abe5d7f064" class="m-doc">Space</a>(</span><span class="m-doc-wrap">const Space&amp; other) <span class="m-label m-flat m-danger">deleted</span></span>
             </dt>
-            <dd>Not copyable, the host spaces referring to the owned host mesh.</dd>
+            <dd>Not copyable, the host spaces referring to the held host mesh.</dd>
           </dl>
         </section>
         <section id="pub-methods">
           <h2><a href="#pub-methods">Public functions</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#ab7230751d843cfce271f5ac81116833f" class="m-doc">operator=</a>(</span><span class="m-doc-wrap">const <a href="#ab0f0e71dda9ab6c520f4c5818a1bb8d5" class="m-doc">LagrangeMirror</a>&amp; other) -&gt; <a href="#ab0f0e71dda9ab6c520f4c5818a1bb8d5" class="m-doc">LagrangeMirror</a>&amp; <span class="m-label m-flat m-danger">deleted</span></span>
+              <span class="m-doc-wrap-bumper">auto <a href="#acc7d1ab5b92b2d82ad3edf4282e381eb" class="m-doc">operator=</a>(</span><span class="m-doc-wrap">const <a href="#a04d6547dd93069bca87d612d95514d3a" class="m-doc">Space</a>&amp; other) -&gt; <a href="#a04d6547dd93069bca87d612d95514d3a" class="m-doc">Space</a>&amp; <span class="m-label m-flat m-danger">deleted</span></span>
             </dt>
-            <dd>Not copy assignable, the host spaces referring to the owned host mesh.</dd>
+            <dd>Not copy assignable, the host spaces referring to the held host mesh.</dd>
             <dt>
               <span class="m-doc-wrap-bumper">auto <a href="#ae5d885f4f5adb2616e41ed2594b1d8f4" class="m-doc">getScalar</a>(</span><span class="m-doc-wrap">) const -&gt; const <a href="#aa09da8dfd4d5349c1ea9da357604827d" class="m-doc">ScalarSpace</a>&amp;</span>
             </dt>
@@ -159,17 +159,17 @@
             </dt>
             <dd>Gets the vector host space.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a href="#ab46ad4b5d821ad0b1661b8cc5682d336" class="m-doc">getDOFs</a>(</span><span class="m-doc-wrap">) const -&gt; const <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_lagrange_d_o_fs.html" class="m-doc">LagrangeDOFs</a>&lt;K, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp;</span>
+              <span class="m-doc-wrap-bumper">auto <a href="#a209195e4b684dfafed53aa18efcf3845" class="m-doc">getDOFs</a>(</span><span class="m-doc-wrap">) const -&gt; const <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_lagrange_1_1_d_o_fs.html" class="m-doc">DOFs</a>&lt;K, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp;</span>
             </dt>
             <dd>Gets the device numbering.</dd>
           </dl>
         </section>
         <section>
           <h2>Function documentation</h2>
-          <section class="m-doc-details" id="ab0f0e71dda9ab6c520f4c5818a1bb8d5"><div>
+          <section class="m-doc-details" id="a04d6547dd93069bca87d612d95514d3a"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ab0f0e71dda9ab6c520f4c5818a1bb8d5" class="m-doc-self">LagrangeMirror</a>(</span><span class="m-doc-wrap">const <a href="#a9e93b5a42f5933e703b94833baaf53a2" class="m-doc">MeshType</a>&amp; mesh,
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a04d6547dd93069bca87d612d95514d3a" class="m-doc-self">Space</a>(</span><span class="m-doc-wrap">const <a href="#a9e93b5a42f5933e703b94833baaf53a2" class="m-doc">MeshType</a>&amp; mesh,
               size_t vdim)</span></span>
             </h3>
             <p>Builds the host spaces and copies the numbering to the device.</p>
@@ -206,12 +206,12 @@ $ d \to d - 1 $
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="a128a66c987aeb88c35bb5f7a670ff92b"><div>
+          <section class="m-doc-details" id="a31c34c73fca3264f3af895abe5d7f064"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a128a66c987aeb88c35bb5f7a670ff92b" class="m-doc-self">LagrangeMirror</a>(</span><span class="m-doc-wrap">const LagrangeMirror&amp; other) <span class="m-label m-danger">deleted</span></span></span>
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a31c34c73fca3264f3af895abe5d7f064" class="m-doc-self">Space</a>(</span><span class="m-doc-wrap">const Space&amp; other) <span class="m-label m-danger">deleted</span></span></span>
             </h3>
-            <p>Not copyable, the host spaces referring to the owned host mesh.</p>
+            <p>Not copyable, the host spaces referring to the held host mesh.</p>
             <table class="m-table m-fullwidth m-flat">
               <thead>
                 <tr><th colspan="2">Parameters</th></tr>
@@ -219,17 +219,17 @@ $ d \to d - 1 $
               <tbody>
                 <tr>
                   <td style="width: 1%">other</td>
-                  <td>Mirror not copied.</td>
+                  <td>Space not copied.</td>
                 </tr>
               </tbody>
             </table>
           </div></section>
-          <section class="m-doc-details" id="ab7230751d843cfce271f5ac81116833f"><div>
+          <section class="m-doc-details" id="acc7d1ab5b92b2d82ad3edf4282e381eb"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper"><a href="#ab0f0e71dda9ab6c520f4c5818a1bb8d5" class="m-doc">LagrangeMirror</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ab7230751d843cfce271f5ac81116833f" class="m-doc-self">operator=</a>(</span><span class="m-doc-wrap">const <a href="#ab0f0e71dda9ab6c520f4c5818a1bb8d5" class="m-doc">LagrangeMirror</a>&amp; other) <span class="m-label m-danger">deleted</span></span></span>
+              <span class="m-doc-wrap-bumper"><a href="#a04d6547dd93069bca87d612d95514d3a" class="m-doc">Space</a>&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#acc7d1ab5b92b2d82ad3edf4282e381eb" class="m-doc-self">operator=</a>(</span><span class="m-doc-wrap">const <a href="#a04d6547dd93069bca87d612d95514d3a" class="m-doc">Space</a>&amp; other) <span class="m-label m-danger">deleted</span></span></span>
             </h3>
-            <p>Not copy assignable, the host spaces referring to the owned host mesh.</p>
+            <p>Not copy assignable, the host spaces referring to the held host mesh.</p>
             <table class="m-table m-fullwidth m-flat">
               <thead>
                 <tr><th colspan="2">Parameters</th></tr>
@@ -237,13 +237,13 @@ $ d \to d - 1 $
               <tbody>
                 <tr>
                   <td style="width: 1%">other</td>
-                  <td>Mirror not copied.</td>
+                  <td>Space not copied.</td>
                 </tr>
               </tbody>
               <tfoot>
                 <tr>
                   <th>Returns</th>
-                  <td>Reference to this mirror.</td>
+                  <td>Reference to this space.</td>
                 </tr>
               </tfoot>
             </table>
@@ -278,10 +278,10 @@ $ d \to d - 1 $
               </tfoot>
             </table>
           </div></section>
-          <section class="m-doc-details" id="ab46ad4b5d821ad0b1661b8cc5682d336"><div>
+          <section class="m-doc-details" id="a209195e4b684dfafed53aa18efcf3845"><div>
             <h3>
               
-              <span class="m-doc-wrap-bumper">const <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_lagrange_d_o_fs.html" class="m-doc">LagrangeDOFs</a>&lt;K, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ab46ad4b5d821ad0b1661b8cc5682d336" class="m-doc-self">getDOFs</a>(</span><span class="m-doc-wrap">) const</span></span>
+              <span class="m-doc-wrap-bumper">const <a href="class_rodin_1_1_kokkos_1_1_variational_1_1_lagrange_1_1_d_o_fs.html" class="m-doc">DOFs</a>&lt;K, <a href="#a426b377d2878611644f66b2f1d31d364" class="m-doc">MemorySpace</a>&gt;&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a209195e4b684dfafed53aa18efcf3845" class="m-doc-self">getDOFs</a>(</span><span class="m-doc-wrap">) const</span></span>
             </h3>
             <p>Gets the device numbering.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -332,7 +332,7 @@ $ d \to d - 1 $
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

@@ -113,6 +113,11 @@
               struct <a href="struct_rodin_1_1_assembly_1_1_polytopes_1_1_entry_offsets.html" class="m-doc">EntryOffsets</a>
             </dt>
             <dd>Writes the entry offsets of the polytopes, one entry per integrated polytope when their entry counts are uniform.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class TrialDOFs, class TestDOFs&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_polytopes_1_1_selected.html" class="m-doc">Selected</a>
+            </dt>
+            <dd>Lists the integrated polytopes in increasing order.</dd>
             <dt id="a4c182c3338873ed4f938926277d66cac">
               using <a href="#a4c182c3338873ed4f938926277d66cac" class="m-doc-self">ExecutionSpace</a> = typename Mesh::ExecutionSpace
             </dt>
@@ -134,9 +139,9 @@
         <section id="pub-static-methods">
           <h2><a href="#pub-static-methods">Public static functions</a></h2>
           <dl class="m-doc">
-            <dt><a href="#ac23360766f7347f8f20cda1a6e0288cf" class="m-doc">locate</a></dt><dd>Computes the entry offsets of the polytopes.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
+            <dt><a href="#a7d5535267714ad72d4673dee9b54c93a" class="m-doc">locate</a></dt><dd>Computes the entry offsets of the polytopes.<details class="rodin-declaration-disclosure"><summary>See declaration</summary><div class="rodin-overview-declaration">
               <div class="m-doc-template">template&lt;class TrialDOFs, class TestDOFs&gt;</div>
-              <span class="m-doc-wrap-bumper">static auto <a href="#ac23360766f7347f8f20cda1a6e0288cf" class="m-doc">locate</a>(</span><span class="m-doc-wrap">const <a href="#a4c182c3338873ed4f938926277d66cac" class="m-doc">ExecutionSpace</a>&amp; execution,
+              <span class="m-doc-wrap-bumper">static auto <a href="#a7d5535267714ad72d4673dee9b54c93a" class="m-doc">locate</a>(</span><span class="m-doc-wrap">const <a href="#a4c182c3338873ed4f938926277d66cac" class="m-doc">ExecutionSpace</a>&amp; execution,
               const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Rodin::<wbr />Kokkos::<wbr />View</a>&lt;<a href="class_rodin_1_1_geometry_1_1_mesh_base.html" class="m-doc">::<wbr />Rodin::<wbr />Geometry::<wbr />MeshBase</a>&gt;&amp; view,
               <a href="namespace_rodin_1_1_geometry.html#a81a01a86de31071a92e6cce0bab9bc4b" class="m-doc">::<wbr />Rodin::<wbr />Geometry::<wbr />Region</a> region,
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> dimension,
@@ -147,7 +152,8 @@
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> trialVDim,
               const TestDOFs&amp; testDOFs,
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> testVDim,
-              size_t&amp; spacing) -&gt; size_t</span>
+              size_t&amp; spacing,
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a8ce1ef2af7a3c5e9f6528c61b104f4ff" class="m-doc">MemorySpace</a>&gt;&amp; selection) -&gt; size_t</span>
             </div></details></dd>
           </dl>
         </section>
@@ -218,17 +224,25 @@
               <span class="m-doc-wrap-bumper">auto <a href="#a636b1ea8f7b2b1920d81e6046be03eda" class="m-doc">getCount</a>(</span><span class="m-doc-wrap">) const -&gt; size_t</span>
             </dt>
             <dd>Gets the entry count of the last integration.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#a31a05a8defcb0447ca0228a2045d5305" class="m-doc">getSelected</a>(</span><span class="m-doc-wrap">) const -&gt; const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a8ce1ef2af7a3c5e9f6528c61b104f4ff" class="m-doc">MemorySpace</a>&gt;&amp;</span>
+            </dt>
+            <dd>Gets the integrated polytopes when they are not all the polytopes of the dimension.</dd>
+            <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#afb8cecf4b9109c90a67671b4212e8015" class="m-doc">getLaunchCount</a>(</span><span class="m-doc-wrap">) const -&gt; <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a></span>
+            </dt>
+            <dd>Gets the number of indices an integration kernel is launched over.</dd>
           </dl>
         </section>
         <section>
           <h2>Function documentation</h2>
-          <section class="m-doc-details" id="ac23360766f7347f8f20cda1a6e0288cf"><div>
+          <section class="m-doc-details" id="a7d5535267714ad72d4673dee9b54c93a"><div>
             <h3>
               <div class="m-doc-template">
                 template&lt;class Mesh&gt;
                 template&lt;class TrialDOFs, class TestDOFs&gt;
               </div>
-              <span class="m-doc-wrap-bumper">static size_t </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#ac23360766f7347f8f20cda1a6e0288cf" class="m-doc-self">locate</a>(</span><span class="m-doc-wrap">const <a href="#a4c182c3338873ed4f938926277d66cac" class="m-doc">ExecutionSpace</a>&amp; execution,
+              <span class="m-doc-wrap-bumper">static size_t </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a7d5535267714ad72d4673dee9b54c93a" class="m-doc-self">locate</a>(</span><span class="m-doc-wrap">const <a href="#a4c182c3338873ed4f938926277d66cac" class="m-doc">ExecutionSpace</a>&amp; execution,
               const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Rodin::<wbr />Kokkos::<wbr />View</a>&lt;<a href="class_rodin_1_1_geometry_1_1_mesh_base.html" class="m-doc">::<wbr />Rodin::<wbr />Geometry::<wbr />MeshBase</a>&gt;&amp; view,
               <a href="namespace_rodin_1_1_geometry.html#a81a01a86de31071a92e6cce0bab9bc4b" class="m-doc">::<wbr />Rodin::<wbr />Geometry::<wbr />Region</a> region,
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> dimension,
@@ -239,7 +253,8 @@
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> trialVDim,
               const TestDOFs&amp; testDOFs,
               <a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> testVDim,
-              size_t&amp; spacing)</span></span>
+              size_t&amp; spacing,
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a8ce1ef2af7a3c5e9f6528c61b104f4ff" class="m-doc">MemorySpace</a>&gt;&amp; selection)</span></span>
             </h3>
             <p>Computes the entry offsets of the polytopes.</p>
             <table class="m-table m-fullwidth m-flat">
@@ -294,6 +309,10 @@
                 <tr>
                   <td>spacing</td>
                   <td>Set to the spacing of the entries.</td>
+                </tr>
+                <tr>
+                  <td>selection</td>
+                  <td>Set to the integrated polytopes when they are not all the polytopes, so that the kernels skip the others without a launch, and to an empty view otherwise.</td>
                 </tr>
               </tbody>
               <tfoot>
@@ -580,6 +599,36 @@
               </tfoot>
             </table>
           </div></section>
+          <section class="m-doc-details" id="a31a05a8defcb0447ca0228a2045d5305"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper">const <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, <a href="#a8ce1ef2af7a3c5e9f6528c61b104f4ff" class="m-doc">MemorySpace</a>&gt;&amp; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a31a05a8defcb0447ca0228a2045d5305" class="m-doc-self">getSelected</a>(</span><span class="m-doc-wrap">) const</span></span>
+            </h3>
+            <p>Gets the integrated polytopes when they are not all the polytopes of the dimension.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <tfoot>
+                <tr>
+                  <th style="width: 1%">Returns</th>
+                  <td>Indices of the integrated polytopes in increasing order, or an empty view when the launch index is the polytope index.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
+          <section class="m-doc-details" id="afb8cecf4b9109c90a67671b4212e8015"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper"><a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#afb8cecf4b9109c90a67671b4212e8015" class="m-doc-self">getLaunchCount</a>(</span><span class="m-doc-wrap">) const</span></span>
+            </h3>
+            <p>Gets the number of indices an integration kernel is launched over.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <tfoot>
+                <tr>
+                  <th style="width: 1%">Returns</th>
+                  <td>Number of selected polytopes when getSelected() lists them, the polytope count for an unrestricted launch, or zero for an empty selection.</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div></section>
         </section>
       </div>
     </div>
@@ -619,7 +668,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

@@ -132,6 +132,30 @@
               PetscInt64 <a href="#a2ab3f18be849439eb219cca17bac8c89" class="m-doc-self">matrix</a>
             </dt>
             <dd>PETSc identifier of the matrix preallocated with the pattern, or -1.</dd>
+            <dt id="aba2b16ce617b94f9cdaa52215d9091d9">
+              bool <a href="#aba2b16ce617b94f9cdaa52215d9091d9" class="m-doc-self">direct</a>
+            </dt>
+            <dd>Whether the matrix holds the distinct coordinates as its own compressed rows, its values being written in place.</dd>
+            <dt id="a0f322769e388bc874968dc126b891661">
+              PetscObjectState <a href="#a0f322769e388bc874968dc126b891661" class="m-doc-self">nonzeros</a>
+            </dt>
+            <dd>Nonzero state of the matrix after it was last filled in place.</dd>
+            <dt id="a8007fb1e2cf9088e1def2b5423779cb5">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#a8007fb1e2cf9088e1def2b5423779cb5" class="m-doc-self">positions</a>
+            </dt>
+            <dd>Position of each distinct coordinate in the compressed rows of the matrix filled in place, empty when they are in the same order.</dd>
+            <dt id="a806ae37dfd4b9545ca544972449e834b">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#a806ae37dfd4b9545ca544972449e834b" class="m-doc-self">nestedRows</a>
+            </dt>
+            <dd>Start of each row of a nested matrix in the distinct coordinates, followed by their count, empty for another matrix.</dd>
+            <dt id="ae74598837c315410e23a185457a69215">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#ae74598837c315410e23a185457a69215" class="m-doc-self">nestedSplits</a>
+            </dt>
+            <dd>First distinct coordinate of each column field in each row of a nested matrix, row after row.</dd>
+            <dt id="a9f5b0e14a1e768aa5a3de058b452273e">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#a9f5b0e14a1e768aa5a3de058b452273e" class="m-doc-self">nestedStarts</a>
+            </dt>
+            <dd>Position of the first coordinate of each column field of each row of a nested matrix in the values of its block, row after row.</dd>
             <dt id="a156a9d78c28b119bcbfb3b488421b642">
               PetscInt64 <a href="#a156a9d78c28b119bcbfb3b488421b642" class="m-doc-self">vector</a>
             </dt>
@@ -160,14 +184,30 @@
               bool <a href="#a91c2547547fac2e62cda07211affbde7" class="m-doc-self">released</a>
             </dt>
             <dd>Whether the coordinates were released, the distinct ones being kept to list them again.</dd>
-            <dt id="a7f5faf331a4aeacb0fb6cb67e437c0bd">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#a7f5faf331a4aeacb0fb6cb67e437c0bd" class="m-doc-self">distinctRows</a>
+            <dt id="ac6c058a5e95a227a9ae62e8e0dd8c35a">
+              bool <a href="#ac6c058a5e95a227a9ae62e8e0dd8c35a" class="m-doc-self">unsorted</a>
             </dt>
-            <dd>Rows of the distinct coordinates, kept while they are released.</dd>
+            <dd>Whether the sorted pattern was released after the last assembly, the matrix keeping its nonzeros, so that the next one sorts the listed coordinates again.</dd>
+            <dt id="a29cba71b308b1e5a6a5251f07a05ae8c">
+              size_t <a href="#a29cba71b308b1e5a6a5251f07a05ae8c" class="m-doc-self">distinct</a>
+            </dt>
+            <dd>Number of distinct coordinates of the released pattern.</dd>
+            <dt>
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#a0e050bd75582fea186f4d5c5f654f135" class="m-doc">runStarts</a>
+            </dt>
+            <dd>Start of every run of distinct coordinates sharing their row, followed by the distinct count, kept while the coordinates are released.</dd>
+            <dt id="aa3fff1ff29a5cc04254c74213acd6a4f">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#aa3fff1ff29a5cc04254c74213acd6a4f" class="m-doc-self">runRows</a>
+            </dt>
+            <dd>Row of every run of distinct coordinates, kept as runStarts.</dd>
             <dt id="aaa4cb679b1c6d5c2fbe10c7d035fc04a">
               <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#aaa4cb679b1c6d5c2fbe10c7d035fc04a" class="m-doc-self">distinctCols</a>
             </dt>
-            <dd>Columns of the distinct coordinates, kept as distinctRows.</dd>
+            <dd>Columns of the distinct coordinates, kept as runStarts.</dd>
+            <dt id="accba2d36b7f983d914a62e64a53e2187">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, ::Kokkos::HostSpace&gt; <a href="#accba2d36b7f983d914a62e64a53e2187" class="m-doc-self">parkedCols</a>
+            </dt>
+            <dd>Columns of the distinct coordinates parked on the host between assemblies, distinctCols being then empty.</dd>
             <dt id="aae8984c31df689ae9e8fa899ab31e76a">
               <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#aae8984c31df689ae9e8fa899ab31e76a" class="m-doc-self">restrictedRows</a>
             </dt>
@@ -196,10 +236,10 @@
               <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt; <a href="#ad61fa942af9036e7f58ce0d75f71303a" class="m-doc-self">order</a>
             </dt>
             <dd>Coordinates sorted by row then column, as indices in the list.</dd>
-            <dt id="a8705f04e44ff6281b1e08936d890e6ed">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#a8705f04e44ff6281b1e08936d890e6ed" class="m-doc-self">starts</a>
+            <dt id="a95e46cd8b08e2bea270b806d388a512f">
+              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt; <a href="#a95e46cd8b08e2bea270b806d388a512f" class="m-doc-self">starts</a>
             </dt>
-            <dd>Start in the sorted coordinates of each distinct coordinate, and the list size.</dd>
+            <dd>Start in the sorted coordinates of each distinct coordinate, and the list size, as wide as order.</dd>
             <dt id="a702dcd6e741df00ee5b98827ccc25cf1">
               <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscScalar*, MemorySpace&gt; <a href="#a702dcd6e741df00ee5b98827ccc25cf1" class="m-doc-self">merged</a>
             </dt>
@@ -224,6 +264,10 @@
               <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a36afbd9801a3c5cba968cdec29036daf" class="m-doc">Real</a>*, MemorySpace&gt; <a href="#a02535e33d5e035e7121a1948518df307" class="m-doc-self">contributionValues</a>
             </dt>
             <dd>Contributions to the right-hand side.</dd>
+            <dt id="a247d19a23830d4a500fb81024b95c6c0">
+              size_t <a href="#a247d19a23830d4a500fb81024b95c6c0" class="m-doc-self">contributionHint</a>
+            </dt>
+            <dd>Number of contributions of the last assembly, the capacity the released list takes again at once.</dd>
             <dt id="a2571098b99757c3d4c90afe9b22d709d">
               size_t <a href="#a2571098b99757c3d4c90afe9b22d709d" class="m-doc-self">contributions</a>
             </dt>
@@ -280,22 +324,22 @@
               size_t <a href="#a08f37f76ae4d8da4804c979dae5cad83" class="m-doc-self">eliminationCount</a>
             </dt>
             <dd>Number of entries the eliminated entries were listed in.</dd>
-            <dt id="a0f33411c00651e4e901b28368e7079fa">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#a0f33411c00651e4e901b28368e7079fa" class="m-doc-self">movedEntries</a>
+            <dt id="a36befa93b35754bfe24c02b1c5d307c3">
+              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt; <a href="#a36befa93b35754bfe24c02b1c5d307c3" class="m-doc-self">movedEntries</a>
             </dt>
-            <dd>Entries of a free row and a fixed column, by increasing position.</dd>
-            <dt id="ada819a60383d810be49cb6f4372e796c">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#ada819a60383d810be49cb6f4372e796c" class="m-doc-self">movedRows</a>
+            <dd>Entries of a free row and a fixed column, by increasing position, on 32 bits when the list allows.</dd>
+            <dt id="a0309a5289251a6aff79b58e19a321453">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#a0309a5289251a6aff79b58e19a321453" class="m-doc-self">movedRows</a>
             </dt>
-            <dd>Row of each entry of movedEntries.</dd>
-            <dt id="ae8b0c9f3a86810c162fedcff1a3694ff">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#ae8b0c9f3a86810c162fedcff1a3694ff" class="m-doc-self">movedCols</a>
+            <dd>Row of each entry of movedEntries, in the PETSc index type.</dd>
+            <dt id="a3f76e5bff0e5ced1dc41aacb19e2c419">
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;PetscInt*, MemorySpace&gt; <a href="#a3f76e5bff0e5ced1dc41aacb19e2c419" class="m-doc-self">movedCols</a>
             </dt>
-            <dd>Column of each entry of movedEntries.</dd>
-            <dt id="ac91ecf89b7584d3a9d17929728147df4">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#ac91ecf89b7584d3a9d17929728147df4" class="m-doc-self">clearedEntries</a>
+            <dd>Column of each entry of movedEntries, as movedRows.</dd>
+            <dt id="acbadcb53153326129a91b6a81d8dad23">
+              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt; <a href="#acbadcb53153326129a91b6a81d8dad23" class="m-doc-self">clearedEntries</a>
             </dt>
-            <dd>Entries of a fixed row.</dd>
+            <dd>Entries of a fixed row, as movedEntries.</dd>
             <dt id="a509de781a41934b9e43ee410f0eb8a03">
               bool <a href="#a509de781a41934b9e43ee410f0eb8a03" class="m-doc-self">expanded</a>
             </dt>
@@ -324,10 +368,10 @@
               <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt; <a href="#a32ed5fc52411b252ab13466701d0bd10" class="m-doc-self">expandedOrder</a>
             </dt>
             <dd>Expanded coordinates sorted by row then column.</dd>
-            <dt id="a12718465eb38735dc96d9c065008e606">
-              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; <a href="#a12718465eb38735dc96d9c065008e606" class="m-doc-self">expandedStarts</a>
+            <dt id="acdb262540dc1fe000fec8f0cf9e2861a">
+              <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt; <a href="#acdb262540dc1fe000fec8f0cf9e2861a" class="m-doc-self">expandedStarts</a>
             </dt>
-            <dd>Start of each distinct expanded coordinate, and the list size.</dd>
+            <dd>Start of each distinct expanded coordinate, and the list size, as wide as expandedOrder.</dd>
             <dt id="ac563ed71dc4e43cd2a99ce167e9ae25a">
               std::shared_ptr&lt;std::remove_pointer_t&lt;::Vec&gt;&gt; <a href="#ac563ed71dc4e43cd2a99ce167e9ae25a" class="m-doc-self">exchange</a>
             </dt>
@@ -443,6 +487,14 @@
             <p>Row coordinates, empty while they are released.</p>
 <p>They are kept in the PETSc index type, which receives them and takes half of the listed indices when it is 32 bits wide.</p>
           </div></section>
+          <section class="m-doc-details" id="a0e050bd75582fea186f4d5c5f654f135"><div>
+            <h3>
+              
+              <a href="struct_rodin_1_1_kokkos_1_1_view.html" class="m-doc">::<wbr />Kokkos::<wbr />View</a>&lt;<a href="namespace_rodin.html#a68df7958495e405a2df133a40d640251" class="m-doc">Index</a>*, MemorySpace&gt; Rodin::<wbr />Assembly::<wbr />Internal::<wbr />COOCache&lt;MemorySpace&gt;::<wbr /><a href="#a0e050bd75582fea186f4d5c5f654f135" class="m-doc-self">runStarts</a>
+            </h3>
+            <p>Start of every run of distinct coordinates sharing their row, followed by the distinct count, kept while the coordinates are released.</p>
+<p>The pattern is sorted by row, so that the runs are as few as the rows.</p>
+          </div></section>
         </section>
       </div>
     </div>
@@ -482,7 +534,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

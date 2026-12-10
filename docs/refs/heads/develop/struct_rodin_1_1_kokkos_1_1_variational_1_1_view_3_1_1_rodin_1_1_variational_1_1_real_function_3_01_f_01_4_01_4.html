@@ -72,7 +72,8 @@
       <div class="m-col-l-10 m-push-l-1">
         <div class="rodin-reference-breadcrumb"><a href="namespace_rodin.html">Rodin</a><span>›</span>Kokkos<span>›</span>Variational</div><h1>View</h1><p class="rodin-reference-brief">Real function given by a callable taking a device point.</p><p class="rodin-reference-include">Defined in <a href="_kokkos_2_variational_2_view_2_function_8h.html"><code>Rodin/Kokkos/Variational/View/Function.h</code></a></p><pre class="m-code rodin-declaration"><span class="k">template</span><span class="w"> </span><span class="o">&lt;</span>
 <span class="w">  </span><span class="k">class</span><span class="w"> </span><span class="nc">F</span><span class="o">&gt;</span>
-<span class="k">struct</span><span class="w"> </span><a href="struct_rodin_1_1_kokkos_1_1_view.html"><span class="nc">View</span></a><span class="o">&lt;</span>
+<span class="k">requires</span><span class="w"> </span><span class="k">requires</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">F</span><span class="o">&amp;</span><span class="w"> </span><span class="n">node</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nc">View</span><span class="o">&lt;</span><span class="n">F</span><span class="o">&gt;</span><span class="p">{</span><span class="n">node</span><span class="p">};</span><span class="w"> </span><span class="p">}</span>
+<span class="k">struct</span><span class="w"> </span><span class="nc">View</span><span class="o">&lt;</span>
 <span class="w">  </span><span class="o">::</span><span class="n">Rodin</span><span class="o">::</span><span class="n">Variational</span><span class="o">::</span><a href="class_rodin_1_1_variational_1_1_real_function.html"><span class="nc">RealFunction</span></a><span class="o">&lt;</span><span class="w"> </span><span class="n">F</span><span class="w"> </span><span class="o">&gt;&gt;</span><span class="p">;</span>
 </pre><section id="rodin-specialization"><h2><a href="#rodin-specialization">Specialization arguments</a></h2><p>Specialization of <a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view.html">View</a>.</p><table class="m-table m-fullwidth m-flat rodin-bindings"><tbody><tr><td><code>Node</code></td><td><code>::Rodin::Variational::RealFunction&lt; F &gt;</code></td></tr></tbody></table></section>
         <nav class="m-block m-default">
@@ -81,7 +82,7 @@
             <li>
               Reference
               <ul>
-                <li><a href="#derived-classes">Derived classes</a></li>
+                <li><a href="#base-classes">Inherits from</a></li>
                 <li><a href="#typeless-methods">Constructors, destructors, conversion operators</a></li>
                 <li><a href="#pub-methods">Public functions</a></li>
                 <li><a href="#pub-attribs">Public variables</a></li>
@@ -89,11 +90,16 @@
             </li>
           </ul>
         </nav>
-        <figure class="rodin-inheritance"><figcaption>Direct inheritance by class family</figcaption><div class="rodin-inheritance-current">View</div><div class="rodin-inheritance-arrow" aria-label="Inherited by">↓</div><ul class="rodin-inheritance-row"><li><a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view.html" title="View&lt;::Rodin::Variational::RealFunction&lt;::Rodin::Variational::RealFunction&lt; F &gt; &gt; &gt;">View</a></li></ul></figure><section id="derived-classes"><h2><a href="#derived-classes">Derived classes</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Derived class</th><th>Description</th></tr></thead><tbody><tr><td><a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view_3_1_1_rodin_1_1_variational_1_1_real_function_31e61d9b625ff162f8e4c7a6fb7fcfb29.html"><code>View&lt;…&gt;</code></a><span class="rodin-inheritance-qualifiers">public</span><details><summary>Full type</summary><pre class="m-code rodin-declaration"><a href="struct_rodin_1_1_kokkos_1_1_view.html"><span class="nc">View</span></a><span class="o">&lt;::</span><span class="n">Rodin</span><span class="o">::</span><span class="n">Variational</span><span class="o">::</span><a href="class_rodin_1_1_variational_1_1_real_function.html"><span class="nc">RealFunction</span></a><span class="o">&lt;::</span><span class="n">Rodin</span><span class="o">::</span><span class="n">Variational</span><span class="o">::</span><a href="class_rodin_1_1_variational_1_1_real_function.html"><span class="nc">RealFunction</span></a><span class="o">&lt;</span><span class="w"> </span><span class="n">F</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="o">&gt;</span>
-</pre></details></td><td>Real function wrapping a real function, as a vector component.</td></tr></tbody></table></section>
+<p>Real function wrapping another form-language expression.</p>
+        <figure class="rodin-inheritance"><figcaption>Direct inheritance by class family</figcaption><ul class="rodin-inheritance-row"><li><a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view.html" title="View&lt; F &gt;">View</a></li></ul><div class="rodin-inheritance-arrow" aria-label="Inherited by">↓</div><div class="rodin-inheritance-current">View</div></figure><section id="base-classes"><h2><a href="#base-classes">Inherits from</a></h2><table class="m-table m-fullwidth rodin-relations"><thead><tr><th>Base class</th><th>Responsibility</th></tr></thead><tbody><tr><td><a href="struct_rodin_1_1_kokkos_1_1_variational_1_1_view.html"><code>View&lt;F&gt;</code></a><span class="rodin-inheritance-qualifiers">public</span><details><summary>Full type</summary><pre class="m-code rodin-declaration"><span class="nc">View</span><span class="o">&lt;</span><span class="w"> </span><span class="n">F</span><span class="w"> </span><span class="o">&gt;</span>
+</pre></details></td><td>Device-callable view of a form language expression.</td></tr></tbody></table></section>
         <section id="typeless-methods">
           <h2><a href="#typeless-methods">Constructors, destructors, conversion operators</a></h2>
           <dl class="m-doc">
+            <dt>
+              <span class="m-doc-wrap-bumper"><a href="#aa76c051a587af15de5ffc6756d609cf4" class="m-doc">View</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_variational_1_1_real_function.html" class="m-doc">::<wbr />Rodin::<wbr />Variational::<wbr />RealFunction</a>&lt;F&gt;&amp; node)</span>
+            </dt>
+            <dd></dd>
             <dt>
               <span class="m-doc-wrap-bumper"><a href="#aa76c051a587af15de5ffc6756d609cf4" class="m-doc">View</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_variational_1_1_real_function.html" class="m-doc">::<wbr />Rodin::<wbr />Variational::<wbr />RealFunction</a>&lt;F&gt;&amp; node)</span>
             </dt>
@@ -120,6 +126,23 @@
         </section>
         <section>
           <h2>Function documentation</h2>
+          <section class="m-doc-details" id="aa76c051a587af15de5ffc6756d609cf4"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper"> </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#aa76c051a587af15de5ffc6756d609cf4" class="m-doc-self">View</a>(</span><span class="m-doc-wrap">const <a href="class_rodin_1_1_variational_1_1_real_function.html" class="m-doc">::<wbr />Rodin::<wbr />Variational::<wbr />RealFunction</a>&lt;F&gt;&amp; node)</span></span>
+            </h3>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">node</td>
+                  <td>Function expression.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
           <section class="m-doc-details" id="aa76c051a587af15de5ffc6756d609cf4"><div>
             <h3>
               
@@ -199,7 +222,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

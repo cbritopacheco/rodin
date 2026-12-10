@@ -327,6 +327,10 @@
             </dt>
             <dd>Replaces a host mesh with an independent backend snapshot.</dd>
             <dt>
+              <span class="m-doc-wrap-bumper">auto <a href="#a5cca70c530709e7ffef3b1ea409239f7" class="m-doc">share</a>(</span><span class="m-doc-wrap">) const -&gt; std::shared_ptr&lt;const <a href="#a70a356db196cbe76ce1c3267df97505b" class="m-doc">Mesh</a>&lt;<a href="class_rodin_1_1_context_1_1_local.html" class="m-doc">Rodin::<wbr />Context::<wbr />Local</a>&gt;&gt;</span>
+            </dt>
+            <dd>Copies the mesh back to the host once for all its holders.</dd>
+            <dt>
               <span class="m-doc-wrap-bumper">void <a href="#a2417564814ca82044963977fe0daf963" class="m-doc">save</a>(</span><span class="m-doc-wrap">const boost::filesystem::path&amp; path,
               <a href="namespace_rodin_1_1_i_o.html#a610845e6f56e545283af144cbbb99cfe" class="m-doc">IO::<wbr />FileFormat</a> format) const <span class="m-label m-flat m-warning">override</span></span>
             </dt>
@@ -1149,6 +1153,22 @@
               </tbody>
             </table>
           </div></section>
+          <section class="m-doc-details" id="a5cca70c530709e7ffef3b1ea409239f7"><div>
+            <h3>
+              
+              <span class="m-doc-wrap-bumper">std::shared_ptr&lt;const <a href="#a70a356db196cbe76ce1c3267df97505b" class="m-doc">Mesh</a>&lt;<a href="class_rodin_1_1_context_1_1_local.html" class="m-doc">Rodin::<wbr />Context::<wbr />Local</a>&gt;&gt; </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a5cca70c530709e7ffef3b1ea409239f7" class="m-doc-self">share</a>(</span><span class="m-doc-wrap">) const</span></span>
+            </h3>
+            <p>Copies the mesh back to the host once for all its holders.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <tfoot>
+                <tr>
+                  <th style="width: 1%">Returns</th>
+                  <td>Host copy equal to download() when it was made.</td>
+                </tr>
+              </tfoot>
+            </table>
+<p>The copy is downloaded again only when no holder keeps the previous one or when this mesh changed since, the copies already handed out being left as they are. The holders share one copy: one that prepares an incidence on it prepares it for all of them. Not thread safe.</p>
+          </div></section>
           <section class="m-doc-details" id="a2417564814ca82044963977fe0daf963"><div>
             <h3>
               
@@ -1727,7 +1747,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

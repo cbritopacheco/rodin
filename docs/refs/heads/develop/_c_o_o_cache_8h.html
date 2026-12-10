@@ -82,6 +82,7 @@
               <ul>
                 <li><a href="#namespaces">Namespaces</a></li>
                 <li><a href="#nested-classes">Classes</a></li>
+                <li><a href="#func-members">Functions</a></li>
               </ul>
             </li>
           </ul>
@@ -106,13 +107,65 @@
               <div class="m-doc-template">template&lt;class MemorySpace&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">Rodin::Assembly::Internal::COOOrder</a>
             </dt>
-            <dd>Permutation sorting a coordinate list, as indices in the list.</dd>
+            <dd>Positions in a coordinate list, such as the permutation sorting it or the start of each distinct coordinate in the sorted list.</dd>
             <dt>
               <div class="m-doc-template">template&lt;class MemorySpace&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_cache.html" class="m-doc">Rodin::Assembly::Internal::COOCache</a>
             </dt>
             <dd>Device buffers and sparsity pattern kept between the assemblies of a PETSc system.</dd>
           </dl>
+        </section>
+        <section id="func-members">
+          <h2><a href="#func-members">Functions</a></h2>
+          <dl class="m-doc">
+            <dt>
+              <div class="m-doc-template">template&lt;class MemorySpace, class Function&gt;</div>
+              <span class="m-doc-wrap-bumper">auto <a href="#a53b59409a5c1cc65d664a48dafe5674c" class="m-doc">visit</a>(</span><span class="m-doc-wrap">const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt;&amp; order,
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt;&amp; starts,
+              Function&amp;&amp; function) -&gt; decltype(auto)</span>
+            </dt>
+            <dd>Calls the function with the views of the permutation sorting a list and of the starts of its distinct coordinates.</dd>
+          </dl>
+        </section>
+        <section>
+          <h2>Function documentation</h2>
+          <section class="m-doc-details" id="a53b59409a5c1cc65d664a48dafe5674c"><div>
+            <h3>
+              <div class="m-doc-template">
+                template&lt;class MemorySpace, class Function&gt;
+              </div>
+              <span class="m-doc-wrap-bumper">decltype(auto) </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a href="#a53b59409a5c1cc65d664a48dafe5674c" class="m-doc-self">visit</a>(</span><span class="m-doc-wrap">const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt;&amp; order,
+              const <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_order.html" class="m-doc">COOOrder</a>&lt;MemorySpace&gt;&amp; starts,
+              Function&amp;&amp; function)</span></span>
+            </h3>
+            <p>Calls the function with the views of the permutation sorting a list and of the starts of its distinct coordinates.</p>
+            <table class="m-table m-fullwidth m-flat">
+              <thead>
+                <tr><th colspan="2">Parameters</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="width: 1%">order</td>
+                  <td>Permutation sorting the list.</td>
+                </tr>
+                <tr>
+                  <td>starts</td>
+                  <td>Start of each distinct coordinate, and the list size.</td>
+                </tr>
+                <tr>
+                  <td>function</td>
+                  <td>Callable taking the views of the order and the starts.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Returns</th>
+                  <td>Result of the call.</td>
+                </tr>
+              </tfoot>
+            </table>
+<aside class="m-note m-info"><h4>Precondition</h4><p>The order sorts the coordinates and starts indexes the distinct runs. Both have the width that the list size allows, so that only the two pairs of equal widths are instantiated.</p></aside>
+          </div></section>
         </section>
       </div>
     </div>
@@ -152,7 +205,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

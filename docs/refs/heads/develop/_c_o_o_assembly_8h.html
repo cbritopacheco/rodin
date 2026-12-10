@@ -133,22 +133,22 @@
             </dt>
             <dd>Clears entry e when its row is fixed and lists its value when its column alone is fixed, at the scanned position.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Fixed&gt;</div>
+              <div class="m-doc-template">template&lt;class Indices, class Fixed, class Entries&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_entry_selection.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::EntrySelection</a>
             </dt>
             <dd>Lists the entries of a free row and a fixed column, or those of a fixed row, at their scanned positions.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Values, class Scalars&gt;</div>
+              <div class="m-doc-template">template&lt;class Entries, class Indices, class Values, class Scalars&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_moved_elimination.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::MovedElimination</a>
             </dt>
             <dd>Moves the value of a listed entry of a free row and a fixed column to the right-hand side.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Results&gt;</div>
+              <div class="m-doc-template">template&lt;class Entries, class Indices, class Results&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_entry_coordinates.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::EntryCoordinates</a>
             </dt>
             <dd>Copies the coordinates of a listed entry.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Scalars&gt;</div>
+              <div class="m-doc-template">template&lt;class Entries, class Scalars&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_cleared_elimination.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::ClearedElimination</a>
             </dt>
             <dd>Clears a listed entry of a fixed row.</dd>
@@ -203,6 +203,10 @@
             </dt>
             <dd>Counts coordinate e when it differs between two patterns.</dd>
             <dt>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_map.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::PatternMap</a>
+            </dt>
+            <dd>Indices by which the coordinates are sorted, such as their indices in the PETSc layout, the coordinates themselves when empty.</dd>
+            <dt>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_key.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::PatternKey</a>
             </dt>
             <dd>Coordinate followed by the original contribution rank.</dd>
@@ -214,12 +218,12 @@
               <div class="m-doc-template">template&lt;class Indices&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_row_bounds.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::RowBounds</a>
             </dt>
-            <dd>Finds the smallest and the largest row coordinates.</dd>
+            <dd>Finds the smallest and the largest mapped row coordinates.</dd>
             <dt>
               <div class="m-doc-template">template&lt;class Indices&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_row_count.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::RowCount</a>
             </dt>
-            <dd>Counts the coordinates whose row lies in a range.</dd>
+            <dd>Counts the coordinates whose mapped row lies in a range.</dd>
             <dt>
               <div class="m-doc-template">template&lt;class Indices, class Order&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern_keys.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::PatternKeys</a>
@@ -241,20 +245,44 @@
             </dt>
             <dd>Writes the sorted coordinate i at the scanned position when it starts a distinct one.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Order, class Coordinates&gt;</div>
+              <div class="m-doc-template">template&lt;class Indices, class Order, class Starts, class Coordinates&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_distinct_list.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::DistinctList</a>
             </dt>
             <dd>Lists the distinct coordinate u in the PETSc index type.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Indices, class Order, class Coordinates&gt;</div>
+              <div class="m-doc-template">template&lt;class Coordinates&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_run_count.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::RunCount</a>
+            </dt>
+            <dd>Counts the runs of equal rows in the distinct coordinates.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Coordinates, class Starts, class Rows&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_run_list.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::RunList</a>
+            </dt>
+            <dd>Lists the runs of equal rows in the distinct coordinates.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Starts, class Rows&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_run_expansion.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::RunExpansion</a>
+            </dt>
+            <dd>Writes the row of run r at its distinct coordinates.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Indices, class Order, class Starts, class Coordinates&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_restoration.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::Restoration</a>
             </dt>
             <dd>Writes the distinct coordinate u at its entries of the list.</dd>
             <dt>
-              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars&gt;</div>
+              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars, class Merged = Scalars&gt;</div>
               struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_merge.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::Merge</a>
             </dt>
             <dd>Sums the values of the distinct coordinate u.</dd>
+            <dt>
+              <div class="m-doc-template">template&lt;class Order, class Indices, class Scalars&gt;</div>
+              struct <a href="struct_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_nested_merge.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::NestedMerge</a>
+            </dt>
+            <dd>Sums the values of the distinct coordinate u into its block.</dd>
+            <dt>
+              class <a href="class_rodin_1_1_assembly_1_1_internal_1_1_c_o_o_assembly_1_1_pattern.html" class="m-doc">Rodin::Assembly::Internal::COOAssembly::Pattern</a>
+            </dt>
+            <dd>Operations on the cached coordinate pattern of a PETSc assembly.</dd>
           </dl>
         </section>
       </div>
@@ -295,7 +323,7 @@
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">

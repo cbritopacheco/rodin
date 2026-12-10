@@ -85,6 +85,7 @@
               Reference
               <ul>
                 <li><a href="#nested-classes">Classes</a></li>
+                <li><a href="#enum-members">Enums</a></li>
                 <li><a href="#func-members">Functions</a></li>
               </ul>
             </li>
@@ -944,6 +945,16 @@ $\psi_i$
             
           </dl>
         </section>
+        <section id="enum-members">
+          <h2><a href="#enum-members">Enums</a></h2>
+          <dl class="m-doc">
+            <dt>
+              <span class="m-doc-wrap-bumper">enum class <a href="#a4a9ac530bfb378aefcc53c73c63a7560" class="m-doc">Pattern</a> { </span><span class="m-doc-wrap"><a href="#a4a9ac530bfb378aefcc53c73c63a7560ab1f023eff9a6b5308d6024e4c6b3d475" class="m-doc">Transient</a>,
+              <a href="#a4a9ac530bfb378aefcc53c73c63a7560a62ac4240652006ba76861232e0173344" class="m-doc">Parked</a> }</span>
+            </dt>
+            <dd>Storage options for the sorted PETSc coordinate pattern.</dd>
+          </dl>
+        </section>
         <section id="func-members">
           <h2><a href="#func-members">Functions</a></h2>
           <dl class="m-doc">
@@ -970,6 +981,33 @@ $\psi_i$
               const <a href="namespace_rodin_1_1_geometry.html#a81a01a86de31071a92e6cce0bab9bc4b" class="m-doc">Geometry::<wbr />Region</a>&amp; region) -&gt; KokkosIteration&lt; Geometry::Mesh&lt; Context::Kokkos&lt; Context::Local, Backend &gt; &gt; &gt;</span>
             </div></details></dd>
           </dl>
+        </section>
+        <section>
+          <h2>Enum documentation</h2>
+          <section class="m-doc-details" id="a4a9ac530bfb378aefcc53c73c63a7560"><div>
+            <h3>
+              enum class Rodin::<wbr />Assembly::<wbr /><a href="#a4a9ac530bfb378aefcc53c73c63a7560" class="m-doc-self">Pattern</a>
+              
+            </h3><p class="rodin-reference-include">Defined in <a href="_p_e_t_sc_2_kokkos_2_assembly_2_kokkos_8h.html"><code>Rodin/PETSc/Kokkos/Assembly/Kokkos.h</code></a></p>
+            <p>Storage options for the sorted PETSc coordinate pattern.</p>
+            <table class="m-table m-fullwidth m-flat m-doc">
+              <thead><tr><th style="width: 1%">Enumerators</th><th></th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><a href="#a4a9ac530bfb378aefcc53c73c63a7560ab1f023eff9a6b5308d6024e4c6b3d475" class="m-doc-self" id="a4a9ac530bfb378aefcc53c73c63a7560ab1f023eff9a6b5308d6024e4c6b3d475">Transient</a></td>
+                  <td>
+                  <p>Release the pattern and sort again at the next assembly.</p>
+                  </td>
+                </tr>
+                <tr>
+                  <td><a href="#a4a9ac530bfb378aefcc53c73c63a7560a62ac4240652006ba76861232e0173344" class="m-doc-self" id="a4a9ac530bfb378aefcc53c73c63a7560a62ac4240652006ba76861232e0173344">Parked</a></td>
+                  <td>
+                  <p>Keep the order and park distinct columns on the host.</p>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div></section>
         </section>
         <section>
           <h2>Function documentation</h2>
@@ -1131,7 +1169,7 @@ $\psi_i$
     </div>
   </div>
 </div>
-<script src="search-v2-02fc93d121ae.js"></script>
+<script src="search-v2-ee839b36234c.js"></script>
 <script src="searchdata-v2.js" async="async"></script>
 <footer><nav>
   <div class="m-container">
