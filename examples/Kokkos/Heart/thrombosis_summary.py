@@ -76,6 +76,23 @@ def fmt(x, f="{:.1f}", none="no"):
     return f.format(x)
 
 
+def _reading():
+    return ["", "## Cómo leerlo", "",
+            "- `¿sigue subiendo?` compara la trombina máxima con lo que creció al final. "
+            "Un `sí` con `enciende = no` quiere decir que la ventana se quedó corta, no "
+            "que el caso no encienda: cerca de la dosis crítica el tiempo de encendido "
+            "diverge (1.1x crítica tarda 1430 s, 10x tarda 180 s). Relanzar con "
+            "`SPECIES=1200`.",
+            "- `j_X` en la aurícula no está medido. Los tiempos absolutos no son "
+            "predicciones; el contraste a dosis fija sí.",
+            "- La pared lleva una película de espesor físico (ec. 19: Lévêque y alcance "
+            "del Xa) que intercambia con la media de sus vecinos de fluido: su "
+            "concentración no escala con la malla. `max T` y la fibrina incluyen la "
+            "película; las columnas `*Film` del CSV la dan sola.",
+            "- El dominio es fijo: ningún ritmo tiene onda A, y la FA es sólo menos carga "
+            "venosa. El contraste es un piso del real."]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -127,6 +144,10 @@ def main():
                      f"{1e6 * s['maxTregion']:.3g} | {rising} | {s['fibrin']:.3g} | "
                      f"{100 * s['fraction']:.0f} % | {s['seconds']:.0f} |")
 
+    if not all(any(k[0] == r for k in data) for r in ("SR", "FA")):
+        L += _reading()
+        print("\n".join(L))
+        return
     # La ventana: dosis a la que la FA enciende y el RS no.
     L += [""]
     window = [d for d in doses
@@ -166,20 +187,7 @@ def main():
             ratio = f"{values['FA'] / values['SR']:.2f}"
         L.append(f"| {d:g} | " + " | ".join(cells) + f" | {ratio} |")
 
-    L += ["", "## Cómo leerlo", "",
-          "- `¿sigue subiendo?` compara la trombina máxima con lo que creció al final. "
-          "Un `sí` con `enciende = no` quiere decir que la ventana se quedó corta, no "
-          "que el caso no encienda: cerca de la dosis crítica el tiempo de encendido "
-          "diverge (1.1x crítica tarda 1430 s, 10x tarda 180 s). Relanzar con "
-          "`SPECIES=1200`.",
-          "- `j_X` en la aurícula no está medido. Los tiempos absolutos no son "
-          "predicciones; el contraste a dosis fija sí.",
-          "- La pared lleva una película de espesor físico (ec. 19: Lévêque y alcance "
-          "del Xa) que intercambia con la media de sus vecinos de fluido: su "
-          "concentración no escala con la malla. `max T` y la fibrina incluyen la "
-          "película; las columnas `*Film` del CSV la dan sola.",
-          "- El dominio es fijo: ningún ritmo tiene onda A, y la FA es sólo menos carga "
-          "venosa. El contraste es un piso del real."]
+    L += _reading()
     print("\n".join(L))
 
 

@@ -45,11 +45,11 @@ plt.rcParams.update({
     "figure.dpi": 150, "savefig.bbox": "tight"})
 
 
-def load(d):
+def load(d, rhythms=None):
     runs = {}
     for f in sorted(glob.glob(os.path.join(d, "ptagx_*_species.csv"))):
         m = re.match(r"ptagx_([A-Za-z]+)_d([0-9.]+)_species\.csv$", os.path.basename(f))
-        if not m:
+        if not m or (rhythms and m.group(1) not in rhythms):
             continue
         with open(f) as h:
             r = [{k: float(v) for k, v in row.items()} for row in csv.DictReader(h)]
@@ -265,12 +265,13 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", default=".")
     ap.add_argument("--out", default="figs")
+    ap.add_argument("--rhythms", default="FA", help="ritmos a mostrar, p. ej. 'FA' o 'FA SR'")
     ap.add_argument("--region", default="44,188.4,-197.3,13",
                     help="la orejuela, x,y,z,r en unidades de la malla; '' para no usarla")
     ap.add_argument("--only-wall", action="store_true",
                     help="sólo la figura de la pared (lee los campos: lo más lento)")
     a = ap.parse_args()
-    runs = load(a.dir)
+    runs = load(a.dir, a.rhythms.split())
     if not runs:
         sys.exit(f"no hay ptagx_*_species.csv en {a.dir}")
     out = os.path.join(a.dir, a.out)

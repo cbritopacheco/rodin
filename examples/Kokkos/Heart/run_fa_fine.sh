@@ -5,7 +5,7 @@
 #      celdas, graduada hacia la orejuela (como run_v22.sh);
 #   2. flujo FA (arranque N y luego FLUID) y, por cada dosis, SPECIES segundos
 #      de sangre: lo hace run_thrombosis.sh, que salta lo ya hecho;
-#   3. tabla (summary.md) y figuras (show_thrombosis.sh).
+#   3. tabla, figuras y renders 3D para presentar (show_thrombosis.sh).
 #
 # Usa el mismo directorio que la etapa fina de run_v22.sh: si esa ya corrió,
 # el flujo se reutiliza y sólo se calculan las dosis nuevas.
@@ -14,8 +14,7 @@
 #   nohup bash run_fa_fine.sh > ~/fa_fine.log 2>&1 &
 #   tail -f ~/fa_fine.log
 #
-# Variables: DOSES ("0.3 1 2 3 5 10", en unidades de Kastrup), RHYTHMS ("FA";
-# "FA SR" agrega el ritmo sinusal y la ventana de dosis de summary.md), DIR
+# Variables: DOSES ("0.3 1 2 3 5 10", en unidades de Kastrup), DIR
 # (~/runs/v22_fine), FINE_MESH, MESH (gruesa, para remallar), CELLS
 # (1500000), RATIO (2.5), FLUID (CY), SPIN (6), CYCLES (3), SPECIES (600 s),
 # y las del modelo y los fármacos de run_thrombosis.sh (F_XI, BETA, C_IIA,
@@ -33,7 +32,7 @@ REGION=${REGION:-44,188.4,-197.3,13}
 
 export DIR=${DIR:-$HOME/runs/v22_fine}
 export DOSES=${DOSES:-"0.3 1 2 3 5 10"}
-export RHYTHMS=${RHYTHMS:-FA}
+export RHYTHMS=FA
 export FLUID=${FLUID:-CY}
 export SPIN=${SPIN:-6}
 export CYCLES=${CYCLES:-3}
