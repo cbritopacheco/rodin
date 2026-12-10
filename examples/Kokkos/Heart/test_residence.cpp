@@ -1,8 +1,13 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
 // Checks of the residence time tau_R of AtriumThrombosis.cpp. The two kernels
-// (advectResidence and wallResidence) are taken verbatim from the solver
-// through residence_extract.inc, together with the walk that finds the foot of
-// a characteristic (foot_extract.inc), with Kokkos stubbed out by a serial
-// loop and views backed by std::vector. What runs here is the shipped code.
+// (advectResidence and wallResidence, ptagx/residence.inc) and the walk that
+// finds the foot of a characteristic (ptagx/foot.inc) are the solver's own,
+// with Kokkos stubbed out by a serial loop and views backed by std::vector.
 //
 // What it establishes:
 //   1. In a uniform flow the exact steady solution of
@@ -73,12 +78,12 @@ struct Nodal
 {
     int nodes = 0;
     IntView cellVertices, cellNeighbours, nodeOffsets, nodeCells, interior, region;
-    RealView coordinates, volume, veinNormal, residence, residenceAdvected, filmArea;
+    RealView coordinates, volume, veinNormal, residence, residenceAdvected, wallArea;
 };
 
-#include "foot_extract.inc"
-#include "residence_extract.inc"
-#include "residence_measure.inc"
+#include "ptagx/foot.inc"
+#include "ptagx/residence.inc"
+#include "ptagx/residence_measure.inc"
 
 static int failures = 0;
 static void check(bool ok, const char* what, double got = 0, double want = 0)
@@ -254,7 +259,7 @@ static Box box(int nx, int ny, int nz, Real Lx, Real Ly, Real Lz, bool wallsInY)
       wallArea[i] = 1.0;
   }
   m.d.region = up(inside);
-  m.d.filmArea = up(wallArea);
+  m.d.wallArea = up(wallArea);
   m.xs = x;
   return m;
 }
@@ -444,11 +449,11 @@ static void wall()
   measureResidence(m.d, got[0], got[1]);
   for (int i = 0; i < m.nodes; ++i)
   {
-    if (m.d.interior(i) || !(m.d.filmArea(i) > 0))
+    if (m.d.interior(i) || !(m.d.wallArea(i) > 0))
       continue;
     const int g = m.d.region(i) ? 0 : 1;
-    want[g] += m.d.filmArea(i) * m.d.residence(i);
-    weight[g] += m.d.filmArea(i);
+    want[g] += m.d.wallArea(i) * m.d.residence(i);
+    weight[g] += m.d.wallArea(i);
   }
   for (int g = 0; g < 2; ++g)
     want[g] = weight[g] > 0 ? want[g] / weight[g] : 0;

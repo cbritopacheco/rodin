@@ -1,7 +1,13 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
 // Checks of the two mesh-level pieces of AtriumThrombosis.cpp that a silent
 // bug would ruin: the walk that finds the foot of a characteristic
-// (locateFoot, taken verbatim) and the share-out of the wall dose over the
-// first layer of vertices off the wall (the same algorithm as the solver).
+// (locateFoot) and the share-out of the wall dose over the first layer of
+// vertices off the wall (the neighbourhoods of buildFilm), both from ptagx/.
 //
 // The mesh is a cube of n^3 cells of six tetrahedra, which has a wall (all the
 // boundary) and a known volume, so the dose can be checked against the area.
@@ -15,6 +21,7 @@ using Real = double;
 namespace Kokkos
 {
   inline Real fabs(Real x) { return std::fabs(x); }
+  inline Real sqrt(Real x) { return std::sqrt(x); }
 }
 /// std::vector with the operator() of a Kokkos view.
 template <class T>
@@ -24,7 +31,9 @@ struct V
     V(const std::vector<T>& x) : v(&x) {}
     T operator()(int i) const { return (*v)[static_cast<size_t>(i)]; }
 };
-#include "foot_extract.inc"
+#include "ptagx/chemistry.inc"
+#include "ptagx/film.inc"
+#include "ptagx/foot.inc"
 
 static int failures = 0;
 static void check(bool ok, const char* what, double got = 0, double want = 0)
@@ -179,66 +188,26 @@ static Mesh cube(int n, bool openTop)
   return m;
 }
 
-/// The share-out of the solver, verbatim in its logic.
+/// The lumped share-out of setupWall: the dose j_X E_i A_i of each vertex of
+/// the wall over its neighbours off the wall (those of buildFilm), in
+/// proportion to their volume. k_dX = 0 makes delta_c infinite: no film.
 static void layer(const Mesh& m, const std::vector<Real>& activation,
-  std::vector<Real>& source, std::vector<Real>& sink, size_t& isolated)
+  std::vector<Real>& source, size_t& isolated)
 {
+  Chemistry noFilm;
+  noFilm.xaDecay = 0;
+  const std::vector<Real> normal(3 * m.nodes, 0.0), shear(m.nodes, 0.0);
+  const FilmSetup fs = buildFilm(m.nodes, m.offsets, m.incident, m.cv, m.interior, m.area,
+    m.volume, m.x, normal, shear, noFilm, 1.0);
   source.assign(m.nodes, 0.0);
-  sink.assign(m.nodes, 0.0);
-  isolated = 0;
-  constexpr int maxLevels = 6;
-  std::vector<int> stamp(m.nodes, -1), frontier, next, neighbourhood;
+  isolated = fs.isolated;
   for (int i = 0; i < m.nodes; ++i)
   {
-    if (m.interior[i] || m.area[i] <= 0)
+    if (fs.offsets[i + 1] == fs.offsets[i])
       continue;
-    neighbourhood.clear();
-    frontier.assign(1, i);
-    stamp[i] = i;
-    int level = 0;
-    while (neighbourhood.empty() && level < maxLevels && !frontier.empty())
-    {
-      next.clear();
-      for (int f : frontier)
-      {
-        for (int j = m.offsets[f]; j < m.offsets[f + 1]; ++j)
-        {
-          for (int a = 0; a < 4; ++a)
-          {
-            const int v = m.cv[4 * m.incident[j] + a];
-            if (stamp[v] == i)
-              continue;
-            stamp[v] = i;
-            if (m.interior[v])
-              neighbourhood.push_back(v);
-            else
-              next.push_back(v);
-          }
-        }
-      }
-      frontier.swap(next);
-      ++level;
-    }
-    if (neighbourhood.empty())
-    {
-      ++isolated;
-      continue;
-    }
-    Real weight = 0;
-    for (int v : neighbourhood)
-      weight += m.volume[v];
-    if (!(weight > 0))
-    {
-      ++isolated;
-      continue;
-    }
-    const Real dose = activation[i] * m.area[i] / weight;
-    const Real protection = (1 - activation[i]) * m.area[i] / weight;
-    for (int v : neighbourhood)
-    {
-      source[v] += dose;
-      sink[v] += protection;
-    }
+    const Real dose = activation[i] * m.area[i] / fs.weight[i];
+    for (int j = fs.offsets[i]; j < fs.offsets[i + 1]; ++j)
+      source[fs.neighbours[j]] += dose;
   }
 }
 
@@ -315,24 +284,18 @@ int main()
       if (!m.interior[i])
         activation[i] = 0.3 + 0.7 * ((i * 37) % 11) / 10.0; // anything in [0.3, 1]
     }
-    std::vector<Real> source, sink;
+    std::vector<Real> source;
     size_t isolated = 0;
-    layer(m, activation, source, sink, isolated);
-    Real dosed = 0, wanted = 0, protection = 0, wantedProtection = 0;
+    layer(m, activation, source, isolated);
+    Real dosed = 0, wanted = 0;
     for (int i = 0; i < m.nodes; ++i)
     {
       dosed += m.volume[i] * source[i];
-      protection += m.volume[i] * sink[i];
       if (!m.interior[i])
-      {
         wanted += activation[i] * m.area[i];
-        wantedProtection += (1 - activation[i]) * m.area[i];
-      }
     }
     check(std::fabs(dosed - wanted) < 1e-12 * wanted, "int s_X dV = j_X int E dA", dosed,
       wanted);
-    check(std::fabs(protection - wantedProtection) < 1e-12 * wantedProtection,
-      "int (q/delta) dV = int (1 - E) dA", protection, wantedProtection);
     check(isolated == 0, "every wall vertex has a neighbour off the wall",
       static_cast<double>(isolated), 0);
     // Only the first layer receives, and its concentration scales as 1/h.
@@ -342,11 +305,11 @@ int main()
     std::printf("       %d of %d vertices receive the dose (h = %.3f)\n", receivers,
       m.nodes, m.h);
     const Mesh fine = cube(2 * n, false);
-    std::vector<Real> one(fine.nodes, 1.0), s2, k2;
+    std::vector<Real> one(fine.nodes, 1.0), s2;
     size_t none = 0;
-    layer(fine, one, s2, k2, none);
-    std::vector<Real> oneCoarse(m.nodes, 1.0), s1, k1;
-    layer(m, oneCoarse, s1, k1, none);
+    layer(fine, one, s2, none);
+    std::vector<Real> oneCoarse(m.nodes, 1.0), s1;
+    layer(m, oneCoarse, s1, none);
     const Real max1 = *std::max_element(s1.begin(), s1.end());
     const Real max2 = *std::max_element(s2.begin(), s2.end());
     std::printf("       max s_X/j_X: h = %.3f -> %.1f 1/m, h/2 -> %.1f 1/m, ratio %.2f\n",

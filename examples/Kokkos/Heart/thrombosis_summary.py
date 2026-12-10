@@ -174,11 +174,10 @@ def main():
           "`SPECIES=1200`.",
           "- `j_X` en la aurícula no está medido. Los tiempos absolutos no son "
           "predicciones; el contraste a dosis fija sí.",
-          "- La pared lleva una película de espesor físico (Lévêque o alcance del Xa) "
-          "que intercambia con la media de sus vecinos de fluido: su concentración no "
-          "escala con la malla. `max T` y la fibrina incluyen la película; las columnas "
-          "`*Film` del CSV la dan sola. Con `film=0` vuelve la capa agrupada, que sí "
-          "escala como 1/h.",
+          "- La pared lleva una película de espesor físico (ec. 19: Lévêque y alcance "
+          "del Xa) que intercambia con la media de sus vecinos de fluido: su "
+          "concentración no escala con la malla. `max T` y la fibrina incluyen la "
+          "película; las columnas `*Film` del CSV la dan sola.",
           "- El dominio es fijo: ningún ritmo tiene onda A, y la FA es sólo menos carga "
           "venosa. El contraste es un piso del real."]
     print("\n".join(L))

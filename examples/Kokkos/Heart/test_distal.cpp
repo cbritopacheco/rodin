@@ -1,7 +1,13 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
 // Checks of the distal-localisation index I_dist of eq. (29) as
 // AtriumThrombosis.cpp computes it. measureFilm() and volumeProthrombinFloor()
-// come in verbatim through film_measure.inc, with Kokkos stubbed by a serial
-// loop, so what runs here is the shipped code.
+// are the solver's own (ptagx/film_measure.inc), with Kokkos stubbed by a
+// serial loop.
 //
 // I_dist = <tau_R>_F / <tau_R>_LAA, the fibrin-weighted mean of the residence
 // time over the wall of the appendage divided by its area-weighted mean. Since
@@ -85,7 +91,7 @@ struct Nodal
     RealView species, film, filmDelta, filmArea, residence;
 };
 
-#include "film_measure.inc"
+#include "ptagx/film_measure.inc"
 
 static int failures = 0;
 static void check(bool ok, const char* what, double got = 0, double want = 0)

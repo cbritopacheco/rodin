@@ -1,3 +1,12 @@
+# Checks of PTAGX-c on the CPU. The tests compile the solver's own pieces
+# (ptagx/*.inc) with Kokkos stubbed out by a serial loop, so they need
+# neither a device nor Rodin and run in about a second.
+foreach(check formulation chem film mesh residence distal e1)
+  add_executable(TestPTAGX_${check} test_${check}.cpp)
+  target_include_directories(TestPTAGX_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME PTAGX_${check} COMMAND TestPTAGX_${check})
+endforeach()
+
 add_executable(KokkosAtriumFlow AtriumFlow.cpp)
 target_link_libraries(KokkosAtriumFlow
   PUBLIC
@@ -58,21 +67,20 @@ if (TARGET Rodin::Kokkos::PETSc)
     )
 
 
-  # Standalone checks of the coagulation model and of the residence time. They
-  # compile the structs and the kernels of AtriumThrombosis.cpp verbatim
-  # (chem_extract.inc, chem_v1_extract.inc, foot_extract.inc,
-  # residence_extract.inc) with Kokkos stubbed out by a serial loop, so they
-  # need neither a GPU nor Rodin and run in under a second. What they check is
-  # the shipped code, not a transcription of it.
-  add_executable(TestPTAGXChemistryV21 test_v21.cpp)
-  target_include_directories(TestPTAGXChemistryV21 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  add_executable(TestPTAGXResidence test_residence.cpp)
-  target_include_directories(TestPTAGXResidence PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  add_executable(TestPTAGXDistal test_distal.cpp)
-  target_include_directories(TestPTAGXDistal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  add_test(NAME PTAGXChemistryV21 COMMAND TestPTAGXChemistryV21)
-  add_test(NAME PTAGXResidence COMMAND TestPTAGXResidence)
-  add_test(NAME PTAGXDistal COMMAND TestPTAGXDistal)
+  # The species stage of the solver itself, with the real Kokkos, on a box.
+  add_executable(TestPTAGXSpeciesKokkos test_species_kokkos.cpp)
+  target_link_libraries(TestPTAGXSpeciesKokkos
+    PUBLIC
+    Rodin::Kokkos::PETSc
+    Rodin::Kokkos::Kernels
+    Rodin::Heart
+    Rodin::Solver
+    Rodin::Geometry
+    Rodin::Assembly
+    Rodin::Variational
+    Rodin::IO
+    )
+  add_test(NAME PTAGX_species_kokkos COMMAND TestPTAGXSpeciesKokkos)
 
   # Graded remeshing of the atrium towards the appendage, to a target cell
   # count. Needs MMG but not Kokkos, so it builds on any machine.

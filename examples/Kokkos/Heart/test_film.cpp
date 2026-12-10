@@ -1,7 +1,12 @@
-// Checks of the wall film of AtriumThrombosis.cpp: the film step
-// (Chemistry::film, taken verbatim in chem_extract.inc) and the setup of the
-// neighbourhoods and of delta_c (buildFilm, verbatim in film_extract.inc), on
-// the cube of test_mesh.cpp.
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+// Checks of the wall film of AtriumThrombosis.cpp: the film step and delta_c
+// of eq. (19) (ptagx/chemistry.inc) and the setup of the neighbourhoods
+// (buildFilm, ptagx/film.inc), on the cube of test_mesh.cpp.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,8 +20,8 @@ namespace Kokkos
   inline Real sqrt(Real x) { return std::sqrt(x); }
   inline Real fabs(Real x) { return std::fabs(x); }
 }
-#include "chem_extract.inc"
-#include "film_extract.inc"
+#include "ptagx/chemistry.inc"
+#include "ptagx/film.inc"
 
 static int failures = 0;
 static void check(bool ok, const char* what, double got = 0, double want = 0)
@@ -137,7 +142,7 @@ int main()
       const Real cInt[4] = {c.prothrombin0, 0, c.fibrinogen0, 0};
       Real out[4];
       for (int k = 0; k < static_cast<int>(3000 / dt); ++k)
-        c.film(f, cInt, dt, delta, E, j, 0.0, out);
+        c.film(f, cInt, dt, delta, E, j, out);
       const Real want = (j / delta) / (2 * c.diffusivity / (delta * delta) + c.xaDecay);
       char what[96];
       std::snprintf(what, sizeof what, "steady X_w = (j/delta)/(2D/delta^2 + k_dX), dt=%g", dt);
@@ -159,10 +164,10 @@ int main()
     for (int k = 0; k < 6000; ++k)
     {
       Real out[4];
-      c.film(f, fluid, dt, delta, E, j, 0.0, out);
+      c.film(f, fluid, dt, delta, E, j, out);
       for (int s = 0; s < 4; ++s)
         fluid[s] += out[s] * A / W;
-      c.react(fluid, fluidF, dt, 0.0, 0.0);
+      c.react(fluid, fluidF, dt, 0.0);
       const Real total = A * delta * (f[2] + f[4]) + W * (fluid[2] + fluidF);
       worst = std::max(worst, std::fabs(total - total0) / total0);
       peak = std::max(peak, f[1]);
@@ -176,21 +181,22 @@ int main()
     check(peak > 1e-4, "the film ignites at 400 x Kastrup (peak T, mol/m^3)", peak, 1e-4);
   }
 
-  // 3. Thrombomodulin of a healthy film (E = 0): a seed of thrombin decays
-  //    faster than with the volume inhibition alone.
+  // 3. Thrombomodulin and protein C: from the same seed, a healthy film
+  //    (E = 0, f_TM = 1) makes less thrombin than an activated one (E = 1,
+  //    f_TM = 1 - beta), with no dose in either.
   {
     const Real delta = 50e-6, dt = 0.1;
     Real a[5] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0, 0};
     Real b[5] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0, 0};
-    const Real cInt[4] = {c.prothrombin0, 0, c.fibrinogen0, 0};
+    const Real cInt[4] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0};
     Real out[4];
-    for (int k = 0; k < 100; ++k)
+    for (int k = 0; k < 300; ++k)
     {
-      c.film(a, cInt, dt, delta, 0.0, 0.0, 1e-5, out);
-      c.film(b, cInt, dt, delta, 0.0, 0.0, 0.0, out);
+      c.film(a, cInt, dt, delta, 0.0, 0.0, out);
+      c.film(b, cInt, dt, delta, 1.0, 0.0, out);
     }
-    check(a[1] < 0.5 * b[1], "a healthy film (k_TM/delta = 0.2 1/s) removes thrombin",
-      a[1] / b[1], 0.5);
+    check(a[4] < b[4], "a healthy film makes less fibrin than an activated one (ratio)",
+      a[4] / b[4], 1);
   }
 
   // 4. Setup on the cube: neighbourhoods, h_w, where the film goes, and the
@@ -201,9 +207,11 @@ int main()
     std::vector<Real> shear(m.nodes, 0.0);
     // Units scaled to the unit cube: D and k_dX such that the Xa range is
     // h/3 (a film under the mesh) on the coarse cube.
-    const Real D = 1.0, decay = 9.0 * 36.0; // range 1/18 = h/3 for n = 6
+    Chemistry u;
+    u.diffusivity = u.diffusivityXa = 1.0;
+    u.xaDecay = 9.0 * 36.0; // range 1/18 = h/3 for n = 6
     const FilmSetup s = buildFilm(m.nodes, m.offsets, m.incident, m.cv, m.interior,
-      m.area, m.volume, m.x, m.normal, shear, D, decay, 1.0, true);
+      m.area, m.volume, m.x, m.normal, shear, u, 1.0);
     int faceVertices = 0, faceOk = 0, csr = 1;
     Real hWorst = 0;
     for (int i = 0; i < m.nodes; ++i)
@@ -231,8 +239,8 @@ int main()
     std::printf("       n = %d: %zu wall vertices, film on %zu, %zu deep, %zu isolated\n", n,
       s.wall, s.active, s.deep, s.isolated);
     check(csr == 1 && s.isolated == 0, "compressed rows valid, no isolated vertex", 1, 1);
-    check(hWorst < 1e-12, "h_w = h at the vertices of a face (relative error)", hWorst, 0);
-    const Real range = std::sqrt(D / decay);
+    check(
+      hWorst < 1e-12, "h_w = h at the vertices of a face (relative error)", hWorst, 0);
     if (n == 6)
       check(faceOk == faceVertices, "film on every face vertex (range h/3 < h)", faceOk,
         faceVertices);
@@ -256,36 +264,39 @@ int main()
       received += m.volume[v] * dc[v];
     check(std::fabs(received - given) < 1e-12 * given,
       "sum_k V_k dc_k = sum_i A_i m_i (exchange conservative)", received, given);
-    (void)range;
   }
 
   // 5. Where the mesh resolves the film it is not used: range 2h on n = 6.
   {
     const Mesh m = cube(6);
     std::vector<Real> shear(m.nodes, 0.0);
+    Chemistry u;
+    u.diffusivity = u.diffusivityXa = 1.0;
+    u.xaDecay = 9.0;
     const FilmSetup s = buildFilm(m.nodes, m.offsets, m.incident, m.cv, m.interior,
-      m.area, m.volume, m.x, m.normal, shear, 1.0, 9.0, 1.0, true);
+      m.area, m.volume, m.x, m.normal, shear, u, 1.0);
     check(s.active == 0, "no film where delta_c (2h) > h_w", static_cast<double>(s.active), 0);
   }
 
-  // 6. delta_c: Leveque at high shear, the Xa range at low shear, 1/3 power.
+  // 6. delta_c of eq. (19): the harmonic sum of Leveque and the reach of Xa,
+  //    the reach with D_X and not D_P.
   {
-    const Real D = 4.6e-11, kd = 1e-2, xi = 5e-3;
-    const Real reach = std::sqrt(D / kd);
-    check(std::fabs(filmThickness(D, kd, xi, 0.0) - reach) < 1e-18,
-      "no shear: delta_c = sqrt(D/k_dX) (um)", 1e6 * filmThickness(D, kd, xi, 0.0),
+    Chemistry k;
+    k.diffusivityXa = 2 * k.diffusivity;
+    const Real xi = 5e-3;
+    const Real reach = std::sqrt(k.diffusivityXa / k.xaDecay);
+    check(std::fabs(k.filmThickness(0.0, xi) - reach) < 1e-18,
+      "no shear: delta_c = sqrt(D_X/k_dX) (um)", 1e6 * k.filmThickness(0.0, xi),
       1e6 * reach);
-    const Real d100 = filmThickness(D, kd, xi, 100.0), d800 = filmThickness(D, kd, xi, 800.0);
-    check(std::fabs(d100 / d800 - 2.0) < 1e-12, "Leveque: 8 x the shear halves delta_c",
-      d100 / d800, 2.0);
-    Real lo = 0.01, hi = 1e4;
-    for (int k = 0; k < 200; ++k)
-    {
-      const Real mid = std::sqrt(lo * hi);
-      (std::cbrt(D * xi / mid) / 0.538 > reach ? lo : hi) = mid;
-    }
-    std::printf("       delta_c leaves the Xa range (%.1f um) above %.2f 1/s (xi = %.0f mm)\n",
-      1e6 * reach, hi, 1e3 * xi);
+    // The Leveque part 1/delta_c - 1/reach grows as gamma^(1/3).
+    const Real l100 = 1 / k.filmThickness(100.0, xi) - 1 / reach;
+    const Real l800 = 1 / k.filmThickness(800.0, xi) - 1 / reach;
+    check(std::fabs(l800 / l100 - 2.0) < 1e-12, "Leveque part: 8 x the shear doubles it",
+      l800 / l100, 2.0);
+    const Real lev = std::cbrt(k.diffusivity * xi / 100.0) / 0.538;
+    check(k.filmThickness(100.0, xi) < std::min(lev, reach),
+      "the sum is below both scales (um)", 1e6 * k.filmThickness(100.0, xi),
+      1e6 * std::min(lev, reach));
   }
 
   std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);

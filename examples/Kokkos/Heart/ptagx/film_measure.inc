@@ -1,3 +1,4 @@
+  /// @brief Maxima and amounts of the wall film.
   struct FilmMeasure
   {
       Real maxThrombin = 0;

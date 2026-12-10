@@ -28,62 +28,26 @@
     ::Kokkos::parallel_for(
       "AtriumThrombosis::advectResidence", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
-        Real X[3];
-        for (int k = 0; k < 3; ++k)
-          X[k] = x(i + k * nodes);
-        int c = incident(offsets(i));
-        Real b[4] = {1, 0, 0, 0};
-        bool opening = false;
-        for (int j = 0; j < substeps; ++j)
-        {
-          const int snapshot = ((first - j) % snapshots + snapshots) % snapshots;
-          const long base = 3L * snapshot * nodes;
-          Real u[3] = {0, 0, 0};
-          if (j == 0)
-          {
-            for (int k = 0; k < 3; ++k)
-              u[k] = replay(base + i + k * nodes);
-          }
-          else
-          {
-            for (int a = 0; a < 4; ++a)
-            {
-              const int v = cv(4 * c + a);
-              for (int k = 0; k < 3; ++k)
-                u[k] += b[a] * replay(base + v + k * nodes);
-            }
-          }
-          Real move2 = 0;
-          for (int k = 0; k < 3; ++k)
-          {
-            const Real step = dtSub * u[k];
-            X[k] -= step;
-            move2 += step * step;
-          }
-          if (move2 == 0 && j == 0)
-          {
-            // u = 0 at the vertex (the wall): the foot does not move. The
-            // value is replaced afterwards by that of the fluid above it.
-            const Real held = from(i) + dt;
-            to(i) = held < cap ? held : cap;
-            return;
-          }
-          if (locateFoot(X, c, b, cv, neighbours, x, nodes))
-          {
-            opening = true;
-            break;
-          }
-        }
+        int c;
+        Real b[4];
+        const Foot foot = traceFoot(i, replay, snapshots, first, substeps, dtSub, cv,
+          neighbours, offsets, incident, x, nodes, c, b);
         Real value = 0;
-        for (int a = 0; a < 4; ++a)
+        if (foot == Foot::Still)
         {
-          const int v = cv(4 * c + a);
-          // Beyond a vein the blood is fresh. Beyond the mitral plane or the
+          // The wall: wallResidence() replaces it by the fluid above it.
+          value = from(i);
+        }
+        else
+        {
+          // Beyond a vein the blood is fresh; beyond the mitral plane or the
           // wall it carries what is inside, as the species do.
-          const bool fromVein = opening &&
-            (vein(v) != 0 || vein(v + nodes) != 0 || vein(v + 2 * nodes) != 0);
-          if (!fromVein)
-            value += b[a] * from(v);
+          for (int a = 0; a < 4; ++a)
+          {
+            const int v = cv(4 * c + a);
+            if (!(foot == Foot::Opening && onVein(vein, v, nodes)))
+              value += b[a] * from(v);
+          }
         }
         value += dt;
         to(i) = value < cap ? value : cap;

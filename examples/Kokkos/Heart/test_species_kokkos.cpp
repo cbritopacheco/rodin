@@ -1,9 +1,14 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
 // Runs the species stage of AtriumThrombosis.cpp with the real Kokkos: the
 // solver is compiled in this translation unit with its main renamed, and its
 // own functions (setupWall, speciesStep, measureAll, ...) are called on a box
-// of tetrahedra with a stored pulsatile cycle. Build it with the flags and
-// libraries of KokkosAtriumThrombosisPETSc (any backend; checked here with
-// Kokkos 5.2.2 OpenMP), e.g. by adding it as a second target in CMakeLists.txt.
+// of tetrahedra with a stored pulsatile cycle. Target TestPTAGXSpeciesKokkos;
+// any Kokkos backend, the host ones included.
 #define main solver_main
 #include "AtriumThrombosis.cpp"
 #undef main
@@ -209,7 +214,9 @@ namespace H
     d.wallShear = RealView("ws", m.nodes);
     d.activation = RealView("E", m.nodes);
     d.source = RealView("src", m.nodes);
-    d.sink = RealView("sink", m.nodes);
+    d.wallArea = ::upload("wa", m.area.data(), m.area.size());
+    d.residence = RealView("tauR", m.nodes);
+    d.residenceAdvected = RealView("tauRa", m.nodes);
     d.species = RealView("c", 4 * m.nodes);
     d.speciesAdvected = RealView("ca", 4 * m.nodes);
     d.fibrin = RealView("F", m.nodes);
@@ -230,9 +237,8 @@ namespace H
   {
     Run r;
     Nodal d = upload(m);
-    Chemistry chem;
-    chem.diffusivity = P.diffusivity;
-    chem.xaDecay = P.xaDecay;
+    Chemistry chem = P.chemistry;
+    chem.setGain(P.gain, P.xaShare);
     // Stored cycle: 85 snapshots of 0.85 s; TAWSS and the wall shear rate from
     // the analytic profile (|du/dn| at the wall, mu = 3.5 mPa s).
     const int snapshots = 85;
@@ -262,6 +268,18 @@ namespace H
     ::Kokkos::deep_copy(replay, hostReplay);
     toDevice(tw.data(), d.tawss);
     toDevice(gw.data(), d.wallShear);
+    // tau_R spun up as main() does, from zero to its cyclic steady state.
+    {
+      const int substeps = static_cast<int>(std::lround(0.1 / replayDt));
+      const Real dtChem = substeps * replayDt;
+      for (long k = 1; k <= std::lround(300 / dtChem); ++k)
+      {
+        const long phase = std::llround(k * dtChem / replayDt) % snapshots;
+        advectResidence(d, replay, snapshots, static_cast<int>(phase), substeps, replayDt,
+          dtChem, P.residenceMax);
+        wallResidence(d);
+      }
+    }
     // Steps 1-2, the solver's own code.
     Rodin::Math::Vector<Real> E;
     std::streambuf* old = nullptr;
@@ -281,17 +299,12 @@ namespace H
     const auto at = log.find("share of the dose emitted by the region: ");
     if (at != std::string::npos)
       r.regionShare = std::stod(log.substr(at + 41));
-    if (d.filmDelta.extent(0) > 0)
-    {
-      const auto dl = toHost(d.filmDelta);
-      for (int i = 0; i < m.nodes; ++i)
-        r.filmVertices += dl(i) > 0;
-    }
+    r.filmVertices = d.filmVertices.extent(0);
     // 3. Plasma.
     std::vector<Real> c(4 * m.nodes, 0.0);
     for (int i = 0; i < m.nodes; ++i)
     {
-      c[i] = chem.prothrombin0;
+      c[i] = chem.plasmaProthrombin();
       c[i + 2 * m.nodes] = chem.fibrinogen0;
     }
     toDevice(c.data(), d.species);
@@ -408,17 +421,7 @@ int main(int argc, char** argv)
         "the film holds more Xa than the fluid (film / fluid max)", r.maxXfilm / std::max(r.maxXfluid, 1e-300), 1);
     }
 
-    // 1b. The same with film=0 (the lumped layer): G + F conserved too.
-    {
-      Parameters Q = P;
-      Q.xaFlux = 100 * 4e-13;
-      Q.film = false;
-      const auto r = H::run(m, Q, 0.0, 120.0);
-      check(r.filmVertices == 0 && std::fabs(r.gf1 - r.gf0) < 1e-12 * r.gf0,
-        "film=0, quiescent: no film, G + F conserved", std::fabs(r.gf1 - r.gf0) / r.gf0, 0);
-    }
-
-    // 2. Mesh: the film does not scale with h, the lumped layer does.
+    // 2. Mesh: the film does not scale with h.
     {
       Parameters Q = P;
       Q.xaFlux = 4e-13;
@@ -427,11 +430,6 @@ int main(int argc, char** argv)
       std::printf("       film max X: h %.3g, h/2 %.3g mol/m^3\n", a.maxXfilm, b.maxXfilm);
       check(std::fabs(b.maxXfilm / a.maxXfilm - 1) < 0.10,
         "film Xa independent of the mesh (h/2 vs h)", b.maxXfilm / a.maxXfilm, 1);
-      Q.film = false;
-      const auto c = H::run(m, Q, 0.0, 60.0), e = H::run(fine, Q, 0.0, 60.0);
-      std::printf("       lumped max X: h %.3g, h/2 %.3g mol/m^3\n", c.maxXfluid, e.maxXfluid);
-      check(e.maxXfluid / c.maxXfluid > 1.5,
-        "lumped layer scales as 1/h (film=0, the old behaviour)", e.maxXfluid / c.maxXfluid, 2);
     }
 
     // 3. With the stored pulsatile cycle, 600 s: finite, non-negative, and the
@@ -450,14 +448,6 @@ int main(int argc, char** argv)
       check(r.fibrin > 0 && r.fibrinRegion / r.fibrin > 2.0 / 9,
         "fibrin concentrates in the slow region (> 2 x its volume share)",
         r.fibrin > 0 ? r.fibrinRegion / r.fibrin : 0, 2.0 / 9);
-      Parameters S = Q;
-      S.film = false;
-      S.hill = false;
-      S.median = false;
-      const auto o = H::run(m, S, 0.05, 600.0);
-      std::printf("       old wall (lumped, sigmoid, mean): max T %.3g nM, fibrin %.3g mol\n",
-        1e6 * o.maxT, o.fibrin);
-      check(o.finite && o.minC > -1e-15, "film=0 e_law=sigmoid tau_ref=mean still runs", o.minC, 0);
     }
   }
   ::Kokkos::finalize();

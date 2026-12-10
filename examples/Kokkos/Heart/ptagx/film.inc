@@ -1,21 +1,9 @@
-  // FILM_SETUP_BEGIN
-  /// @brief delta_c = min((1/0.538)(D xi/gamma_w)^(1/3), sqrt(D/k_dX)): the
-  ///        Leveque film, or the range of Xa where the flow is slower.
-  inline Real filmThickness(Real D, Real decay, Real xi, Real shear)
-  {
-    const Real reach = decay > 0 ? std::sqrt(D / decay) : std::numeric_limits<Real>::infinity();
-    if (!(shear > 0))
-      return reach;
-    const Real leveque = std::cbrt(D * xi / shear) / 0.538;
-    return leveque < reach ? leveque : reach;
-  }
-
   /// @brief Neighbours off the wall of every vertex of the wall, and its film.
   struct FilmSetup
   {
       std::vector<int> offsets;    ///< nodes + 1
       std::vector<int> neighbours;
-      std::vector<Real> delta;     ///< 0: no film (resolved, or film=0).
+      std::vector<Real> delta;     ///< 0: no film (the mesh resolves it).
       std::vector<Real> weight;    ///< W_i = sum of the neighbour volumes.
       std::vector<Real> height;    ///< h_w = mean distance of the neighbours to the wall.
       size_t wall = 0, active = 0, isolated = 0, deep = 0;
@@ -36,8 +24,8 @@
     const std::vector<int>& incident, const std::vector<int>& cv,
     const std::vector<char>& interior, const std::vector<Real>& area,
     const std::vector<Real>& volume, const std::vector<Real>& x,
-    const std::vector<Real>& normal, const std::vector<Real>& shear, Real D, Real decay,
-    Real xi, bool enabled, int maxLevels = 6)
+    const std::vector<Real>& normal, const std::vector<Real>& shear, const Chemistry& chem,
+    Real xi, int maxLevels = 6)
   {
     FilmSetup s;
     s.offsets.assign(nodes + 1, 0);
@@ -106,8 +94,8 @@
       s.offsets[i + 1] = static_cast<int>(s.neighbours.size());
       s.weight[i] = w;
       s.height[i] = hsum / static_cast<Real>(hood.size());
-      const Real d = filmThickness(D, decay, xi, shear[i]);
-      if (enabled && d < s.height[i])
+      const Real d = chem.filmThickness(shear[i], xi);
+      if (d < s.height[i])
       {
         s.delta[i] = d;
         ++s.active;
@@ -115,4 +103,3 @@
     }
     return s;
   }
-  // FILM_SETUP_END

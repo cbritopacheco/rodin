@@ -1,23 +1,21 @@
-// Checks of version 2.1 of PTAGX-c as AtriumThrombosis.cpp implements it. The
-// two Chemistry structs are taken verbatim from the solver (chem_extract.inc,
-// the current one) and from the version this patch started from
-// (chem_v1_extract.inc), so what is compared here is the shipped code and not
-// a transcription of it.
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+// Checks of PTAGX-c v2.2 as AtriumThrombosis.cpp implements it: the Chemistry
+// struct is the solver's own (ptagx/chemistry.inc), compiled here with Kokkos
+// stubbed out.
 //
-// What it establishes:
-//   1. With v21 = false the reaction step and the film step are the version-1
-//      ones BIT FOR BIT, over a sweep of states and time steps. The switch is
-//      therefore inert and any difference seen in a run is the new physics,
-//      not a regression.
-//   2. The step is a consistent discretisation of the intended ODE: against a
-//      reference integration of an independently written right-hand side, the
-//      error falls as O(dt). This is the finite-difference check: it would
-//      fail if a term were dropped, mis-signed or mis-scaled.
-//   3. chi is a partition and not a sink, so the closure A = A_0 - P_0 + P + T
-//      is exact in the film, and G + F is conserved exactly.
-//   4. The bounds the formulation claims: chi in (0, 1 - E], phi_APC in
-//      [1/2, 1], positivity for any dt.
-//   5. The steady film does not depend on dt.
+//   1. The reaction step is a consistent discretisation of eqs. (3)-(16):
+//      against RK4 on an independently written right-hand side the error
+//      falls as O(dt).
+//   2. chi is a partition and not a sink: the closure (8) and G + F are exact.
+//   3. The bounds of eqs. (20)-(22) and positivity for any dt.
+//   4. The steady film does not depend on dt.
+//   5. Pharmacology: P_ref is fixed, warfarin lowers P_0, dabigatran lowers
+//      R_I through T_d, and the iso-dynamic axis of eq. (28) holds its sum.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -29,8 +27,7 @@ namespace Kokkos
 {
   inline Real sqrt(Real x) { return std::sqrt(x); }
 }
-#include "chem_extract.inc"
-#include "chem_v1_extract.inc"
+#include "ptagx/chemistry.inc"
 
 static int failures = 0;
 
@@ -45,105 +42,18 @@ static void check(bool ok, const char* what, double got = 0, double want = 0)
     std::printf("  ok   %-58s %.8g\n", what, got);
 }
 
-/// @return True when the two doubles are the same bits (so NaN == NaN too).
-static bool sameBits(Real a, Real b)
-{
-  return std::memcmp(&a, &b, sizeof(Real)) == 0;
-}
-
 // ---------------------------------------------------------------------------
-// 1. v21 = false is version 1, bit for bit.
-// ---------------------------------------------------------------------------
-static void identity()
-{
-  std::printf("\nversion 1 is reproduced bit for bit with v21 = false\n");
-  Chemistry c2;            // defaults: v21 == false
-  ChemistryV1 c1;
-  // The two structs share every version-1 field; the sweep covers the branches
-  // (sink on and off, xaDone on and off, the clamps at zero, large dt).
-  const Real Ps[] = {0, 1e-9, 1.4e-3, 3e-3};
-  const Real Ts[] = {0, -1e-12, 1e-9, 1e-5, 5e-4, 2e-3};
-  const Real Gs[] = {0, 1e-4, 7.35e-3};
-  const Real Xs[] = {0, 1e-11, 1e-8, 1e-6};
-  const Real dts[] = {1e-3, 0.1, 1.0, 10.0, 100.0};
-  const Real sources[] = {0, 1e-10, 1e-7};
-  const Real sinks[] = {0, 0.02, 0.15};
-  long cases = 0, bad = 0;
-  Real worst = 0;
-  for (Real P : Ps)
-    for (Real T : Ts)
-      for (Real G : Gs)
-        for (Real X : Xs)
-          for (Real dt : dts)
-            for (Real s : sources)
-              for (Real k : sinks)
-                for (int done = 0; done < 2; ++done)
-                {
-                  Real a[4] = {P, T, G, X}, b[4] = {P, T, G, X};
-                  Real fa = 1e-6, fb = 1e-6;
-                  c2.react(a, fa, dt, s, k, 0, 1, done != 0);
-                  c1.react(b, fb, dt, s, k, done != 0);
-                  ++cases;
-                  for (int i = 0; i < 4; ++i)
-                    if (!sameBits(a[i], b[i]))
-                    {
-                      ++bad;
-                      worst = std::max(worst, std::fabs(a[i] - b[i]));
-                    }
-                  if (!sameBits(fa, fb))
-                  {
-                    ++bad;
-                    worst = std::max(worst, std::fabs(fa - fb));
-                  }
-                }
-  std::printf("       %ld react() cases\n", cases);
-  check(bad == 0, "react(): every output identical to version 1",
-    static_cast<double>(bad), 0);
-  if (bad)
-    std::printf("       worst absolute difference %.3g\n", worst);
-
-  // The film too, over its own sweep: E, delta, the dose and the interior.
-  long fcases = 0, fbad = 0;
-  const Real Es[] = {0.0, 0.25, 1.0};
-  const Real deltas[] = {1e-5, 6.78e-5};
-  for (Real T : Ts)
-    for (Real X : Xs)
-      for (Real E : Es)
-        for (Real d : deltas)
-          for (Real dt : dts)
-          {
-            Real fa[5] = {1.4e-3, T, 7.35e-3, X, 0}, fb[5];
-            std::memcpy(fb, fa, sizeof(fa));
-            const Real cInt[4] = {1.4e-3, 1e-9, 7.35e-3, 1e-12};
-            Real oa[4], ob[4];
-            c2.film(fa, cInt, dt, d, E, 4e-13, 1e-5, oa);
-            c1.film(fb, cInt, dt, d, E, 4e-13, 1e-5, ob);
-            ++fcases;
-            for (int i = 0; i < 5; ++i)
-              if (!sameBits(fa[i], fb[i]))
-                ++fbad;
-            for (int i = 0; i < 4; ++i)
-              if (!sameBits(oa[i], ob[i]))
-                ++fbad;
-          }
-  std::printf("       %ld film() cases\n", fcases);
-  check(fbad == 0, "film(): every output identical to version 1",
-    static_cast<double>(fbad), 0);
-}
-
-// ---------------------------------------------------------------------------
-// 2. The finite-difference check: the step is a consistent discretisation.
+// 1. The finite-difference check: the step is a consistent discretisation.
 //
 // The right-hand side below is written from the formulation, not from the
 // solver, so that agreement is evidence and not a tautology. Volume kinetics
-// of version 2.1 with chi and phi_APC held fixed over the step (which is what
-// the film does) and no layer sink:
+// with chi and phi_APC held fixed over the step (which is what the film does):
 //
 //   T_d     = T/(1 + c_IIa/Ki),      T_f = (1 - chi) T_d
 //   X_f     = X/(1 + c_Xa/Ki)
 //   theta_X = [eps + (1 - eps) T_f/(K_T + T_f)] phi
 //   R       = [k_a phi T_f^2/(K_T + T_f) + kappa theta_X X_f] P/P_ref
-//   R_I     = k_on (1 + aH) A T_d,      A = A_0 - P_0 + P + T
+//   R_I     = k_on (1 + aH) A T_d,      A = A_0 - (1 - w) P_0 + P + T
 //   dP/dt   = -R
 //   dT/dt   =  R - R_I
 //   dX/dt   =  s + k_XI phi (1 - w) T_f - k_dX (1 + aH^Xa) X
@@ -158,7 +68,7 @@ struct Rhs
     void operator()(const Real y[5], Real f[5]) const
     {
       const Real P = y[0], T = y[1], G = y[2], X = y[3];
-      const Real A = k.antithrombin0 - k.prothrombin0 + P + T;
+    const Real A = k.antithrombin0 - (1 - k.warfarin) * k.prothrombin0 + P + T;
       const Real Td = T / (1 + k.thrombinOccupancy);
       const Real Tf = (1 - chi) * Td;
       const Real Xf = X / (1 + k.xaOccupancy);
@@ -202,7 +112,7 @@ static void solver(const Chemistry& k, Real y[5], Real dt, long steps,
   {
     Real c[4] = {y[0], y[1], y[2], y[3]};
     Real f = y[4];
-    k.react(c, f, dt, source, 0, chi, phi, false);
+    k.react(c, f, dt, source, chi, phi, false);
     y[0] = c[0]; y[1] = c[1]; y[2] = c[2]; y[3] = c[3]; y[4] = f;
   }
 }
@@ -211,7 +121,6 @@ static void consistency()
 {
   std::printf("\nthe step is a consistent discretisation of the intended ODE\n");
   Chemistry k;
-  k.v21 = true;
   k.xiRate = 1e-3;
   const Real tEnd = 20.0;
   const Real source = 2e-8;
@@ -268,82 +177,45 @@ static void consistency()
 }
 
 // ---------------------------------------------------------------------------
-// 3. chi is a partition: nothing is lost, so the closure is exact.
+// 2. chi is a partition: nothing is lost, so the closure is exact.
 // ---------------------------------------------------------------------------
 static void conservation()
 {
   std::printf("\nchi is a partition and not a sink: the closure stays exact\n");
   Chemistry k;
-  k.v21 = true;
+  k.warfarin = 0.3;
   Real worstClosure = 0, worstFibrin = 0;
   for (Real E : {0.0, 0.3, 1.0})
   {
-    Real f[5] = {1.4e-3, 1e-7, 7.35e-3, 0, 0};
-    const Real cInt[4] = {1.4e-3, 0, 7.35e-3, 0};
-    const Real total = f[2] + f[4];
-    Real out[4];
-    for (int n = 0; n < 4000; ++n)
-    {
-      const Real before = f[0] + f[1];
-      k.film(f, cInt, 0.5, 6.78e-5, E, 4e-13, 0, out);
-      // What the exchange moved has to be taken out of the balance: the test
-      // of the closure is on the reaction, so run it with no exchange at all
-      // by giving the film an interior equal to itself.
-      (void)before;
-    }
-    // Reaction alone, no exchange: P + T - A is exactly A_0 - P_0 by
-    // construction, so what is checked is G + F.
-    Real c[4] = {1.4e-3, 1e-7, 7.35e-3, 1e-9};
+    // Reaction alone: P + T - A = (1 - w) P_0 - A_0 by construction, and G + F
+    // is conserved by the step.
+    Real c[4] = {k.plasmaProthrombin(), 1e-7, 7.35e-3, 1e-9};
     Real fib = 0;
     const Real g0 = c[2] + fib;
     for (int n = 0; n < 4000; ++n)
     {
       const Real chi = k.sequestered(E, c[1]);
       const Real phi = k.proteinCBrake(E, c[1]);
-      k.react(c, fib, 0.5, 1e-9, 0, chi, phi, false);
+      k.react(c, fib, 0.5, 1e-9, chi, phi, false);
       worstFibrin = std::max(worstFibrin, std::fabs(c[2] + fib - g0) / g0);
-      const Real A = k.antithrombin0 - k.prothrombin0 + c[0] + c[1];
+      const Real A = k.antithrombin0 - k.plasmaProthrombin() + c[0] + c[1];
       worstClosure = std::max(worstClosure,
-        std::fabs((c[0] + c[1] - A) - (k.prothrombin0 - k.antithrombin0)) /
+        std::fabs((c[0] + c[1] - A) - (k.plasmaProthrombin() - k.antithrombin0)) /
           k.antithrombin0);
     }
-    (void)total;
   }
-  check(worstClosure < 1e-15, "P + T - A = P_0 - A_0 to machine precision",
+  check(worstClosure < 1e-15, "P + T - A = (1 - w) P_0 - A_0 to machine precision",
     worstClosure, 0);
   check(worstFibrin < 1e-14, "G + F conserved to machine precision", worstFibrin, 0);
 }
 
 // ---------------------------------------------------------------------------
-// 4. The bounds the formulation claims.
+// 3. The bounds the formulation claims.
 // ---------------------------------------------------------------------------
 static void bounds()
 {
   std::printf("\nthe bounds of eqs. (20), (21) and (22)\n");
   Chemistry k;
-  k.v21 = true;
-
-  // beta = 1 has to reproduce the 1 - E of version 2.1 exactly, so that the
-  // floor is a new degree of freedom and not a change to the old behaviour.
-  {
-    long bad = 0;
-    for (int i = 0; i <= 200; ++i)
-    {
-      const Real E = i / 200.0;
-      for (Real T : {0.0, 1e-9, 1e-5, 1e-3})
-      {
-        const Real e = E < 1 ? 1 - E : Real(0);
-        if (!sameBits(k.sequestered(E, T),
-              e * k.thrombomodulinHalf / (k.thrombomodulinHalf + (T > 0 ? T : 0))))
-          ++bad;
-        if (!sameBits(k.proteinCBrake(E, T),
-              1 / (1 + e * (T > 0 ? T : 0) / (k.thrombomodulinHalf + (T > 0 ? T : 0)))))
-          ++bad;
-      }
-    }
-    check(bad == 0, "beta = 1 is the 1 - E of version 2.1, bit for bit",
-      static_cast<double>(bad), 0);
-  }
 
   // The floor itself: at E = 1 the surface keeps 1 - beta of its protection.
   for (Real beta : {0.6, 0.7, 0.8})
@@ -354,8 +226,7 @@ static void bounds()
     std::snprintf(what, sizeof(what), "beta = %.1f: f_TM(1) = 1 - beta", beta);
     check(std::fabs(f.available(1.0) - (1 - beta)) < 1e-15, what,
       f.available(1.0), 1 - beta);
-    // chi at E = 1 with no thrombin is the whole of the floor, where version
-    // 2.1 gave exactly zero and left the pouch as bare plastic.
+    // chi at E = 1 with no thrombin is the whole of the floor.
     std::snprintf(what, sizeof(what), "beta = %.1f: chi(E=1, T->0) = 1 - beta", beta);
     check(std::fabs(f.sequestered(1.0, 0.0) - (1 - beta)) < 1e-15, what,
       f.sequestered(1.0, 0.0), 1 - beta);
@@ -367,9 +238,6 @@ static void bounds()
     const Real got = f.proteinCBrake(1.0, 1.0);
     check(got > want && got - want < 1e-5, what, got, want);
   }
-  std::printf("       version 2.1 left chi(E=1) = %.3g; with beta = 0.7 it is %.3g\n",
-    k.sequestered(1.0, 0.0), [&] { Chemistry f = k;
-      f.thrombomodulinFloor = 0.7; return f.sequestered(1.0, 0.0); }());
   bool chiOk = true, phiOk = true;
   Real phiMin = 1, chiMax = 0;
   for (int i = 0; i <= 100; ++i)
@@ -390,16 +258,13 @@ static void bounds()
   check(chiOk, "chi in (0, f_TM] for every E and T_w", chiMax, 1);
   check(phiOk, "phi_APC in [1/2, 1] for every E and T_w", phiMin, 0.5);
 
-  // chi -> 1 - E as T_w -> 0 and chi ~ K_TM/T_w as T_w -> infinity.
+  // chi -> f_TM as T_w -> 0 and chi ~ K_TM/T_w as T_w -> infinity.
   check(std::fabs(k.sequestered(0.0, 0.0) - 1.0) < 1e-15,
     "chi -> f_TM on a healthy wall with no thrombin", k.sequestered(0.0, 0.0), 1.0);
   const Real big = 1e-2;
   check(std::fabs(k.sequestered(0.0, big) - k.thrombomodulinHalf / big) < 1e-6,
-    "chi ~ K_TM/T_w when thrombomodulin saturates",
-    k.sequestered(0.0, big), k.thrombomodulinHalf / big);
-  check(k.sequestered(1.0, 1e-9) == 0.0,
-    "beta = 1 strips the wall completely at E = 1 (what v2.2 fixes)",
-    k.sequestered(1.0, 1e-9), 0);
+    "chi ~ K_TM/T_w when thrombomodulin saturates", k.sequestered(0.0, big),
+    k.thrombomodulinHalf / big);
 
   // Positivity for any dt, which is the point of the Patankar step.
   Chemistry p = k;
@@ -407,26 +272,29 @@ static void bounds()
   Real c[4] = {1.4e-3, 1e-4, 7.35e-3, 1e-7};
   Real fib = 0;
   for (Real dt : {1e-3, 1.0, 100.0, 1e4})
+  {
     for (int n = 0; n < 200; ++n)
     {
-      p.react(c, fib, dt, 1e-8, 0, 0.4, 0.8, false);
+      p.react(c, fib, dt, 1e-8, 0.4, 0.8, false);
       for (int i = 0; i < 4; ++i)
+      {
         if (!(c[i] >= 0))
           positive = false;
+      }
       if (!(fib >= 0))
         positive = false;
     }
+  }
   check(positive, "every species stays non-negative up to dt = 1e4 s", c[1], 0);
 }
 
 // ---------------------------------------------------------------------------
-// 5. The steady film does not depend on dt.
+// 4. The steady film does not depend on dt.
 // ---------------------------------------------------------------------------
 static void filmSteady()
 {
   std::printf("\nthe steady film is independent of dt\n");
   Chemistry k;
-  k.v21 = true;
   k.amplification = 0;           // no ignition: a clean linear steady state
   k.xaRate = 0;
   const Real cInt[4] = {1.4e-3, 0, 7.35e-3, 0};
@@ -437,7 +305,7 @@ static void filmSteady()
     Real out[4];
     const long steps = static_cast<long>(4000 / dt);
     for (long n = 0; n < steps; ++n)
-      k.film(f, cInt, dt, 6.78e-5, 1.0, 4e-13, 0, out);
+      k.film(f, cInt, dt, 6.78e-5, 1.0, 4e-13, out);
     if (reference == 0)
       reference = f[3];
     char what[96];
@@ -446,13 +314,72 @@ static void filmSteady()
   }
 }
 
+// ---------------------------------------------------------------------------
+// 5. Pharmacology and the iso-dynamic axis.
+// ---------------------------------------------------------------------------
+/// Prothrombin consumed by one short step from plasma with a given Xa.
+static Real consumption(const Chemistry& k, Real X)
+{
+  Real c[4] = {k.plasmaProthrombin(), 0, k.fibrinogen0, X};
+  Real f = 0;
+  const Real P = c[0];
+  k.react(c, f, 1e-3, 0, 0, 1, true);
+  return P - c[0];
+}
+
+static void pharmacology()
+{
+  std::printf("\nP_ref, warfarin, dabigatran and the axis of eq. (28)\n");
+  Chemistry k;
+  check(Chemistry::prothrombinRef == 1.4e-3, "P_ref = 1.4 uM, a constant",
+    Chemistry::prothrombinRef, 1.4e-3);
+
+  // Warfarin at t = 0: the Xa route converts (1 - w) P_0 at the rate
+  // kappa X theta_X/P_ref, so the consumption falls as (1 - w)^1. With
+  // P_ref = P_0 it would not fall at all.
+  Chemistry w = k;
+  w.warfarin = 0.5;
+  const Real ratio = consumption(w, 1e-6) / consumption(k, 1e-6);
+  check(std::fabs(ratio - 0.5) < 1e-6, "warfarin w = 0.5 halves the conversion at t = 0",
+    ratio, 0.5);
+  check(w.plasmaProthrombin() == 0.5 * k.prothrombin0, "warfarin: P_0 -> (1 - w) P_0",
+    w.plasmaProthrombin(), 0.5 * k.prothrombin0);
+
+  // Dabigatran occupies the active site that antithrombin attacks: the
+  // inhibition of the same total thrombin falls as 1/(1 + c_IIa/Ki).
+  {
+    Chemistry d = k;
+    d.thrombinOccupancy = 1.0;
+    const auto inhibited = [](const Chemistry& kk) {
+      Real c[4] = {0, 1e-5, 0, 0};
+      Real f = 0;
+      kk.react(c, f, 1e-4, 0);
+      return 1e-5 - c[1];
+    };
+    const Real r = inhibited(d) / inhibited(k);
+    check(
+      std::fabs(r - 0.5) < 1e-3, "dabigatran (c/Ki = 1) halves R_I through T_d", r, 0.5);
+  }
+
+  // The axis: k_a + kappa k_XI (1 - eps)/k_dX = gain for every f.
+  for (Real f : {0.0, 0.3, 0.7, 0.95})
+  {
+    Chemistry a = k;
+    a.setGain(0.035, f);
+    const Real sum = a.amplification + a.xaRate * a.xiRate * (1 - a.xaFloor) / a.xaDecay;
+    char what[96];
+    std::snprintf(what, sizeof(what), "f = %.2f: k_a + g(1 - eps) = 0.035 1/s", f);
+    check(std::fabs(sum - 0.035) < 1e-15, what, sum, 0.035);
+  }
+}
+
 int main()
 {
-  identity();
   consistency();
   conservation();
   bounds();
   filmSteady();
+  pharmacology();
   std::printf("\n%s (%d failures)\n",
     failures ? "SOME CHECKS FAILED" : "all checks passed", failures);
   return failures ? 1 : 0;

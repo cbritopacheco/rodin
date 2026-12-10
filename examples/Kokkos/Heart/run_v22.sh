@@ -1,7 +1,7 @@
 #!/bin/bash
 # PTAGX-c v2.2 de punta a punta, en dos etapas y sin pausa.
 #
-#   1. compila y corre los cuatro tests autónomos (segundos, sin GPU);
+#   1. compila y corre los tests de CPU (segundos, sin GPU);
 #      si alguno falla no se compila ni se corre nada;
 #   2. recompila el solver y el remallador;
 #   3. ETAPA GRUESA: barrido de dosis sobre la malla que ya tienes;
@@ -30,14 +30,8 @@ DOSES=${DOSES:-"0.3 1 3 10"}
 RHYTHMS=${RHYTHMS:-"SR FA"}
 STOP_AFTER=${STOP_AFTER:-fine}
 
-# v2.2 completa. K_TAU sale de la media geometrica de las dos escalas medidas
-# en tau_A2: 3.7 s en el cuerpo y 264 s en la orejuela, raiz de su producto 31.
-V21=${V21:-1}
-BETA=${BETA:-0.7}
-HILL_N=${HILL_N:-2}
-RESIDENCE=${RESIDENCE:-1}
-K_TAU=${K_TAU:-30}
-TAU_MAX=${TAU_MAX:-3600}
+# El modelo es el de los valores por omisión del ejecutable (v2.2); cualquier
+# variable de run_thrombosis.sh (TAU_A, K_TAU, BETA, F_XI, ...) se pasa tal cual.
 SPIN=${SPIN:-6}
 CYCLES=${CYCLES:-3}
 SPECIES=${SPECIES:-600}
@@ -59,17 +53,16 @@ if ! command -v nvcc > /dev/null 2>&1; then
 fi
 
 # ------------------------------------------------------------- 1. los tests
-say "1/5  tests autónomos"
-for t in test_v21 test_residence test_distal test_chem; do
-  [ -f "$t.cpp" ] || die "falta $t.cpp en $HEART"
-  g++ -O2 -std=c++17 -I. -o "/tmp/rodin_$t" "$t.cpp" || die "$t no compila"
-  out=$("/tmp/rodin_$t") || true
+say "1/5  tests de CPU"
+for t in formulation chem film mesh residence distal e1; do
+  g++ -O2 -std=c++17 -I. -o "/tmp/rodin_test_$t" "test_$t.cpp" || die "test_$t no compila"
+  out=$("/tmp/rodin_test_$t") || true
   echo "$out" | sed 's/^/  /'
   echo "$out" | tail -1 | grep -q "all checks passed" \
-    || die "$t FALLÓ: no se compila ni se corre nada más"
+    || die "test_$t FALLÓ: no se compila ni se corre nada más"
 done
 echo
-echo "  los cuatro pasan."
+echo "  todos pasan."
 
 # ------------------------------------------------------------ 2. compilar
 say "2/5  compilando"
@@ -79,10 +72,7 @@ cmake --build "$BUILD" --target KokkosAtriumThrombosisPETSc -j \
   || die "el solver no compila"
 BIN=$BUILD/examples/Kokkos/Heart/KokkosAtriumThrombosisPETSc
 [ -x "$BIN" ] || die "no quedó el ejecutable en $BIN"
-grep -aq "distalIndex" "$BIN" || die "el ejecutable no trae el indice distal"
-grep -aq "tau_spin" "$BIN" || die "el ejecutable no trae tau_R"
-grep -aq "beta" "$BIN" || die "el ejecutable no trae la v2.2"
-echo "  el solver trae v2.2, tau_R y el indice distal."
+grep -aq "transportReact" "$BIN" || die "el ejecutable no es el de la v2.2"
 
 REMESH=$BUILD/examples/Kokkos/Heart/KokkosAtriumRemesh
 if [ "$STOP_AFTER" != "coarse" ]; then
@@ -92,8 +82,7 @@ if [ "$STOP_AFTER" != "coarse" ]; then
 fi
 
 common_env() {
-  export V21 BETA HILL_N RESIDENCE K_TAU TAU_MAX FLUID RHYTHMS DOSES \
-         SPIN CYCLES SPECIES REGION
+  export FLUID RHYTHMS DOSES SPIN CYCLES SPECIES REGION
 }
 
 report() {
