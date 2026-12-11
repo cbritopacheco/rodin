@@ -550,6 +550,10 @@
     PetscCallAbort(PETSC_COMM_SELF, VecRestoreArrayWriteAndMemType(x, &guess));
     PetscCallAbort(PETSC_COMM_SELF, VecRestoreArrayWriteAndMemType(b, &rhs));
     PetscCallAbort(PETSC_COMM_SELF, MatSeqAIJRestoreKokkosViewWrite(A, &values));
+    // As after MatSetValuesCOO in the generic assembly: the preconditioners
+    // that extract blocks (fieldsplit) expect an assembled operator.
+    PetscCallAbort(PETSC_COMM_SELF, MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY));
+    PetscCallAbort(PETSC_COMM_SELF, MatAssemblyEnd(A, MAT_FINAL_ASSEMBLY));
     return missing == 0;
   }
 
