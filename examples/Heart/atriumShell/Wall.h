@@ -210,9 +210,6 @@ namespace Rodin::Examples::Heart::AtriumShell
         return m_active.getMinimumGamma();
       }
 
-      /// @returns Fiber strain @f$ e_f = (|\mathbf F\mathbf f_0|^2 - 1)/2 @f$ at a point.
-      Real fiberStrain(const Geometry::Point& point) const;
-
       /**
        * @brief Explicit estimate of the cross-bridge state at the end of the step.
        *

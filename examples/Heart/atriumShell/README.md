@@ -143,7 +143,8 @@ G=\exp\left[-\frac{(t-t_k)^2}{2w_k^2}\right]\ \text{(periodic)},
 $$
 
 with the a wave of the atrial contraction and the v wave of the venous return
-during ventricular systole. The defaults are $p_b=8$, $A_a=2$ and $A_v=4$ mmHg
+during ventricular systole. The centres $t_a$ and $t_v$ are times of the cycle
+and do not scale with the period. The defaults are $p_b=8$, $A_a=2$ and $A_v=4$ mmHg
 at $t_a=0.10$ and $t_v=0.42$ s, for the ventricular activation of the model
 between 0.15 and 0.45 s of a period of 0.85 s; the mean is about 9 mmHg. The
 activation crest of the wall crosses the basal plane at
@@ -207,6 +208,10 @@ factorization is kept across Newton iterations and time steps. It is rebuilt
 once a solve needs more than `-shell_rebuild_iterations` Krylov iterations, and
 a step that fails with a kept factorization is repeated with a new one.
 
+The right-hand side of MUMPS is centralized (`ICNTL(20) = 0`): with the
+distributed one, the PETSc default, MUMPS 5.8 aborts in the solve of this
+Schur complement on more than one rank.
+
 All of these are PETSc defaults of the solver and may be replaced, for
 example by a factorization of the whole matrix:
 
@@ -235,7 +240,8 @@ that every term is active away from the kinks of the active law. An exact
 matrix gives $R_1=O(\varepsilon^2)$.
 
 The table lists $R_1$ for all the equations at the two ends of the range, on
-`AtriumShell_Wedges_1mm.mesh` with two ranks and PETSc 3.19, after a prestress
+`AtriumShell_Wedges_1mm.mesh` with two ranks and PETSc 3.19 (3.25 gives the same
+values to two digits), after a prestress
 to 0.2 mmHg (`-shell_initial_pressure 0.2 -shell_prestress_steps 1`) and with
 the other parameters at their defaults. The observed order is 2.00 between
 every pair of consecutive $\varepsilon$, for all the equations and for those

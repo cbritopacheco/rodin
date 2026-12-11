@@ -16,7 +16,7 @@ namespace Rodin::Examples::Heart::AtriumShell
 {
   namespace
   {
-    /// The ventricular model uses SI units: 1 kPa in Pa.
+    /// The ventricular model uses SI units: 1 Pa in kPa.
     constexpr Real Pascal = 1e-3;
 
     /// 1 m^3/(Pa s) in mm^3/(kPa s).

@@ -63,6 +63,9 @@ namespace Rodin::Examples::Heart::AtriumShell
     setDefault("fieldsplit_primary_pc_type", "lu");
 #if defined(PETSC_HAVE_MUMPS)
     setDefault("fieldsplit_primary_pc_factor_mat_solver_type", "mumps");
+    // Centralized right-hand side: the distributed one (ICNTL(20) = 10, the
+    // PETSc default) crashes in MUMPS 5.8 on this Schur complement.
+    setDefault("fieldsplit_primary_mat_mumps_icntl_20", "0");
 #elif defined(PETSC_HAVE_SUPERLU_DIST)
     setDefault("fieldsplit_primary_pc_factor_mat_solver_type", "superlu_dist");
 #endif

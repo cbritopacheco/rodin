@@ -149,14 +149,6 @@ namespace Rodin::Examples::Heart::AtriumShell
     return ranges;
   }
 
-  Real Wall::fiberStrain(const Point& point) const
-  {
-    const Matrix3 F =
-      Matrix3::Identity() + Jacobian(m_fields.displacement).getValue(point).getData();
-    const Vector3 f = m_data.fiberAt(point).getData();
-    return Real(0.5) * ((F * f).squaredNorm() - 1);
-  }
-
   Rodin::Solid::ActiveFiberLaw::State Wall::predictActive(const Point& point) const
   {
     Rodin::Solid::ActiveFiberLaw::State previous;

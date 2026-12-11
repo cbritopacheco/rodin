@@ -6,9 +6,7 @@
  */
 #include "Parameters.h"
 
-#include <cassert>
 #include <cmath>
-#include <limits>
 
 #include <Rodin/PETSc.h>
 
@@ -41,14 +39,22 @@ namespace Rodin::Examples::Heart::AtriumShell
       PetscOptionsBegin(PETSC_COMM_WORLD, nullptr,
         "AtriumShell: electromechanical atrial wall coupled to the 0D circulation",
         nullptr);
+      // A PETSc error while parsing an option is fatal.
+      const auto check = [&](const char* name) {
+        if (ierr != PETSC_SUCCESS)
+        {
+          Alert::Exception() << "Cannot parse " << name << " (PETSc error " << ierr
+                             << ")" << Alert::Raise;
+        }
+      };
       const auto real = [&](const char* name, const char* description, Real& value) {
         ierr = PetscOptionsReal(name, description, nullptr, value, &value, nullptr);
-        assert(ierr == PETSC_SUCCESS);
+        check(name);
       };
       const auto size = [&](const char* name, const char* description, size_t& value) {
         PetscInt parsed = static_cast<PetscInt>(value);
         ierr = PetscOptionsInt(name, description, nullptr, parsed, &parsed, nullptr);
-        assert(ierr == PETSC_SUCCESS);
+        check(name);
         if (parsed < 0)
           Alert::Exception() << name << " must be nonnegative" << Alert::Raise;
         value = static_cast<size_t>(parsed);
@@ -56,7 +62,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       const auto boolean = [&](const char* name, const char* description, bool& value) {
         PetscBool parsed = value ? PETSC_TRUE : PETSC_FALSE;
         ierr = PetscOptionsBool(name, description, nullptr, parsed, &parsed, nullptr);
-        assert(ierr == PETSC_SUCCESS);
+        check(name);
         value = parsed == PETSC_TRUE;
       };
       const auto string = [&](const char* name, const char* description,
@@ -65,7 +71,7 @@ namespace Rodin::Examples::Heart::AtriumShell
         PetscBool set = PETSC_FALSE;
         ierr = PetscOptionsString(
           name, description, nullptr, value.c_str(), buffer, sizeof(buffer), &set);
-        assert(ierr == PETSC_SUCCESS);
+        check(name);
         if (set)
           value = buffer;
       };
@@ -114,7 +120,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       PetscBool set = PETSC_FALSE;
       ierr = PetscOptionsRealArray(
         "-shell_apex", "Appendage apex x,y,z (mm)", nullptr, apex, &count, &set);
-      assert(ierr == PETSC_SUCCESS);
+      check("-shell_apex");
       if (set && count != 3)
         Alert::Exception() << "-shell_apex requires x,y,z" << Alert::Raise;
       for (size_t i = 0; i < 3; ++i)
@@ -128,13 +134,13 @@ namespace Rodin::Examples::Heart::AtriumShell
       PetscInt choice = static_cast<PetscInt>(stabilization.elementSize);
       ierr = PetscOptionsEList("-shell_element_size", "Element size of tau_1", nullptr,
         sizes, 2, sizes[choice], &choice, nullptr);
-      assert(ierr == PETSC_SUCCESS);
+      check("-shell_element_size");
       stabilization.elementSize = static_cast<ElementSize>(choice);
       const char* const forms[] = {"constant", "slenderness"};
       choice = static_cast<PetscInt>(stabilization.stress);
       ierr = PetscOptionsEList("-shell_tau3", "Form of tau_3", nullptr, forms, 2,
         forms[choice], &choice, nullptr);
-      assert(ierr == PETSC_SUCCESS);
+      check("-shell_tau3");
       stabilization.stress = static_cast<StressStabilization>(choice);
 
       auto& veins = out.veins;
@@ -146,11 +152,14 @@ namespace Rodin::Examples::Heart::AtriumShell
       real("-shell_vein_v_time", "Centre of the v wave (s)", veins.vTime);
       real("-shell_vein_v_width", "Width of the v wave (s)", veins.vWidth);
       real("-shell_vein_resistance", "Venous resistance (mmHg s/mL)", veins.resistance);
-      Real initialPressure = std::numeric_limits<Real>::quiet_NaN();
-      real("-shell_initial_pressure",
+      // No default value: PETSc rejects a NaN one, so the flag tells if it is given.
+      Real initialPressure = 0;
+      PetscBool given = PETSC_FALSE;
+      ierr = PetscOptionsReal("-shell_initial_pressure",
         "Initial cavity pressure (mmHg); default: balanced venous and mitral flows",
-        initialPressure);
-      if (!std::isnan(initialPressure))
+        nullptr, initialPressure, &initialPressure, &given);
+      check("-shell_initial_pressure");
+      if (given)
         out.initialPressure = initialPressure;
 
       real("-shell_ring_stiffness", "Mitral ring spring (kPa/mm)", out.ring.stiffness);
