@@ -49,8 +49,11 @@ namespace Rodin::Examples::Heart::AtriumShell
    * of their block, and the resulting system of the nodal fields is
    * factorized. The factorization is kept across Newton iterations and time
    * steps and rebuilt once a solve needs more Krylov iterations than a
-   * threshold, or a linear solve fails. All options use the prefix given at
-   * construction and may be replaced at run time.
+   * threshold, or a linear solve fails. The matrix itself, whose assembly
+   * dominates the cost of an iteration, is kept for a given number of
+   * iterations (a modified Newton method) and reassembled with every new
+   * factorization. All options use the prefix given at construction and may
+   * be replaced at run time.
    */
   class Newton
   {
@@ -176,6 +179,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       Optional<std::pair<PetscObjectId, PetscObjectState>> m_synchronized;
       bool m_admissible;
       bool m_rebuild;
+      size_t m_age; ///< Newton iterations since the matrix was assembled.
       size_t m_factorizations;
   };
 }

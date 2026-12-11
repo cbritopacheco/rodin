@@ -71,8 +71,9 @@ energy $\mu_v(\log J)^2$, for which $g=G'(J)=\log J/J$ and $\kappa=2\mu_v$. In
 both cases $\gamma=Jg'(J)$. The scaling $s=1/(2\mu)$ uses the small-strain
 shear modulus $\mu=a$. The residuals $R_i$ of the active extension $e_c$ and of
 the cross-bridge variables $\gamma_c$ and $\beta_c$, the fiber strain
-$e_f=f_0\cdot Ef_0$, the fibers and the activation wave are those of the
-[Atrium solid](../Atrium/Solid/README.md). The stress and extension equation
+$e_f=f_0\cdot Ef_0$ and the fibers are those of the
+[Atrium solid](../Atrium/Solid/README.md); the electrical drive of $R_i$ is
+that of [Activation](#activation). The stress and extension equation
 are evaluated at the mean of the current and previous strains and extensions,
 as in `Rodin::Solid::ActiveContraction`.
 
@@ -113,6 +114,44 @@ factor. The adjoint factors of the three terms are evaluated at the current
 state and their derivatives enter the Newton matrix, which is then the exact
 derivative of the residual.
 
+## Activation
+
+The electrical drive of the active law at a point $X$ of the wall is the
+periodic pulse
+
+$$
+u(X,t)=(u_a+u_r)\exp\left[-\left(\frac{t-t_0-T(X)}{\tau}\right)^2\right]-u_r ,
+$$
+
+with the argument taken modulo the period, the peak $u_a$ and resting drive
+$u_r$ of the Atrium solid, the onset $t_0$ and the half-width $\tau$ (0.05 s).
+The arrival time $T$ solves the anisotropic eikonal equation
+
+$$
+\sqrt{\nabla T\cdot M\nabla T}=1,\qquad
+M=c_t^2I+(c_l^2-c_t^2)\,f_0\otimes f_0 ,
+$$
+
+with the conduction velocities $c_l=1200$ and $c_t=500$ mm/s along and across
+the fibers, from two breakthrough sites of the left atrium: the insertion of
+Bachmann's bundle on the anterior roof, medial to the right superior vein, at
+$T=0$, and the posterior septal connection, in front of the right inferior
+vein, at $T=\delta=20$ ms. With $T_k$ the arrival from site $k$ alone,
+$T=\min(T_1,T_2+\delta)$. A site is the set of vertices within 2 mm of its
+point. The whole wall is activated in 109 ms, last at the tip of the appendage.
+`-shell_activation_model plane` selects instead the plane wave of the Atrium
+solid, $T=s/v$ from the basal plane with $\tau=w/v$.
+
+The fast iterative method of `Rodin::Eikonal::FIM` (from the
+`feature/AnisotropicEikonal` branch) solves the equation once, on the root
+rank, on the wall refined once: its vertices are the nodes of the quadratic
+wedges (vertices, edge midpoints and centres of the quadrilateral faces), and
+its cells, split into conforming tetrahedra, carry the tensor of their parent.
+The quadratic `H1` field of the wall interpolates this solution, and the
+linear field of the mechanics interpolates the quadratic one on the same
+cells; the vertex values are thus those of the eikonal on a mesh of half the
+size. The activation does not depend on the deformation.
+
 ## Cavity and circulation
 
 The blood of the cavity is incompressible and at a uniform pressure $P$. Its
@@ -147,8 +186,7 @@ during ventricular systole. The centres $t_a$ and $t_v$ are times of the cycle
 and do not scale with the period. The defaults are $p_b=8$, $A_a=2$ and $A_v=4$ mmHg
 at $t_a=0.10$ and $t_v=0.42$ s, for the ventricular activation of the model
 between 0.15 and 0.45 s of a period of 0.85 s; the mean is about 9 mmHg. The
-activation crest of the wall crosses the basal plane at
-`-shell_activation_onset` (0.06 s) of every cycle.
+wall is first activated at `-shell_activation_onset` (0.06 s) of every cycle.
 
 The pressure makes the residual depend on all the endocardial displacements at
 once. With the load vector $g=\int_\Gamma n\cdot w\,da$ and the volume gradient
@@ -206,7 +244,18 @@ eliminated with the diagonal of their block, and the resulting approximate
 Schur complement of the nodal fields is factorized (MUMPS by default). The
 factorization is kept across Newton iterations and time steps. It is rebuilt
 once a solve needs more than `-shell_rebuild_iterations` Krylov iterations, and
-a step that fails with a kept factorization is repeated with a new one.
+a step that fails with a kept factorization is repeated with a new one. SNES
+resets the reuse flag of the KSP after the Jacobian callback, so the callback
+passes its decision as the lag of the preconditioner.
+
+The assembly of $A$ takes most of the time of a Newton iteration. In the
+dynamics $A$ is therefore kept for `-shell_jacobian_lag` (3) iterations,
+counted across steps, and assembled again with every new factorization: a
+modified Newton method, with $\mathcal J$ applied from the kept $A$. The
+converged states are those of Newton's method to the tolerance; on 4 ranks
+of an Apple M4, the first ten steps from rest take 3.4 s per step instead of
+6.4 s with a new $A$ and a new factorization at every iteration (5 instead
+of 3 iterations per step). The prestress uses Newton's method.
 
 The right-hand side of MUMPS is centralized (`ICNTL(20) = 0`): with the
 distributed one, the PETSc default, MUMPS 5.8 aborts in the solve of this
@@ -234,14 +283,13 @@ for all the equations and for those of each field, with the observed order
 between consecutive $\varepsilon$. The state is the prestressed one displaced
 randomly, and the directions vanish on the clamped unknowns. The static
 equations are tested first. The dynamic equations are tested one step after
-the prestress at the passage of the activation crest, with formed
+the prestress at the onset of the activation, with formed
 cross-bridges, an increasing active extension and the circulation coupled, so
 that every term is active away from the kinks of the active law. An exact
 matrix gives $R_1=O(\varepsilon^2)$.
 
 The table lists $R_1$ for all the equations at the two ends of the range, on
-`AtriumShell_Wedges_1mm.mesh` with two ranks and PETSc 3.19 (3.25 gives the same
-values to two digits), after a prestress
+`AtriumShell_Wedges_1mm.mesh` with two ranks and PETSc 3.25, after a prestress
 to 0.2 mmHg (`-shell_initial_pressure 0.2 -shell_prestress_steps 1`) and with
 the other parameters at their defaults. The observed order is 2.00 between
 every pair of consecutive $\varepsilon$, for all the equations and for those
@@ -249,10 +297,10 @@ of each field.
 
 | Driver | Equations | $R_1(2^{-1})$ | $R_1(2^{-10})$ | Order |
 |---|---|---:|---:|---:|
-| u-p | static | $1.56\times10^{-1}$ | $5.94\times10^{-7}$ | 2.00 |
-| u-p | dynamic | $4.34\times10^{0}$ | $1.66\times10^{-5}$ | 2.00 |
-| u-p-S | static | $5.96\times10^{-2}$ | $2.27\times10^{-7}$ | 2.00 |
-| u-p-S | dynamic | $6.81\times10^{-1}$ | $2.60\times10^{-6}$ | 2.00 |
+| u-p | static | $1.56\times10^{-1}$ | $5.96\times10^{-7}$ | 2.00 |
+| u-p | dynamic | $4.28\times10^{0}$ | $1.63\times10^{-5}$ | 2.00 |
+| u-p-S | static | $6.05\times10^{-2}$ | $2.31\times10^{-7}$ | 2.00 |
+| u-p-S | dynamic | $6.83\times10^{-1}$ | $2.61\times10^{-6}$ | 2.00 |
 
 In the static equations the cross-bridge fields keep their previous values, so
 their rows are linear and their remainders are at rounding level.
@@ -294,8 +342,13 @@ mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
 | `-shell_active_stiffness`, `-shell_active_damping` | 20, 3 | Serial stiffness (kPa), contractile damping (kPa s) |
 | `-shell_cross_bridge_stiffness`, `-shell_contractility` | 100, 20 | Cross-bridge sources (kPa) |
 | `-shell_activation`, `-shell_relaxation` | 20, 10 | Electrical peak and resting drive (1/s) |
-| `-shell_wave_speed`, `-shell_wave_width` | 800, 40 | Activation wave (mm/s, mm) |
-| `-shell_activation_onset` | 0.06 | Crest at the base, time of the cycle (s) |
+| `-shell_activation_model` | `eikonal` | Activation sequence, `eikonal` or `plane` |
+| `-shell_cv_longitudinal`, `-shell_cv_transverse` | 1200, 500 | Conduction velocities along and across the fibers (mm/s) |
+| `-shell_bachmann_site`, `-shell_septal_site` | see [Activation](#activation) | Breakthrough sites x,y,z (mm) |
+| `-shell_septal_delay`, `-shell_site_radius` | 0.02, 2 | Delay of the septal site (s), radius of the sites (mm) |
+| `-shell_pulse_width` | 0.05 | Half-width $\tau$ of the eikonal pulse (s) |
+| `-shell_wave_speed`, `-shell_wave_width` | 800, 40 | Plane wave (mm/s, mm) |
+| `-shell_activation_onset` | 0.06 | Earliest activation, time of the cycle (s) |
 | `-shell_vein_base`, `-shell_vein_a`, `-shell_vein_v` | 8, 2, 4 | Venous floor and wave amplitudes (mmHg) |
 | `-shell_vein_a_time`, `-shell_vein_a_width` | 0.10, 0.04 | a wave (s) |
 | `-shell_vein_v_time`, `-shell_vein_v_width` | 0.42, 0.07 | v wave (s) |
@@ -305,18 +358,20 @@ mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
 | `-shell_prestress`, `-shell_prestress_steps` | true, 20 | Static inflation and its load increments |
 | `-shell_atol`, `-shell_rtol`, `-shell_newton_max_it` | 1e-8, 1e-9, 30 | Newton |
 | `-shell_rebuild_iterations` | 25 | Krylov iterations that trigger a new factorization |
+| `-shell_jacobian_lag` | 3 | Newton iterations between assemblies of $A$ in the dynamics |
 | `-shell_check_jacobian` | false | Taylor test of the Newton matrix |
 
-The wall coefficients default to those of the Atrium solid. The wave speed and
-width differ: 800 mm/s and 40 mm make the positive electrical drive last about
+The wall coefficients default to those of the Atrium solid. The plane wave
+differs: 800 mm/s and 40 mm make the positive electrical drive last about
 0.1 s at a point and cross the wall in about 0.1 s, before the ventricular
-activation. These, the contractility, the venous waveform and the resistance
-are demonstration values; they are not calibrated against measurements.
+activation. The conduction velocities, the sites, the contractility, the
+venous waveform and the resistance are demonstration values; they are not
+calibrated against measurements.
 
 ## Output
 
 `AtriumShell.xdmf` holds the displacement, velocity, wall pressure, the stress
-unknown (u-p-S), the active fields and the static fibers. `AtriumShell.csv`
+unknown (u-p-S), the active fields and the static fibers and arrival time. `AtriumShell.csv`
 holds one row per step: cavity pressure and volume, venous, ventricular and
 aortic pressures, venous and mitral flows, valve state, largest displacement
 component, mean excursion of the ring along the normal of the basal plane,

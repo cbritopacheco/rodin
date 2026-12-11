@@ -98,6 +98,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       const bool m_root;
       MeshType m_mesh;
       Atrium::ProblemData m_data;
+      Activation m_activation;
       Cavity m_cavity;
       Circulation m_circulation;
       VectorSpace m_vectorSpace;
@@ -185,6 +186,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       m_root(context.getCommunicator().rank() == 0),
       m_mesh(makeMesh(context, m_parameters.meshPath)),
       m_data(m_mesh, m_parameters.wall),
+      m_activation(m_parameters, m_data),
       m_cavity(m_mesh, m_data.baseOrigin),
       m_circulation(m_parameters),
       m_vectorSpace(m_mesh, 3),
@@ -205,7 +207,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       m_previousExtension(m_cellSpace),
       m_previousGamma(m_cellSpace),
       m_previousBeta(m_cellSpace),
-      m_wall(m_parameters, m_data,
+      m_wall(m_parameters, m_data, m_activation,
         Wall::Fields{m_displacement, m_previousDisplacement, m_predictedDisplacement,
           m_predictedVelocity, m_pressure,
           Unknowns<F>::HasStress ? &m_normalStress : nullptr,
@@ -284,6 +286,7 @@ namespace Rodin::Examples::Heart::AtriumShell
     m_statics->setFieldSplits();
     Parameters::Newton incremental = m_parameters.newton;
     incremental.maximumIterations = m_parameters.prestress.newtonIterations;
+    incremental.jacobianLag = 1;
     m_staticNewton.emplace(*m_statics, "shell_prestress_", primary, incremental);
     m_staticNewton
       ->setStateUpdate(
@@ -334,6 +337,12 @@ namespace Rodin::Examples::Heart::AtriumShell
                     << ranges[1].first << ", " << ranges[1].second
                     << "], tau_3/(2 mu) in [" << ranges[2].first << ", "
                     << ranges[2].second << "]" << Alert::Raise;
+      Alert::Info() << "Activation: "
+                    << (m_parameters.conduction.model == Parameters::ActivationModel::Eikonal
+                           ? "eikonal from Bachmann's bundle and the septum"
+                           : "plane wave from the base")
+                    << ", total activation time " << 1e3 * m_activation.getTotalTime()
+                    << " ms" << Alert::Raise;
     }
   }
 
@@ -788,6 +797,8 @@ namespace Rodin::Examples::Heart::AtriumShell
     grid.add(m_beta, IO::XDMF::Center::Cell);
     grid.add(
       m_data.fiberField, IO::XDMF::Center::Cell, IO::XDMF::AttributePolicy::Static);
+    grid.add(m_activation.getArrivalTime(), IO::XDMF::Center::Node,
+      IO::XDMF::AttributePolicy::Static);
     if (m_root)
     {
       m_csv.open(m_parameters.outputDirectory + "/AtriumShell.csv");

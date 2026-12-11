@@ -27,6 +27,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       m_eliminated(PETSC_NULLPTR),
       m_admissible(true),
       m_rebuild(true),
+      m_age(0),
       m_factorizations(0)
   {
     auto& system = m_problem.getLinearSystem();
@@ -269,8 +270,6 @@ namespace Rodin::Examples::Heart::AtriumShell
   PetscErrorCode Newton::Jacobian(::SNES snes, ::Vec x, ::Mat, ::Mat, void* context)
   {
     auto* self = static_cast<Newton*>(context);
-    if (!self->linearize(x))
-      return SNESSetJacobianDomainError(snes);
     // Keep the preconditioner while the last solve converged quickly with it.
     ::KSP ksp;
     PetscErrorCode ierr = SNESGetKSP(snes, &ksp);
@@ -282,9 +281,20 @@ namespace Rodin::Examples::Heart::AtriumShell
       return ierr;
     const bool rebuild = self->m_rebuild ||
       iterations > static_cast<PetscInt>(self->m_parameters.preconditionerIterations);
+    // Keep the matrix for jacobianLag iterations (a modified Newton method),
+    // and assemble it with every new preconditioner.
+    if (rebuild || ++self->m_age >= self->m_parameters.jacobianLag)
+    {
+      if (!self->linearize(x))
+        return SNESSetJacobianDomainError(snes);
+      self->m_age = 0;
+    }
     self->m_rebuild = false;
     self->m_factorizations += rebuild;
-    return KSPSetReusePreconditioner(ksp, rebuild ? PETSC_FALSE : PETSC_TRUE);
+    // SNES sets the reuse flag of the KSP from its preconditioner lag after
+    // this callback, so the decision is passed as that lag: -2 rebuilds once,
+    // -1 keeps the preconditioner.
+    return SNESSetLagPreconditioner(snes, rebuild ? -2 : -1);
   }
 
   PetscErrorCode Newton::Multiply(::Mat J, ::Vec x, ::Vec y)

@@ -34,9 +34,10 @@ namespace Rodin::Examples::Heart::AtriumShell
     return basis;
   }
 
-  Wall::Wall(
-    const Parameters& parameters, const Atrium::ProblemData& data, const Fields& fields)
+  Wall::Wall(const Parameters& parameters, const Atrium::ProblemData& data,
+    const Activation& activation, const Fields& fields)
     : m_data(data),
+      m_activation(activation),
       m_fields(fields),
       m_incompressible(parameters.incompressible),
       m_matrixScale(parameters.wall.passive.matrixScale),
@@ -48,8 +49,6 @@ namespace Rodin::Examples::Heart::AtriumShell
           : 1 / (2 * parameters.wall.passive.volumePenalty)),
       m_viscosity(parameters.wall.viscosity),
       m_timeStep(parameters.timeStep),
-      m_period(parameters.period),
-      m_onset(parameters.activationOnset),
       // 1 kPa s^2/mm^2 = 1e9 kg/m^3.
       m_massCoefficient(1e-9 * parameters.wall.density /
         (NewmarkBeta * parameters.timeStep * parameters.timeStep)),
@@ -64,7 +63,7 @@ namespace Rodin::Examples::Heart::AtriumShell
         return Rodin::Solid::ActiveFiberLaw(active);
       }()),
       m_phase(Phase::Static),
-      m_waveTime(0),
+      m_time(0),
       m_epoch(1)
   {
     // Edges of a wedge: inner triangle, outer triangle and the three through
@@ -120,10 +119,7 @@ namespace Rodin::Examples::Heart::AtriumShell
   void Wall::setDynamic(Real time) noexcept
   {
     m_phase = Phase::Dynamic;
-    // Time since the nearest passage of the activation crest through the
-    // base, so that the pulse of every cycle is the same smooth function.
-    const Real elapsed = time - m_onset;
-    m_waveTime = elapsed - m_period * std::round(elapsed / m_period);
+    m_time = time;
     invalidate();
   }
 
@@ -155,7 +151,7 @@ namespace Rodin::Examples::Heart::AtriumShell
     previous.gamma = m_fields.previousGamma(point);
     previous.beta = m_fields.previousBeta(point);
     return m_active.update(m_timeStep, previous, m_fields.previousExtension(point),
-      m_fields.extension(point), m_data.electricalAt(point, m_waveTime));
+      m_fields.extension(point), m_activation.electricalAt(point, m_time));
   }
 
   const Wall::State& Wall::at(const Point& point) const
@@ -284,7 +280,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       current.beta = m_fields.beta(point);
       Rodin::Solid::ActiveFiberLaw::Residual residual;
       m_active.getResidual(residual, m_timeStep, previous, current, midStrain,
-        previousExtension, extension, m_data.electricalAt(point, m_waveTime), Midpoint);
+        previousExtension, extension, m_activation.electricalAt(point, m_time), Midpoint);
       const auto response =
         m_active.getResponse(residual, midStrain, previousExtension, extension, Midpoint);
       state.activeStress = response.stress;

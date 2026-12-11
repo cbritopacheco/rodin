@@ -42,6 +42,37 @@ namespace Rodin::Examples::Heart::AtriumShell
       Slenderness ///< tau_3 = c3 mu (h_min / h_max)^2.
     };
 
+    /// @brief Activation sequence of the wall.
+    enum class ActivationModel
+    {
+      Plane,  ///< Plane wave from the basal plane, as in the Atrium solid.
+      Eikonal ///< Anisotropic eikonal from Bachmann's bundle and the septum.
+    };
+
+    /**
+     * @brief Eikonal activation: conduction velocities, breakthrough sites
+     * and width of the electrical pulse.
+     *
+     * The default sites are endocardial vertices of
+     * AtriumShell_Wedges_1mm.mesh: the anterior roof next to the septum,
+     * between the right superior vein and the mitral ring, for the insertion
+     * of Bachmann's bundle, and the posterior septal wall in front of the
+     * right inferior vein, for the posterior interatrial connections. The
+     * speeds and the delay are demonstration values in the range of human
+     * atrial measurements; they are not calibrated.
+     */
+    struct Conduction
+    {
+      ActivationModel model = ActivationModel::Eikonal;
+      Real longitudinalSpeed = 1200; ///< Along the fibers (mm/s).
+      Real transverseSpeed = 500;     ///< Across the fibers (mm/s).
+      Atrium::Vec bachmannSite = Atrium::Vec(7.324, 236.891, -166.819);
+      Atrium::Vec septalSite = Atrium::Vec(-14.8, 206.085, -186.147);
+      Real septalDelay = 0.02; ///< Breakthrough of the septal site after Bachmann's (s).
+      Real siteRadius = 2;     ///< Vertices within this distance of a site start at once (mm).
+      Real pulseWidth = 0.05;  ///< Half-width of the electrical pulse (s).
+    };
+
     /// @brief Subscale stabilization of the mixed formulations.
     struct Stabilization
     {
@@ -102,6 +133,9 @@ namespace Rodin::Examples::Heart::AtriumShell
 
       /// Krylov iterations above which the kept preconditioner is rebuilt.
       size_t preconditionerIterations = 25;
+
+      /// Newton iterations, counted across steps, between assemblies of the matrix.
+      size_t jacobianLag = 3;
     };
 
     std::string meshPath = "examples/Heart/atriumShell/AtriumShell_Wedges_1mm.mesh";
@@ -124,12 +158,16 @@ namespace Rodin::Examples::Heart::AtriumShell
     /// @brief Imposes J = 1 with the pressure as multiplier; otherwise p = kappa G'(J).
     bool incompressible = true;
 
-    /// @brief Time of the cycle at which the activation crest crosses the base (s).
+    /**
+     * @brief Time of the cycle at which the activation starts (s): the
+     * stimulus of Bachmann's bundle, or the crest of the plane wave at the base.
+     */
     Real activationOnset = 0.06;
 
     /// @brief Initial cavity pressure (mmHg); absent selects that of balanced flows.
     Optional<Real> initialPressure;
 
+    Conduction conduction;
     Stabilization stabilization;
     Veins veins;
     Ring ring;

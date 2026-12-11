@@ -112,7 +112,38 @@ namespace Rodin::Examples::Heart::AtriumShell
       real("-shell_wave_speed", "Activation wave speed (mm/s)", wall.speed);
       real("-shell_wave_width", "Activation wave width (mm)", wall.width);
       real("-shell_activation_onset",
-        "Time of the cycle at which the crest crosses the base (s)", out.activationOnset);
+        "Time of the cycle of the earliest activation (s)", out.activationOnset);
+      auto& conduction = out.conduction;
+      const char* const models[] = {"plane", "eikonal"};
+      PetscInt model = static_cast<PetscInt>(conduction.model);
+      ierr = PetscOptionsEList("-shell_activation_model", "Activation sequence", nullptr,
+        models, 2, models[model], &model, nullptr);
+      check("-shell_activation_model");
+      conduction.model = static_cast<ActivationModel>(model);
+      real("-shell_cv_longitudinal", "Conduction velocity along the fibers (mm/s)",
+        conduction.longitudinalSpeed);
+      real("-shell_cv_transverse", "Conduction velocity across the fibers (mm/s)",
+        conduction.transverseSpeed);
+      const auto site = [&](const char* name, const char* description, Atrium::Vec& value) {
+        PetscReal x[3] = {value(0), value(1), value(2)};
+        PetscInt components = 3;
+        PetscBool given = PETSC_FALSE;
+        ierr = PetscOptionsRealArray(name, description, nullptr, x, &components, &given);
+        check(name);
+        if (given && components != 3)
+          Alert::Exception() << name << " requires x,y,z" << Alert::Raise;
+        value = Atrium::Vec(x[0], x[1], x[2]);
+      };
+      site("-shell_bachmann_site", "Insertion of Bachmann's bundle x,y,z (mm)",
+        conduction.bachmannSite);
+      site("-shell_septal_site", "Posterior septal breakthrough x,y,z (mm)",
+        conduction.septalSite);
+      real("-shell_septal_delay", "Septal breakthrough after Bachmann's bundle (s)",
+        conduction.septalDelay);
+      real("-shell_site_radius", "Radius of the breakthrough sites (mm)",
+        conduction.siteRadius);
+      real("-shell_pulse_width", "Half-width of the electrical pulse (s)",
+        conduction.pulseWidth);
       real("-shell_apex_radius", "Appendage apex patch radius (mm)", wall.apexRadius);
       PetscReal apex[3] = {
         wall.appendageApex(0), wall.appendageApex(1), wall.appendageApex(2)};
@@ -181,6 +212,9 @@ namespace Rodin::Examples::Heart::AtriumShell
       size("-shell_rebuild_iterations",
         "Krylov iterations above which the kept preconditioner is rebuilt",
         out.newton.preconditionerIterations);
+      size("-shell_jacobian_lag",
+        "Newton iterations between assemblies of the matrix in the dynamics",
+        out.newton.jacobianLag);
       boolean("-shell_check_jacobian",
         "Taylor test of the Newton matrix after the prestress, then stop",
         out.checkJacobian);
@@ -214,6 +248,12 @@ namespace Rodin::Examples::Heart::AtriumShell
       Alert::Exception() << "The venous resistance and wave widths must be positive"
                          << Alert::Raise;
     }
+    const auto& conduction = out.conduction;
+    if (!positive(conduction.longitudinalSpeed) || !positive(conduction.transverseSpeed) ||
+      !positive(conduction.siteRadius) || !positive(conduction.pulseWidth) ||
+      !nonnegative(conduction.septalDelay) || !conduction.bachmannSite.allFinite() ||
+      !conduction.septalSite.allFinite())
+      Alert::Exception() << "Invalid eikonal activation parameters" << Alert::Raise;
     if (!nonnegative(out.ring.stiffness) || !nonnegative(out.ring.damping))
       Alert::Exception() << "The ring support must be nonnegative" << Alert::Raise;
     if (out.prestress.steps == 0 || !positive(out.prestress.minimumIncrement) ||

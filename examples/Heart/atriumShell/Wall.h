@@ -15,6 +15,7 @@
 
 #include <Rodin/Solid/Constitutive/ActiveFiberLaw.h>
 
+#include "Activation.h"
 #include "Parameters.h"
 #include "Solid/ProblemData.h"
 
@@ -140,11 +141,12 @@ namespace Rodin::Examples::Heart::AtriumShell
       /**
        * @brief Builds the wall model and the stabilization parameters of the cells.
        * @param parameters Configuration.
-       * @param data Fibers and activation wave of the wall.
+       * @param data Fibers of the wall.
+       * @param activation Electrical drive of the active law.
        * @param fields Fields of the current, previous and predicted states.
        */
       Wall(const Parameters& parameters, const Atrium::ProblemData& data,
-        const Fields& fields);
+        const Activation& activation, const Fields& fields);
 
       /**
        * @brief Evaluates, or returns the kept evaluation of, a quadrature point.
@@ -246,17 +248,18 @@ namespace Rodin::Examples::Heart::AtriumShell
         State& state, const Matrix3& Cinv, Real trC, const Vector3& fiber) const;
 
       const Atrium::ProblemData& m_data;
+      const Activation& m_activation;
       const Fields m_fields;
       const bool m_incompressible;
       const Real m_matrixScale, m_matrixExponent, m_fiberScale, m_fiberExponent;
-      const Real m_inverseBulk, m_viscosity, m_timeStep, m_period, m_onset;
+      const Real m_inverseBulk, m_viscosity, m_timeStep;
       const Real m_massCoefficient, m_velocityCoefficient;
       const Rodin::Solid::ActiveFiberLaw m_active;
 
       /// Stabilization parameters by rank-local cell index.
       std::vector<Real> m_tau1, m_tau2, m_theta;
       Phase m_phase;
-      Real m_waveTime;
+      Real m_time;
       size_t m_epoch;
       mutable UnorderedMap<Key, Entry> m_cache;
   };
