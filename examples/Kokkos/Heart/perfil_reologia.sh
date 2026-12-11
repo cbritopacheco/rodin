@@ -1,13 +1,14 @@
 #!/bin/bash
 # Perfil de KokkosAtriumRheologyPETSc (fluido viscoelástico de Owens, TVE) en
 # la GPU: cuánto se va en reología (kernels de vértice), ensamblaje y solver,
-# y qué solver lineal es más rápido. Unos 15 min en Coarse.mesh.
+# y qué solver lineal es más rápido. Unos 10-20 min en Coarse.mesh.
 #
 # Uso (en pc9):  bash examples/Kokkos/Heart/perfil_reologia.sh            -> ~/runs/perfil_reologia/
 # Variables: MESH (Coarse.mesh), STEPS (60 pasos de 1 ms), FLUID (TVE).
+# Argumentos: configuraciones a correr (por defecto base base_tol6
+# schur_gamg_reuse schur_gamg_tol6); ver CONFIG.
 set -uo pipefail
-# Punto decimal: con un locale en español awk escribe 0,06 y t_end no corta.
-export LC_ALL=C
+export LC_ALL=C # punto decimal en awk y en t_end
 PREFIX=${PREFIX:-$HOME/gpu}
 [ -f "$PREFIX/env.sh" ] && source "$PREFIX/env.sh"
 BUILD=${BUILD:-$PREFIX/rodin/build-cuda}
@@ -42,12 +43,20 @@ run() { # nombre, opciones de PETSc
   grep -iE 'CpuToGpu|GpuToCpu' "$name.log_view" | head -2 | sed 's/^/  /'
 }
 
-run base                                   # BiCGStab(4) + Jacobi (por defecto)
-run base_tol6 tolerance=1e-6               # lo mismo con tolerancia relativa 1e-6
-run gmres_gamg pc_lag=10 -ksp_type gmres -ksp_gmres_restart 100 -pc_type gamg
-run schur_gamg pc_lag=10 -ksp_type fgmres -ksp_gmres_restart 100 \
-  -pc_type fieldsplit -pc_fieldsplit_type schur -pc_fieldsplit_schur_fact_type lower \
-  -pc_fieldsplit_schur_precondition selfp \
-  -fieldsplit_u_ksp_type preonly -fieldsplit_u_pc_type gamg \
-  -fieldsplit_p_ksp_type preonly -fieldsplit_p_pc_type gamg
+# Uno o más nombres como argumentos corren solo esas configuraciones.
+SCHUR="-ksp_type fgmres -ksp_gmres_restart 100 -pc_type fieldsplit -pc_fieldsplit_type schur
+  -pc_fieldsplit_schur_fact_type lower -pc_fieldsplit_schur_precondition selfp
+  -fieldsplit_u_ksp_type preonly -fieldsplit_p_ksp_type preonly"
+REUSE="-fieldsplit_u_pc_gamg_reuse_interpolation true -fieldsplit_p_pc_gamg_reuse_interpolation true"
+declare -A CONFIG=(
+  [base]=""                                           # BiCGStab(4) + Jacobi, tol 1e-8
+  [base_tol6]="tolerance=1e-6"
+  [schur_gamg]="pc_lag=10 $SCHUR -fieldsplit_u_pc_type gamg -fieldsplit_p_pc_type gamg"
+  [schur_gamg_reuse]="pc_lag=50 $SCHUR -fieldsplit_u_pc_type gamg -fieldsplit_p_pc_type gamg $REUSE"
+  [schur_gamg_tol6]="tolerance=1e-6 pc_lag=50 $SCHUR -fieldsplit_u_pc_type gamg -fieldsplit_p_pc_type gamg $REUSE"
+)
+for name in ${@:-base base_tol6 schur_gamg_reuse schur_gamg_tol6}; do
+  run "$name" ${CONFIG[$name]}
+done
+
 echo; echo "Listo. Pegar en el chat todo lo de arriba (o: tail -n +1 $OUT/*.out | grep -v Step)."
