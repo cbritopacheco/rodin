@@ -3,7 +3,9 @@
 Electromechanics of the left atrial wall in two stabilized mixed formulations,
 coupled to a lumped circulation. The wall is a single layer of six-node wedges
 with the passive, viscous and active constitutive model of the
-[Atrium solid](../Atrium/Solid/README.md). Two drivers share every ingredient
+[Atrium solid](../Atrium/Solid/README.md) and the coefficients of the
+3D-shell model of Ruz et al., *A 3D-shell model of left atrial
+electromechanics*. Two drivers share every ingredient
 except the unknowns of the wall:
 
 | Driver | Unknowns | Mixed treatment |
@@ -116,15 +118,22 @@ derivative of the residual.
 
 ## Activation
 
-The electrical drive of the active law at a point $X$ of the wall is the
-periodic pulse
+The electrical drive of the active law is the transmembrane potential,
+$u_e=\alpha V_m+\beta$ with $\alpha=1$ and $\beta=0$ ($V_m$ in mV read as
+1/s), as in the 3D-shell model. Every point repeats the action potential of
+an isolated Courtemanche–Ramirez–Nattel cell, delayed by the arrival time
+$T(X)$ of the activation:
 
 $$
-u(X,t)=(u_a+u_r)\exp\left[-\left(\frac{t-t_0-T(X)}{\tau}\right)^2\right]-u_r ,
+u_e(X,t)=V_{\mathrm{AP}}(t-t_0-T(X)),
 $$
 
-with the argument taken modulo the period, the peak $u_a$ and resting drive
-$u_r$ of the Atrium solid, the onset $t_0$ and the half-width $\tau$ (0.05 s).
+with the argument taken modulo the period and the onset $t_0$. The cell
+(`Courtemanche1998.h`, from the `feature/AnisotropicEikonal` branch) is paced
+for ten beats at the period with 20 pA/pF during 2 ms, and its last beat is
+kept: it peaks at 25 mV 2.5 ms after the stimulus, is positive for 4.7 ms and
+returns to −81 mV within about 0.35 s. The drive is thus a short positive
+source of cross-bridges followed by a negative one that sets their decay.
 The arrival time $T$ solves the anisotropic eikonal equation
 
 $$
@@ -226,7 +235,7 @@ problem, and $u=0$ on the ring is the rest position of the spring.
 
 The mesh geometry is taken as the unloaded configuration. With the default
 coefficients and the 1 mm wall, the prestress to the default $P_0=6.6$ mmHg
-raises the cavity volume from 104.5 to 165.6 mL (u-p). The first increments
+raises the cavity volume from 104.5 to 149.2 mL (u-p). The first increments
 need the most Newton iterations: the line search shortens the steps that would
 invert the thinnest wedges of the mesh.
 
@@ -297,10 +306,10 @@ of each field.
 
 | Driver | Equations | $R_1(2^{-1})$ | $R_1(2^{-10})$ | Order |
 |---|---|---:|---:|---:|
-| u-p | static | $1.56\times10^{-1}$ | $5.96\times10^{-7}$ | 2.00 |
-| u-p | dynamic | $4.28\times10^{0}$ | $1.63\times10^{-5}$ | 2.00 |
-| u-p-S | static | $6.05\times10^{-2}$ | $2.31\times10^{-7}$ | 2.00 |
-| u-p-S | dynamic | $6.83\times10^{-1}$ | $2.61\times10^{-6}$ | 2.00 |
+| u-p | static | $2.53\times10^{-1}$ | $9.63\times10^{-7}$ | 2.00 |
+| u-p | dynamic | $2.23\times10^{1}$ | $8.51\times10^{-5}$ | 2.00 |
+| u-p-S | static | $1.31\times10^{-1}$ | $4.99\times10^{-7}$ | 2.00 |
+| u-p-S | dynamic | $3.19\times10^{0}$ | $1.22\times10^{-5}$ | 2.00 |
 
 In the static equations the cross-bridge fields keep their previous values, so
 their rows are linear and their remainders are at rounding level.
@@ -336,18 +345,18 @@ mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
 | `-shell_c1`, `-shell_c2`, `-shell_c3` | 0.1, 0, 1 | Stabilization constants |
 | `-shell_element_size`, `-shell_tau3` | `min_edge`, `slenderness` | Forms of $h_K$ and $\tau_3$ |
 | `-shell_incompressible` | true | $J=1$ with $p$ as multiplier |
-| `-shell_matrix_scale`, `-shell_matrix_exponent` | 2.92, 5.6 | $a$ (kPa), $b$ |
-| `-shell_fiber_scale`, `-shell_fiber_exponent` | 11.84, 17.95 | $a_f$ (kPa), $b_f$ |
-| `-shell_viscosity`, `-shell_density` | 0.2, 1060 | $\nu$ (kPa s), $\rho_0$ (kg/m³) |
-| `-shell_active_stiffness`, `-shell_active_damping` | 20, 3 | Serial stiffness (kPa), contractile damping (kPa s) |
-| `-shell_cross_bridge_stiffness`, `-shell_contractility` | 100, 20 | Cross-bridge sources (kPa) |
-| `-shell_activation`, `-shell_relaxation` | 20, 10 | Electrical peak and resting drive (1/s) |
+| `-shell_matrix_scale`, `-shell_matrix_exponent` | 9, 5.5 | $a$ (kPa), $b$ |
+| `-shell_fiber_scale`, `-shell_fiber_exponent` | 18, 11.75 | $a_f$ (kPa), $b_f$ |
+| `-shell_volume_penalty` | 200 | $\mu_v=\kappa/2$ of the compressible wall (kPa) |
+| `-shell_viscosity`, `-shell_density` | 1, 1060 | $\nu$ (kPa s), $\rho_0$ (kg/m³) |
+| `-shell_active_stiffness`, `-shell_active_damping` | 50, 0.1 | $E_s$ (kPa), $\mu_c$ (kPa s) |
+| `-shell_cross_bridge_stiffness`, `-shell_contractility` | 100, 12000 | $k_0$, $\sigma_0$ (kPa) |
+| `-shell_destruction_rate` | 3 | $\alpha_d$ |
 | `-shell_activation_model` | `eikonal` | Activation sequence, `eikonal` or `plane` |
 | `-shell_cv_longitudinal`, `-shell_cv_transverse` | 1200, 500 | Conduction velocities along and across the fibers (mm/s) |
 | `-shell_bachmann_site`, `-shell_septal_site` | see [Activation](#activation) | Breakthrough sites x,y,z (mm) |
 | `-shell_septal_delay`, `-shell_site_radius` | 0.02, 2 | Delay of the septal site (s), radius of the sites (mm) |
-| `-shell_pulse_width` | 0.05 | Half-width $\tau$ of the eikonal pulse (s) |
-| `-shell_wave_speed`, `-shell_wave_width` | 800, 40 | Plane wave (mm/s, mm) |
+| `-shell_wave_speed` | 800 | Plane wave (mm/s) |
 | `-shell_activation_onset` | 0.06 | Earliest activation, time of the cycle (s) |
 | `-shell_vein_base`, `-shell_vein_a`, `-shell_vein_v` | 8, 2, 4 | Venous floor and wave amplitudes (mmHg) |
 | `-shell_vein_a_time`, `-shell_vein_a_width` | 0.10, 0.04 | a wave (s) |
@@ -361,12 +370,22 @@ mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
 | `-shell_jacobian_lag` | 3 | Newton iterations between assemblies of $A$ in the dynamics |
 | `-shell_check_jacobian` | false | Taylor test of the Newton matrix |
 
-The wall coefficients default to those of the Atrium solid. The plane wave
-differs: 800 mm/s and 40 mm make the positive electrical drive last about
-0.1 s at a point and cross the wall in about 0.1 s, before the ventricular
-activation. The conduction velocities, the sites, the contractility, the
-venous waveform and the resistance are demonstration values; they are not
-calibrated against measurements.
+The wall coefficients are those of Table 3 of the 3D-shell model, in kPa and
+s, with two changes. Its wall is about 1.5 mm thick and this one 1 mm, so the
+stiffness scales $a$ and $a_f$ are multiplied by 1.5. Its contractility,
+$\sigma_0=2000$ kPa, empties this cavity by only 2.7 mL during the atrial
+contraction; $\sigma_0$ is raised to the value for which the volume falls by
+about 15 mL (11 %) between the onset of the activation and the closure of the
+mitral valve. With the stiffness ×1.5 (u-p, 4 ranks, from the prestressed
+state at 149.2 mL):
+
+| $\sigma_0$ (kPa) | Volume at 0.06 s | Smallest volume | Active emptying |
+|---:|---:|---:|---:|
+| 3000 | 143.5 mL | 138.6 mL | 4.9 mL |
+| 12000 | 143.5 mL | 127.9 mL | 15.6 mL |
+
+The conduction velocities, the sites, the venous waveform and the resistance
+are demonstration values; they are not calibrated against measurements.
 
 ## Output
 

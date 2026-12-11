@@ -5,6 +5,7 @@
  *          https://www.boost.org/LICENSE_1_0.txt)
  */
 #include "Activation.h"
+#include "Courtemanche1998.h"
 
 #include <algorithm>
 #include <array>
@@ -212,13 +213,9 @@ namespace Rodin::Examples::Heart::AtriumShell
   }
 
   Activation::Activation(const Parameters& parameters, const Atrium::ProblemData& data)
-    : m_peak(parameters.wall.activation),
-      m_rest(parameters.wall.relaxation),
-      m_width(parameters.conduction.model == Parameters::ActivationModel::Plane
-          ? parameters.wall.width / parameters.wall.speed
-          : parameters.conduction.pulseWidth),
-      m_onset(parameters.activationOnset),
+    : m_onset(parameters.activationOnset),
       m_period(parameters.period),
+      m_potential(paceCell(parameters.period)),
       m_arrival(data.scalarSpace),
       m_total(0)
   {
@@ -402,11 +399,42 @@ namespace Rodin::Examples::Heart::AtriumShell
     return vertices;
   }
 
+  std::vector<Real> Activation::paceCell(Real period)
+  {
+    // Stimulus of 20 pA/pF for 2 ms at the start of every beat; steps of
+    // 0.01 ms. The last of the beats is kept.
+    static constexpr Real Step = 1e-2, Stimulus = 20, Duration = 2;
+    static constexpr size_t Beats = 10;
+    const size_t steps = static_cast<size_t>(std::llround(1e3 * period / Step));
+    const size_t stride = static_cast<size_t>(std::llround(1e3 * SampleStep / Step));
+    auto state = Courtemanche1998::initialState();
+    std::vector<Real> potential;
+    potential.reserve(steps / stride + 1);
+    for (size_t beat = 0; beat < Beats; ++beat)
+    {
+      for (size_t k = 0; k < steps; ++k)
+      {
+        if (beat + 1 == Beats && k % stride == 0)
+          potential.push_back(state[Courtemanche1998::V]);
+        state = Courtemanche1998::step(state, Step, k * Step < Duration ? Stimulus : 0);
+      }
+    }
+    potential.push_back(state[Courtemanche1998::V]);
+    for (Real v : potential)
+    {
+      if (!std::isfinite(v))
+        Alert::Exception() << "The paced action potential is not finite" << Alert::Raise;
+    }
+    return potential;
+  }
+
   Real Activation::electricalAt(const Point& point, Real time) const
   {
-    // Time since the arrival at the point, in the nearest cycle.
+    // Time since the arrival at the point, within its cycle.
     const Real elapsed = time - m_onset - m_arrival(point);
-    const Real phase = (elapsed - m_period * std::round(elapsed / m_period)) / m_width;
-    return (m_peak + m_rest) * std::exp(-phase * phase) - m_rest;
+    const Real phase = (elapsed - m_period * std::floor(elapsed / m_period)) / SampleStep;
+    const size_t k = std::min(static_cast<size_t>(phase), m_potential.size() - 2);
+    const Real weight = std::min(phase - static_cast<Real>(k), Real(1));
+    return (1 - weight) * m_potential[k] + weight * m_potential[k + 1];
   }
 }

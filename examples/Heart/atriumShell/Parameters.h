@@ -50,8 +50,8 @@ namespace Rodin::Examples::Heart::AtriumShell
     };
 
     /**
-     * @brief Eikonal activation: conduction velocities, breakthrough sites
-     * and width of the electrical pulse.
+     * @brief Eikonal activation: conduction velocities and breakthrough
+     * sites.
      *
      * The default sites are endocardial vertices of
      * AtriumShell_Wedges_1mm.mesh: the anterior roof next to the septum,
@@ -70,7 +70,6 @@ namespace Rodin::Examples::Heart::AtriumShell
       Atrium::Vec septalSite = Atrium::Vec(-14.8, 206.085, -186.147);
       Real septalDelay = 0.02; ///< Breakthrough of the septal site after Bachmann's (s).
       Real siteRadius = 2;     ///< Vertices within this distance of a site start at once (mm).
-      Real pulseWidth = 0.05;  ///< Half-width of the electrical pulse (s).
     };
 
     /// @brief Subscale stabilization of the mixed formulations.
@@ -150,8 +149,8 @@ namespace Rodin::Examples::Heart::AtriumShell
     /**
      * @brief Passive, viscous and active wall coefficients, fibers and wave.
      *
-     * The defaults are those of Atrium::Solid, except for the activation
-     * wave (wallDefaults).
+     * The coefficients default to those of the 3D-shell model of Ruz et al.
+     * (wallDefaults); the fibers are those of Atrium::Solid.
      */
     Atrium::SolidParameters wall = wallDefaults();
 

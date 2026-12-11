@@ -18,9 +18,24 @@ namespace Rodin::Examples::Heart::AtriumShell
 {
   Atrium::SolidParameters Parameters::wallDefaults()
   {
+    // Table 3 of Ruz et al., A 3D-shell model of left atrial electromechanics,
+    // in kPa and s, with kappa = 2 mu_v. The stiffness scales are multiplied
+    // by 1.5, the ratio of its wall thickness (about 1.5 mm) to that of this
+    // mesh; the contractility is raised from 2000 kPa to an active emptying
+    // of about 15 mL (11 % of the volume).
     Atrium::SolidParameters wall;
+    wall.passive.matrixScale = 9;
+    wall.passive.matrixExponent = 5.5;
+    wall.passive.fiberScale = 18;
+    wall.passive.fiberExponent = 11.75;
+    wall.passive.volumePenalty = 200;
+    wall.viscosity = 1;
+    wall.activeStiffness = 50;
+    wall.crossBridgeStiffness = 100;
+    wall.contractility = 12000;
+    wall.activeDamping = 0.1;
+    wall.destructionRate = 3;
     wall.speed = 800;
-    wall.width = 40;
     return wall;
   }
 
@@ -106,11 +121,7 @@ namespace Rodin::Examples::Heart::AtriumShell
       real("-shell_contractility", "Contractility sigma_0 (kPa)", wall.contractility);
       real("-shell_destruction_rate", "Cross-bridge destruction factor",
         wall.destructionRate);
-      real("-shell_activation", "Positive electrical peak (1/s)", wall.activation);
-      real(
-        "-shell_relaxation", "Resting electrical drive magnitude (1/s)", wall.relaxation);
-      real("-shell_wave_speed", "Activation wave speed (mm/s)", wall.speed);
-      real("-shell_wave_width", "Activation wave width (mm)", wall.width);
+      real("-shell_wave_speed", "Speed of the plane activation wave (mm/s)", wall.speed);
       real("-shell_activation_onset",
         "Time of the cycle of the earliest activation (s)", out.activationOnset);
       auto& conduction = out.conduction;
@@ -142,8 +153,6 @@ namespace Rodin::Examples::Heart::AtriumShell
         conduction.septalDelay);
       real("-shell_site_radius", "Radius of the breakthrough sites (mm)",
         conduction.siteRadius);
-      real("-shell_pulse_width", "Half-width of the electrical pulse (s)",
-        conduction.pulseWidth);
       real("-shell_apex_radius", "Appendage apex patch radius (mm)", wall.apexRadius);
       PetscReal apex[3] = {
         wall.appendageApex(0), wall.appendageApex(1), wall.appendageApex(2)};
@@ -250,7 +259,7 @@ namespace Rodin::Examples::Heart::AtriumShell
     }
     const auto& conduction = out.conduction;
     if (!positive(conduction.longitudinalSpeed) || !positive(conduction.transverseSpeed) ||
-      !positive(conduction.siteRadius) || !positive(conduction.pulseWidth) ||
+      !positive(conduction.siteRadius) ||
       !nonnegative(conduction.septalDelay) || !conduction.bachmannSite.allFinite() ||
       !conduction.septalSite.allFinite())
       Alert::Exception() << "Invalid eikonal activation parameters" << Alert::Raise;
