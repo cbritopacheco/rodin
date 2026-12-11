@@ -184,6 +184,96 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "MappedPoint/BulkJacobian/Affine/P6/Wedge/3/17/real_time",
+          "value": 119182.92769034357,
+          "unit": "ns",
+          "metric": "real_time",
+          "samples": [
+            119182.92769034357
+          ],
+          "records": [
+            {
+              "name": "MappedPoint/BulkJacobian/Affine/P6/Wedge/3/17/real_time",
+              "family_index": 22,
+              "per_family_instance_index": 5,
+              "run_name": "MappedPoint/BulkJacobian/Affine/P6/Wedge/3/17/real_time",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 2351,
+              "real_time": 119182.92769034357,
+              "cpu_time": 119183.02126754646,
+              "time_unit": "ns",
+              "basis_functions": 196.0,
+              "cells": 1.0,
+              "curvature": 0.0,
+              "embedding_dimension": 3.0,
+              "formula_identities": 1.0,
+              "geometry_degree": 6.0,
+              "jacobian_contraction_terms": 920808.0,
+              "jacobian_output_payload_bytes": 41760.0,
+              "output_entries": 4698.0,
+              "quadrature_order": 17.0,
+              "quadrature_points": 522.0,
+              "reference_dimension": 3.0,
+              "reference_table_miss": 0.0,
+              "reference_table_payload_bytes": 3273984.0
+            }
+          ],
+          "context": {
+            "date": "2026-12-11T00:49:58+00:00",
+            "host_name": "runnervmdxvd2",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinMappedPointBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 4551,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": true,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 32768,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 1048576,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 33554432,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              1.07324,
+              0.317383,
+              0.11084
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1,
+            "compiler": "14.2.0"
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",

@@ -64,6 +64,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "Pyramid/4/5/0/4/interior/1",
+          "value": 154242.1875,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            154242.1875
+          ],
+          "records": [
+            {
+              "geometry": "Pyramid",
+              "degree": "4",
+              "resolution": "5",
+              "cells": "384",
+              "distortion": "0.000000",
+              "warp_degree": "4",
+              "query": "interior",
+              "pruning": "1",
+              "samples": "64",
+              "ns": "154242.1875"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

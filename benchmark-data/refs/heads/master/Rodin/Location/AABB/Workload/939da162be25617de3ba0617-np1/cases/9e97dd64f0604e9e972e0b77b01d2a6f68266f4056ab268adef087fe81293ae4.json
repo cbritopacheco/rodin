@@ -64,6 +64,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "Tetrahedron/3/8/0/3/shared/1",
+          "value": 5263.74551468,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            5263.74551468
+          ],
+          "records": [
+            {
+              "geometry": "Tetrahedron",
+              "degree": "3",
+              "resolution": "8",
+              "cells": "2058",
+              "distortion": "0.000000",
+              "warp_degree": "3",
+              "query": "shared",
+              "pruning": "1",
+              "samples": "64",
+              "ns": "5263.74551468"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

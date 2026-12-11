@@ -158,6 +158,83 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "MPIConstruction/P1Vector3/128/iterations:20/manual_time",
+          "value": 1973733.2000000004,
+          "unit": "ns",
+          "metric": "manual_time",
+          "samples": [
+            1973733.2000000004
+          ],
+          "records": [
+            {
+              "name": "MPIConstruction/P1Vector3/128/iterations:20/manual_time",
+              "family_index": 2,
+              "per_family_instance_index": 2,
+              "run_name": "MPIConstruction/P1Vector3/128/iterations:20/manual_time",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 20,
+              "real_time": 1973733.2000000004,
+              "cpu_time": 2357913.85,
+              "time_unit": "ns",
+              "local_cells": 16510.0,
+              "ranks": 2.0
+            }
+          ],
+          "context": {
+            "date": "2026-12-11T01:39:30+00:00",
+            "host_name": "ip-10-0-130-56",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinMPIConstructionBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 3875,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": true,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 65536,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 2097152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 503316480,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              0.614746,
+              0.499512,
+              0.23877
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",

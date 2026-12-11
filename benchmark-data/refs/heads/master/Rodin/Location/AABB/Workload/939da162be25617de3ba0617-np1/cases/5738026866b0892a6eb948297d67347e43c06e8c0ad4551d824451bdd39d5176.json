@@ -64,6 +64,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "Quadrilateral/3/4/1/3/shared/0",
+          "value": 2100.5592926,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            2100.5592926
+          ],
+          "records": [
+            {
+              "geometry": "Quadrilateral",
+              "degree": "3",
+              "resolution": "4",
+              "cells": "9",
+              "distortion": "1.000000",
+              "warp_degree": "3",
+              "query": "shared",
+              "pruning": "0",
+              "samples": "9",
+              "ns": "2100.5592926"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

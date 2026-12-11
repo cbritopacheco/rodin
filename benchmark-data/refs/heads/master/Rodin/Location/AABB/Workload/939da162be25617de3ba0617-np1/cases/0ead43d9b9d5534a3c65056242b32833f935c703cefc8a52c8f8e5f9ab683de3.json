@@ -64,6 +64,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "Segment/4/64/0/4/miss/0",
+          "value": 8.01769036272,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            8.01769036272
+          ],
+          "records": [
+            {
+              "geometry": "Segment",
+              "degree": "4",
+              "resolution": "64",
+              "cells": "63",
+              "distortion": "0.000000",
+              "warp_degree": "4",
+              "query": "miss",
+              "pruning": "0",
+              "samples": "64",
+              "ns": "8.01769036272"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

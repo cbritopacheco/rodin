@@ -160,6 +160,84 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "SpatialTensor3/Complex/Scale/1/1/1",
+          "value": 16.821207202343267,
+          "unit": "ns",
+          "metric": "cpu_time",
+          "samples": [
+            16.821207202343267
+          ],
+          "records": [
+            {
+              "name": "SpatialTensor3/Complex/Scale/1/1/1",
+              "family_index": 23,
+              "per_family_instance_index": 1,
+              "run_name": "SpatialTensor3/Complex/Scale/1/1/1",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 16732721,
+              "real_time": 16.82179222375068,
+              "cpu_time": 16.821207202343267,
+              "time_unit": "ns",
+              "entries": 1.0,
+              "items_per_second": 59448765.35738146,
+              "object_bytes": 464.0
+            }
+          ],
+          "context": {
+            "date": "2026-12-11T00:39:37+00:00",
+            "host_name": "ip-10-0-132-5",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinMathBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 3441,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": false,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 65536,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 2097152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 503316480,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              0.907227,
+              0.430176,
+              0.175293
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",

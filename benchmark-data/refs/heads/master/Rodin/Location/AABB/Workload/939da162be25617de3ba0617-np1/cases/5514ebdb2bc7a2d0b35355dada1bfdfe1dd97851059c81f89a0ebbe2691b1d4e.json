@@ -64,6 +64,36 @@
           ]
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "Triangle/2/4/0/2/shared/1",
+          "value": 360.29971721,
+          "unit": "ns",
+          "metric": "process_cpu_time",
+          "samples": [
+            360.29971721
+          ],
+          "records": [
+            {
+              "geometry": "Triangle",
+              "degree": "2",
+              "resolution": "4",
+              "cells": "18",
+              "distortion": "0.000000",
+              "warp_degree": "2",
+              "query": "shared",
+              "pruning": "1",
+              "samples": "18",
+              "ns": "360.29971721"
+            }
+          ]
+        }
+      ]
     }
   ],
   "format": "csv",

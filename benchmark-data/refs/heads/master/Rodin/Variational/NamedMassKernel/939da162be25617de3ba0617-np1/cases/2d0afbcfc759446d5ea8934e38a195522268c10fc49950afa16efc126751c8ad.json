@@ -210,6 +210,109 @@
           }
         }
       ]
+    },
+    {
+      "commit": "5b56dc7205689ecc05ea3e4ed60feb09ea7c3e7d",
+      "date": "2026-12-11T13:17:58.152519+00:00",
+      "run": "48255624950.1",
+      "results": [
+        {
+          "name": "NamedMassKernel/H1/P1/Complex/Matrix/Tetrahedron/Unit/FreshKernel/1/2/real_time",
+          "value": 2366.124877064351,
+          "unit": "ns",
+          "metric": "real_time",
+          "samples": [
+            2366.124877064351
+          ],
+          "records": [
+            {
+              "name": "NamedMassKernel/H1/P1/Complex/Matrix/Tetrahedron/Unit/FreshKernel/1/2/real_time",
+              "family_index": 83,
+              "per_family_instance_index": 1,
+              "run_name": "NamedMassKernel/H1/P1/Complex/Matrix/Tetrahedron/Unit/FreshKernel/1/2/real_time",
+              "run_type": "iteration",
+              "repetitions": 1,
+              "repetition_index": 0,
+              "threads": 1,
+              "iterations": 117948,
+              "real_time": 2366.124877064351,
+              "cpu_time": 2366.11400786776,
+              "time_unit": "ns",
+              "ambient_dimension": 3.0,
+              "cells": 1.0,
+              "coefficient_replacement_checked": 0.0,
+              "component_pair_sample_proxy": 128.0,
+              "components": 2.0,
+              "degree": 1.0,
+              "dense_entry_sample_proxy": 256.0,
+              "dimension": 3.0,
+              "expanded_reference_payload_bytes_model": 4096.0,
+              "field_columns": 2.0,
+              "field_rows": 1.0,
+              "first_order_geometry": 1.0,
+              "fixture_cells": 6.0,
+              "geometry_cache_primed": 1.0,
+              "global_dofs": 16.0,
+              "local_basis": 8.0,
+              "local_entries": 64.0,
+              "output_bytes": 1024.0,
+              "output_storage_retained": 1.0,
+              "quadrature_order": 2.0,
+              "quadrature_points": 4.0,
+              "reference_cold": 1.0,
+              "reference_error": 0.0,
+              "scalar_basis": 4.0,
+              "scalar_bytes": 16.0,
+              "scalar_pair_sample_proxy": 64.0,
+              "scalar_reference_payload_bytes_model": 1024.0,
+              "weighted": 0.0
+            }
+          ],
+          "context": {
+            "date": "2026-12-11T09:17:24+00:00",
+            "host_name": "ip-10-0-137-118",
+            "executable": "/home/runner/work/rodin/rodin/build-benchmarks/tests/benchmarks/RodinNamedMassKernelBenchmarks",
+            "num_cpus": 4,
+            "mhz_per_cpu": 2700,
+            "cpu_scaling_enabled": false,
+            "aslr_enabled": true,
+            "caches": [
+              {
+                "type": "Data",
+                "level": 1,
+                "size": 49152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Instruction",
+                "level": 1,
+                "size": 65536,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 2,
+                "size": 2097152,
+                "num_sharing": 2
+              },
+              {
+                "type": "Unified",
+                "level": 3,
+                "size": 503316480,
+                "num_sharing": 4
+              }
+            ],
+            "load_avg": [
+              1.04443,
+              0.485352,
+              0.187988
+            ],
+            "library_version": "v1.9.4-34-g4b7b129e",
+            "library_build_type": "release",
+            "json_schema_version": 1
+          }
+        }
+      ]
     }
   ],
   "format": "googlecpp",
