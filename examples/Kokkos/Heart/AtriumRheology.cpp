@@ -127,9 +127,14 @@
  * older than age_threshold (3 periods); outflow* are the means weighted by the
  * flow through the mitral plane, while it flows out.
  *
- * Openings, lumped ventricle and mesh: as AtriumFlow.cpp. The vertex kernels
- * (steps 1-3, 5 and the stresses) are Kokkos kernels of this file; the flow
- * problem is a PETSc matrix of the Kokkos type solved by PETSc.
+ * Openings, lumped ventricle and mesh: as AtriumFlow.cpp. The fluids and the
+ * exact local updates are in rheology/owens.inc (checked by test_owens.cpp),
+ * the vertex kernels (steps 1-3, 5, the stresses, the tracers and the
+ * diagnostics) in rheology/flow.inc, the problem of step 4 and its solver in
+ * rheology/problem.inc. The fields of a step stay on the device: the host
+ * reads back only the sums of the CSV, checkpoints and output. The solver
+ * starts from u* and p^n. The flow problem is a PETSc matrix of the Kokkos
+ * type solved by PETSc.
  *
  * Usage:
  *   KokkosAtriumRheologyPETSc mesh.mesh [key=value ...] [PETSc options]
@@ -169,6 +174,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -210,14 +216,9 @@ namespace
   using RealView = ::Kokkos::View<Real*, Memory>;
   using IntView = ::Kokkos::View<int*, Memory>;
 
-  /// @brief Fluid model.
-  enum class Fluid
-  {
-    Newtonian,
-    CarreauYasuda,
-    Viscoelastic,
-    Thixotropic
-  };
+#include "rheology/owens.inc"
+#include "ptagx/foot.inc"
+#include "rheology/flow.inc"
 
   /// @brief Run parameters, set by key=value arguments.
   struct Parameters
@@ -258,1276 +259,6 @@ namespace
       std::array<Real, 4> region{0, 0, 0, -1}; ///< Centre and radius, mesh units.
       Real ageThreshold = -1;                  ///< -1: three periods.
   };
-
-  /**
-   * @brief Constants and material functions of the fluids, usable in device
-   *        kernels. Carreau-Yasuda of Atrium/Fluid; Owens as in
-   *        examples/Heart/Atrium/Viscoelastic (Config::Owens).
-   */
-  struct Rheology
-  {
-      Real etaZero = 0.0720;
-      Real etaInf = 0.0049;
-      Real cyLambda = 6.1529;
-      Real cyN = 0.2081;
-      Real cyA = 1.4173;
-      Real lambdaH = 0.005;
-      Real etaPlasma = 1.2e-3;
-      Real a0 = 1.0;
-      Real aCrit = 2.0;
-      Real gdCrit = 5.78;
-      Real gdMax = 900.0;
-      Real bPeak = 0;      ///< Floor of b above gdPeak, where b(gd) peaks.
-      Real gdPeak = 1e300;
-      Real etaPolymer = 0; ///< eta_inf - eta_plasma
-      Real modulus = 0;    ///< G = etaPolymer/lambdaH
-
-    /// @param gd Shear rate. @return Carreau-Yasuda viscosity.
-      KOKKOS_INLINE_FUNCTION Real viscosity(Real gd) const
-      {
-        return etaInf +
-          (etaZero - etaInf) *
-          ::Kokkos::pow(1 + ::Kokkos::pow(cyLambda * gd, cyA), (cyN - 1) / cyA);
-      }
-
-    /// @param gd Shear rate. @return Aggregation rate a N0 (1/s).
-      KOKKOS_INLINE_FUNCTION Real aggregation(Real gd) const
-      {
-        if (gd <= gdCrit)
-        {
-          const Real s = gd / gdCrit;
-          return a0 + (aCrit - a0) * s * s * (3 - 2 * s);
-        }
-        if (gd <= gdMax)
-        {
-          const Real s = (gd - gdCrit) / (gdMax - gdCrit);
-          return aCrit * (1 - s * s * (3 - 2 * s));
-        }
-        return 0;
-      }
-
-    /// @param gd Shear rate. @return Steady aggregate size n_st.
-      KOKKOS_INLINE_FUNCTION Real steadySize(Real gd) const
-      {
-        Real r = (viscosity(gd) - etaPlasma) / etaPolymer;
-        if (r < 1)
-          r = 1;
-        return r * (1 + 1.5 * aggregation(gd) * lambdaH);
-      }
-
-    /// @param gd Shear rate. @return Fragmentation rate b, without its floor.
-      KOKKOS_INLINE_FUNCTION Real fragmentationRaw(Real gd) const
-      {
-        const Real a = aggregation(gd);
-        const Real n = steadySize(gd);
-        return (a > 0 && n > 1) ? a / (n * (n - 1)) : Real(0);
-      }
-
-    /// @param gd Shear rate. @return Fragmentation rate b (1/s).
-      KOKKOS_INLINE_FUNCTION Real fragmentation(Real gd) const
-      {
-        const Real b = fragmentationRaw(gd);
-        return (gd >= gdPeak && b < bPeak) ? bPeak : b;
-      }
-
-    /// @param n Aggregate size. @param gd Shear rate. @return Relaxation time.
-      KOKKOS_INLINE_FUNCTION Real relaxation(Real n, Real gd) const
-      {
-        if (n < 1)
-          n = 1;
-        const Real gn = 0.5 * fragmentation(gd) * n * (n - 1) + aggregation(gd);
-        return n * lambdaH / (1 + gn * lambdaH);
-      }
-
-    /// @param gd Shear rate. @return Relaxation time at n = n_st(gd).
-      KOKKOS_INLINE_FUNCTION Real steadyRelaxation(Real gd) const
-      {
-        Real e = viscosity(gd) - etaPlasma;
-        if (e < 1e-12 * etaPolymer)
-          e = 1e-12 * etaPolymer;
-        return e / modulus;
-      }
-  };
-
-  /// @brief Three by three matrix of a device kernel.
-  struct Tensor
-  {
-      Real a[3][3];
-  };
-
-  /// @return Identity.
-  KOKKOS_INLINE_FUNCTION Tensor identity()
-  {
-    Tensor r;
-    for (int i = 0; i < 3; ++i)
-    {
-      for (int j = 0; j < 3; ++j)
-        r.a[i][j] = i == j ? Real(1) : Real(0);
-    }
-    return r;
-  }
-
-  /// @param x Left factor. @param y Right factor. @return x y.
-  KOKKOS_INLINE_FUNCTION Tensor multiply(const Tensor& x, const Tensor& y)
-  {
-    Tensor r;
-    for (int i = 0; i < 3; ++i)
-    {
-      for (int j = 0; j < 3; ++j)
-        r.a[i][j] = x.a[i][0] * y.a[0][j] + x.a[i][1] * y.a[1][j] + x.a[i][2] * y.a[2][j];
-    }
-    return r;
-  }
-
-  /// @param x Left factor. @param y Right factor. @return x y^T.
-  KOKKOS_INLINE_FUNCTION Tensor multiplyTranspose(const Tensor& x, const Tensor& y)
-  {
-    Tensor r;
-    for (int i = 0; i < 3; ++i)
-    {
-      for (int j = 0; j < 3; ++j)
-        r.a[i][j] = x.a[i][0] * y.a[j][0] + x.a[i][1] * y.a[j][1] + x.a[i][2] * y.a[j][2];
-    }
-    return r;
-  }
-
-  /// @param m Matrix of norm below one. @return exp(m), Taylor series of order 10.
-  KOKKOS_INLINE_FUNCTION Tensor exponential(const Tensor& m)
-  {
-    Tensor p = identity();
-    for (int k = 10; k >= 1; --k)
-    {
-      const Tensor mp = multiply(m, p);
-      for (int i = 0; i < 3; ++i)
-      {
-        for (int j = 0; j < 3; ++j)
-          p.a[i][j] = (i == j ? Real(1) : Real(0)) + mp.a[i][j] / k;
-      }
-    }
-    return p;
-  }
-
-  /**
-   * @brief Eigenvalues and eigenvectors of a symmetric matrix, cyclic Jacobi.
-   * @param[in] s Symmetric matrix.
-   * @param[out] w Eigenvalues.
-   * @param[out] r Eigenvectors by column: s = r diag(w) r^T.
-   */
-  KOKKOS_INLINE_FUNCTION void eigen(const Tensor& s, Real w[3], Tensor& r)
-  {
-    Tensor a = s;
-    r = identity();
-    for (int sweep = 0; sweep < 16; ++sweep)
-    {
-      const Real off =
-        a.a[0][1] * a.a[0][1] + a.a[0][2] * a.a[0][2] + a.a[1][2] * a.a[1][2];
-      const Real diag =
-        a.a[0][0] * a.a[0][0] + a.a[1][1] * a.a[1][1] + a.a[2][2] * a.a[2][2];
-      if (off <= 1e-30 * diag || off < 1e-290)
-        break;
-      for (int p = 0; p < 2; ++p)
-      {
-        for (int q = p + 1; q < 3; ++q)
-        {
-          const Real apq = a.a[p][q];
-          if (::Kokkos::fabs(apq) < 1e-300)
-            continue;
-          const Real theta = (a.a[q][q] - a.a[p][p]) / (2 * apq);
-          const Real t = (theta >= 0 ? Real(1) : Real(-1)) /
-            (::Kokkos::fabs(theta) + ::Kokkos::sqrt(theta * theta + 1));
-          const Real c = 1 / ::Kokkos::sqrt(t * t + 1);
-          const Real sn = t * c;
-          for (int k = 0; k < 3; ++k)
-          {
-            const Real akp = a.a[k][p], akq = a.a[k][q];
-            a.a[k][p] = c * akp - sn * akq;
-            a.a[k][q] = sn * akp + c * akq;
-          }
-          for (int k = 0; k < 3; ++k)
-          {
-            const Real apk = a.a[p][k], aqk = a.a[q][k];
-            a.a[p][k] = c * apk - sn * aqk;
-            a.a[q][k] = sn * apk + c * aqk;
-          }
-          for (int k = 0; k < 3; ++k)
-          {
-            const Real rkp = r.a[k][p], rkq = r.a[k][q];
-            r.a[k][p] = c * rkp - sn * rkq;
-            r.a[k][q] = sn * rkp + c * rkq;
-          }
-        }
-      }
-    }
-    for (int k = 0; k < 3; ++k)
-      w[k] = a.a[k][k];
-  }
-
-  /// @param w Eigenvalues. @param r Eigenvectors by column. @return r diag(w) r^T.
-  KOKKOS_INLINE_FUNCTION Tensor spectral(const Real w[3], const Tensor& r)
-  {
-    Tensor s;
-    for (int i = 0; i < 3; ++i)
-    {
-      for (int j = 0; j < 3; ++j)
-      {
-        s.a[i][j] = r.a[i][0] * w[0] * r.a[j][0] + r.a[i][1] * w[1] * r.a[j][1] +
-          r.a[i][2] * w[2] * r.a[j][2];
-      }
-    }
-    return s;
-  }
-
-  /// @param psi Components xx, yy, zz, xy, xz, yz. @param largest Largest
-  /// eigenvalue of exp(psi). @return exp(psi).
-  KOKKOS_INLINE_FUNCTION Tensor conformation(const Real psi[6], Real& largest)
-  {
-    Tensor s;
-    s.a[0][0] = psi[0];
-    s.a[1][1] = psi[1];
-    s.a[2][2] = psi[2];
-    s.a[0][1] = s.a[1][0] = psi[3];
-    s.a[0][2] = s.a[2][0] = psi[4];
-    s.a[1][2] = s.a[2][1] = psi[5];
-    Real w[3];
-    Tensor r;
-    eigen(s, w, r);
-    for (int k = 0; k < 3; ++k)
-      w[k] = ::Kokkos::exp(w[k]);
-    largest = w[0] > w[1] ? (w[0] > w[2] ? w[0] : w[2]) : (w[1] > w[2] ? w[1] : w[2]);
-    return spectral(w, r);
-  }
-
-  /// @param psi Components xx, yy, zz, xy, xz, yz. @return exp(psi).
-  KOKKOS_INLINE_FUNCTION Tensor conformation(const Real psi[6])
-  {
-    Real largest;
-    return conformation(psi, largest);
-  }
-
-  /**
-   * @brief Advances psi = log c over dt by the exact solution of
-   *        dc/dt = L c + c L^T - (c - I)/lambda with L and lambda frozen.
-   *
-   * With P = exp(L h/2), E = P P and d = exp(-h/(2 lambda)), a substep h is
-   *   c <- d^2 E c E^T + h/(6 lambda) (I + 4 d P P^T + d^2 E E^T),
-   * Simpson's rule for the source. dt is cut so that |L| h and h/lambda stay
-   * below 1/2.
-   *
-   * @param[in,out] psi Components xx, yy, zz, xy, xz, yz.
-   * @param[in] L Velocity gradient, L_ij = d u_i/d x_j.
-   * @param[in] lambda Relaxation time.
-   * @param[in] dt Time step.
-   * @param[in] epsilon Linear PTT factor: lambda/(1 + epsilon (tr c - 3)) with
-   *            the trace at the start of the step; 0 for Hookean dumbbells.
-   */
-  KOKKOS_INLINE_FUNCTION void advance(
-    Real psi[6], const Tensor& L, Real lambda, Real dt, Real epsilon)
-  {
-    Tensor c = conformation(psi);
-    const Real stretch = c.a[0][0] + c.a[1][1] + c.a[2][2] - 3;
-    if (epsilon > 0 && stretch > 0)
-      lambda /= 1 + epsilon * stretch;
-    Real norm = 0;
-    for (int i = 0; i < 3; ++i)
-    {
-      for (int j = 0; j < 3; ++j)
-        norm += L.a[i][j] * L.a[i][j];
-    }
-    norm = ::Kokkos::sqrt(norm);
-    const Real load = 2 * dt * (norm > 1 / lambda ? norm : 1 / lambda);
-    const int substeps = load < 1 ? 1 : (load > 64 ? 64 : static_cast<int>(load) + 1);
-    const Real h = dt / substeps;
-    Tensor half;
-    for (int i = 0; i < 3; ++i)
-    {
-      for (int j = 0; j < 3; ++j)
-        half.a[i][j] = 0.5 * h * L.a[i][j];
-    }
-    const Tensor P = exponential(half);
-    const Tensor E = multiply(P, P);
-    const Tensor PPt = multiplyTranspose(P, P);
-    const Tensor EEt = multiplyTranspose(E, E);
-    const Real d1 = ::Kokkos::exp(-h / (2 * lambda));
-    const Real d2 = d1 * d1;
-    const Real weight = h / (6 * lambda);
-    for (int s = 0; s < substeps; ++s)
-    {
-      const Tensor EcEt = multiplyTranspose(multiply(E, c), E);
-      for (int i = 0; i < 3; ++i)
-      {
-        for (int j = 0; j < 3; ++j)
-        {
-          c.a[i][j] = d2 * EcEt.a[i][j] +
-            weight *
-              ((i == j ? Real(1) : Real(0)) + 4 * d1 * PPt.a[i][j] + d2 * EEt.a[i][j]);
-        }
-      }
-    }
-    Tensor sym;
-    for (int i = 0; i < 3; ++i)
-    {
-      for (int j = 0; j < 3; ++j)
-        sym.a[i][j] = 0.5 * (c.a[i][j] + c.a[j][i]);
-    }
-    Real w[3];
-    Tensor r;
-    eigen(sym, w, r);
-    for (int k = 0; k < 3; ++k)
-      w[k] = ::Kokkos::log(w[k] > 1e-300 ? w[k] : Real(1e-300));
-    const Tensor l = spectral(w, r);
-    psi[0] = l.a[0][0];
-    psi[1] = l.a[1][1];
-    psi[2] = l.a[2][2];
-    psi[3] = l.a[0][1];
-    psi[4] = l.a[0][2];
-    psi[5] = l.a[1][2];
-  }
-
-  /**
-   * @brief Vertex and cell data of the rheology, in device memory. Vector
-   *        fields are stored as the P1 spaces of Rodin, component r of vertex
-   *        i at i + r nodes.
-   */
-  struct Nodal
-  {
-      int nodes = 0;
-      int cells = 0;
-      IntView cellVertices;   ///< Four vertices per cell.
-      IntView cellNeighbours; ///< Cell across the face opposite to each vertex;
-                              ///< -1 beyond the wall, -2 beyond an opening.
-      RealView coordinates;
-      IntView nodeOffsets; ///< Cells of a vertex, compressed rows.
-      IntView nodeCells;
-      RealView volume;     ///< Lumped volume of a vertex.
-      RealView wallNormal; ///< Unit normal at the vertices of the wall, zero elsewhere.
-      RealView veinNormal; ///< Unit normal at the vertices of the veins, zero elsewhere.
-      RealView cellGradient; ///< By cell, L_ij at 3 i + j and the volume at 9.
-      RealView velocity; ///< Velocity read by recoverGradient() and advect().
-      RealView gradient; ///< By vertex, L_ij at 3 i + j.
-      RealView shearRate;
-      RealView viscosity; ///< Implicit viscosity of the momentum equation.
-      RealView increment; ///< eta_d, the part of it that acts on u^{n+1} - u^n.
-      RealView relaxation;
-      RealView size; ///< Aggregate size n.
-      RealView psi; ///< Components xx, yy, zz, xy, xz, yz.
-      RealView sizeAdvected; ///< n and psi at the feet of the characteristics.
-      RealView psiAdvected;
-      RealView sizePredicted; ///< n and psi predicted with the gradient of u^n.
-      RealView psiPredicted;
-      RealView sizeIn; ///< Values taken by a foot beyond an opening.
-      RealView psiIn;
-      RealView trace;
-      RealView stress; ///< Frobenius norm of tau_p.
-      RealView extra0, extra1, extra2; ///< Rows of the explicit stress E.
-      RealView density; ///< Four diagnostic densities per vertex.
-      RealView tracer; ///< Age, accumulation, maximum at i + k nodes.
-      RealView tracerAdvected;
-      RealView scalarStress; ///< tau_s.
-  };
-
-  /// @brief Volume integrals and maxima of the vertex fields.
-  struct Diagnostics
-  {
-      Real solventDissipation = 0;
-      Real polymerPower = 0;
-      Real elasticEnergy = 0;
-      Real meanSize = 0;
-      Real maxWeissenberg = 0;
-      Real maxTrace = 0;
-  };
-
-  /// @brief Uploads host values. @return Device copy.
-  template <class T>
-  ::Kokkos::View<T*, Memory> upload(const std::string& name, const T* data, size_t n)
-  {
-    ::Kokkos::View<T*, Memory> device(
-      ::Kokkos::view_alloc(name, ::Kokkos::WithoutInitializing), n);
-    ::Kokkos::View<const T*, ::Kokkos::HostSpace, ::Kokkos::MemoryUnmanaged> host(
-      data, n);
-    ::Kokkos::deep_copy(device, host);
-    return device;
-  }
-
-  /// @brief Copies host values to a device view of the same size.
-  void toDevice(const Real* data, const RealView& device)
-  {
-    ::Kokkos::View<const Real*, ::Kokkos::HostSpace, ::Kokkos::MemoryUnmanaged> host(
-      data, device.extent(0));
-    ::Kokkos::deep_copy(device, host);
-  }
-
-  /// @brief Copies a device view to the host. @return Host copy.
-  Rodin::Math::Vector<Real> toHost(const RealView& device)
-  {
-    Rodin::Math::Vector<Real> res(device.extent(0));
-    ::Kokkos::View<Real*, ::Kokkos::HostSpace, ::Kokkos::MemoryUnmanaged> host(
-      res.data(), res.size());
-    ::Kokkos::deep_copy(host, device);
-    return res;
-  }
-
-  /**
-   * @brief Step 1: velocity gradient at the vertices, from Nodal::velocity.
-   *
-   * The volume-weighted mean of the cell gradients, made trace free; at the
-   * vertices of the wall, (du/dn) n^T with du/dn tangent.
-   *
-   * @param d Vertex data; cellGradient, gradient and shearRate are written.
-   */
-  void recoverGradient(const Nodal& d)
-  {
-    const int nodes = d.nodes;
-    const auto cv = d.cellVertices;
-    const auto x = d.coordinates;
-    const auto u = d.velocity;
-    const auto cg = d.cellGradient;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::cellGradient", ::Kokkos::RangePolicy<Exec>(0, d.cells),
-      KOKKOS_LAMBDA(const int c) {
-        Real X[4][3], U[4][3];
-        for (int a = 0; a < 4; ++a)
-        {
-          const int i = cv(4 * c + a);
-          for (int k = 0; k < 3; ++k)
-          {
-            X[a][k] = x(i + k * nodes);
-            U[a][k] = u(i + k * nodes);
-          }
-        }
-        // Columns of J are the edges from vertex 0; rows of its inverse are
-        // the gradients of the barycentric coordinates 1, 2, 3.
-        Real J[3][3];
-        for (int k = 0; k < 3; ++k)
-        {
-          for (int a = 1; a < 4; ++a)
-            J[k][a - 1] = X[a][k] - X[0][k];
-        }
-        const Real det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-          J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-          J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
-        Real g[4][3];
-        g[1][0] = (J[1][1] * J[2][2] - J[1][2] * J[2][1]) / det;
-        g[1][1] = (J[0][2] * J[2][1] - J[0][1] * J[2][2]) / det;
-        g[1][2] = (J[0][1] * J[1][2] - J[0][2] * J[1][1]) / det;
-        g[2][0] = (J[1][2] * J[2][0] - J[1][0] * J[2][2]) / det;
-        g[2][1] = (J[0][0] * J[2][2] - J[0][2] * J[2][0]) / det;
-        g[2][2] = (J[0][2] * J[1][0] - J[0][0] * J[1][2]) / det;
-        g[3][0] = (J[1][0] * J[2][1] - J[1][1] * J[2][0]) / det;
-        g[3][1] = (J[0][1] * J[2][0] - J[0][0] * J[2][1]) / det;
-        g[3][2] = (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / det;
-        for (int k = 0; k < 3; ++k)
-          g[0][k] = -(g[1][k] + g[2][k] + g[3][k]);
-        for (int i = 0; i < 3; ++i)
-        {
-          for (int j = 0; j < 3; ++j)
-          {
-            cg(10 * c + 3 * i + j) = U[0][i] * g[0][j] + U[1][i] * g[1][j] +
-              U[2][i] * g[2][j] + U[3][i] * g[3][j];
-          }
-        }
-        cg(10 * c + 9) = ::Kokkos::fabs(det) / 6;
-      });
-    const auto offsets = d.nodeOffsets;
-    const auto incident = d.nodeCells;
-    const auto gradient = d.gradient;
-    const auto shearRate = d.shearRate;
-    const auto wallNormal = d.wallNormal;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::vertexGradient", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        Real L[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-        Real weight = 0;
-        for (int k = offsets(i); k < offsets(i + 1); ++k)
-        {
-          const int c = incident(k);
-          const Real volume = cg(10 * c + 9);
-          for (int m = 0; m < 9; ++m)
-            L[m] += volume * cg(10 * c + m);
-          weight += volume;
-        }
-        for (int m = 0; m < 9; ++m)
-          L[m] /= weight;
-        const Real n[3] = {
-          wallNormal(i), wallNormal(i + nodes), wallNormal(i + 2 * nodes)};
-        if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 0.5)
-        {
-          // No-slip wall: grad u = (du/dn) n^T with du/dn tangent to the wall.
-          Real a[3];
-          Real an = 0;
-          for (int r = 0; r < 3; ++r)
-          {
-            a[r] = L[3 * r] * n[0] + L[3 * r + 1] * n[1] + L[3 * r + 2] * n[2];
-            an += a[r] * n[r];
-          }
-          for (int r = 0; r < 3; ++r)
-          {
-            for (int c = 0; c < 3; ++c)
-              L[3 * r + c] = (a[r] - an * n[r]) * n[c];
-          }
-        }
-        else
-        {
-          // div u = 0.
-          const Real third = (L[0] + L[4] + L[8]) / 3;
-          L[0] -= third;
-          L[4] -= third;
-          L[8] -= third;
-        }
-        for (int m = 0; m < 9; ++m)
-          gradient(9 * i + m) = L[m];
-        Real s2 = 0;
-        for (int a = 0; a < 3; ++a)
-        {
-          for (int b = 0; b < 3; ++b)
-          {
-            const Real e = 0.5 * (L[3 * a + b] + L[3 * b + a]);
-            s2 += e * e;
-          }
-        }
-        shearRate(i) = ::Kokkos::sqrt(2 * s2);
-      });
-  }
-
-  /**
-   * @brief Exact solution of dn/dt = -(b/2)(n - n_st)(n + n_st - 1) with b and
-   *        n_st frozen: (n - n_st)/(n + n_st - 1) decays as
-   *        exp(-(b/2)(2 n_st - 1) t).
-   * @param n Aggregate size at the start, >= 1. @param nst Steady size, >= 1.
-   * @param b Fragmentation rate. @param t Time. @return Aggregate size at t.
-   */
-  KOKKOS_INLINE_FUNCTION Real aggregateSize(Real n, Real nst, Real b, Real t)
-  {
-    const Real q =
-      (n - nst) / (n + nst - 1) * ::Kokkos::exp(-0.5 * b * (2 * nst - 1) * t);
-    return (nst + q * (nst - 1)) / (1 - q);
-  }
-
-  /**
-   * @brief Aggregate size and psi of every vertex over dt from the advected
-   *        state, with the velocity gradient of recoverGradient() frozen.
-   * @param d Vertex data; psiAdvected and sizeAdvected are read, relaxation
-   *        is written.
-   * @param psiTo Receives psi. @param sizeTo Receives the aggregate size.
-   * @param model Fluid constants.
-   * @param thixotropic Whether n is transported (TVE) or n = n_st (VE).
-   * @param dt Time step.
-   * @param epsilon Linear PTT factor of advance().
-   */
-  void advanceStructure(const Nodal& d, const RealView& psiTo, const RealView& sizeTo,
-    const Rheology& model, bool thixotropic, Real dt, Real epsilon)
-  {
-    const int nodes = d.nodes;
-    const auto gradient = d.gradient;
-    const auto shearRate = d.shearRate;
-    const auto relaxation = d.relaxation;
-    const auto psiFrom = d.psiAdvected;
-    const auto sizeFrom = d.sizeAdvected;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::advanceStructure", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        const Real gd = shearRate(i);
-        Real lambda;
-        if (thixotropic)
-        {
-          const Real nst = model.steadySize(gd);
-          const Real b = model.fragmentation(gd);
-          const Real n0 = sizeFrom(i) < 1 ? Real(1) : sizeFrom(i);
-          lambda = model.relaxation(aggregateSize(n0, nst, b, 0.5 * dt), gd);
-          const Real n = aggregateSize(n0, nst, b, dt);
-          sizeTo(i) = n < 1 ? Real(1) : n;
-        }
-        else
-        {
-          sizeTo(i) = model.steadySize(gd);
-          lambda = model.steadyRelaxation(gd);
-        }
-        relaxation(i) = lambda;
-        Tensor L;
-        for (int a = 0; a < 3; ++a)
-        {
-          for (int b = 0; b < 3; ++b)
-            L.a[a][b] = gradient(9 * i + 3 * a + b);
-        }
-        Real s[6];
-        for (int k = 0; k < 6; ++k)
-          s[k] = psiFrom(i + k * nodes);
-        advance(s, L, lambda, dt, epsilon);
-        for (int k = 0; k < 6; ++k)
-          psiTo(i + k * nodes) = s[k];
-      });
-  }
-
-  /**
-   * @brief Values taken by the characteristics that come from beyond an
-   *        opening: developed blood on the veins.
-   *
-   * At a vertex of a vein with unit normal n, the shear of the axial velocity
-   * across the section, S = n g^T with g = (I - n n^T) L^T n, has the shear
-   * rate |g|, and for it the steady conformation of the model is
-   * c = I + lambda (S + S^T) + 2 lambda^2 S S^T, with lambda and the aggregate
-   * size n_st at that shear rate. Relaxed blood entering at the ring where a
-   * vein meets the wall is sheared at once by the wall, a stress that blood
-   * coming from a vein has built over centimetres. At the other vertices the
-   * values are the current ones, so that a backflow on the mitral plane
-   * carries the psi found there (as the CPU driver does).
-   *
-   * @param d Vertex data, with the gradient of recoverGradient(); psiIn and
-   *        sizeIn are written.
-   * @param model Fluid constants.
-   * @param thixotropic Whether lambda is that of n_st (TVE) or of eta_CY (VE).
-   * @param developed Whether the veins carry developed blood; otherwise
-   *        psi = 0 and the aggregate size @p relaxedSize.
-   * @param relaxedSize Aggregate size on the veins without @p developed.
-   */
-  void inflowValues(const Nodal& d, const Rheology& model, bool thixotropic,
-    bool developed, Real relaxedSize)
-  {
-    const int nodes = d.nodes;
-    const auto gradient = d.gradient;
-    const auto normal = d.veinNormal;
-    const auto psi = d.psi;
-    const auto size = d.size;
-    const auto psiIn = d.psiIn;
-    const auto sizeIn = d.sizeIn;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::inflowValues", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        const Real n[3] = {normal(i), normal(i + nodes), normal(i + 2 * nodes)};
-        if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 0.5)
-        {
-          for (int k = 0; k < 6; ++k)
-            psiIn(i + k * nodes) = psi(i + k * nodes);
-          sizeIn(i) = size(i);
-          return;
-        }
-        if (!developed)
-        {
-          for (int k = 0; k < 6; ++k)
-            psiIn(i + k * nodes) = 0;
-          sizeIn(i) = thixotropic ? relaxedSize : size(i);
-          return;
-        }
-        Real q[3], qn = 0;
-        for (int j = 0; j < 3; ++j)
-        {
-          q[j] = n[0] * gradient(9 * i + j) + n[1] * gradient(9 * i + 3 + j) +
-            n[2] * gradient(9 * i + 6 + j);
-          qn += q[j] * n[j];
-        }
-        Real g[3], gd2 = 0;
-        for (int j = 0; j < 3; ++j)
-        {
-          g[j] = q[j] - qn * n[j];
-          gd2 += g[j] * g[j];
-        }
-        const Real gd = ::Kokkos::sqrt(gd2);
-        const Real nst = model.steadySize(gd);
-        const Real lambda =
-          thixotropic ? model.relaxation(nst, gd) : model.steadyRelaxation(gd);
-        Tensor c;
-        for (int a = 0; a < 3; ++a)
-        {
-          for (int b = 0; b < 3; ++b)
-          {
-            c.a[a][b] = (a == b ? Real(1) : Real(0)) +
-              lambda * (n[a] * g[b] + g[a] * n[b]) +
-              2 * lambda * lambda * gd2 * n[a] * n[b];
-          }
-        }
-        Real w[3];
-        Tensor r;
-        eigen(c, w, r);
-        for (int k = 0; k < 3; ++k)
-          w[k] = ::Kokkos::log(w[k] > 1e-300 ? w[k] : Real(1e-300));
-        const Tensor l = spectral(w, r);
-        psiIn(i) = l.a[0][0];
-        psiIn(i + nodes) = l.a[1][1];
-        psiIn(i + 2 * nodes) = l.a[2][2];
-        psiIn(i + 3 * nodes) = l.a[0][1];
-        psiIn(i + 4 * nodes) = l.a[0][2];
-        psiIn(i + 5 * nodes) = l.a[1][2];
-        sizeIn(i) = thixotropic ? nst : size(i);
-      });
-  }
-
-  /**
-   * @brief Locates the foot X of a characteristic by walking from the cell c
-   *        across the face of the most negative barycentric coordinate. When
-   *        the walk meets the boundary the foot is brought back to that face.
-   * @param[in,out] c Starting cell; the cell of the foot.
-   * @param[out] b Barycentric coordinates of the foot in c.
-   * @return Whether the walk left through an opening.
-   */
-  template <class Ints, class Reals>
-  KOKKOS_INLINE_FUNCTION bool locateFoot(const Real X[3], int& c, Real b[4],
-    const Ints& cv, const Ints& neighbours, const Reals& x, int nodes)
-  {
-    bool opening = false;
-    for (int walk = 0; walk < 512; ++walk)
-    {
-      // Barycentric coordinates of X in the cell c.
-      Real P[4][3];
-      for (int a = 0; a < 4; ++a)
-      {
-        for (int k = 0; k < 3; ++k)
-          P[a][k] = x(cv(4 * c + a) + k * nodes);
-      }
-      Real J[3][3], r[3];
-      for (int k = 0; k < 3; ++k)
-      {
-        for (int a = 1; a < 4; ++a)
-          J[k][a - 1] = P[a][k] - P[0][k];
-        r[k] = X[k] - P[0][k];
-      }
-      const Real det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-        J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-        J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
-      b[1] = (r[0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-               J[0][1] * (r[1] * J[2][2] - J[1][2] * r[2]) +
-               J[0][2] * (r[1] * J[2][1] - J[1][1] * r[2])) /
-        det;
-      b[2] = (J[0][0] * (r[1] * J[2][2] - J[1][2] * r[2]) -
-               r[0] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-               J[0][2] * (J[1][0] * r[2] - r[1] * J[2][0])) /
-        det;
-      b[3] = (J[0][0] * (J[1][1] * r[2] - r[1] * J[2][1]) -
-               J[0][1] * (J[1][0] * r[2] - r[1] * J[2][0]) +
-               r[0] * (J[1][0] * J[2][1] - J[1][1] * J[2][0])) /
-        det;
-      b[0] = 1 - b[1] - b[2] - b[3];
-      int out = 0;
-      for (int a = 1; a < 4; ++a)
-      {
-        if (b[a] < b[out])
-          out = a;
-      }
-      if (b[out] >= -1e-12)
-        break;
-      const int next = neighbours(4 * c + out);
-      if (next >= 0 && walk < 511)
-      {
-        c = next;
-        continue;
-      }
-      // Beyond the boundary (or a walk that does not end): back to the cell.
-      opening = next == -2;
-      Real sum = 0;
-      for (int a = 0; a < 4; ++a)
-      {
-        if (b[a] < 0)
-          b[a] = 0;
-        sum += b[a];
-      }
-      for (int a = 0; a < 4; ++a)
-        b[a] /= sum;
-      break;
-    }
-    return opening;
-  }
-
-  /**
-   * @brief Step 2: psi and n at the feet of the characteristics.
-   *
-   * For every vertex the foot X = x - dt u, u the velocity of Nodal::velocity
-   * at the vertex, is located by walking from a cell of the vertex across the
-   * face of the most negative barycentric coordinate. Inside the mesh the
-   * values of the four vertices of the cell are interpolated; when the walk
-   * meets the boundary the foot is brought back to that face, and the values
-   * are those of the inflow (an opening) or the current ones (the wall).
-   *
-   * @param d Vertex data; psi, size, psiIn, sizeIn are read, psiAdvected and
-   *        sizeAdvected are written.
-   * @param dt Time step.
-   */
-  void advect(const Nodal& d, Real dt)
-  {
-    const int nodes = d.nodes;
-    const auto cv = d.cellVertices;
-    const auto neighbours = d.cellNeighbours;
-    const auto x = d.coordinates;
-    const auto offsets = d.nodeOffsets;
-    const auto incident = d.nodeCells;
-    const auto u = d.velocity;
-    const auto psi = d.psi;
-    const auto size = d.size;
-    const auto psiIn = d.psiIn;
-    const auto sizeIn = d.sizeIn;
-    const auto psiTo = d.psiAdvected;
-    const auto sizeTo = d.sizeAdvected;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::advect", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        Real X[3], move2 = 0;
-        for (int k = 0; k < 3; ++k)
-        {
-          const Real step = dt * u(i + k * nodes);
-          X[k] = x(i + k * nodes) - step;
-          move2 += step * step;
-        }
-        if (move2 == 0)
-        {
-          for (int k = 0; k < 6; ++k)
-            psiTo(i + k * nodes) = psi(i + k * nodes);
-          sizeTo(i) = size(i);
-          return;
-        }
-        int c = incident(offsets(i));
-        Real b[4];
-        const bool opening = locateFoot(X, c, b, cv, neighbours, x, nodes);
-        int v[4];
-        for (int a = 0; a < 4; ++a)
-          v[a] = cv(4 * c + a);
-        for (int k = 0; k < 6; ++k)
-        {
-          Real value = 0;
-          for (int a = 0; a < 4; ++a)
-          {
-            value += b[a] * (opening ? psiIn(v[a] + k * nodes) : psi(v[a] + k * nodes));
-          }
-          psiTo(i + k * nodes) = value;
-        }
-        Real value = 0;
-        for (int a = 0; a < 4; ++a)
-          value += b[a] * (opening ? sizeIn(v[a]) : size(v[a]));
-        sizeTo(i) = value;
-      });
-  }
-
-  /**
-   * @brief Tracers at the feet of the characteristics, as advect(): zero for
-   *        a foot beyond a vein, the current values beyond the mitral plane
-   *        or the wall.
-   * @param d Vertex data; tracer is read, tracerAdvected is written.
-   * @param dt Time step.
-   */
-  void advectTracers(const Nodal& d, Real dt)
-  {
-    const int nodes = d.nodes;
-    const auto cv = d.cellVertices;
-    const auto neighbours = d.cellNeighbours;
-    const auto x = d.coordinates;
-    const auto offsets = d.nodeOffsets;
-    const auto incident = d.nodeCells;
-    const auto u = d.velocity;
-    const auto vein = d.veinNormal;
-    const auto from = d.tracer;
-    const auto to = d.tracerAdvected;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::advectTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        Real X[3], move2 = 0;
-        for (int k = 0; k < 3; ++k)
-        {
-          const Real step = dt * u(i + k * nodes);
-          X[k] = x(i + k * nodes) - step;
-          move2 += step * step;
-        }
-        if (move2 == 0)
-        {
-          for (int k = 0; k < 3; ++k)
-            to(i + k * nodes) = from(i + k * nodes);
-          return;
-        }
-        int c = incident(offsets(i));
-        Real b[4];
-        const bool opening = locateFoot(X, c, b, cv, neighbours, x, nodes);
-        Real value[3] = {0, 0, 0};
-        for (int a = 0; a < 4; ++a)
-        {
-          const int v = cv(4 * c + a);
-          const bool fromVein = opening &&
-            vein(v) * vein(v) + vein(v + nodes) * vein(v + nodes) +
-                vein(v + 2 * nodes) * vein(v + 2 * nodes) >=
-              0.5;
-          if (fromVein)
-            continue;
-          for (int k = 0; k < 3; ++k)
-            value[k] += b[a] * from(v + k * nodes);
-        }
-        for (int k = 0; k < 3; ++k)
-          to(i + k * nodes) = value[k];
-      });
-  }
-
-  /**
-   * @brief tau_s and the tracers at the end of the step, from the advected
-   *        tracers, the vertex gradient of recoverGradient() and, for the
-   *        elastic fluids, psi.
-   * @param d Vertex data; tracer and scalarStress are written.
-   * @param model Fluid constants.
-   * @param fluid Fluid model.
-   * @param mu Viscosity of the Newtonian fluid.
-   * @param dt Time step.
-   */
-  void updateTracers(const Nodal& d, const Rheology& model, Fluid fluid, Real mu, Real dt)
-  {
-    const int nodes = d.nodes;
-    const auto gradient = d.gradient;
-    const auto viscosity = d.viscosity;
-    const auto psi = d.psi;
-    const auto from = d.tracerAdvected;
-    const auto to = d.tracer;
-    const auto scalar = d.scalarStress;
-    const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
-    const bool newtonian = fluid == Fluid::Newtonian;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::updateTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        const Real eta = elastic ? model.etaPlasma : (newtonian ? mu : viscosity(i));
-        Real t[3][3];
-        for (int a = 0; a < 3; ++a)
-        {
-          for (int b = 0; b < 3; ++b)
-            t[a][b] = eta * (gradient(9 * i + 3 * a + b) + gradient(9 * i + 3 * b + a));
-        }
-        if (elastic)
-        {
-          Real s[6];
-          for (int k = 0; k < 6; ++k)
-            s[k] = psi(i + k * nodes);
-          const Tensor c = conformation(s);
-          for (int a = 0; a < 3; ++a)
-          {
-            for (int b = 0; b < 3; ++b)
-              t[a][b] += model.modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0)));
-          }
-        }
-        const Real third = (t[0][0] + t[1][1] + t[2][2]) / 3;
-        Real j2 = 0;
-        for (int a = 0; a < 3; ++a)
-        {
-          for (int b = 0; b < 3; ++b)
-          {
-            const Real dev = t[a][b] - (a == b ? third : Real(0));
-            j2 += dev * dev;
-          }
-        }
-        const Real ts = ::Kokkos::sqrt(0.5 * j2);
-        scalar(i) = ts;
-        to(i) = from(i) + dt;
-        to(i + nodes) = from(i + nodes) + dt * ts;
-        to(i + 2 * nodes) = from(i + 2 * nodes) > ts ? from(i + 2 * nodes) : ts;
-      });
-  }
-
-  /// Whether the vertex v has a wall normal.
-  template <class Reals>
-  KOKKOS_INLINE_FUNCTION bool onWall(const Reals& wall, int v, int nodes)
-  {
-    return wall(v) != 0 || wall(v + nodes) != 0 || wall(v + 2 * nodes) != 0;
-  }
-
-  /**
-   * @brief Tracers on the wall: the mean of the neighbours off the wall, after
-   *        updateTracers().
-   * @param d Vertex data; tracer is read off the wall and written on it.
-   */
-  void wallTracers(const Nodal& d)
-  {
-    const int nodes = d.nodes;
-    const auto cv = d.cellVertices;
-    const auto offsets = d.nodeOffsets;
-    const auto incident = d.nodeCells;
-    const auto wall = d.wallNormal;
-    const auto tracer = d.tracer;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::wallTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        if (!onWall(wall, i, nodes))
-          return;
-        Real sum[3] = {0, 0, 0};
-        int count = 0;
-        for (int j = offsets(i); j < offsets(i + 1); ++j)
-        {
-          for (int a = 0; a < 4; ++a)
-          {
-            const int v = cv(4 * incident(j) + a);
-            if (onWall(wall, v, nodes))
-              continue;
-            for (int k = 0; k < 3; ++k)
-              sum[k] += tracer(v + k * nodes);
-            ++count;
-          }
-        }
-        if (count > 0)
-        {
-          for (int k = 0; k < 3; ++k)
-            tracer(i + k * nodes) = sum[k] / count;
-        }
-      });
-  }
-
-  /**
-   * @brief Viscosity and explicit stress E of the momentum equation, from
-   *        the gradient of recoverGradient() and psi.
-   *
-   * N: the viscosity mu. CY: eta_CY(gd) and E = eta (L^T - tr(L) I). VE and
-   * TVE: E = G (c - I) - eta_a L and the viscosity eta_plasma + eta_a + eta_d,
-   * with eta_a = alpha G lambda and eta_d = beta G dt_e lambda_max(c),
-   * dt_e = lambda (1 - exp(-dt/lambda)).
-   *
-   * @param d Vertex data; viscosity, increment, extra0..2 are written.
-   * @param psi psi of the stress (elastic fluids).
-   * @param model Fluid constants.
-   * @param fluid Fluid model.
-   * @param mu Viscosity of the Newtonian fluid.
-   * @param dt Time step.
-   * @param alpha Factor of eta_a.
-   * @param beta Factor of eta_d.
-   */
-  void momentumStress(const Nodal& d, const RealView& psi, const Rheology& model,
-    Fluid fluid, Real mu, Real dt, Real alpha, Real beta)
-  {
-    const int nodes = d.nodes;
-    const auto gradient = d.gradient;
-    const auto shearRate = d.shearRate;
-    const auto viscosity = d.viscosity;
-    const auto increment = d.increment;
-    const auto relaxation = d.relaxation;
-    const auto e0 = d.extra0;
-    const auto e1 = d.extra1;
-    const auto e2 = d.extra2;
-    const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
-    const bool shearThinning = fluid == Fluid::CarreauYasuda;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::momentumStress", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        Real E[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
-        Real eta = mu, etaD = 0;
-        if (shearThinning)
-        {
-          Real L[3][3];
-          for (int a = 0; a < 3; ++a)
-          {
-            for (int b = 0; b < 3; ++b)
-              L[a][b] = gradient(9 * i + 3 * a + b);
-          }
-          eta = model.viscosity(shearRate(i));
-          const Real divergence = L[0][0] + L[1][1] + L[2][2];
-          for (int a = 0; a < 3; ++a)
-          {
-            for (int b = 0; b < 3; ++b)
-              E[a][b] = eta * (L[b][a] - (a == b ? divergence : Real(0)));
-          }
-        }
-        else if (elastic)
-        {
-          Real s[6];
-          for (int k = 0; k < 6; ++k)
-            s[k] = psi(i + k * nodes);
-          Real largest;
-          const Tensor c = conformation(s, largest);
-          const Real lambda = relaxation(i);
-          const Real etaA = alpha * model.modulus * lambda;
-          etaD =
-            beta * model.modulus * lambda * (1 - ::Kokkos::exp(-dt / lambda)) * largest;
-          eta = model.etaPlasma + etaA + etaD;
-          for (int a = 0; a < 3; ++a)
-          {
-            for (int b = 0; b < 3; ++b)
-            {
-              E[a][b] = model.modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0))) -
-                etaA * gradient(9 * i + 3 * a + b);
-            }
-          }
-        }
-        viscosity(i) = eta;
-        increment(i) = etaD;
-        for (int b = 0; b < 3; ++b)
-        {
-          e0(i + b * nodes) = E[0][b];
-          e1(i + b * nodes) = E[1][b];
-          e2(i + b * nodes) = E[2][b];
-        }
-      });
-  }
-
-  /**
-   * @brief Volume integrals and maxima of the vertex fields, with the
-   *        gradient of recoverGradient().
-   * @param d Vertex data; trace, stress are written.
-   * @param model Fluid constants.
-   * @param elastic Whether the fluid has an elastic stress (psi, relaxation).
-   * @return Volume integrals and maxima.
-   */
-  Diagnostics diagnose(const Nodal& d, const Rheology& model, bool elastic)
-  {
-    const int nodes = d.nodes;
-    const auto gradient = d.gradient;
-    const auto shearRate = d.shearRate;
-    const auto viscosity = d.viscosity;
-    const auto relaxation = d.relaxation;
-    const auto size = d.size;
-    const auto psi = d.psi;
-    const auto trace = d.trace;
-    const auto stress = d.stress;
-    const auto density = d.density;
-    const auto volume = d.volume;
-    ::Kokkos::parallel_for(
-      "AtriumRheology::diagnose", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        const Real gd = shearRate(i);
-        Real power = 0, energy = 0, tr = 3, norm = 0;
-        if (elastic)
-        {
-          Real s[6];
-          for (int k = 0; k < 6; ++k)
-            s[k] = psi(i + k * nodes);
-          const Tensor c = conformation(s);
-          for (int a = 0; a < 3; ++a)
-          {
-            for (int b = 0; b < 3; ++b)
-            {
-              const Real t = model.modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0)));
-              power +=
-                t * 0.5 * (gradient(9 * i + 3 * a + b) + gradient(9 * i + 3 * b + a));
-              norm += t * t;
-            }
-          }
-          tr = c.a[0][0] + c.a[1][1] + c.a[2][2];
-          energy = 0.5 * model.modulus * (tr - 3 - (s[0] + s[1] + s[2]));
-        }
-        trace(i) = tr;
-        stress(i) = ::Kokkos::sqrt(norm);
-        // 2 eta D:D, eta the viscosity of the solvent for the elastic fluids.
-        density(4 * i) = (elastic ? model.etaPlasma : viscosity(i)) * gd * gd;
-        density(4 * i + 1) = power;
-        density(4 * i + 2) = energy;
-        density(4 * i + 3) = size(i);
-      });
-    Diagnostics res;
-    Real sums[4] = {0, 0, 0, 0};
-    for (int k = 0; k < 4; ++k)
-    {
-      ::Kokkos::parallel_reduce(
-        "AtriumRheology::integrate", ::Kokkos::RangePolicy<Exec>(0, nodes),
-        KOKKOS_LAMBDA(const int i, Real& sum) { sum += volume(i) * density(4 * i + k); },
-        sums[k]);
-    }
-    Real total = 0;
-    ::Kokkos::parallel_reduce(
-      "AtriumRheology::volume", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i, Real& sum) { sum += volume(i); }, total);
-    res.solventDissipation = sums[0];
-    res.polymerPower = sums[1];
-    res.elasticEnergy = sums[2];
-    res.meanSize = sums[3] / total;
-    if (elastic)
-    {
-      ::Kokkos::parallel_reduce(
-        "AtriumRheology::maxWeissenberg", ::Kokkos::RangePolicy<Exec>(0, nodes),
-        KOKKOS_LAMBDA(const int i, Real& m) {
-          const Real wi = relaxation(i) * shearRate(i);
-          if (wi > m)
-            m = wi;
-        },
-        ::Kokkos::Max<Real>(res.maxWeissenberg));
-      ::Kokkos::parallel_reduce(
-        "AtriumRheology::maxTrace", ::Kokkos::RangePolicy<Exec>(0, nodes),
-        KOKKOS_LAMBDA(const int i, Real& m) {
-          if (trace(i) > m)
-            m = trace(i);
-        },
-        ::Kokkos::Max<Real>(res.maxTrace));
-    }
-    return res;
-  }
-
-  /// @brief Smooth step on [0, 1].
-  Real smooth(Real s)
-  {
-    s = s < 0 ? 0 : (s > 1 ? 1 : s);
-    return s * s * (3 - 2 * s);
-  }
-
-  /// @brief Ventricular activation of Atrium/Fluid, periodic.
-  Real activation(Real period, Real t)
-  {
-    constexpr Real rampStart = 0.15, rampEnd = 0.21, plateauEnd = 0.36, relaxEnd = 0.45,
-                   negativeEnd = 0.6, positive = 35, negative = -20;
-    const Real tau = t - period * std::floor(t / period);
-    if (tau < rampStart)
-      return 0;
-    if (tau < rampEnd)
-      return positive * smooth((tau - rampStart) / (rampEnd - rampStart));
-    if (tau < plateauEnd)
-      return positive;
-    if (tau < relaxEnd)
-    {
-      return positive +
-        (negative - positive) * smooth((tau - plateauEnd) / (relaxEnd - plateauEnd));
-    }
-    if (tau < negativeEnd)
-      return negative;
-    return negative * (1 - smooth((tau - negativeEnd) / (period - negativeEnd)));
-  }
-
-  /**
-   * @brief Lumped ventricle of Atrium/Fluid, its parameters unchanged.
-   * @param period Cardiac period.
-   * @param atrialPressure Mean pressure of the mitral plane, read at every step.
-   */
-  Ventricle::Input ventricleInput(Real period, const Real* atrialPressure)
-  {
-    Ventricle::Input input;
-    input.rho = 1.0e3;
-    input.R0 = 2.45e-2;
-    input.d0 = 1.4e-2;
-    input.Es = 3.0e6;
-    input.mu = 70.0;
-    input.eta = 70.0;
-    input.alpha = 1.5;
-    input.alphaR = 0.12;
-    input.k0 = 1.0e5;
-    input.sigma0 = 1.2e5;
-    input.Rp = 5.0e7;
-    input.Cp = 5.0e-9;
-    input.Rd = 1.0e8;
-    input.Cd = 5.0e-10;
-    input.proximalRadius = 0.0125;
-    input.proximalLength = 0.4;
-    input.distalRadius = 0.00175;
-    input.distalLength = 0.2;
-    input.mu_0 = 0.301;
-    input.mu_Inf = 0.0055;
-    input.lambda = 16.152;
-    input.n = 0.21;
-    input.yasuda = 0.77;
-    input.Kat = 1.0e-6;
-    input.Kp = 5.0e-10;
-    input.Kar = 2.0e-7;
-    input.cavityCapacity = 5.0e-12;
-    input.localTolerance = 1.0e-12;
-    input.localMaxIterations = 50;
-    input.localDamping = 1.0;
-    input.absRegularization = 1.0e-14;
-    input.pSv = [](Real) { return Real(1.0e3); };
-    input.pAt = [atrialPressure](Real) { return *atrialPressure; };
-    input.u = [period](Real t) { return activation(period, t); };
-    input.m0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec >= highEc)
-        return high;
-      if (ec <= lowEc)
-        return low;
-      const Real s = (ec - lowEc) / (highEc - lowEc);
-      return (1 - s) * low + s * high;
-    };
-    input.dm0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec <= lowEc || ec >= highEc)
-        return Real(0);
-      return (high - low) / (highEc - lowEc);
-    };
-    using PassiveEnergy = std::decay_t<decltype(input.passiveEnergy)>;
-    typename PassiveEnergy::Parameters hp;
-    hp.C0 = 1.9e3;
-    hp.C1 = 1.1e-1;
-    hp.C2 = 1.9e3;
-    hp.C3 = 1.1e-1;
-    input.passiveEnergy = PassiveEnergy(hp);
-    return input;
-  }
 
   /// @brief Reads key=value arguments into the parameters.
   Parameters parse(int argc, char** argv)
@@ -1630,87 +361,15 @@ namespace
     }
     return P;
   }
-
-  /**
-   * @brief Copies a sequential PETSc vector into a host vector.
-   * @param[in] x PETSc vector.
-   * @return Host copy of @p x.
-   */
-  Rodin::Math::Vector<Real> toHost(::Vec x)
-  {
-    PetscInt n;
-    PetscCallAbort(PETSC_COMM_SELF, VecGetLocalSize(x, &n));
-    const PetscScalar* data;
-    PetscCallAbort(PETSC_COMM_SELF, VecGetArrayRead(x, &data));
-    Rodin::Math::Vector<Real> res = Eigen::Map<const Rodin::Math::Vector<Real>>(data, n);
-    PetscCallAbort(PETSC_COMM_SELF, VecRestoreArrayRead(x, &data));
-    return res;
-  }
 }
 
-/**
-   * @brief Entry (i, k) of E - eta_d grad u^n at a point: E from the vertex
-   *        values of its row i, grad u^n that of the cell.
-   */
-template <class VectorField, class ScalarField>
-struct StressEntry
-{
-    VectorField row; ///< Row i of E.
-    ScalarField etaD; ///< eta_d.
-    VectorField old; ///< u^n.
-    ::Rodin::Index i, k;
-
-    KOKKOS_INLINE_FUNCTION Real operator()(
-      const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>& point) const
-    {
-      return row.getValue(point)(k) -
-        etaD.getValue(point) * old.u.interpolateJacobian(point)(i, k);
-    }
-};
-
-/// @brief Writes and reads the checkpoint of a run (see the file header).
-struct Checkpoint
-{
-    static constexpr char magic[8] = {'A', 'T', 'R', 'C', 'K', 'P', 'T', '1'};
-
-    template <class T>
-    static void put(std::ofstream& f, const T& x)
-    {
-      static_assert(std::is_trivially_copyable_v<T>);
-      f.write(reinterpret_cast<const char*>(&x), sizeof(T));
-    }
-
-    template <class T>
-    static void get(std::ifstream& f, T& x)
-    {
-      static_assert(std::is_trivially_copyable_v<T>);
-      f.read(reinterpret_cast<char*>(&x), sizeof(T));
-    }
-
-    static void putVector(std::ofstream& f, const Real* x, std::uint64_t n)
-    {
-      put(f, n);
-      f.write(
-        reinterpret_cast<const char*>(x), static_cast<std::streamsize>(n * sizeof(Real)));
-    }
-
-    static bool getVector(std::ifstream& f, Real* x, std::uint64_t n)
-    {
-      std::uint64_t m = 0;
-      get(f, m);
-      if (m != n)
-        return false;
-      f.read(reinterpret_cast<char*>(x), static_cast<std::streamsize>(n * sizeof(Real)));
-      return static_cast<bool>(f);
-    }
-};
+#include "rheology/problem.inc"
 
 int main(int argc, char** argv)
 {
   using namespace Rodin;
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
-  using PointView = ::Rodin::Kokkos::View<::Rodin::Geometry::Point>;
 
   if (argc < 2)
   {
@@ -1726,27 +385,7 @@ int main(int argc, char** argv)
     const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
     const bool thixotropic = fluid == Fluid::Thixotropic;
 
-    Rheology model;
-    model.lambdaH = P.lambdaH;
-    model.etaPlasma = P.etaPlasma;
-    model.etaPolymer = model.etaInf - model.etaPlasma;
-    model.modulus = model.etaPolymer / model.lambdaH;
-    // b(gd) falls to zero with a(gd) near gd_max, which would freeze n in the
-    // jets: b keeps its maximum above the shear rate where it peaks.
-    {
-      Real peak = 0, at = 1e300;
-      for (Real gd = 1e-2; gd <= model.gdMax; gd *= 1.02)
-      {
-        const Real b = model.fragmentationRaw(gd);
-        if (b > peak)
-        {
-          peak = b;
-          at = gd;
-        }
-      }
-      model.bPeak = peak;
-      model.gdPeak = at;
-    }
+    const Rheology model = makeRheology(P.lambdaH, P.etaPlasma);
     const Real inletSize = P.inletSize > 0 ? P.inletSize : model.steadySize(0);
     const Real initialSize = P.initialSize < 0
       ? model.steadySize(0)
@@ -1774,11 +413,6 @@ int main(int argc, char** argv)
                 << " 1/s";
     }
     std::cout << std::endl;
-
-    // Labels of the Atrium meshes.
-    constexpr Attribute wall = 4;
-    constexpr Attribute mitral = 6;
-    constexpr std::array<Attribute, 4> veins{1, 2, 3, 5};
 
     Mesh host;
     host.load(argv[1], IO::FileFormat::MEDIT);
@@ -1859,261 +493,22 @@ int main(int argc, char** argv)
     std::cout << "[mesh] " << argv[1] << "  cells=" << cells << " vertices=" << nodes
               << " unknowns=" << (vh.getSize() + qh.getSize()) << std::endl;
 
-    // Vertex data of the rheology kernels, indexed as the data of the grid
-    // functions: by the degree of freedom of the vertex in the scalar space,
-    // which is numbered by cell and is not the index of the vertex.
-    Nodal nodal;
-    HostVector lumpedVolume = HostVector::Zero(nodes);
-    std::vector<char> interiorMask(nodes, 1), regionMask(nodes, 0);
-    {
-      std::vector<int> dof(nodes);
-      {
-        std::vector<char> taken(nodes, 0);
-        for (size_t i = 0; i < nodes; ++i)
-        {
-          const auto& scalar = qh.getDOFs(0, i);
-          const auto& vector = vh.getDOFs(0, i);
-          const size_t d = static_cast<size_t>(scalar(0));
-          bool valid = scalar.size() == 1 && vector.size() == 3 && d < nodes && !taken[d];
-          for (size_t r = 0; valid && r < 3; ++r)
-            valid = static_cast<size_t>(vector(r)) == d + r * nodes;
-          if (!valid)
-          {
-            std::cerr << "Unexpected numbering of the P1 spaces at vertex " << i
-                      << std::endl;
-            return EXIT_FAILURE;
-          }
-          taken[d] = 1;
-          dof[i] = static_cast<int>(d);
-        }
-      }
-      std::vector<int> cv(4 * cells);
-      std::vector<Real> x(3 * nodes);
-      std::vector<int> offsets(nodes + 1, 0);
-      for (size_t c = 0; c < cells; ++c)
-      {
-        const auto& key = host.getConnectivity().getPolytope(3, c);
-        for (std::uint8_t a = 0; a < 4; ++a)
-        {
-          cv[4 * c + a] = dof[key(a)];
-          ++offsets[dof[key(a)] + 1];
-        }
-      }
-      for (size_t i = 0; i < nodes; ++i)
-      {
-        const auto X = host.getVertexCoordinates(i);
-        for (size_t k = 0; k < 3; ++k)
-          x[dof[i] + k * nodes] = X(k);
-        offsets[i + 1] += offsets[i];
-      }
-      std::vector<int> incident(4 * cells);
-      std::vector<int> next(offsets.begin(), offsets.end() - 1);
-      for (size_t c = 0; c < cells; ++c)
-      {
-        Real e[3][3];
-        for (int a = 1; a < 4; ++a)
-        {
-          for (int k = 0; k < 3; ++k)
-            e[a - 1][k] = x[cv[4 * c + a] + k * nodes] - x[cv[4 * c] + k * nodes];
-        }
-        const Real det = e[0][0] * (e[1][1] * e[2][2] - e[1][2] * e[2][1]) -
-          e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0]) +
-          e[0][2] * (e[1][0] * e[2][1] - e[1][1] * e[2][0]);
-        for (int a = 0; a < 4; ++a)
-        {
-          incident[next[cv[4 * c + a]]++] = static_cast<int>(c);
-          lumpedVolume(cv[4 * c + a]) += std::abs(det) / 24;
-        }
-      }
-      nodal.nodes = static_cast<int>(nodes);
-      nodal.cells = static_cast<int>(cells);
-      nodal.cellVertices = upload("AtriumRheology::cellVertices", cv.data(), cv.size());
-      nodal.coordinates = upload("AtriumRheology::coordinates", x.data(), x.size());
-      nodal.nodeOffsets =
-        upload("AtriumRheology::nodeOffsets", offsets.data(), offsets.size());
-      nodal.nodeCells =
-        upload("AtriumRheology::nodeCells", incident.data(), incident.size());
-      nodal.volume = upload("AtriumRheology::volume", lumpedVolume.data(), nodes);
-      // Cell across each face, for the walk of advect(): faces are matched by
-      // their sorted vertices; the unmatched ones are on the boundary.
-      if (nodes >= (size_t(1) << 21))
-      {
-        std::cerr << "More than 2^21 vertices." << std::endl;
-        return EXIT_FAILURE;
-      }
-      const auto faceKey = [](std::uint64_t a, std::uint64_t b, std::uint64_t c) {
-        if (a > b)
-          std::swap(a, b);
-        if (b > c)
-          std::swap(b, c);
-        if (a > b)
-          std::swap(a, b);
-        return (a << 42) | (b << 21) | c;
-      };
-      std::vector<int> neighbours(4 * cells, -1);
-      {
-        std::unordered_map<std::uint64_t, int> open;
-        open.reserve(2 * cells);
-        for (size_t c = 0; c < cells; ++c)
-        {
-          for (int a = 0; a < 4; ++a)
-          {
-            const std::uint64_t key = faceKey(
-              cv[4 * c + (a + 1) % 4], cv[4 * c + (a + 2) % 4], cv[4 * c + (a + 3) % 4]);
-            const auto found = open.find(key);
-            if (found == open.end())
-              open.emplace(key, static_cast<int>(4 * c + a));
-            else
-            {
-              neighbours[4 * c + a] = found->second / 4;
-              neighbours[found->second] = static_cast<int>(c);
-              open.erase(found);
-            }
-          }
-        }
-        for (Index f = 0; f < host.getFaceCount(); ++f)
-        {
-          if (!host.isBoundary(f))
-            continue;
-          const auto attribute = host.getAttribute(2, f);
-          if (!attribute || *attribute == wall)
-            continue;
-          const auto& key = host.getConnectivity().getPolytope(2, f);
-          const auto found = open.find(faceKey(dof[key(0)], dof[key(1)], dof[key(2)]));
-          if (found != open.end())
-            neighbours[found->second] = -2;
-        }
-      }
-      nodal.cellNeighbours =
-        upload("AtriumRheology::cellNeighbours", neighbours.data(), neighbours.size());
-      // Normal of a boundary at its vertices: the dominant direction of the
-      // sum of |f| n n^T over its faces at the vertex, which needs no
-      // orientation of the faces.
-      const auto vertexNormals = [&](auto&& selected, size_t& count) {
-        std::vector<Real> spread(6 * nodes, 0);
-        for (Index f = 0; f < host.getFaceCount(); ++f)
-        {
-          if (!host.isBoundary(f))
-            continue;
-          const auto attribute = host.getAttribute(2, f);
-          if (!attribute || !selected(*attribute))
-            continue;
-          const auto& key = host.getConnectivity().getPolytope(2, f);
-          Real a[3], b[3];
-          for (int k = 0; k < 3; ++k)
-          {
-            a[k] = x[dof[key(1)] + k * nodes] - x[dof[key(0)] + k * nodes];
-            b[k] = x[dof[key(2)] + k * nodes] - x[dof[key(0)] + k * nodes];
-          }
-          const Real n[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0]};
-          const Real twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-          if (!(twice > 0))
-            continue;
-          for (std::uint8_t c = 0; c < 3; ++c)
-          {
-            Real* t = &spread[6 * dof[key(c)]];
-            t[0] += n[0] * n[0] / twice;
-            t[1] += n[1] * n[1] / twice;
-            t[2] += n[2] * n[2] / twice;
-            t[3] += n[0] * n[1] / twice;
-            t[4] += n[0] * n[2] / twice;
-            t[5] += n[1] * n[2] / twice;
-          }
-        }
-        std::vector<Real> normals(3 * nodes, 0);
-        count = 0;
-        for (size_t i = 0; i < nodes; ++i)
-        {
-          const Real* t = &spread[6 * i];
-          if (!(t[0] + t[1] + t[2] > 0))
-            continue;
-          Tensor m, vectors;
-          m.a[0][0] = t[0];
-          m.a[1][1] = t[1];
-          m.a[2][2] = t[2];
-          m.a[0][1] = m.a[1][0] = t[3];
-          m.a[0][2] = m.a[2][0] = t[4];
-          m.a[1][2] = m.a[2][1] = t[5];
-          Real values[3];
-          eigen(m, values, vectors);
-          const int k = values[0] >= values[1] && values[0] >= values[2]
-            ? 0
-            : (values[1] >= values[2] ? 1 : 2);
-          for (int c = 0; c < 3; ++c)
-            normals[i + c * nodes] = vectors.a[c][k];
-          ++count;
-        }
-        return normals;
-      };
-      size_t wallNodes = 0, veinNodes = 0;
-      const auto wallNormal =
-        vertexNormals([&](Attribute attribute) { return attribute == wall; }, wallNodes);
-      const auto veinNormal = vertexNormals(
-        [&](Attribute attribute) {
-          return std::find(veins.begin(), veins.end(), attribute) != veins.end();
-        },
-        veinNodes);
-      nodal.wallNormal =
-        upload("AtriumRheology::wallNormal", wallNormal.data(), wallNormal.size());
-      for (size_t i = 0; i < nodes; ++i)
-      {
-        interiorMask[i] = wallNormal[i] == 0 && wallNormal[i + nodes] == 0 &&
-          wallNormal[i + 2 * nodes] == 0;
-        Real r2 = 0;
-        for (int k = 0; k < 3; ++k)
-        {
-          const Real dx = x[i + k * nodes] - P.scale * P.region[k];
-          r2 += dx * dx;
-        }
-        regionMask[i] = P.region[3] > 0 && r2 < P.scale * P.scale * P.region[3] * P.region[3];
-      }
-      nodal.veinNormal =
-        upload("AtriumRheology::veinNormal", veinNormal.data(), veinNormal.size());
-      nodal.psiIn = RealView("AtriumRheology::psiIn", 6 * nodes);
-      nodal.sizeIn = RealView("AtriumRheology::sizeIn", nodes);
-      if (P.tracers && P.region[3] > 0)
-      {
-        size_t inside = 0;
-        for (size_t i = 0; i < nodes; ++i)
-          inside += regionMask[i] ? 1 : 0;
-        std::cout << "[tracers] region: " << inside << " vertices" << std::endl;
-      }
-      if (P.tracers)
-      {
-        std::cout << "[tracers] wall vertices take the mean of their neighbours off the wall"
-                  << std::endl;
-      }
-      std::cout << "[mesh] wall vertices = " << wallNodes
-                << "  vein vertices = " << veinNodes << std::endl;
-      nodal.cellGradient = RealView("AtriumRheology::cellGradient", 10 * cells);
-      nodal.velocity = RealView("AtriumRheology::velocity", 3 * nodes);
-      nodal.gradient = RealView("AtriumRheology::gradient", 9 * nodes);
-      nodal.shearRate = RealView("AtriumRheology::shearRate", nodes);
-      nodal.viscosity = RealView("AtriumRheology::viscosity", nodes);
-      nodal.increment = RealView("AtriumRheology::increment", nodes);
-      nodal.sizeAdvected = RealView("AtriumRheology::sizeAdvected", nodes);
-      nodal.psiAdvected = RealView("AtriumRheology::psiAdvected", 6 * nodes);
-      nodal.sizePredicted = RealView("AtriumRheology::sizePredicted", nodes);
-      nodal.psiPredicted = RealView("AtriumRheology::psiPredicted", 6 * nodes);
-      nodal.relaxation = RealView("AtriumRheology::relaxation", nodes);
-      nodal.size = RealView("AtriumRheology::size", nodes);
-      nodal.psi = RealView("AtriumRheology::psi", 6 * nodes);
-      nodal.trace = RealView("AtriumRheology::trace", nodes);
-      nodal.stress = RealView("AtriumRheology::stress", nodes);
-      nodal.extra0 = RealView("AtriumRheology::extra0", 3 * nodes);
-      nodal.extra1 = RealView("AtriumRheology::extra1", 3 * nodes);
-      nodal.extra2 = RealView("AtriumRheology::extra2", 3 * nodes);
-      nodal.density = RealView("AtriumRheology::density", 4 * nodes);
-      if (P.tracers)
-      {
-        nodal.tracer = RealView("AtriumRheology::tracer", 3 * nodes);
-        nodal.tracerAdvected = RealView("AtriumRheology::tracerAdvected", 3 * nodes);
-        nodal.scalarStress = RealView("AtriumRheology::scalarStress", nodes);
-      }
-      ::Kokkos::deep_copy(nodal.size, initialSize);
-      ::Kokkos::deep_copy(nodal.relaxation, model.steadyRelaxation(0));
-    }
+    FlowData nodal;
+    const auto meshData = setupFlow(nodal, host, qh, vh, P.scale, P.region, P.tracers, P.tracers);
+    if (!meshData)
+      return EXIT_FAILURE;
+    const HostVector& lumpedVolume = meshData->lumpedVolume;
+    const std::vector<char>& interiorMask = meshData->interior;
+    const std::vector<char>& regionMask = meshData->region;
+    // momentumStress() writes the coefficients of the grid functions of the
+    // flow problem in place.
+    nodal.viscosity = coefficients(viscosity);
+    nodal.increment = coefficients(increment);
+    nodal.extra0 = coefficients(extra0);
+    nodal.extra1 = coefficients(extra1);
+    nodal.extra2 = coefficients(extra2);
+    ::Kokkos::deep_copy(nodal.size, initialSize);
+    ::Kokkos::deep_copy(nodal.relaxation, model.steadyRelaxation(0));
 
     // Areas of the openings, and the functionals that give the flow rates and
     // the mean pressure of the mitral plane: int_G phi n and int_G psi, assembled
@@ -2132,11 +527,9 @@ int main(int argc, char** argv)
     mitralFlux.assemble();
     veinMean.assemble();
     mitralMean.assemble();
-    const auto veinFluxHost = veinFlux.getVector().toHost();
     const auto mitralFluxHost = mitralFlux.getVector().toHost();
-    const auto veinMeanHost = veinMean.getVector().toHost();
     const auto mitralMeanHost = mitralMean.getVector().toHost();
-    const Real veinArea = veinMeanHost.sum();
+    const Real veinArea = veinMean.getVector().toHost().sum();
     const Real mitralArea = mitralMeanHost.sum();
     const Real volume = host.getVolume();
     const Real h = std::cbrt(volume / static_cast<Real>(cells));
@@ -2175,7 +568,7 @@ int main(int argc, char** argv)
     // Restart: flow, history, ventricle and, for the same fluid, psi and n.
     const Real dt = P.period / static_cast<Real>(P.steps);
     size_t stepOffset = 0;
-    HostVector previousVelocity = HostVector::Zero(3 * nodes); // u^{n-1}
+    HostVector previousVelocity = HostVector::Zero(3 * nodes); // u^{n-1} of a restart
     if (!P.restart.empty())
     {
       std::ifstream f(P.restart, std::ios::binary);
@@ -2256,6 +649,7 @@ int main(int argc, char** argv)
                   << (tracersRead ? "from the file" : "start at zero") << std::endl;
       }
       velocity.setData(un);
+      toDevice(previousVelocity.data(), nodal.previous);
       ventricle.restore(state, history, x, ventricle.getReport());
       atrialPressure = savedPressure;
       stepOffset = savedStep;
@@ -2273,7 +667,10 @@ int main(int argc, char** argv)
                             : "")
                 << std::endl;
     }
-    const auto writeCheckpoint = [&](size_t step, const HostVector& un) {
+    // u^n and u^{n-1} are those of the device at the end of the step.
+    const auto writeCheckpoint = [&](size_t step) {
+      const HostVector un = toHost(coefficients(velocity));
+      const HostVector previousVelocity = toHost(nodal.previous);
       const std::string name = P.output + ".restart";
       {
         std::ofstream f(name + ".tmp", std::ios::binary);
@@ -2364,36 +761,9 @@ int main(int argc, char** argv)
     // Flow problem and solver; the sparsity pattern is the same at every step.
     Problem flow(u, p, v, q);
     PETSc::Solver::KSP solver(flow);
-    solver.setType(KSPBCGSL);
-    // No divergence tolerance: PETSc tests the intermediate residuals of the
-    // BiCG part of BiCGStab(l), which spike by many orders of magnitude in
-    // solves that converge.
-    solver.setTolerances(
-      P.tolerance, Real(1e-50), Real(1e30), static_cast<PetscInt>(P.maxIterations));
-    {
-      ::PC pc;
-      // BiCGStab(4) unless the options choose a method or its degree.
-      char type[64] = "";
-      PetscBool typed = PETSC_FALSE, given = PETSC_FALSE;
-      PetscCallAbort(PETSC_COMM_SELF,
-        PetscOptionsGetString(
-          PETSC_NULLPTR, PETSC_NULLPTR, "-ksp_type", type, sizeof(type), &typed));
-      PetscCallAbort(PETSC_COMM_SELF,
-        PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, "-ksp_bcgsl_ell", &given));
-      if (!given && (!typed || std::string(type) == KSPBCGSL))
-      {
-        PetscCallAbort(
-          PETSC_COMM_SELF, PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_bcgsl_ell", "4"));
-      }
-      PetscCallAbort(PETSC_COMM_SELF, KSPGetPC(solver.getHandle(), &pc));
-      PetscCallAbort(PETSC_COMM_SELF, PCSetType(pc, PCJACOBI));
-      // Each step starts from the solution of the previous one.
-      PetscCallAbort(
-        PETSC_COMM_SELF, KSPSetInitialGuessNonzero(solver.getHandle(), PETSC_TRUE));
-    }
+    configureSolver(solver, P.tolerance, P.maxIterations);
     bool fieldSplits = false;
     size_t fallbacks = 0;
-
     const Real rho = P.rho;
     const Real pi = Math::Constants::pi();
     size_t total = P.cycles * P.steps;
@@ -2401,9 +771,6 @@ int main(int argc, char** argv)
       total = std::min<size_t>(total, static_cast<size_t>(std::llround(P.endTime / dt)));
     const bool second = P.order == 2;
     const Real dtEff = second ? 2 * dt / 3 : dt; // BDF2: (3/2)(u - past)/dt
-    const VectorFunction axis0{Real(1), Real(0), Real(0)};
-    const VectorFunction axis1{Real(0), Real(1), Real(0)};
-    const VectorFunction axis2{Real(0), Real(0), Real(1)};
     const size_t last = stepOffset + total;
     const size_t checkpointEvery = P.checkpointEvery > 0 ? P.checkpointEvery : P.steps;
     std::chrono::duration<double> rheologyTime{0}, assembly{0}, solve{0};
@@ -2436,27 +803,26 @@ int main(int argc, char** argv)
         mitralImpedance = mitralArea / (valveOpen ? input.Kat : input.Kp);
       }
 
-      // Time levels of the velocity: u* = 2 u^n - u^{n-1} convects,
-      // u^{n+1/2} = (3 u^n - u^{n-1})/2 carries psi and n, (4 u^n - u^{n-1})/3
-      // is the history of BDF2; all u^n for order 1.
-      const HostVector un = velocity.getData().toHost();
-      const HostVector uStar = second ? HostVector(2 * un - previousVelocity) : un;
-      advecting.setData(uStar);
-      past.setData(second ? HostVector((4 * un - previousVelocity) / 3) : un);
+      // Time levels of the velocity, on the device: u* = 2 u^n - u^{n-1}
+      // convects, u^{n+1/2} = (3 u^n - u^{n-1})/2 carries psi and n,
+      // (4 u^n - u^{n-1})/3 is the history of BDF2; all u^n for order 1.
+      const RealView un = coefficients(velocity);
+      const RealView uPrevious = second ? nodal.previous : un;
+      combine(coefficients(advecting), 2, un, -1, uPrevious);
+      combine(coefficients(past), 4.0 / 3, un, -1.0 / 3, uPrevious);
+      // The guess of the solver: u* and p^n.
+      copy(coefficients(advecting), u.getSolution().getData());
+      copy(coefficients(pressure), p.getSolution().getData());
 
       const auto r0 = std::chrono::steady_clock::now();
       Diagnostics diagnostics;
       if (elastic)
       {
         // Steps 1 to 3: gradient of u^n, advection, prediction.
-        toDevice(un.data(), nodal.velocity);
+        ::Kokkos::deep_copy(nodal.velocity, un);
         recoverGradient(nodal);
         inflowValues(nodal, model, thixotropic, P.developedInlet, inletSize);
-        if (second)
-        {
-          const HostVector uHalf = 1.5 * un - 0.5 * previousVelocity;
-          toDevice(uHalf.data(), nodal.velocity);
-        }
+        combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
         advect(nodal, dt);
         advanceStructure(
           nodal, nodal.psiPredicted, nodal.sizePredicted, model, thixotropic, dt, P.ptt);
@@ -2466,7 +832,7 @@ int main(int argc, char** argv)
       else
       {
         // The viscosity and the stress of CY, from u*.
-        toDevice(uStar.data(), nodal.velocity);
+        ::Kokkos::deep_copy(nodal.velocity, coefficients(advecting));
         recoverGradient(nodal);
         momentumStress(nodal, nodal.psi, model, fluid, P.mu, dt, P.devss, P.implicit);
         diagnostics = diagnose(nodal, model, false);
@@ -2475,126 +841,17 @@ int main(int argc, char** argv)
       {
         // Tracers at the feet, with u^{n+1/2} as psi and n.
         if (!elastic)
-        {
-          const HostVector uHalf = second ? HostVector(1.5 * un - 0.5 * previousVelocity) : un;
-          toDevice(uHalf.data(), nodal.velocity);
-        }
+          combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
         advectTracers(nodal, dt);
       }
-      viscosity.setData(toHost(nodal.viscosity));
-      increment.setData(toHost(nodal.increment));
-      extra0.setData(toHost(nodal.extra0));
-      extra1.setData(toHost(nodal.extra1));
-      extra2.setData(toHost(nodal.extra2));
+      ::Kokkos::fence("AtriumRheology::rheology");
       const auto r1 = std::chrono::steady_clock::now();
 
-      // Step 4. tau by cell, from u*, the viscosity and the cell volume
-      // |det J|/6 of a tetrahedron.
-      using VectorView =
-        ::Rodin::Kokkos::Variational::View<std::decay_t<decltype(velocity)>>;
-      using ScalarView =
-        ::Rodin::Kokkos::Variational::View<std::decay_t<decltype(viscosity)>>;
-      const VectorView w(advecting);
-      const VectorView old(velocity);
-      const VectorView row0(extra0);
-      const VectorView row1(extra1);
-      const VectorView row2(extra2);
-      const ScalarView eta(viscosity);
-      const ScalarView etaD(increment);
-      RealFunction tau(KOKKOS_LAMBDA(const PointView& point)->Real {
-        const auto wp = w.getValue(point);
-        Real speed2 = 0;
-        for (Index i = 0; i < 3; ++i)
-          speed2 += wp(i) * wp(i);
-        const Real hk = ::Kokkos::cbrt(point.getDistortion() / 6);
-        const Real b2 = 4 * speed2 / (hk * hk);
-        const Real c = 4 * eta.getValue(point) / (rho * hk * hk);
-        return 1 / ::Kokkos::sqrt(b2 + c * c);
-      });
-      RealFunction pressureTau(KOKKOS_LAMBDA(const PointView& point)->Real {
-        const auto wp = w.getValue(point);
-        Real speed2 = 0;
-        for (Index i = 0; i < 3; ++i)
-          speed2 += wp(i) * wp(i);
-        const Real hk = ::Kokkos::cbrt(point.getDistortion() / 6);
-        const Real b2 = 4 * speed2 / (hk * hk);
-        const Real c = 4 * eta.getValue(point) / (rho * hk * hk);
-        return 1 / (rho * ::Kokkos::sqrt(b2 + c * c));
-      });
-      // div E, constant by cell: the force of the residual of the subscales.
-      VectorFunction force(
-        KOKKOS_LAMBDA(const PointView& point)->Real {
-          return row0.u.interpolateDivergence(point);
-        },
-        KOKKOS_LAMBDA(const PointView& point)->Real {
-          return row1.u.interpolateDivergence(point);
-        },
-        KOKKOS_LAMBDA(const PointView& point)->Real {
-          return row2.u.interpolateDivergence(point);
-        });
-      // Column k of E - eta_d grad u^n, with the cell gradient of u^n.
-      using Entry = StressEntry<VectorView, ScalarView>;
-      VectorFunction column0(Entry{row0, etaD, old, 0, 0}, Entry{row1, etaD, old, 1, 0},
-        Entry{row2, etaD, old, 2, 0});
-      VectorFunction column1(Entry{row0, etaD, old, 0, 1}, Entry{row1, etaD, old, 1, 1},
-        Entry{row2, etaD, old, 2, 1});
-      VectorFunction column2(Entry{row0, etaD, old, 0, 2}, Entry{row1, etaD, old, 1, 2},
-        Entry{row2, etaD, old, 2, 2});
-
-      // Galerkin terms, openings and history; then the two diagonal terms of
-      // the stabilisation and the two that complete the residual; then the
-      // terms of the explicit stress, which each fluid assembles or not.
-      const auto galerkin = (rho / dtEff) * Integral(u, v) +
-        (0.5 * rho) * Integral(Dot(Mult(Jacobian(u), advecting), v)) -
-        (0.5 * rho) * Integral(Dot(u, Mult(Jacobian(v), advecting))) +
-        Integral(Mult(viscosity, Jacobian(u)), Jacobian(v)) - Integral(p, Div(v)) +
-        Integral(Div(u), q) +
-        pIn * BoundaryIntegral(normal, v).over(veins[0], veins[1], veins[2], veins[3]) +
-        pOut * BoundaryIntegral(normal, v).over(mitral) +
-        P.inletImpedance *
-          BoundaryIntegral(u, v).over(veins[0], veins[1], veins[2], veins[3]) +
-        mitralImpedance * BoundaryIntegral(Dot(normal, u), Dot(normal, v)).over(mitral) -
-        (rho / dtEff) * Integral(past, v);
-      const auto diagonal = rho *
-          Integral(
-            Dot(Mult(tau, Mult(Jacobian(u), advecting)), Mult(Jacobian(v), advecting))) +
-        Integral(Dot(Mult(pressureTau, Grad(p)), Grad(q)));
-      const auto cross = Integral(Dot(Mult(tau, Grad(p)), Mult(Jacobian(v), advecting))) +
-        Integral(Dot(Mult(tau, Mult(Jacobian(u), advecting)), Grad(q)));
-      const auto stressResidual =
-        Integral(Dot(Mult(tau, force), Mult(Jacobian(v), advecting))) +
-        Integral(Dot(Mult(pressureTau, force), Grad(q)));
-      const auto stressWeak = Integral(Dot(column0, Mult(Jacobian(v), axis0))) +
-        Integral(Dot(column1, Mult(Jacobian(v), axis1))) +
-        Integral(Dot(column2, Mult(Jacobian(v), axis2)));
-      const auto noSlip = DirichletBC(u, Zero(3)).on(wall);
-      if (fluid == Fluid::Newtonian)
-      {
-        if (P.residual)
-          flow = galerkin + diagonal + cross + noSlip;
-        else
-          flow = galerkin + diagonal + noSlip;
-      }
-      else if (elastic)
-      {
-        // E enters as int E : grad v, the adjoint of the vertex gradient.
-        if (P.residual)
-          flow = galerkin + diagonal + cross + stressWeak - stressResidual + noSlip;
-        else
-          flow = galerkin + diagonal + stressWeak + noSlip;
-      }
-      else
-      {
-        // CY: E enters as int div E . v.
-        if (P.residual)
-          flow =
-            galerkin + diagonal + cross - Integral(force, v) - stressResidual + noSlip;
-        else
-          flow = galerkin + diagonal - Integral(force, v) + noSlip;
-      }
-
+      const FlowCoefficients coefficientsOfStep{rho, dtEff, pIn, pOut, P.inletImpedance,
+        mitralImpedance, fluid, P.residual};
       const auto t0 = std::chrono::steady_clock::now();
-      flow.assemble();
+      assembleFlow(flow, u, p, v, q, advecting, past, velocity, extra0, extra1, extra2,
+        viscosity, increment, normal, coefficientsOfStep);
       if (!fieldSplits)
       {
         // Named splits u and p for -pc_type fieldsplit; harmless otherwise.
@@ -2611,52 +868,8 @@ int main(int argc, char** argv)
           KSPSetReusePreconditioner(solver.getHandle(), keep ? PETSC_TRUE : PETSC_FALSE));
         valveWasOpen = valveOpen;
       }
-      flow.solve(solver);
-      PetscInt iterations = 0;
-      KSPConvergedReason reason;
-      PetscCallAbort(PETSC_COMM_SELF, KSPGetConvergedReason(solver.getHandle(), &reason));
-      if (reason < 0)
-      {
-        // BiCGStab(l) can break down: one more attempt, GMRES from a zero guess.
-        char type[64] = "";
-        PetscBool given = PETSC_FALSE;
-        PetscCallAbort(PETSC_COMM_SELF,
-          PetscOptionsGetString(
-            PETSC_NULLPTR, PETSC_NULLPTR, "-ksp_type", type, sizeof(type), &given));
-        std::cerr << "Step " << step << ": " << KSPConvergedReasons[reason]
-                  << ", solving again with GMRES" << std::endl;
-        PetscCallAbort(
-          PETSC_COMM_SELF, PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_type", KSPGMRES));
-        PetscBool restart = PETSC_FALSE;
-        PetscCallAbort(PETSC_COMM_SELF,
-          PetscOptionsHasName(
-            PETSC_NULLPTR, PETSC_NULLPTR, "-ksp_gmres_restart", &restart));
-        if (!restart)
-        {
-          PetscCallAbort(PETSC_COMM_SELF,
-            PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_gmres_restart", "100"));
-        }
-        PetscCallAbort(PETSC_COMM_SELF, VecSet(flow.getLinearSystem().getSolution(), 0));
-        solver.setType(KSPGMRES);
-        flow.solve(solver);
-        solver.setType(KSPBCGSL);
-        if (given)
-        {
-          PetscCallAbort(
-            PETSC_COMM_SELF, PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_type", type));
-        }
-        else
-        {
-          PetscCallAbort(
-            PETSC_COMM_SELF, PetscOptionsClearValue(PETSC_NULLPTR, "-ksp_type"));
-        }
-        PetscCallAbort(
-          PETSC_COMM_SELF, KSPGetConvergedReason(solver.getHandle(), &reason));
-        ++fallbacks;
-      }
+      const auto [reason, iterations] = solveFlow(flow, solver, step, fallbacks);
       const auto t2 = std::chrono::steady_clock::now();
-      PetscCallAbort(
-        PETSC_COMM_SELF, KSPGetIterationNumber(solver.getHandle(), &iterations));
       if (reason < 0)
       {
         std::cerr << "The linear solver failed at step " << step << ": "
@@ -2664,17 +877,17 @@ int main(int argc, char** argv)
                   << " iterations" << std::endl;
         return EXIT_FAILURE;
       }
-      velocity.setData(toHost(u.getSolution().getData()));
-      pressure.setData(toHost(p.getSolution().getData()));
-      const HostVector uh = velocity.getData().toHost();
-      const auto ph = pressure.getData().toHost();
+      copy(u.getSolution().getData(), nodal.next);
+      copy(p.getSolution().getData(), coefficients(pressure));
 
       // Step 5: correction of psi and n with the gradient of the midpoint.
       const auto r2 = std::chrono::steady_clock::now();
       if (elastic)
       {
-        const HostVector uMid = second ? HostVector(0.5 * (un + uh)) : uh;
-        toDevice(uMid.data(), nodal.velocity);
+        if (second)
+          combine(nodal.velocity, 0.5, un, 0.5, nodal.next);
+        else
+          ::Kokkos::deep_copy(nodal.velocity, nodal.next);
         recoverGradient(nodal);
         advanceStructure(nodal, nodal.psi, nodal.size, model, thixotropic, dt, P.ptt);
         diagnostics = diagnose(nodal, model, true);
@@ -2684,6 +897,7 @@ int main(int argc, char** argv)
         updateTracers(nodal, model, fluid, P.mu, dt);
         wallTracers(nodal);
       }
+      ::Kokkos::fence("AtriumRheology::rheology");
       const auto r3 = std::chrono::steady_clock::now();
       const double rheologySeconds =
         std::chrono::duration<double>((r1 - r0) + (r3 - r2)).count();
@@ -2693,12 +907,20 @@ int main(int argc, char** argv)
       assembly += t1 - t0;
       solve += t2 - t1;
 
-      // Diagnostics on the host copies of the solution. n is outward: the
-      // venous flux is negated to read as the inflow.
-      const Real qIn = -veinFluxHost.dot(uh);
-      const Real qOut = mitralFluxHost.dot(uh);
-      const Real pVein = veinMeanHost.dot(ph) / veinArea;
-      const Real planePressure = mitralMeanHost.dot(ph) / mitralArea;
+      // Flow rates, pressures and energies of the step, on the device. n is
+      // outward: the venous flux is negated to read as the inflow.
+      FlowSums::value_type sums;
+      ::Kokkos::parallel_reduce("AtriumRheology::flowSums",
+        ::Kokkos::RangePolicy<Exec>(0, nodal.nodes),
+        FlowSums{nodal.nodes, second, nodal.next, un, nodal.previous,
+          coefficients(pressure), nodal.volume, veinFlux.getVector().getView(),
+          mitralFlux.getVector().getView(), veinMean.getVector().getView(),
+          mitralMean.getVector().getView()},
+        sums);
+      const Real qIn = -sums.veinFlux;
+      const Real qOut = sums.mitralFlux;
+      const Real pVein = sums.veinPressure / veinArea;
+      const Real planePressure = sums.mitralPressure / mitralArea;
       // With the skew-symmetric convection, the natural condition of the mitral
       // plane balances p + rho (u.n)^2/2, not p, against p_out + Z u.n. The
       // ventricle reads the mean of that balance, p_out + Q/K: its inflow
@@ -2706,7 +928,7 @@ int main(int argc, char** argv)
       // closes when the flow reverses rather than when the jet lowers p.
       atrialPressure =
         P.ventricle ? pOut + mitralImpedance * qOut / mitralArea : planePressure;
-      const Real speed = uh.cwiseAbs().maxCoeff();
+      const Real speed = sums.speed;
       if (!std::isfinite(speed) || speed > 50)
       {
         std::cerr << "Diverged at step " << step << ": max |u_i| = " << speed << " m/s"
@@ -2716,20 +938,11 @@ int main(int argc, char** argv)
       // Kinetic energy, and the energy removed by the time scheme per unit
       // time: rho/(2 dt) |u^{n+1} - u^n|^2 for backward Euler, rho/(4 dt)
       // |u^{n+1} - 2 u^n + u^{n-1}|^2 for BDF2 (lumped mass).
-      Real kinetic = 0, timeDissipation = 0;
-      for (size_t i = 0; i < nodes; ++i)
-      {
-        for (size_t c = 0; c < 3; ++c)
-        {
-          const size_t k = i + c * nodes;
-          const Real jump =
-            second ? uh(k) - 2 * un(k) + previousVelocity(k) : uh(k) - un(k);
-          kinetic += 0.5 * rho * lumpedVolume(i) * uh(k) * uh(k);
-          timeDissipation += lumpedVolume(i) * jump * jump;
-        }
-      }
-      timeDissipation *= rho / ((second ? 4 : 2) * dt);
-      previousVelocity = un;
+      const Real kinetic = 0.5 * rho * sums.kinetic;
+      const Real timeDissipation = rho / ((second ? 4 : 2) * dt) * sums.jump;
+      // u^n becomes u^{n-1}, u^{n+1} becomes u^n.
+      ::Kokkos::deep_copy(nodal.previous, un);
+      ::Kokkos::deep_copy(un, nodal.next);
       const size_t cycle = (step - 1) / P.steps + 1;
 
       csv << time << ',' << cycle << ',' << pIn << ',' << pOut << ','
@@ -2741,6 +954,7 @@ int main(int argc, char** argv)
           << ',' << assemblySeconds << ',' << solveSeconds << ',' << iterations;
       if (P.tracers)
       {
+        const HostVector uh = toHost(un);
         const HostVector tr = toHost(nodal.tracer);
         const HostVector ts = toHost(nodal.scalarStress);
         Real v = 0, vr = 0, above = 0, flow = 0, maxTs = 0;
@@ -2784,27 +998,30 @@ int main(int argc, char** argv)
       }
       csv << '\n';
       if (step % checkpointEvery == 0 || step == last)
-        writeCheckpoint(step, uh);
+        writeCheckpoint(step);
       if (step % P.outputEvery == 0 || step == last)
       {
-        shearRate.setData(toHost(nodal.shearRate));
+        const auto part = [](const RealView& v, size_t from, size_t count) {
+          return ::Kokkos::subview(v, std::make_pair(from, from + count));
+        };
+        ::Kokkos::deep_copy(coefficients(shearRate), nodal.shearRate);
         if (elastic)
         {
-          relaxation.setData(toHost(nodal.relaxation));
-          aggregate.setData(toHost(nodal.size));
-          trace.setData(toHost(nodal.trace));
-          stress.setData(toHost(nodal.stress));
-          const HostVector psi = toHost(nodal.psi);
-          psiDiagonal.setData(HostVector(psi.head(3 * nodes)));
-          psiOffDiagonal.setData(HostVector(psi.tail(3 * nodes)));
+          ::Kokkos::deep_copy(coefficients(relaxation), nodal.relaxation);
+          ::Kokkos::deep_copy(coefficients(aggregate), nodal.size);
+          ::Kokkos::deep_copy(coefficients(trace), nodal.trace);
+          ::Kokkos::deep_copy(coefficients(stress), nodal.stress);
+          ::Kokkos::deep_copy(coefficients(psiDiagonal), part(nodal.psi, 0, 3 * nodes));
+          ::Kokkos::deep_copy(
+            coefficients(psiOffDiagonal), part(nodal.psi, 3 * nodes, 3 * nodes));
         }
         if (P.tracers)
         {
-          const HostVector tr = toHost(nodal.tracer);
-          age.setData(HostVector(tr.head(nodes)));
-          accumulation.setData(HostVector(tr.segment(nodes, nodes)));
-          peakStress.setData(HostVector(tr.tail(nodes)));
-          scalarStress.setData(toHost(nodal.scalarStress));
+          ::Kokkos::deep_copy(coefficients(age), part(nodal.tracer, 0, nodes));
+          ::Kokkos::deep_copy(coefficients(accumulation), part(nodal.tracer, nodes, nodes));
+          ::Kokkos::deep_copy(
+            coefficients(peakStress), part(nodal.tracer, 2 * nodes, nodes));
+          ::Kokkos::deep_copy(coefficients(scalarStress), nodal.scalarStress);
         }
         xdmf.write(time).flush();
         csv.flush();

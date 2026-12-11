@@ -2,7 +2,7 @@
 # Pone al día el PC de la GPU con model/AtriumKokkos y comprueba PTAGX-c v2.2:
 #
 #   1. trae la rama a ~/gpu/rodin (la copia de install_rodin_gpu.sh);
-#   2. compila y corre los 7 tests de CPU (segundos, sin GPU);
+#   2. compila y corre los 8 tests de CPU (segundos, sin GPU);
 #   3. compila el solver, la prueba de especies con Kokkos y el remallador;
 #   4. corre la prueba de especies en la GPU (TestPTAGXSpeciesKokkos).
 #
@@ -39,7 +39,7 @@ HEART=$SRC/examples/Kokkos/Heart
 
 # ------------------------------------------------------- 2. tests de CPU
 say "2/4  tests de CPU"
-for t in formulation chem film mesh residence distal e1; do
+for t in owens formulation chem film mesh residence distal e1; do
   g++ -O2 -std=c++17 -Wall -I"$HEART" -o "/tmp/rodin_test_$t" "$HEART/test_$t.cpp" \
     || die "test_$t no compila"
   out=$("/tmp/rodin_test_$t")
@@ -55,7 +55,7 @@ say "3/4  compilando"
 command -v nvcc > /dev/null 2>&1 \
   || die "no encuentro nvcc: carga $PREFIX/env.sh o agrega CUDA/bin al PATH"
 cmake --build "$BUILD" -j "$JOBS" \
-  --target KokkosAtriumThrombosisPETSc TestPTAGXSpeciesKokkos \
+  --target KokkosAtriumThrombosisPETSc KokkosAtriumRheologyPETSc TestPTAGXSpeciesKokkos \
   || die "no compila (ver arriba)"
 BIN=$BUILD/examples/Kokkos/Heart/KokkosAtriumThrombosisPETSc
 grep -aq "transportReact" "$BIN" || die "el ejecutable no es el de la v2.2"
