@@ -288,3 +288,53 @@ void assembleFlow(Problem& flow, Trial& u, PressureTrial& p, Test& v, PressureTe
 
   flow.assemble();
 }
+
+/**
+ * @brief Assembles the flow problem of a step: the generic way (assembleFlow())
+ *        on the first step, which leaves the pattern of the matrix, and with
+ *        the fused assembly of rheology/fused.inc on the next ones, unless
+ *        fused is empty. A matrix that is not of the sequential Kokkos type,
+ *        or an entry out of its pattern, empties fused.
+ * @param first Whether this is the first assembly of the run.
+ * @param check Whether to compare the fused system with the generic one.
+ * @param generic Assembles the generic way.
+ * @param fields Fields read by the fused assembly. @param pressure p^n, the guess.
+ */
+template <class Problem, class Generic>
+void assembleStep(Problem& flow, std::optional<FusedFlow>& fused, bool first, bool check,
+  Generic&& generic, const FusedFields& fields, const RealView& pressure,
+  const FlowCoefficients& k)
+{
+  auto& system = flow.getLinearSystem();
+  if (first || !fused)
+  {
+    generic();
+    if (first && fused && !fusable(system.getOperator()))
+    {
+      std::cout << "[assembly] the matrix is not of type " << MATSEQAIJKOKKOS
+                << ": generic assembly" << std::endl;
+      fused.reset();
+    }
+    return;
+  }
+  std::optional<std::pair<RealView, RealView>> reference;
+  if (check)
+  {
+    generic();
+    reference = copySystem(system.getOperator(), system.getVector());
+  }
+  if (!assembleFused(*fused, system.getOperator(), system.getVector(),
+        system.getSolution(), fields, pressure, k))
+  {
+    std::cerr << "An entry of the fused assembly is not in the pattern of the matrix; "
+              << "the generic assembly takes over." << std::endl;
+    fused.reset();
+    generic();
+    return;
+  }
+  if (reference)
+  {
+    compareSystems(system.getOperator(), system.getVector(), reference->first,
+      reference->second, fused->nodes);
+  }
+}

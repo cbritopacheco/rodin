@@ -1271,7 +1271,8 @@
     {
       nodal.tracer = RealView("Flow::tracer", 3 * nodes);
       nodal.tracerAdvected = RealView("Flow::tracerAdvected", 3 * nodes);
-      nodal.scalarStress = RealView("Flow::scalarStress", nodes);
     }
+    if (tracers || scalarStress)
+      nodal.scalarStress = RealView("Flow::scalarStress", nodes);
     return res;
   }

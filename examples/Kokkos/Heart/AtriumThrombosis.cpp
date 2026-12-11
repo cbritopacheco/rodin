@@ -135,7 +135,9 @@
  * exact local updates are in rheology/owens.inc (checked by test_owens.cpp),
  * the vertex kernels (steps 1-3, 5, the stresses, the tracers and the
  * diagnostics) in rheology/flow.inc, the problem of step 4 and its solver in
- * rheology/problem.inc. The fields of a step stay on the device: the host
+ * rheology/problem.inc. From the second step on, that problem is assembled
+ * by one kernel per cell straight into the PETSc matrix (rheology/fused.inc).
+ * The fields of a step stay on the device: the host
  * reads back only the sums of the CSV, checkpoints and output. The solver
  * starts from u* and p^n. The flow problem is a PETSc matrix of the Kokkos
  * type solved by PETSc.
@@ -229,7 +231,9 @@
  * output_every (17), tolerance (1e-8), max_iterations (5000), pc_lag (1:
  * steps between two set-ups of the preconditioner), restart (none),
  * checkpoint_every (steps per cycle), tracers (0), region (none),
- * age_threshold (3 periods).
+ * age_threshold (3 periods), assembly (fused; generic), check_assembly (0: the
+ * step whose fused system is compared with the generic one), tau_order (2:
+ * the rule of the convective terms of tau, that of the generic assembly).
  *
  * Checkpoints: every checkpoint_every steps (by default, at the end of every
  * cycle) and at its last step, the run writes <output>.restart
@@ -276,6 +280,8 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include <petscmat_kokkos.hpp>
+
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
 #elif defined(KOKKOS_ENABLE_HIP)
@@ -302,6 +308,7 @@ namespace
 #include "rheology/owens.inc"
 #include "ptagx/foot.inc"
 #include "rheology/flow.inc"
+#include "rheology/fused.inc"
 
   /// @brief Run parameters, set by key=value arguments.
   struct Parameters
@@ -338,6 +345,9 @@ namespace
       Real tolerance = 1e-8;
       size_t maxIterations = 5000;
       size_t preconditionerLag = 1;
+      bool fused = true;        ///< assembly=fused
+      size_t checkAssembly = 0; ///< Step whose fused system is compared, 0: none.
+      size_t tauOrder = 2;      ///< Rule of the convective terms of tau, as the generic assembly.
       bool tracers = false;
       std::array<Real, 4> region{0, 0, 0, -1}; ///< Centre and radius, mesh units.
       Real ageThreshold = -1;                  ///< -1: three periods.
@@ -839,6 +849,8 @@ namespace
     real("tolerance", P.tolerance);
     count("max_iterations", P.maxIterations);
     count("pc_lag", P.preconditionerLag);
+    count("check_assembly", P.checkAssembly);
+    count("tau_order", P.tauOrder);
     count("checkpoint_every", P.checkpointEvery);
     count("output_every", P.outputEvery);
     real("age_threshold", P.ageThreshold);
@@ -916,6 +928,7 @@ namespace
       }
     }
     choice("stab", "asgs", "split", P.residual);
+    choice("assembly", "fused", "generic", P.fused);
     choice("inlet", "developed", "relaxed", P.developedInlet);
     if (kv.count("lv"))
       P.ventricle = kv["lv"] != "0";
@@ -1310,6 +1323,9 @@ int main(int argc, char** argv)
     }
     ::Kokkos::deep_copy(nodal.size, initialSize);
     ::Kokkos::deep_copy(nodal.relaxation, model.steadyRelaxation(0));
+    std::optional<FusedFlow> fused;
+    if (P.fused)
+      fused = makeFusedFlow(nodal, host, qh, P.tauOrder);
 
     // Areas of the openings, and the functionals that give the flow rates and
     // the mean pressure of the mitral plane: int_G phi n and int_G psi, assembled
@@ -1725,8 +1741,15 @@ int main(int argc, char** argv)
       const FlowCoefficients coefficientsOfStep{rho, dtEff, pIn, pOut, P.inletImpedance,
         mitralImpedance, fluid, P.residual};
       const auto t0 = std::chrono::steady_clock::now();
-      assembleFlow(flow, u, p, v, q, advecting, past, velocity, extra0, extra1, extra2,
-        viscosity, increment, normal, coefficientsOfStep);
+      const FusedFields fields{coefficients(advecting), coefficients(past), un,
+        nodal.viscosity, nodal.increment, nodal.extra0, nodal.extra1, nodal.extra2};
+      assembleStep(
+        flow, fused, !fieldSplits, step == P.checkAssembly,
+        [&] {
+          assembleFlow(flow, u, p, v, q, advecting, past, velocity, extra0, extra1,
+            extra2, viscosity, increment, normal, coefficientsOfStep);
+        },
+        fields, coefficients(pressure), coefficientsOfStep);
       if (!fieldSplits)
       {
         // Named splits u and p for -pc_type fieldsplit; harmless otherwise.
