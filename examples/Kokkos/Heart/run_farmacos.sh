@@ -1,0 +1,140 @@
+#!/bin/bash
+# Tres fármacos a una misma dosis crítica de factor tisular, flujo Carreau-Yasuda.
+#
+# Una sola carga j_X (DOSE, en unidades de Kastrup: la crítica, la que apenas
+# enciende sin fármaco) y cuatro corridas de especies sobre el MISMO ciclo
+# guardado: sin fármaco, anti-Xa, anti-IIa y warfarina. Así la única diferencia
+# entre ellas es el fármaco.
+#
+# Pasos (se puede relanzar: salta lo hecho):
+#   1. flujo por ritmo: arranque newtoniano SPIN ciclos y CY CYCLES ciclos;
+#      si DIR ya tiene spin_<ritmo> y cy_<ritmo> de run_thrombosis.sh
+#      (FLUID=CY), los reusa;
+#   2. por ritmo y fármaco: un ciclo de CY grabado + SPECIES s de sangre;
+#   3. tabla: ignición, trombina y fibrina por fármaco.
+#
+# Niveles de los fármacos (valle a dosis plena, fracción libre en plasma; son
+# estimaciones para revisar, cámbialas con las variables):
+#   XA   rivaroxabán 20 mg/día: ~100 nM total, ~7 % libre, Ki 0.4 nM -> c/Ki ~ 18
+#        (apixabán 5 mg c/12 h: ~220 nM, ~13 % libre, Ki 0.08 nM -> ~360)
+#   IIA  dabigatrán 150 mg c/12 h: ~200 nM, ~65 % libre, Ki 4.5 nM -> c/Ki ~ 28
+#   W    warfarina con INR 2-3: P_0, k_XI y la proteína C al ~35 % -> w = 0.65
+#
+# Variables: DOSE (obligatoria), XA (18), IIA (28), W (0.65), DRUGS ("none xa
+# iia w"), RHYTHMS (FA; "SR FA" para ambos), DIR, MESH, BIN, SPIN (8),
+# CYCLES (6), SPECIES (600 s), DT (0.1 s), REPLAY (10), REGION, P_IN_SR
+# (1200), P_IN_FA (900), EXTRA. El modelo, con los valores del ejecutable.
+set -uo pipefail
+[ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
+export LC_ALL=C
+
+DOSE=${DOSE:?"fija DOSE, la dosis crítica en unidades de Kastrup (p. ej. DOSE=1)"}
+RUNS=${RUNS:-$HOME/runs}
+DIR=${DIR:-$RUNS/thrombosis_cy}
+MESH=${MESH:-$RUNS/fa/Atrium.mesh}
+BIN=${BIN:-${RODIN_BIN:-$HOME/gpu/rodin/build-cuda/examples/Kokkos/Heart}/KokkosAtriumThrombosisPETSc}
+XA=${XA:-18}
+IIA=${IIA:-28}
+W=${W:-0.65}
+DRUGS=${DRUGS:-"none xa iia w"}
+RHYTHMS=${RHYTHMS:-FA}
+SPIN=${SPIN:-8}
+CYCLES=${CYCLES:-6}
+SPECIES=${SPECIES:-600}
+DT=${DT:-0.1}
+REPLAY=${REPLAY:-10}
+REGION=${REGION:-44,188.4,-197.3,13}
+P_IN_SR=${P_IN_SR:-1200}
+P_IN_FA=${P_IN_FA:-900}
+PERIOD=${PERIOD:-0.85}
+STEPS=${STEPS:-850}
+EXTRA=${EXTRA:-}
+KASTRUP=4e-13
+
+log() { echo "[$(date '+%d %H:%M')] $*"; }
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+[ -x "$BIN" ] || die "no encuentro el ejecutable $BIN"
+[ -f "$MESH" ] || die "no encuentro la malla $MESH"
+grep -aq "transportReact" "$BIN" || die "el ejecutable es anterior a la v2.2: recompilar"
+mkdir -p "$DIR" && cd "$DIR" || die "no puedo entrar en $DIR"
+
+COMMON="steps=$STEPS period=$PERIOD region=$REGION $EXTRA"
+pressure() { [ "$1" = "FA" ] && echo "$P_IN_FA" || echo "$P_IN_SR"; }
+drug() {
+  case $1 in
+    none) echo "" ;;
+    xa) echo "c_xa=$XA" ;;
+    iia) echo "c_iia=$IIA" ;;
+    w) echo "warfarin=$W" ;;
+    *) die "fármaco desconocido: $1 (none, xa, iia, w)" ;;
+  esac
+}
+for f in $DRUGS; do drug "$f" > /dev/null; done
+
+# Una corrida de flujo, retomada desde su punto de reinicio si se cae.
+flow() {
+  local name=$1; shift
+  [ -f "$name.done" ] && { log "$name: ya está"; return 0; }
+  for try in 1 2 3; do
+    local restart=""
+    [ -f "$name.restart" ] && restart="restart=$name.restart"
+    log "$name: $* $restart"
+    "$BIN" "$MESH" output="$name" $COMMON "$@" $restart species=0 \
+      output_every=$STEPS > "$name.log" 2>&1 && { touch "$name.done"; return 0; }
+    log "$name: cayó (intento $try/3)"; tail -3 "$name.log" | sed 's/^/    /'
+    [ -f "$name.restart" ] || break
+  done
+  return 1
+}
+
+# 1. Flujo desarrollado por ritmo.
+for rhythm in $RHYTHMS; do
+  p=$(pressure "$rhythm")
+  flow "spin_$rhythm" fluid=N cycles=$SPIN p_in=$p || die "no arrancó el flujo de $rhythm"
+  [ -f "cy_$rhythm.done" ] || cp -f "spin_$rhythm.restart" "cy_$rhythm.restart"
+  flow "cy_$rhythm" fluid=CY cycles=$CYCLES p_in=$p || die "no convergió el CY de $rhythm"
+done
+
+# 2. Especies: misma carga j_X, un fármaco por corrida.
+jx=$(python3 -c "print($DOSE * $KASTRUP)")
+for rhythm in $RHYTHMS; do
+  p=$(pressure "$rhythm")
+  for f in $DRUGS; do
+    name="ptagx_${rhythm}_d${DOSE}_$f"
+    [ -f "$name.done" ] && { log "$name: ya está"; continue; }
+    cp -f "cy_$rhythm.restart" "$name.restart"
+    log "$name: j_x=$jx $(drug "$f")"
+    "$BIN" "$MESH" output="$name" $COMMON fluid=CY cycles=1 p_in=$p \
+      restart="$name.restart" species=1 species_time=$SPECIES species_dt=$DT \
+      replay_every=$REPLAY j_x="$jx" $(drug "$f") \
+      checkpoint_every=$((STEPS * 1000)) output_every=$STEPS species_every=100 \
+      > "$name.log" 2>&1 && touch "$name.done" || log "$name: FALLÓ"
+    grep -E "^\[species\]" "$name.log" | tail -3 | sed 's/^/    /'
+  done
+done
+
+# 3. Tabla: ignición (del log), pico de trombina y fibrina al final (del CSV).
+python3 - "$DOSE" "$RHYTHMS" "$DRUGS" << 'EOF' | tee "summary_d$DOSE.md"
+import csv, re, sys
+dose, rhythms, drugs = sys.argv[1], sys.argv[2].split(), sys.argv[3].split()
+label = {"none": "sin fármaco", "xa": "anti-Xa", "iia": "anti-IIa", "w": "warfarina"}
+print(f"Dosis j_X = {dose} Kastrup, flujo CY\n")
+for r in rhythms:
+    print(f"| {r} | ignición (s) | T máx (nM) | fibrina total | fibrina orejuela |")
+    print("|---|---|---|---|---|")
+    for f in drugs:
+        n = f"ptagx_{r}_d{dose}_{f}"
+        try:
+            rows = list(csv.DictReader(open(n + "_species.csv")))
+            last = rows[-1]
+            log = open(n + ".log").read()
+        except (OSError, IndexError):
+            print(f"| {label[f]} | - | - | - | - |"); continue
+        m = re.search(r"ignited at t = ([0-9.eE+-]+)", log)
+        peak = max(float(x["maxThrombin"]) for x in rows)
+        print(f"| {label[f]} | {m.group(1) if m else 'no'} | {peak * 1e6:.1f} | "
+              f"{float(last['fibrin']):.3e} | {float(last['fibrinRegion']):.3e} |")
+    print()
+EOF
+log "listo: $DIR, campos en ptagx_*.xdmf, series en *_species.csv"
