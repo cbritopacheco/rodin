@@ -8,20 +8,29 @@
 #
 # Pasos (se puede relanzar: salta lo hecho):
 #   1. flujo por ritmo: arranque newtoniano SPIN ciclos y CY CYCLES ciclos;
-#      si DIR ya tiene spin_<ritmo> y cy_<ritmo> de run_thrombosis.sh
-#      (FLUID=CY), los reusa;
+#      si DIR ya tiene spin_<ritmo> y cy_<ritmo> de run_fa_fine.sh o de
+#      run_thrombosis.sh con FLUID=CY, los reusa. Por omisión DIR y MESH son
+#      los de run_fa_fine.sh: la dosis crítica sólo vale en la malla en que
+#      se encontró;
 #   2. por ritmo y fármaco: un ciclo de CY grabado + SPECIES s de sangre;
 #   3. tabla: ignición, trombina y fibrina por fármaco.
 #
-# Niveles de los fármacos (valle a dosis plena, fracción libre en plasma; son
-# estimaciones para revisar, cámbialas con las variables):
-#   XA   rivaroxabán 20 mg/día: ~100 nM total, ~7 % libre, Ki 0.4 nM -> c/Ki ~ 18
-#        (apixabán 5 mg c/12 h: ~220 nM, ~13 % libre, Ki 0.08 nM -> ~360)
-#   IIA  dabigatrán 150 mg c/12 h: ~200 nM, ~65 % libre, Ki 4.5 nM -> c/Ki ~ 28
-#   W    warfarina con INR 2-3: P_0, k_XI y la proteína C al ~35 % -> w = 0.65
+# Niveles de los fármacos, por omisión a IGUAL EFECTO: los tres alargan lo
+# mismo el tiempo de coagulación del plasma en 0D (fibrina = G_0/2 con 5 pM
+# de FT, sin pared ni flujo, la química de ptagx/chemistry.inc), 1.8 veces el
+# control, del orden de un INR de 2 a 3. Así la figura compara cómo actúa cada
+# uno en la orejuela y no cuánto se dio de cada uno:
+#   W    warfarina w = 0.7 (P_0, k_XI y phi_APC por 1 - w)
+#   IIA  anti-IIa directo (dabigatrán), c/Ki = 3.4
+#   XA   anti-Xa directo (apixabán, rivaroxabán), c/Ki = 2.5
+# (con F_XI = 0.2 salen los mismos: 3.4 y 2.5). Para niveles clínicos de valle
+# (estimaciones por revisar): XA=18 (rivaroxabán 20 mg/día; apixabán ~360),
+# IIA=28 (dabigatrán 150 mg c/12 h), W=0.65. A esos niveles los anti-Xa e
+# anti-IIa directos casi seguro apagan la ignición a la dosis crítica.
 #
-# Variables: DOSE (obligatoria), XA (18), IIA (28), W (0.65), DRUGS ("none xa
-# iia w"), RHYTHMS (FA; "SR FA" para ambos), DIR, MESH, BIN, SPIN (8),
+# Variables: DOSE (obligatoria), XA (2.5), IIA (3.4), W (0.7), DRUGS ("none xa
+# iia w"), RHYTHMS (FA; "SR FA" para ambos), DIR (~/runs/v22_fine), MESH
+# (~/gpu/meshes/Fine15M.mesh), BIN, SPIN (8),
 # CYCLES (6), SPECIES (600 s), DT (0.1 s), REPLAY (10), REGION, P_IN_SR
 # (1200), P_IN_FA (900), EXTRA. El modelo, con los valores del ejecutable.
 set -uo pipefail
@@ -30,12 +39,12 @@ export LC_ALL=C
 
 DOSE=${DOSE:?"fija DOSE, la dosis crítica en unidades de Kastrup (p. ej. DOSE=1)"}
 RUNS=${RUNS:-$HOME/runs}
-DIR=${DIR:-$RUNS/thrombosis_cy}
-MESH=${MESH:-$RUNS/fa/Atrium.mesh}
+DIR=${DIR:-$RUNS/v22_fine}
+MESH=${MESH:-$HOME/gpu/meshes/Fine15M.mesh}
 BIN=${BIN:-${RODIN_BIN:-$HOME/gpu/rodin/build-cuda/examples/Kokkos/Heart}/KokkosAtriumThrombosisPETSc}
-XA=${XA:-18}
-IIA=${IIA:-28}
-W=${W:-0.65}
+XA=${XA:-2.5}
+IIA=${IIA:-3.4}
+W=${W:-0.7}
 DRUGS=${DRUGS:-"none xa iia w"}
 RHYTHMS=${RHYTHMS:-FA}
 SPIN=${SPIN:-8}
