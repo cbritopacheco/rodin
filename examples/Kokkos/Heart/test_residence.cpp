@@ -22,6 +22,8 @@
 //   4. At a no-slip vertex the value is taken from the fluid above and not
 //      from the characteristic that does not move. Without this the wall
 //      would read n dt everywhere and the modulator would be blind.
+//   5. Feet stored once per phase (FootTableT, as FootCache keeps them) give
+//      the same tau_R, bit for bit, as feet traced at every step.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -594,11 +596,69 @@ static void criteria()
     settled, asymptote, settled - asymptote);
 }
 
+// ---------------------------------------------------------------------------
+// 5. Stored feet. Poiseuille flow between two walls in y, three sub-steps, a
+// pulsating cycle of four snapshots: the feet are Still on the walls, Opening
+// near the inlet and Inside elsewhere. One copy traces at every step, the
+// other reads the table of its phase; the two must agree exactly.
+// ---------------------------------------------------------------------------
+static void storedFeet()
+{
+  std::printf("\nstored feet: the same tau_R as feet traced at every step\n");
+  Box traced = box(20, 8, 2, 0.1, 0.02, 0.01, true);
+  Box stored = box(20, 8, 2, 0.1, 0.02, 0.01, true);
+  const int snapshots = 4, substeps = 3;
+  const Real dt = 0.6, dtSub = dt / substeps, cap = 1e6;
+  const int nodes = traced.nodes;
+  RealView replay(3 * nodes * snapshots);
+  for (int s = 0; s < snapshots; ++s)
+  {
+    const RealView u = replayOf(traced, 0.02 * (1 + 0.5 * s), true);
+    for (int k = 0; k < 3 * nodes; ++k)
+      replay(3L * s * nodes + k) = u(k);
+  }
+  std::vector<FootTableT<IntView, RealView>> tables(snapshots);
+  int kinds[3] = {0, 0, 0};
+  for (int s = 0; s < snapshots; ++s)
+  {
+    tables[s] = {IntView(nodes), RealView(4 * nodes)};
+    const Nodal& d = stored.d;
+    for (int i = 0; i < nodes; ++i)
+    {
+      int c = 0;
+      Real b[4];
+      const Foot foot = traceFoot(i, replay, snapshots, s, substeps, dtSub, d.cellVertices,
+        d.cellNeighbours, d.nodeOffsets, d.nodeCells, d.coordinates, nodes, c, b);
+      tables[s].code(i) = footCode(foot, c);
+      for (int a = 0; a < 4; ++a)
+        tables[s].weight(i + a * nodes) = b[a];
+      ++kinds[static_cast<int>(foot)];
+    }
+  }
+  check(kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0,
+    "the table holds Still, Inside and Opening feet", kinds[0] + kinds[1] + kinds[2],
+    3 * nodes);
+  Real worst = 0;
+  for (long n = 1; n <= 40; ++n)
+  {
+    const int phase = static_cast<int>(n % snapshots);
+    advectResidence(traced.d, replay, snapshots, phase, substeps, dtSub, dt, cap);
+    wallResidence(traced.d);
+    advectResidence(stored.d, replay, snapshots, phase, substeps, dtSub, dt, cap,
+      tables[phase]);
+    wallResidence(stored.d);
+  }
+  for (int i = 0; i < nodes; ++i)
+    worst = std::max(worst, std::fabs(traced.d.residence(i) - stored.d.residence(i)));
+  check(worst == 0, "stored and traced feet: max |difference| of tau_R", worst, 0);
+}
+
 int main()
 {
   uniformFlow();
   quiescent();
   wall();
+  storedFeet();
   spinUp();
   criteria();
   std::printf("\n%s (%d failures)\n",

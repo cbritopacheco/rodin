@@ -449,6 +449,27 @@ int main(int argc, char** argv)
         "fibrin concentrates in the slow region (> 2 x its volume share)",
         r.fibrin > 0 ? r.fibrinRegion / r.fibrin : 0, 2.0 / 9);
     }
+
+    // 4. The feet kept by phase (FootCache) against feet traced at every step
+    //    (foot_cache=0): the same species. They are the same numbers, so the
+    //    difference should be zero; 1e-12 leaves room for a compiler that
+    //    contracts the walk differently in the two kernels.
+    {
+      Parameters Q = P;
+      Q.xaFlux = 30 * 4e-13;
+      Parameters T = Q;
+      T.footCache = 0;
+      const auto a = H::run(m, Q, 0.05, 120.0), b = H::run(m, T, 0.05, 120.0);
+      const auto rel = [](Real x, Real y) {
+        const Real s = std::max(std::fabs(x), std::fabs(y));
+        return s > 0 ? std::fabs(x - y) / s : Real(0);
+      };
+      const Real worst = std::max({rel(a.maxT, b.maxT), rel(a.maxTfilm, b.maxTfilm),
+        rel(a.fibrin, b.fibrin), rel(a.fibrinRegion, b.fibrinRegion), rel(a.gf1, b.gf1),
+        rel(a.maxXfluid, b.maxXfluid)});
+      check(worst < 1e-12, "feet kept by phase = traced every step (max rel. difference)",
+        worst, 0);
+    }
   }
   ::Kokkos::finalize();
   std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);

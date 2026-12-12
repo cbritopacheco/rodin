@@ -141,3 +141,36 @@
   {
     return vein(v) != 0 || vein(v + nodes) != 0 || vein(v + 2 * nodes) != 0;
   }
+
+  /**
+   * @brief The feet of every vertex for one phase of the stored cycle, as
+   *        traceFoot() returns them: code(i) is the cell of the foot (Inside),
+   *        -1 (Still) or -2 - cell (Opening), and weight(i + a nodes) its
+   *        barycentric coordinates. Empty views: the kernels trace instead.
+   */
+  template <class Ints, class Reals>
+  struct FootTableT
+  {
+      Ints code;
+      Reals weight;
+  };
+
+  /// @return The code of a foot in a FootTableT.
+  KOKKOS_INLINE_FUNCTION int footCode(Foot foot, int c)
+  {
+    return foot == Foot::Still ? -1 : foot == Foot::Inside ? c : -2 - c;
+  }
+
+  /// @brief The foot of vertex i stored in a FootTableT.
+  template <class Ints, class Reals>
+  KOKKOS_INLINE_FUNCTION Foot storedFoot(
+    int i, const Ints& code, const Reals& weight, int nodes, int& c, Real b[4])
+  {
+    const int k = code(i);
+    if (k == -1)
+      return Foot::Still;
+    c = k >= 0 ? k : -2 - k;
+    for (int a = 0; a < 4; ++a)
+      b[a] = weight(i + a * nodes);
+    return k >= 0 ? Foot::Inside : Foot::Opening;
+  }

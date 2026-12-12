@@ -198,6 +198,9 @@
  * species_dt in sub-steps of one stored snapshot with ONE interpolation at
  * the foot, so a step of 0.1 s smears less than ten of 0.01 s. A foot beyond
  * a vein takes plasma; beyond the mitral plane or the wall, the value there.
+ * The foot depends only on the stored cycle and its phase, so it is traced
+ * once per phase and kept (FootCache): with the default steps the species and
+ * tau_R visit 17 of the 85 phases, each of them thousands of times.
  * Diffusion (diffusion=1) is an explicit vertex Laplacian with D, D_G and D_X,
  * off by default: at Pe_cell = u h/D ~ 1e5 it moves nothing.
  *
@@ -211,7 +214,8 @@
  * hep_iia (0), hep_xa (0), warfarin (0), tau_a (0.035 Pa), hill_n (2),
  * k_tau (30 s), tau_max (3600 s), tau_spin (20000 s), tau_tol (1e-3),
  * film_xi (5e-3 m), diffusion (0), seed (none; x,y,z,r,T in mesh units and
- * mol/m^3).
+ * mol/m^3), foot_cache (1024 MB of device memory for the feet of the
+ * characteristics; 0: traced at every step).
  *
  * Species output: <output>_species.csv, one row every species_every steps,
  * with the maxima and integrals of the atrium and of the region (film
@@ -372,6 +376,100 @@ namespace
       Real residenceSpin = 20000; ///< Most seconds of blood of the tau_R spin-up.
       Real residenceTol = 1e-3; ///< Drift rate d<tau_R>/dt that ends it.
       Real filmLength = 5e-3;   ///< xi of eq. (19), the ostium diameter (m).
+      Real footCache = 1024;    ///< Device memory for the feet of the phases (MB).
+  };
+
+  using FootTable = FootTableT<IntView, RealView>;
+
+  /// @brief Fills @p t with the feet of every vertex for one phase.
+  void traceFeet(const FlowData& d, const RealView& replay, int snapshots, int first,
+    int substeps, Real dtSub, const FootTable& t)
+  {
+    const int nodes = d.nodes;
+    const auto cv = d.cellVertices;
+    const auto neighbours = d.cellNeighbours;
+    const auto x = d.coordinates;
+    const auto offsets = d.nodeOffsets;
+    const auto incident = d.nodeCells;
+    const auto code = t.code;
+    const auto weight = t.weight;
+    ::Kokkos::parallel_for(
+      "AtriumThrombosis::traceFeet", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        int c = 0;
+        Real b[4];
+        const Foot foot = traceFoot(i, replay, snapshots, first, substeps, dtSub, cv,
+          neighbours, offsets, incident, x, nodes, c, b);
+        code(i) = footCode(foot, c);
+        for (int a = 0; a < 4; ++a)
+          weight(i + a * nodes) = b[a];
+      });
+  }
+
+  /**
+   * @brief The feet of the characteristics by phase of the stored cycle,
+   *        traced on first use and kept. They are exactly what traceFoot()
+   *        returns, so the results do not change; past the memory budget get()
+   *        returns an empty table and the kernels trace as before.
+   */
+  class FootCache
+  {
+    public:
+      /// @return The feet of phase @p first, or an empty table.
+      const FootTable& get(const FlowData& d, const RealView& replay, int snapshots,
+        int first, int substeps, Real dtSub, Real budgetMb)
+      {
+        if (substeps != m_substeps || dtSub != m_dtSub ||
+            static_cast<size_t>(snapshots) != m_tables.size())
+        {
+          m_tables.assign(snapshots, FootTable{});
+          m_substeps = substeps;
+          m_dtSub = dtSub;
+          m_bytes = 0;
+          m_full = false;
+        }
+        FootTable& t = m_tables[first];
+        if (t.code.extent(0) > 0)
+          return t;
+        const size_t bytes =
+          static_cast<size_t>(d.nodes) * (sizeof(int) + 4 * sizeof(Real));
+        if (static_cast<Real>(m_bytes + bytes) > budgetMb * 1048576)
+        {
+          if (!m_full && budgetMb > 0)
+          {
+            std::cout << "[species] foot_cache full at " << phases() << " phases ("
+                      << megabytes() << " MB): the others are traced at every step"
+                      << std::endl;
+          }
+          m_full = true;
+          return m_empty;
+        }
+        t.code = IntView("AtriumThrombosis::footCode", d.nodes);
+        t.weight = RealView("AtriumThrombosis::footWeight", 4 * d.nodes);
+        traceFeet(d, replay, snapshots, first, substeps, dtSub, t);
+        m_bytes += bytes;
+        return t;
+      }
+
+      /// @return The phases kept.
+      size_t phases() const
+      {
+        size_t n = 0;
+        for (const auto& t : m_tables)
+          n += t.code.extent(0) > 0;
+        return n;
+      }
+
+      /// @return The device memory they take (MB).
+      Real megabytes() const { return static_cast<Real>(m_bytes) / 1048576; }
+
+    private:
+      std::vector<FootTable> m_tables;
+      FootTable m_empty;
+      int m_substeps = -1;
+      Real m_dtSub = -1;
+      size_t m_bytes = 0;
+      bool m_full = false;
   };
 
   /// @brief The data of the flow and of the coagulation, in device memory.
@@ -397,6 +495,9 @@ namespace
       RealView fibrin;
       IntView region;      ///< 1 in the region of the appendage.
       IntView interior;    ///< 1 off the wall.
+      FootCache feet;      ///< Feet of the characteristics by phase.
+      RealView basis;      ///< By cell c: the gradients of its basis functions at
+                           ///< 13 c + 3 a + k and its volume at 13 c + 12.
   };
 
   /**
@@ -446,9 +547,11 @@ namespace
    * @param first Snapshot of the end of the step; the walk goes backwards.
    * @param substeps Snapshots per step. @param dtSub Time between two.
    * @param flux j_X, for the dose of the lumped layer.
+   * @param feet The feet of this phase, if already traced; empty: trace them.
    */
   void transportReact(const Nodal& d, const RealView& replay, int snapshots, int first,
-    int substeps, Real dtSub, const Chemistry& chem, Real dt, Real flux)
+    int substeps, Real dtSub, const Chemistry& chem, Real dt, Real flux,
+    const FootTable& feet)
   {
     const int nodes = d.nodes;
     const auto cv = d.cellVertices;
@@ -464,6 +567,9 @@ namespace
     const auto to = d.speciesAdvected;
     const Chemistry kin = chem;
     const Real inletP = chem.plasmaProthrombin(), inletG = chem.fibrinogen0;
+    const bool stored = feet.code.extent(0) > 0;
+    const auto code = feet.code;
+    const auto weight = feet.weight;
     ::Kokkos::parallel_for(
       "AtriumThrombosis::transportReact", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
@@ -474,10 +580,12 @@ namespace
             to(i + k * nodes) = from(i + k * nodes);
           return;
         }
-        int c;
+        int c = 0;
         Real b[4];
-        const Foot foot = traceFoot(i, replay, snapshots, first, substeps, dtSub, cv,
-          neighbours, offsets, incident, x, nodes, c, b);
+        const Foot foot = stored
+          ? storedFoot(i, code, weight, nodes, c, b)
+          : traceFoot(i, replay, snapshots, first, substeps, dtSub, cv, neighbours, offsets,
+              incident, x, nodes, c, b);
         Real value[4] = {0, 0, 0, 0};
         if (foot == Foot::Still)
         {
@@ -650,35 +758,28 @@ namespace
    *
    * @param d Vertex data; species is read and written. @param dt Time step.
    */
-  void diffuseSpecies(const Nodal& d, Real dt, const Chemistry& chem)
+  void diffuseSpecies(Nodal& d, Real dt, const Chemistry& chem)
   {
     const int nodes = d.nodes;
     const auto cv = d.cellVertices;
-    const auto x = d.coordinates;
     const auto offsets = d.nodeOffsets;
     const auto incident = d.nodeCells;
     const auto volume = d.volume;
-    const auto from = d.speciesAdvected;
-    const auto to = d.species;
-    const Real D0 = chem.diffusivity, DG = chem.diffusivityFibrinogen,
-               DX = chem.diffusivityXa;
-    ::Kokkos::deep_copy(from, to);
-    ::Kokkos::parallel_for(
-      "AtriumThrombosis::diffuseSpecies", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        Real laplacian[4] = {0, 0, 0, 0};
-        for (int j = offsets(i); j < offsets(i + 1); ++j)
-        {
-          const int c = incident(j);
+    if (d.basis.extent(0) == 0)
+    {
+      // The gradients of the basis functions and the volume of each cell,
+      // once: the mesh does not move.
+      d.basis = RealView("AtriumThrombosis::basis", 13 * static_cast<size_t>(d.cells));
+      const auto x = d.coordinates;
+      const auto basis = d.basis;
+      ::Kokkos::parallel_for(
+        "AtriumThrombosis::basis", ::Kokkos::RangePolicy<Exec>(0, d.cells),
+        KOKKOS_LAMBDA(const int c) {
           Real P[4][3];
-          int v[4], self = 0;
           for (int a = 0; a < 4; ++a)
           {
-            v[a] = cv(4 * c + a);
-            if (v[a] == i)
-              self = a;
             for (int k = 0; k < 3; ++k)
-              P[a][k] = x(v[a] + k * nodes);
+              P[a][k] = x(cv(4 * c + a) + k * nodes);
           }
           Real J[3][3];
           for (int k = 0; k < 3; ++k)
@@ -701,15 +802,43 @@ namespace
           g[3][2] = (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / det;
           for (int k = 0; k < 3; ++k)
             g[0][k] = -(g[1][k] + g[2][k] + g[3][k]);
-          const Real cellVolume = ::Kokkos::fabs(det) / 6;
+          for (int a = 0; a < 4; ++a)
+          {
+            for (int k = 0; k < 3; ++k)
+              basis(13 * c + 3 * a + k) = g[a][k];
+          }
+          basis(13 * c + 12) = ::Kokkos::fabs(det) / 6;
+        });
+    }
+    const auto basis = d.basis;
+    const auto from = d.speciesAdvected;
+    const auto to = d.species;
+    const Real D0 = chem.diffusivity, DG = chem.diffusivityFibrinogen,
+               DX = chem.diffusivityXa;
+    ::Kokkos::deep_copy(from, to);
+    ::Kokkos::parallel_for(
+      "AtriumThrombosis::diffuseSpecies", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        Real laplacian[4] = {0, 0, 0, 0};
+        for (int j = offsets(i); j < offsets(i + 1); ++j)
+        {
+          const int c = incident(j);
+          int self = 0;
+          for (int a = 0; a < 4; ++a)
+          {
+            if (cv(4 * c + a) == i)
+              self = a;
+          }
+          const Real cellVolume = basis(13 * c + 12);
           for (int a = 0; a < 4; ++a)
           {
             Real dot = 0;
             for (int k = 0; k < 3; ++k)
-              dot += g[a][k] * g[self][k];
+              dot += basis(13 * c + 3 * a + k) * basis(13 * c + 3 * self + k);
             const Real w = cellVolume * dot;
+            const int v = cv(4 * c + a);
             for (int k = 0; k < 4; ++k)
-              laplacian[k] -= w * from(v[a] + k * nodes);
+              laplacian[k] -= w * from(v + k * nodes);
           }
         }
         const Real D[4] = {D0, D0, DG, DX};
@@ -891,6 +1020,7 @@ namespace
       c.proteinC = kv["apc"] != "0";
     count("replay_every", P.replayEvery);
     count("species_every", P.speciesEvery);
+    real("foot_cache", P.footCache);
     if (!(P.threshold > 0) || !(P.residenceHalf > 0))
       throw std::invalid_argument("tau_a and k_tau are positive.");
     if (!(P.xaShare >= 0 && P.xaShare < 1))
@@ -1129,7 +1259,10 @@ namespace
   void speciesStep(Nodal& nodal, const RealView& replay, int snapshots, int phase,
     int substeps, Real replayDt, Real dt, const Chemistry& chem, const Parameters& P)
   {
-    transportReact(nodal, replay, snapshots, phase, substeps, replayDt, chem, dt, P.xaFlux);
+    const FootTable& feet =
+      nodal.feet.get(nodal, replay, snapshots, phase, substeps, replayDt, P.footCache);
+    transportReact(
+      nodal, replay, snapshots, phase, substeps, replayDt, chem, dt, P.xaFlux, feet);
     std::swap(nodal.species, nodal.speciesAdvected);
     filmSpecies(nodal, chem, dt, P.xaFlux);
     if (P.diffusion)
@@ -2020,7 +2153,9 @@ int main(int argc, char** argv)
             static_cast<long>(snapshots);
           advectResidence(nodal, replay, static_cast<int>(snapshots),
             static_cast<int>(phase), static_cast<int>(substeps), replayDt, dtChem,
-            P.residenceMax);
+            P.residenceMax,
+            nodal.feet.get(nodal, replay, static_cast<int>(snapshots),
+              static_cast<int>(phase), static_cast<int>(substeps), replayDt, P.footCache));
           wallResidence(nodal);
           if (k % perPeriod)
             continue;
@@ -2187,7 +2322,8 @@ int main(int argc, char** argv)
       FilmMeasure summaryFilm;
       const Coagulation summary = measureAll(nodal, chem.burst, summaryFilm);
       std::cout << "[species] " << speciesSteps * dtChem << " s of blood in "
-                << speciesSeconds << " s of GPU" << std::endl;
+                << speciesSeconds << " s of GPU; feet of " << nodal.feet.phases()
+                << " phases kept (" << nodal.feet.megabytes() << " MB)" << std::endl;
       if (ignition >= 0)
       {
         std::cout << "[species] ignited at t = " << ignition

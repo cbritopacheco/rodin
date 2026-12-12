@@ -12,9 +12,11 @@
    *        below, so the ceiling costs nothing and keeps the output finite.
    *
    * @param dt Step of the species (s). @param cap Ceiling of tau_R (s).
+   * @param feet The feet of this phase, if already traced; empty: trace them.
    */
   void advectResidence(const Nodal& d, const RealView& replay, int snapshots, int first,
-    int substeps, Real dtSub, Real dt, Real cap)
+    int substeps, Real dtSub, Real dt, Real cap,
+    const FootTableT<IntView, RealView>& feet = FootTableT<IntView, RealView>{})
   {
     const int nodes = d.nodes;
     const auto cv = d.cellVertices;
@@ -25,13 +27,18 @@
     const auto vein = d.veinNormal;
     const auto from = d.residence;
     const auto to = d.residenceAdvected;
+    const bool stored = feet.code.extent(0) > 0;
+    const auto code = feet.code;
+    const auto weight = feet.weight;
     ::Kokkos::parallel_for(
       "AtriumThrombosis::advectResidence", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
-        int c;
+        int c = 0;
         Real b[4];
-        const Foot foot = traceFoot(i, replay, snapshots, first, substeps, dtSub, cv,
-          neighbours, offsets, incident, x, nodes, c, b);
+        const Foot foot = stored
+          ? storedFoot(i, code, weight, nodes, c, b)
+          : traceFoot(i, replay, snapshots, first, substeps, dtSub, cv, neighbours, offsets,
+              incident, x, nodes, c, b);
         Real value = 0;
         if (foot == Foot::Still)
         {
