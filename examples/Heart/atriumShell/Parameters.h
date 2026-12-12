@@ -77,9 +77,9 @@ namespace Rodin::Examples::Heart::AtriumShell
     {
       Real c1 = 0.1; ///< tau_1 = c1 h_K^2 / mu, on the pressure gradient.
       Real c2 = 0;   ///< tau_2 = c2 mu, on the volumetric constraint.
-      Real c3 = 1;   ///< Factor of tau_3, on the passive stress (u-p-S only).
+      Real c3 = 0.75; ///< Factor of tau_3, on the passive stress (u-p-S only).
       ElementSize elementSize = ElementSize::MinimumEdge;
-      StressStabilization stress = StressStabilization::Slenderness;
+      StressStabilization stress = StressStabilization::Constant;
     };
 
     /**
@@ -104,8 +104,8 @@ namespace Rodin::Examples::Heart::AtriumShell
     /// @brief Viscoelastic support of the mitral ring, t = -(k u + c du/dt).
     struct Ring
     {
-      Real stiffness = 10; ///< k (kPa/mm).
-      Real damping = 0.1;  ///< c (kPa s/mm).
+      Real stiffness = 2;   ///< k (kPa/mm).
+      Real damping = 0.05;  ///< c (kPa s/mm).
     };
 
     /// @brief Static inflation to the initial cavity pressure.

@@ -87,7 +87,7 @@ algebraic subgrid scales, with one parameter per equation:
 
 $$
 \tau_1=c_1\frac{h_K^2}{\mu},\qquad \tau_2=c_2\mu,\qquad
-\tau_3=c_3\mu\left(\frac{h_\mathrm{min}}{h_\mathrm{max}}\right)^2 .
+\tau_3=c_3\mu .
 $$
 
 The parameter $\tau_1$ multiplies the pressure gradient of the momentum
@@ -111,8 +111,14 @@ It therefore enters the momentum equation through the Galerkin term alone, in
 both formulations, and no stabilization term contains it.
 
 The element size $h_K$ is the shortest edge (`-shell_element_size max_edge`
-selects the longest), and `-shell_tau3 constant` removes the slenderness
-factor. The adjoint factors of the three terms are evaluated at the current
+selects the longest). `-shell_tau3 slenderness` multiplies $\tau_3$ by
+$(h_\mathrm{min}/h_\mathrm{max})^2$, which lowers $\theta$ to 0.03 in the
+thinnest wedges. A small $\theta$ leaves the momentum equation with little
+of the stiffness of $S_p(u)$, and the static matrix of u-p-S becomes nearly
+singular under the prestress: it stops at 20 % of the load with
+$\theta=0.1$, at 26 % with the slenderness factor, and at 78 % with
+$\theta=0.25$, while $\theta=0.375$ ($c_3=0.75$, the default) and
+$\theta=0.45$ complete it. The adjoint factors of the three terms are evaluated at the current
 state and their derivatives enter the Newton matrix, which is then the exact
 derivative of the residual.
 
@@ -235,7 +241,7 @@ problem, and $u=0$ on the ring is the rest position of the spring.
 
 The mesh geometry is taken as the unloaded configuration. With the default
 coefficients and the 1 mm wall, the prestress to the default $P_0=6.6$ mmHg
-raises the cavity volume from 104.5 to 149.2 mL (u-p). The first increments
+raises the cavity volume from 104.5 to 157.7 mL (u-p). The first increments
 need the most Newton iterations: the line search shortens the steps that would
 invert the thinnest wedges of the mesh.
 
@@ -306,10 +312,10 @@ of each field.
 
 | Driver | Equations | $R_1(2^{-1})$ | $R_1(2^{-10})$ | Order |
 |---|---|---:|---:|---:|
-| u-p | static | $2.53\times10^{-1}$ | $9.63\times10^{-7}$ | 2.00 |
-| u-p | dynamic | $2.23\times10^{1}$ | $8.51\times10^{-5}$ | 2.00 |
-| u-p-S | static | $1.31\times10^{-1}$ | $4.99\times10^{-7}$ | 2.00 |
-| u-p-S | dynamic | $3.19\times10^{0}$ | $1.22\times10^{-5}$ | 2.00 |
+| u-p | static | $2.03\times10^{-1}$ | $7.73\times10^{-7}$ | 2.00 |
+| u-p | dynamic | $2.22\times10^{1}$ | $8.47\times10^{-5}$ | 2.00 |
+| u-p-S | static | $1.38\times10^{-1}$ | $5.27\times10^{-7}$ | 2.00 |
+| u-p-S | dynamic | $8.33\times10^{0}$ | $3.18\times10^{-5}$ | 2.00 |
 
 In the static equations the cross-bridge fields keep their previous values, so
 their rows are linear and their remainders are at rounding level.
@@ -342,11 +348,11 @@ mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
 | `-shell_cycles` / `-shell_steps` | 1 / 0 | Run length; steps override cycles |
 | `-shell_period` | 0.85 | Cardiac period (s) |
 | `-shell_quadrature_order` | 2 | Order of the volume quadrature |
-| `-shell_c1`, `-shell_c2`, `-shell_c3` | 0.1, 0, 1 | Stabilization constants |
-| `-shell_element_size`, `-shell_tau3` | `min_edge`, `slenderness` | Forms of $h_K$ and $\tau_3$ |
+| `-shell_c1`, `-shell_c2`, `-shell_c3` | 0.1, 0, 0.75 | Stabilization constants |
+| `-shell_element_size`, `-shell_tau3` | `min_edge`, `constant` | Forms of $h_K$ and $\tau_3$ |
 | `-shell_incompressible` | true | $J=1$ with $p$ as multiplier |
-| `-shell_matrix_scale`, `-shell_matrix_exponent` | 9, 5.5 | $a$ (kPa), $b$ |
-| `-shell_fiber_scale`, `-shell_fiber_exponent` | 18, 11.75 | $a_f$ (kPa), $b_f$ |
+| `-shell_matrix_scale`, `-shell_matrix_exponent` | 6, 5.5 | $a$ (kPa), $b$ |
+| `-shell_fiber_scale`, `-shell_fiber_exponent` | 12, 11.75 | $a_f$ (kPa), $b_f$ |
 | `-shell_volume_penalty` | 200 | $\mu_v=\kappa/2$ of the compressible wall (kPa) |
 | `-shell_viscosity`, `-shell_density` | 1, 1060 | $\nu$ (kPa s), $\rho_0$ (kg/m³) |
 | `-shell_active_stiffness`, `-shell_active_damping` | 50, 0.1 | $E_s$ (kPa), $\mu_c$ (kPa s) |
@@ -363,7 +369,7 @@ mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
 | `-shell_vein_v_time`, `-shell_vein_v_width` | 0.42, 0.07 | v wave (s) |
 | `-shell_vein_resistance` | 0.015 | $R_{pv}$ (mmHg s/mL) |
 | `-shell_initial_pressure` | balanced flows | Initial cavity pressure (mmHg) |
-| `-shell_ring_stiffness`, `-shell_ring_damping` | 10, 0.1 | $k$ (kPa/mm), $c$ (kPa s/mm) |
+| `-shell_ring_stiffness`, `-shell_ring_damping` | 2, 0.05 | $k$ (kPa/mm), $c$ (kPa s/mm) |
 | `-shell_prestress`, `-shell_prestress_steps` | true, 20 | Static inflation and its load increments |
 | `-shell_atol`, `-shell_rtol`, `-shell_newton_max_it` | 1e-8, 1e-9, 30 | Newton |
 | `-shell_rebuild_iterations` | 25 | Krylov iterations that trigger a new factorization |
@@ -371,18 +377,20 @@ mpirun -n 4 build/examples/Heart/atriumShell/AtriumShellUPS \
 | `-shell_check_jacobian` | false | Taylor test of the Newton matrix |
 
 The wall coefficients are those of Table 3 of the 3D-shell model, in kPa and
-s, with two changes. Its wall is about 1.5 mm thick and this one 1 mm, so the
-stiffness scales $a$ and $a_f$ are multiplied by 1.5. Its contractility,
-$\sigma_0=2000$ kPa, empties this cavity by only 2.7 mL during the atrial
-contraction; $\sigma_0$ is raised to the value for which the volume falls by
-about 15 mL (11 %) between the onset of the activation and the closure of the
-mitral valve. With the stiffness ×1.5 (u-p, 4 ranks, from the prestressed
-state at 149.2 mL):
+s, with one change. Its contractility, $\sigma_0=2000$ kPa, empties the 1 mm wall
+of this mesh by only a few mL during the atrial contraction, while that of
+the article is about 1.5 mm thick. $\sigma_0$ is raised to 12000 kPa: from the
+prestressed state at 157.7 mL, the volume falls from 151.7 mL at the onset
+of the activation to 133.2 mL at 0.16 s, an active emptying of 18.4 mL
+(12 %; 21 mL in the article). With the stiffness ×1.5, the same
+contractility gives 15.6 mL:
 
-| $\sigma_0$ (kPa) | Volume at 0.06 s | Smallest volume | Active emptying |
-|---:|---:|---:|---:|
-| 3000 | 143.5 mL | 138.6 mL | 4.9 mL |
-| 12000 | 143.5 mL | 127.9 mL | 15.6 mL |
+| $a$, $a_f$ (kPa) | $\sigma_0$ (kPa) | Volume at 0.06 s | Smallest volume | Active emptying |
+|---:|---:|---:|---:|---:|
+| 12, 24 | 2000 | 137.7 mL | 135.0 mL | 2.7 mL |
+| 9, 18 | 3000 | 143.5 mL | 138.6 mL | 4.9 mL |
+| 9, 18 | 12000 | 143.5 mL | 127.9 mL | 15.6 mL |
+| 6, 12 | 12000 | 151.7 mL | 133.2 mL | 18.4 mL |
 
 The conduction velocities, the sites, the venous waveform and the resistance
 are demonstration values; they are not calibrated against measurements.

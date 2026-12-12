@@ -19,14 +19,12 @@ namespace Rodin::Examples::Heart::AtriumShell
   Atrium::SolidParameters Parameters::wallDefaults()
   {
     // Table 3 of Ruz et al., A 3D-shell model of left atrial electromechanics,
-    // in kPa and s, with kappa = 2 mu_v. The stiffness scales are multiplied
-    // by 1.5, the ratio of its wall thickness (about 1.5 mm) to that of this
-    // mesh; the contractility is raised from 2000 kPa to an active emptying
-    // of about 15 mL (11 % of the volume).
+    // in kPa and s, with kappa = 2 mu_v. The contractility is raised from
+    // 2000 kPa, which barely empties the 1 mm wall of this mesh.
     Atrium::SolidParameters wall;
-    wall.passive.matrixScale = 9;
+    wall.passive.matrixScale = 6;
     wall.passive.matrixExponent = 5.5;
-    wall.passive.fiberScale = 18;
+    wall.passive.fiberScale = 12;
     wall.passive.fiberExponent = 11.75;
     wall.passive.volumePenalty = 200;
     wall.viscosity = 1;
