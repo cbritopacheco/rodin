@@ -480,9 +480,12 @@ namespace
       RealView film;       ///< P, T, G, X, F of the wall film at i + k nodes.
       RealView filmDelta;  ///< delta_c of the film; 0 where there is none.
       RealView filmArea;   ///< Lumped area A_i of a vertex with a film, 0 elsewhere.
-      RealView filmOut;    ///< Gift (4 n) and draw fraction (4 n) of each film.
+      RealView filmOut;    ///< By film n: gift at 8 n + k, draw fraction at 8 n + 4 + k.
       IntView filmOffsets; ///< Neighbours off the wall, compressed rows.
       IntView filmNeighbours;
+      IntView receivers;   ///< The vertices off the wall next to a film,
+      IntView receiverOffsets; ///< and their films (by n), compressed rows.
+      IntView receiverFilms;
       RealView activation; ///< E at the vertices of the wall, zero elsewhere.
       RealView residence;  ///< tau_R (s) at every vertex; 0 where not solved.
       RealView residenceAdvected;
@@ -490,7 +493,7 @@ namespace
       RealView wallArea;   ///< Lumped area of the vertices of the wall.
       IntView wallVertices; ///< The vertices of the wall.
       IntView filmVertices; ///< The vertices of the wall that carry a film.
-      RealView species;    ///< P, T, G, X at i + k nodes.
+      RealView species;    ///< P, T, G, X of vertex i at 4 i + k.
       RealView speciesAdvected;
       RealView fibrin;
       IntView region;      ///< 1 in the region of the appendage.
@@ -577,7 +580,7 @@ namespace
         {
           // The wall: wallSpecies() sets it from the fluid above it.
           for (int k = 0; k < 4; ++k)
-            to(i + k * nodes) = from(i + k * nodes);
+            to(4 * i + k) = from(4 * i + k);
           return;
         }
         int c = 0;
@@ -590,7 +593,7 @@ namespace
         if (foot == Foot::Still)
         {
           for (int k = 0; k < 4; ++k)
-            value[k] = from(i + k * nodes);
+            value[k] = from(4 * i + k);
         }
         else
         {
@@ -605,14 +608,14 @@ namespace
             else
             {
               for (int k = 0; k < 4; ++k)
-                value[k] += b[a] * from(v + k * nodes);
+                value[k] += b[a] * from(4 * v + k);
             }
           }
         }
         Real f = fibrin(i);
         kin.react(value, f, dt, flux * source(i));
         for (int k = 0; k < 4; ++k)
-          to(i + k * nodes) = value[k];
+          to(4 * i + k) = value[k];
         fibrin(i) = f;
       });
   }
@@ -628,8 +631,7 @@ namespace
    * delta/W_i << 1). Either way sum_k V_k dc_k = m A_i: the exchange is
    * exactly conservative, and the second way cannot drive a neighbour that a
    * reaction has emptied below zero.
-   * @param d Vertex data; species (after transportReact) and film updated;
-   *        speciesAdvected is used as scratch.
+   * @param d Vertex data; species (after transportReact) and film updated.
    */
   void filmSpecies(const Nodal& d, const Chemistry& chem, Real dt, Real flux)
   {
@@ -657,7 +659,7 @@ namespace
           const int v = neighbours(j);
           const Real vol = volume(v);
           for (int k = 0; k < 4; ++k)
-            cInt[k] += vol * species(v + k * nodes);
+            cInt[k] += vol * species(4 * v + k);
           w += vol;
         }
         for (int k = 0; k < 4; ++k)
@@ -671,31 +673,36 @@ namespace
           film(i + k * nodes) = f[k];
         for (int k = 0; k < 4; ++k)
         {
-          // out(i + k n): increment to each neighbour (a gift);
-          // out(i + (4 + k) n): fraction of each neighbour's content (a draw).
+          // An increment to each neighbour (a gift) or a fraction of each
+          // neighbour's content (a draw).
           const Real gift = moles[k] > 0 ? moles[k] * area(i) / w : Real(0);
           const Real held = w * cInt[k];
           const Real draw = moles[k] < 0 && held > 0 ? moles[k] * area(i) / held : Real(0);
-          out(i + k * nodes) = gift;
-          out(i + (4 + k) * nodes) = draw > -1 ? draw : Real(-1);
+          out(8 * n + k) = gift;
+          out(8 * n + 4 + k) = draw > -1 ? draw : Real(-1);
         }
       });
-    // The draws are fractions of the content before any of them.
-    const auto before = d.speciesAdvected;
-    ::Kokkos::deep_copy(before, species);
+    // Each neighbour gathers from its films, in their order: no atomics, and
+    // the draws are fractions of its content before any of them.
+    const auto receivers = d.receivers;
+    const auto from = d.receiverOffsets;
+    const auto sources = d.receiverFilms;
     ::Kokkos::parallel_for(
-      "AtriumThrombosis::filmScatter", ::Kokkos::RangePolicy<Exec>(0, count),
-      KOKKOS_LAMBDA(const int n) {
-        const int i = films(n);
-        for (int j = offsets(i); j < offsets(i + 1); ++j)
+      "AtriumThrombosis::filmGather",
+      ::Kokkos::RangePolicy<Exec>(0, static_cast<int>(receivers.extent(0))),
+      KOKKOS_LAMBDA(const int r) {
+        const int v = receivers(r);
+        Real c[4], before[4];
+        for (int k = 0; k < 4; ++k)
+          c[k] = before[k] = species(4 * v + k);
+        for (int j = from(r); j < from(r + 1); ++j)
         {
-          const int v = neighbours(j);
+          const int n = sources(j);
           for (int k = 0; k < 4; ++k)
-          {
-            const Real dc = out(i + k * nodes) + out(i + (4 + k) * nodes) * before(v + k * nodes);
-            ::Kokkos::atomic_add(&species(v + k * nodes), dc);
-          }
+            c[k] += out(8 * n + k) + out(8 * n + 4 + k) * before[k];
         }
+        for (int k = 0; k < 4; ++k)
+          species(4 * v + k) = c[k];
       });
   }
 
@@ -734,7 +741,7 @@ namespace
               continue;
             const Real w = volume(v);
             for (int k = 0; k < 4; ++k)
-              sum[k] += w * species(v + k * nodes);
+              sum[k] += w * species(4 * v + k);
             sum[4] += w * fibrin(v);
             weight += w;
           }
@@ -742,7 +749,7 @@ namespace
         if (weight <= 0)
           return;
         for (int k = 0; k < 4; ++k)
-          species(i + k * nodes) = sum[k] / weight;
+          species(4 * i + k) = sum[k] / weight;
         fibrin(i) = sum[4] / weight;
       });
   }
@@ -838,14 +845,14 @@ namespace
             const Real w = cellVolume * dot;
             const int v = cv(4 * c + a);
             for (int k = 0; k < 4; ++k)
-              laplacian[k] -= w * from(v + k * nodes);
+              laplacian[k] -= w * from(4 * v + k);
           }
         }
         const Real D[4] = {D0, D0, DG, DX};
         for (int k = 0; k < 4; ++k)
         {
-          const Real value = from(i + k * nodes) + dt * D[k] / volume(i) * laplacian[k];
-          to(i + k * nodes) = value > 0 ? value : Real(0);
+          const Real value = from(4 * i + k) + dt * D[k] / volume(i) * laplacian[k];
+          to(4 * i + k) = value > 0 ? value : Real(0);
         }
       });
   }
@@ -879,7 +886,7 @@ namespace
     ::Kokkos::parallel_reduce(
       "AtriumThrombosis::maxThrombin", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i, Real& m) {
-        const Real T = interior(i) ? species(i + nodes) : Real(0);
+        const Real T = interior(i) ? species(4 * i + 1) : Real(0);
         if (T > m)
           m = T;
       },
@@ -887,7 +894,7 @@ namespace
     ::Kokkos::parallel_reduce(
       "AtriumThrombosis::maxThrombinRegion", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i, Real& m) {
-        const Real T = interior(i) && region(i) ? species(i + nodes) : Real(0);
+        const Real T = interior(i) && region(i) ? species(4 * i + 1) : Real(0);
         if (T > m)
           m = T;
       },
@@ -907,15 +914,15 @@ namespace
         if (!interior(i))
           return;
         const Real w = volume(i);
-        const Real T = species(i + nodes);
+        const Real T = species(4 * i + 1);
         const Real F = fibrin(i);
         if (T >= burst)
           hot += w;
         total += w * F;
         if (region(i))
           inside += w * F;
-        pt += w * (species(i) + T);
-        gf += w * (species(i + 2 * nodes) + F);
+        pt += w * (species(4 * i) + T);
+        gf += w * (species(4 * i + 2) + F);
       },
       res.thrombinVolume, res.fibrin, res.fibrinRegion, res.prothrombin,
       res.fibrinogen);
@@ -1235,7 +1242,33 @@ namespace
       upload("AtriumThrombosis::filmOffsets", fs.offsets.data(), fs.offsets.size());
     nodal.filmNeighbours = upload("AtriumThrombosis::filmNeighbours", fs.neighbours.data(),
       std::max<size_t>(fs.neighbours.size(), 1));
-    nodal.filmOut = RealView("AtriumThrombosis::filmOut", 8 * nodes);
+    nodal.filmOut =
+      RealView("AtriumThrombosis::filmOut", 8 * std::max<size_t>(films.size(), 1));
+    {
+      // The films of each neighbour, in the order of the films.
+      std::vector<std::vector<int>> of(nodes);
+      for (size_t n = 0; n < films.size(); ++n)
+      {
+        const int i = films[n];
+        for (int j = fs.offsets[i]; j < fs.offsets[i + 1]; ++j)
+          of[fs.neighbours[j]].push_back(static_cast<int>(n));
+      }
+      std::vector<int> receivers, rowOffsets(1, 0), sources;
+      for (size_t v = 0; v < nodes; ++v)
+      {
+        if (of[v].empty())
+          continue;
+        receivers.push_back(static_cast<int>(v));
+        sources.insert(sources.end(), of[v].begin(), of[v].end());
+        rowOffsets.push_back(static_cast<int>(sources.size()));
+      }
+      nodal.receivers =
+        upload("AtriumThrombosis::receivers", receivers.data(), receivers.size());
+      nodal.receiverOffsets =
+        upload("AtriumThrombosis::receiverOffsets", rowOffsets.data(), rowOffsets.size());
+      nodal.receiverFilms = upload("AtriumThrombosis::receiverFilms", sources.data(),
+        std::max<size_t>(sources.size(), 1));
+    }
     Vector f0 = Vector::Zero(5 * nodes);
     for (size_t i = 0; i < nodes; ++i)
     {
@@ -2210,8 +2243,8 @@ int main(int argc, char** argv)
         HostVector c = HostVector::Zero(4 * nodes);
         for (size_t i = 0; i < nodes; ++i)
         {
-          c(i) = chem.plasmaProthrombin();
-          c(i + 2 * nodes) = chem.fibrinogen0;
+          c(4 * i) = chem.plasmaProthrombin();
+          c(4 * i + 2) = chem.fibrinogen0;
         }
         if (P.seed[3] > 0)
         {
@@ -2227,7 +2260,7 @@ int main(int argc, char** argv)
             }
             if (r2 < P.scale * P.scale * P.seed[3] * P.seed[3])
             {
-              c(i + nodes) = P.seed[4];
+              c(4 * i + 1) = P.seed[4];
               ++seeded;
             }
           }
@@ -2284,9 +2317,15 @@ int main(int argc, char** argv)
           if (k % (every * 10) == 0 || k == speciesSteps || k == 1)
           {
             const HostVector c = toHost(nodal.species);
-            thrombinField.setData(HostVector(c.segment(nodes, nodes)));
-            prothrombinField.setData(HostVector(c.head(nodes)));
-            factorXaField.setData(HostVector(c.tail(nodes)));
+            const auto component = [&](int k) {
+              HostVector v(nodes);
+              for (size_t i = 0; i < nodes; ++i)
+                v(i) = c(4 * i + k);
+              return v;
+            };
+            prothrombinField.setData(component(0));
+            thrombinField.setData(component(1));
+            factorXaField.setData(component(3));
             fibrinField.setData(toHost(nodal.fibrin));
             activationField.setData(wallActivation);
             if (filmOn)

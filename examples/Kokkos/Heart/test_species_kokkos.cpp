@@ -304,8 +304,8 @@ namespace H
     std::vector<Real> c(4 * m.nodes, 0.0);
     for (int i = 0; i < m.nodes; ++i)
     {
-      c[i] = chem.plasmaProthrombin();
-      c[i + 2 * m.nodes] = chem.fibrinogen0;
+      c[4 * i] = chem.plasmaProthrombin();
+      c[4 * i + 2] = chem.fibrinogen0;
     }
     toDevice(c.data(), d.species);
     ::Kokkos::deep_copy(d.fibrin, Real(0));
@@ -316,7 +316,7 @@ namespace H
       Real total = 0;
       for (int i = 0; i < m.nodes; ++i)
         if (m.interior[i])
-          total += m.volume[i] * (s(i + 2 * m.nodes) + f(i));
+          total += m.volume[i] * (s(4 * i + 2) + f(i));
       if (d.filmDelta.extent(0) > 0)
       {
         const auto fl = toHost(d.film);
@@ -362,7 +362,7 @@ namespace H
     }
     for (int i = 0; i < m.nodes; ++i)
       if (m.interior[i])
-        r.maxXfluid = std::max(r.maxXfluid, s(i + 3 * m.nodes));
+        r.maxXfluid = std::max(r.maxXfluid, s(4 * i + 3));
     if (d.filmDelta.extent(0) > 0)
     {
       const auto fl = toHost(d.film);

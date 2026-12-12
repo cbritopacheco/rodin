@@ -118,7 +118,7 @@ struct Strip
     {
       d.nodes = n;
       d.region = IntView(n);
-      d.species = RealView(n);
+      d.species = RealView(4 * n);
       d.film = RealView(5 * n);
       d.filmDelta = RealView(n);
       d.filmArea = RealView(n);
@@ -131,7 +131,7 @@ struct Strip
         d.filmArea(i) = area;
         tau[i] = tau0 + (tau1 - tau0) * i / (n - 1);
         d.residence(i) = tau[i];
-        d.species(i) = 1.4e-3;
+        d.species(4 * i) = 1.4e-3;
         d.film(i) = 1.4e-3;
       }
     }
@@ -255,10 +255,10 @@ int main()
     for (int i = 0; i < s.n; ++i)
       s.fibrin(i, 1.0);
     s.d.film(4) = 2.5e-5;                // the apex of the film runs low
-    s.d.species(7) = 9e-5;               // and so does the volume behind it
+    s.d.species(4 * 7) = 9e-5;            // and so does the volume behind it
     s.d.region(9) = 0;                   // this one is outside the appendage
     s.d.film(9) = 1e-12;
-    s.d.species(9) = 1e-12;
+    s.d.species(4 * 9) = 1e-12;
     const auto m = measureFilm(s.d);
     check(std::fabs(m.minProthrombinRegion - 2.5e-5) < 1e-18,
       "min P over the film, inside the appendage only",

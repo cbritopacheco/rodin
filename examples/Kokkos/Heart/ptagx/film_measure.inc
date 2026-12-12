@@ -105,7 +105,7 @@
     ::Kokkos::parallel_reduce(
       "AtriumThrombosis::minProthrombin", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i, Real& m) {
-        const Real P = region(i) ? species(i) : Real(1e30);
+        const Real P = region(i) ? species(4 * i) : Real(1e30);
         if (P < m)
           m = P;
       },
