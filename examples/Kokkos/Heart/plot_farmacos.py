@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Figura de run_farmacos.sh: tres fármacos a una misma dosis de factor tisular.
 
-Lee <dir>/ptagx_<ritmo>_d<dosis>_<fármaco>_species.csv y dibuja, en tres paneles:
+Lee <dir>/<prefijo>_<ritmo>_d<dosis>_<fármaco>_species.csv (prefijo ptagx_v24;
+ptagx para las corridas de la v2.2) y dibuja, en tres paneles:
   a) la trombina máxima en el tiempo, con el umbral de ignición (100 nM); para
-     el anti-IIa también la libre, T/(1 + c/Ki), porque T incluye la unida;
+     el anti-IIa también la activa d (columna maxActive), porque T incluye la
+     unida al fármaco;
   b) la fibrina en la orejuela (escala log);
   c) el tiempo de ignición de cada caso.
 
 Uso: python3 plot_farmacos.py --dir ~/runs/v22_fine --dose 0.3
-Escribe farmacos_d<dosis>.png (300 dpi) y .pdf en --dir.
+Escribe <prefijo>_farmacos_d<dosis>.png (300 dpi) y .pdf en --dir.
 """
 import argparse
 import csv
@@ -35,8 +37,9 @@ def read(path):
     with open(path) as f:
         rows = list(csv.DictReader(f))
     col = lambda k: [float(r[k]) for r in rows]  # noqa: E731
+    active = "maxActive" if rows and "maxActive" in rows[0] else "maxThrombin"
     return {"t": col("tBlood"), "T": [v * 1e6 for v in col("maxThrombin")],
-            "F": col("fibrinRegion")}
+            "d": [v * 1e6 for v in col(active)], "F": col("fibrinRegion")}
 
 
 def ignition(log, t, T):
@@ -47,7 +50,7 @@ def ignition(log, t, T):
             return float(m.group(1))
         if "did not ignite" in open(log).read():
             return None
-    return next((a for a, b in zip(t, T) if b >= BURST), None)
+    return next((a for a, b in zip(t, T) if b >= BURST), None)  # T activa
 
 
 def main():
@@ -55,12 +58,12 @@ def main():
     ap.add_argument("--dir", default=os.path.expanduser("~/runs/v22_fine"))
     ap.add_argument("--dose", required=True)
     ap.add_argument("--rhythm", default="FA")
-    ap.add_argument("--iia", type=float, default=3.4, help="c/Ki del anti-IIa")
+    ap.add_argument("--prefix", default="ptagx_v24")
     args = ap.parse_args()
 
     data = {}
     for key, _, _ in CASES:
-        p = os.path.join(args.dir, f"ptagx_{args.rhythm}_d{args.dose}_{key}_species.csv")
+        p = os.path.join(args.dir, f"{args.prefix}_{args.rhythm}_d{args.dose}_{key}_species.csv")
         if os.path.exists(p):
             data[key] = read(p)
         else:
@@ -84,8 +87,8 @@ def main():
             d = data[key]
             a.plot(d["t"], d["T"], color=color, lw=2, label=label, zorder=3)
             if key == "iia":
-                a.plot(d["t"], [v / (1 + args.iia) for v in d["T"]], color=color, lw=1.5,
-                       ls=(0, (2, 2)), label="Anti-IIa, trombina libre", zorder=3)
+                a.plot(d["t"], d["d"], color=color, lw=1.5,
+                       ls=(0, (2, 2)), label="Anti-IIa, trombina activa", zorder=3)
     a.set_xlabel("tiempo de sangre (s)")
     a.set_ylabel("trombina máxima (nM)")
     a.set_title("a) Trombina", loc="left", fontweight="bold")
@@ -115,8 +118,8 @@ def main():
     for key, label, color in CASES:
         if key not in data:
             continue
-        base = os.path.join(args.dir, f"ptagx_{args.rhythm}_d{args.dose}_{key}")
-        ti = ignition(base + ".log", data[key]["t"], data[key]["T"])
+        base = os.path.join(args.dir, f"{args.prefix}_{args.rhythm}_d{args.dose}_{key}")
+        ti = ignition(base + ".log", data[key]["t"], data[key]["d"])
         names.append(label)
         values.append(ti if ti is not None else tEnd)
         colors.append(color)
@@ -144,7 +147,7 @@ def main():
     fig.suptitle(f"Fármacos a igual efecto en plasma (0D), j_X = {args.dose} Kastrup, "
                  f"{args.rhythm}, flujo Carreau-Yasuda", fontsize=12, x=0.01, ha="left")
     fig.tight_layout(rect=(0, 0, 1, 0.94))
-    out = os.path.join(args.dir, f"farmacos_d{args.dose}")
+    out = os.path.join(args.dir, f"{args.prefix}_farmacos_d{args.dose}")
     fig.savefig(out + ".png", dpi=300)
     fig.savefig(out + ".pdf")
     print(f"{out}.png\n{out}.pdf")

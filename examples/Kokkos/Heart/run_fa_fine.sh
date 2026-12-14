@@ -1,5 +1,5 @@
 #!/bin/bash
-# Caso FA de PTAGX-c v2.2 sobre la malla fina, con un barrido de dosis de j_X.
+# Caso FA de PTAGX-c (v2.4 desde PTAGX_final.md) sobre la malla fina, con un barrido de dosis de j_X.
 #
 #   1. malla fina: la reutiliza si existe; si no, remalla la gruesa a CELLS
 #      celdas, graduada hacia la orejuela (como run_v22.sh);
@@ -17,7 +17,7 @@
 # Variables: DOSES ("0.3 1 2 3 5 10", en unidades de Kastrup), DIR
 # (~/runs/v22_fine), FINE_MESH, MESH (gruesa, para remallar), CELLS
 # (1500000), RATIO (2.5), FLUID (CY), SPIN (6), CYCLES (3), SPECIES (600 s),
-# y las del modelo y los fármacos de run_thrombosis.sh (F_XI, BETA, C_IIA,
+# y las del modelo y los fármacos de run_thrombosis.sh (F_XI, BETA, I_IIA,
 # C_XA, HEP_IIA, HEP_XA, WARFARIN, ...), que se pasan tal cual.
 set -uo pipefail
 PREFIX=${PREFIX:-$HOME/gpu}

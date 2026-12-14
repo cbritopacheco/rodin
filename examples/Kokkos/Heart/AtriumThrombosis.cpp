@@ -142,7 +142,8 @@
  * starts from u* and p^n. The flow problem is a PETSc matrix of the Kokkos
  * type solved by PETSc.
  *
- * SPECIES (species=1, the default): PTAGX-c, version 2.2 of the formulation.
+ * SPECIES (species=1, the default): PTAGX-c, version 2.4 of the formulation
+ * (PTAGX_final.md: the model, and what of the v2.4 proposal was kept).
  *
  * Two stages. The flow costs one linear solve of 4 n unknowns per step of
  * 1 ms; the species need minutes of blood. So:
@@ -156,20 +157,24 @@
  * The replay buffer is 3 n (steps/replay_every) reals (85 snapshots of a mesh
  * of 2e5 vertices: 408 MB).
  *
- * The model. P, T, G and X are carried by the blood, fibrin F does not move,
- * and antithrombin is closed algebraically, A = A_0 - P_0 + P + T (eq. 8,
- * exact because D_P = D_T = D_A). The kinetics, eqs. (9)-(16), with
- * T_d = T/(1 + c_IIa/K_i,IIa), T_free = (1 - chi) T_d, X_free = X/(1 + c_Xa/K_i,Xa):
- *   R       = [k_a T_free^2/(K_T + T_free) + kappa theta_X X_free] P/P_ref,
- *   theta_X = eps + (1 - eps) T_free/(K_T + T_free),
- *   R_I     = k_on (1 + alpha_H^IIa) A T_d,   R_F = k_F T_free G/(K_G + G),
- *   dX/dt   = k_XI T_free - k_dX (1 + alpha_H^Xa) X,
- * with P_ref = 1.4 uM fixed and warfarin scaling P_0, k_XI and phi_APC by
- * 1 - w (eq. 17). k_a and k_XI lie on the iso-dynamic axis of eq. (28),
- * k_a + g (1 - eps) = gain with g = kappa k_XI/k_dX and the share f on the Xa
- * route. Each step is a modified Patankar-Euler step, positive for any dt.
+ * The model. P, T, G, X and the soluble precursor M (in fibrinogen
+ * equivalents) are carried by the blood; the deposit F and the conversion C
+ * do not move; antithrombin is closed algebraically, A = A_0 - P_0 + P + T
+ * (exact because D_P = D_T = D_A). The kinetics, eqs. (6)-(11), with the
+ * thrombin not bound to the anti-IIa d = q_T T (finite one-to-one binding of
+ * I_T at K_d,T, section 06), z = (1 - chi) d and q_X = 1/(1 + C_X/K_app,X):
+ *   R   = phi q_X [k_a z^2/(K_T + z) + kappa theta(z) X] P/P_ref   (M1),
+ *   theta(z) = eps + (1 - eps) z/(K_T + z),
+ *   R_I = k_on (1 + alpha_II) A d,   R_X = k_XI phi z - k_dX (1 + alpha_X) X,
+ *   R_F = k_F z G/(K_G + G),   R_p = k_p M^2,
+ *   dG/dt = -R_F,  dM/dt = R_F - R_p,  dF/dt = R_p,  dC/dt = R_F,
+ * with P_ref = 1.4 uM fixed and warfarin scaling P_0, k_XI and r_C by 1 - w.
+ * k_a = (1 - f) a and k_XI = (1 - w) f a k_dX/((1 - eps) kappa) (eq. 7).
+ * Each step is backward Euler with the coefficients frozen at its start:
+ * positive for any dt, exact for G + M + F. precursor=0 deposits at once
+ * (F = C, version 2.3).
  *
- * The wall. The activation of eq. (18),
+ * The wall. The activation of section 04,
  *   E = 1/(1 + (TAWSS/tau_a)^n) . tau_R/(tau_R + K_tau),   n = 2,
  * with tau_a an absolute threshold (by default 0.035 Pa, the low edge of
  * Taylor's band) and tau_R the residence time, d tau_R/dt + u . grad tau_R = 1
@@ -179,13 +184,14 @@
  *
  * The film. The wall layer and the reach of Xa are below the first cell of
  * these meshes, so each vertex of the wall carries a film of thickness
- *   1/delta_c = 0.538 (gamma_w/(D xi))^(1/3) + sqrt(k_dX/D_X)   (eq. 19),
+ *   1/delta = c_L (gamma_w/(D_X xi))^(1/3) + sqrt(k_dX/D_X),
+ * c_L = Gamma(2/3)/9^(1/3) = 0.651 (Leveque with a prescribed wall flux),
  * gamma_w the cycle mean of the wall shear rate, xi = film_xi, and its own
- * P, T, G, X and F (eq. 24):
- *   delta dc_w/dt = J + delta R(c_w) - (2 D_c/delta)(c_w - c_int),   J_X = j_X E,
+ * P, T, G, X, M, F and C (eq. 4):
+ *   delta dc_w/dt = J + delta S(c_w) - (2 D_c/delta)(c_w - c_int),   J_X = j_X E,
  * where the wall thrombin is partitioned by thrombomodulin,
- * chi = f_TM K_TM/(K_TM + T_w) with f_TM = 1 - beta E (eqs. 20-21), and the
- * protein C brake phi_APC of eq. (22) multiplies k_a, theta_X and k_XI. c_int
+ * chi = b K_TM/(K_TM + T_w) with b = 1 - beta E, and the protein C brake
+ * phi = (1 + (1 - w) chi d_w/K_TM)^-1 multiplies R and k_XI. c_int
  * is the volume mean of the neighbours of the vertex off the wall, and what
  * the film exchanges goes to them conservatively (eqs. 26-27): the same
  * increment to each when it gives, a share of what each holds when it takes.
@@ -201,7 +207,7 @@
  * The foot depends only on the stored cycle and its phase, so it is traced
  * once per phase and kept (FootCache): with the default steps the species and
  * tau_R visit 17 of the 85 phases, each of them thousands of times.
- * Diffusion (diffusion=1) is an explicit vertex Laplacian with D, D_G and D_X,
+ * Diffusion (diffusion=1) is an explicit vertex Laplacian with D, D_G = D_M, D_X,
  * off by default: at Pe_cell = u h/D ~ 1e5 it moves nothing.
  *
  * Species keys: species (1), species_time (600 s), species_dt (0.1 s),
@@ -210,8 +216,10 @@
  * kappa_x (10 1/s), eps_x (0.1), k_dx (1e-2 1/s), k_t (1e-5 mol/m^3),
  * k_on (7.1), k_f (42), k_g (3.6e-3), p0 (1.4e-3), a0 (2.8e-3),
  * g0 (7.35e-3 mol/m^3), d_p (4.6e-11), d_x (4.6e-11), d_g (4.6e-11 m^2/s),
- * k_tm_half (1e-5 mol/m^3), beta (0.7), apc (1), c_iia (0), c_xa (0),
- * hep_iia (0), hep_xa (0), warfarin (0), tau_a (0.035 Pa), hill_n (2),
+ * k_tm_half (1e-5 mol/m^3), beta (0.7), apc (1), k_p (1e3 m^3 mol^-1 s^-1 =
+ * 1e-3 nM^-1 s^-1), precursor (1), i_iia (0, I_T in mol/m^3), kd_iia (1e-5
+ * mol/m^3), c_xa (0, C_X/K_app,X), hep_iia (0), hep_xa (0), warfarin (0),
+ * tau_a (0.035 Pa), hill_n (2),
  * k_tau (30 s), tau_max (3600 s), tau_spin (20000 s), tau_tol (1e-3),
  * film_xi (5e-3 m), diffusion (0), seed (none; x,y,z,r,T in mesh units and
  * mol/m^3), foot_cache (1024 MB of device memory for the feet of the
@@ -219,10 +227,13 @@
  *
  * Species output: <output>_species.csv, one row every species_every steps,
  * with the maxima and integrals of the atrium and of the region (film
- * included), those of the film alone, and the series of section 7: I_dist,
- * <tau_R>_F, <tau_R>_LAA and min_LAA P over the film and the volume.
- * <output>.xdmf gets thrombin, fibrin, prothrombin, factor_xa, activation,
- * film_thrombin (mol/m^3), film_fibrin (delta F, mol/m^2) and residence (s).
+ * included; fibrin is the deposit F), those of the film alone, the series of
+ * the distal protocol (I_dist, <tau_R>_F, <tau_R>_LAA, min_LAA P over the
+ * film and the volume), then maxActive (max d), conversion, conversionRegion
+ * (int C) and precursor (int M). Ignition is d >= 100 nM.
+ * <output>.xdmf gets thrombin, fibrin (F), prothrombin, factor_xa, precursor,
+ * conversion, activation, film_thrombin (mol/m^3), film_fibrin (delta F,
+ * mol/m^2) and residence (s).
  *
  * Usage:
  *   KokkosAtriumThrombosisPETSc mesh.mesh [key=value ...] [PETSc options]
@@ -356,7 +367,7 @@ namespace
       std::array<Real, 4> region{0, 0, 0, -1}; ///< Centre and radius, mesh units.
       Real ageThreshold = -1;                  ///< -1: three periods.
 
-      // Coagulation, PTAGX-c v2.2. See SPECIES in the file header.
+      // Coagulation, PTAGX-c v2.4. See SPECIES in the file header.
       bool species = true;
       Real speciesTime = 600;   ///< Seconds of blood after the flow stage.
       Real speciesStep = 0.1;   ///< dt of the species (s).
@@ -477,10 +488,10 @@ namespace
   {
       RealView tawss;      ///< Time mean of |tau_w| at the vertices of the wall.
       RealView wallShear;  ///< Time mean of the shear rate there (1/s).
-      RealView film;       ///< P, T, G, X, F of the wall film at i + k nodes.
+      RealView film;       ///< P, T, G, X, M, F, C of the wall film at i + k nodes.
       RealView filmDelta;  ///< delta_c of the film; 0 where there is none.
       RealView filmArea;   ///< Lumped area A_i of a vertex with a film, 0 elsewhere.
-      RealView filmOut;    ///< By film n: gift at 8 n + k, draw fraction at 8 n + 4 + k.
+      RealView filmOut;    ///< By film n: gift at 2 NS n + k, draw at 2 NS n + NS + k.
       IntView filmOffsets; ///< Neighbours off the wall, compressed rows.
       IntView filmNeighbours;
       IntView receivers;   ///< The vertices off the wall next to a film,
@@ -493,9 +504,10 @@ namespace
       RealView wallArea;   ///< Lumped area of the vertices of the wall.
       IntView wallVertices; ///< The vertices of the wall.
       IntView filmVertices; ///< The vertices of the wall that carry a film.
-      RealView species;    ///< P, T, G, X of vertex i at 4 i + k.
+      RealView species;    ///< P, T, G, X, M of vertex i at NS i + k.
       RealView speciesAdvected;
-      RealView fibrin;
+      RealView fibrin;     ///< The deposit F.
+      RealView conversion; ///< C, the fibrinogen converted (int R_F dt).
       IntView region;      ///< 1 in the region of the appendage.
       IntView interior;    ///< 1 off the wall.
       FootCache feet;      ///< Feet of the characteristics by phase.
@@ -545,7 +557,7 @@ namespace
    * mitral plane or the wall, the value found there.
    *
    * @param d Vertex data; species is read, speciesAdvected written (the
-   *        caller swaps them), fibrin updated.
+   *        caller swaps them), fibrin and conversion updated.
    * @param replay Stored cycle, snapshot k at 3 k nodes.
    * @param first Snapshot of the end of the step; the walk goes backwards.
    * @param substeps Snapshots per step. @param dtSub Time between two.
@@ -566,6 +578,7 @@ namespace
     const auto interior = d.interior;
     const auto source = d.source;
     const auto fibrin = d.fibrin;
+    const auto conversion = d.conversion;
     const auto from = d.species;
     const auto to = d.speciesAdvected;
     const Chemistry kin = chem;
@@ -579,8 +592,8 @@ namespace
         if (!interior(i))
         {
           // The wall: wallSpecies() sets it from the fluid above it.
-          for (int k = 0; k < 4; ++k)
-            to(4 * i + k) = from(4 * i + k);
+          for (int k = 0; k < NS; ++k)
+            to(NS * i + k) = from(NS * i + k);
           return;
         }
         int c = 0;
@@ -589,11 +602,12 @@ namespace
           ? storedFoot(i, code, weight, nodes, c, b)
           : traceFoot(i, replay, snapshots, first, substeps, dtSub, cv, neighbours, offsets,
               incident, x, nodes, c, b);
-        Real value[4] = {0, 0, 0, 0};
+        // Plasma beyond a vein: P_0 and G_0, no T, X or precursor.
+        Real value[NS] = {0, 0, 0, 0, 0};
         if (foot == Foot::Still)
         {
-          for (int k = 0; k < 4; ++k)
-            value[k] = from(4 * i + k);
+          for (int k = 0; k < NS; ++k)
+            value[k] = from(NS * i + k);
         }
         else
         {
@@ -607,16 +621,17 @@ namespace
             }
             else
             {
-              for (int k = 0; k < 4; ++k)
-                value[k] += b[a] * from(4 * v + k);
+              for (int k = 0; k < NS; ++k)
+                value[k] += b[a] * from(NS * v + k);
             }
           }
         }
-        Real f = fibrin(i);
-        kin.react(value, f, dt, flux * source(i));
-        for (int k = 0; k < 4; ++k)
-          to(4 * i + k) = value[k];
-        fibrin(i) = f;
+        Real F = fibrin(i), C = conversion(i);
+        kin.react(value, F, C, dt, flux * source(i));
+        for (int k = 0; k < NS; ++k)
+          to(NS * i + k) = value[k];
+        fibrin(i) = F;
+        conversion(i) = C;
       });
   }
 
@@ -652,34 +667,34 @@ namespace
       "AtriumThrombosis::film", ::Kokkos::RangePolicy<Exec>(0, count),
       KOKKOS_LAMBDA(const int n) {
         const int i = films(n);
-        Real cInt[4] = {0, 0, 0, 0};
+        Real cInt[NS] = {0, 0, 0, 0, 0};
         Real w = 0;
         for (int j = offsets(i); j < offsets(i + 1); ++j)
         {
           const int v = neighbours(j);
           const Real vol = volume(v);
-          for (int k = 0; k < 4; ++k)
-            cInt[k] += vol * species(4 * v + k);
+          for (int k = 0; k < NS; ++k)
+            cInt[k] += vol * species(NS * v + k);
           w += vol;
         }
-        for (int k = 0; k < 4; ++k)
+        for (int k = 0; k < NS; ++k)
           cInt[k] /= w;
-        Real f[5];
-        for (int k = 0; k < 5; ++k)
+        Real f[NF];
+        for (int k = 0; k < NF; ++k)
           f[k] = film(i + k * nodes);
-        Real moles[4];
+        Real moles[NS];
         kin.film(f, cInt, dt, delta(i), activation(i), flux, moles);
-        for (int k = 0; k < 5; ++k)
+        for (int k = 0; k < NF; ++k)
           film(i + k * nodes) = f[k];
-        for (int k = 0; k < 4; ++k)
+        for (int k = 0; k < NS; ++k)
         {
           // An increment to each neighbour (a gift) or a fraction of each
           // neighbour's content (a draw).
           const Real gift = moles[k] > 0 ? moles[k] * area(i) / w : Real(0);
           const Real held = w * cInt[k];
           const Real draw = moles[k] < 0 && held > 0 ? moles[k] * area(i) / held : Real(0);
-          out(8 * n + k) = gift;
-          out(8 * n + 4 + k) = draw > -1 ? draw : Real(-1);
+          out(2 * NS * n + k) = gift;
+          out(2 * NS * n + NS + k) = draw > -1 ? draw : Real(-1);
         }
       });
     // Each neighbour gathers from its films, in their order: no atomics, and
@@ -692,27 +707,27 @@ namespace
       ::Kokkos::RangePolicy<Exec>(0, static_cast<int>(receivers.extent(0))),
       KOKKOS_LAMBDA(const int r) {
         const int v = receivers(r);
-        Real c[4], before[4];
-        for (int k = 0; k < 4; ++k)
-          c[k] = before[k] = species(4 * v + k);
+        Real c[NS], before[NS];
+        for (int k = 0; k < NS; ++k)
+          c[k] = before[k] = species(NS * v + k);
         for (int j = from(r); j < from(r + 1); ++j)
         {
           const int n = sources(j);
-          for (int k = 0; k < 4; ++k)
-            c[k] += out(8 * n + k) + out(8 * n + 4 + k) * before[k];
+          for (int k = 0; k < NS; ++k)
+            c[k] += out(2 * NS * n + k) + out(2 * NS * n + NS + k) * before[k];
         }
-        for (int k = 0; k < 4; ++k)
-          species(4 * v + k) = c[k];
+        for (int k = 0; k < NS; ++k)
+          species(NS * v + k) = c[k];
       });
   }
 
 #include "ptagx/residence.inc"
 
   /**
-   * @brief Species and fibrin at the vertices of the wall: the volume-weighted
+   * @brief Species, deposit and conversion at the vertices of the wall: the volume-weighted
    *        mean of the neighbours off the wall (zero flux, the wall flux having
    *        become the source of the layer).
-   * @param d Vertex data; species and fibrin are read off the wall, written on it.
+   * @param d Vertex data; read off the wall, written on it.
    */
   void wallSpecies(const Nodal& d)
   {
@@ -725,12 +740,13 @@ namespace
     const auto volume = d.volume;
     const auto species = d.species;
     const auto fibrin = d.fibrin;
+    const auto conversion = d.conversion;
     ::Kokkos::parallel_for(
       "AtriumThrombosis::wallSpecies",
       ::Kokkos::RangePolicy<Exec>(0, static_cast<int>(walls.extent(0))),
       KOKKOS_LAMBDA(const int n) {
         const int i = walls(n);
-        Real sum[5] = {0, 0, 0, 0, 0};
+        Real sum[NF] = {0, 0, 0, 0, 0, 0, 0};
         Real weight = 0;
         for (int j = offsets(i); j < offsets(i + 1); ++j)
         {
@@ -740,24 +756,26 @@ namespace
             if (!interior(v))
               continue;
             const Real w = volume(v);
-            for (int k = 0; k < 4; ++k)
-              sum[k] += w * species(4 * v + k);
-            sum[4] += w * fibrin(v);
+            for (int k = 0; k < NS; ++k)
+              sum[k] += w * species(NS * v + k);
+            sum[NS] += w * fibrin(v);
+            sum[NS + 1] += w * conversion(v);
             weight += w;
           }
         }
         if (weight <= 0)
           return;
-        for (int k = 0; k < 4; ++k)
-          species(4 * i + k) = sum[k] / weight;
-        fibrin(i) = sum[4] / weight;
+        for (int k = 0; k < NS; ++k)
+          species(NS * i + k) = sum[k] / weight;
+        fibrin(i) = sum[NS] / weight;
+        conversion(i) = sum[NS + 1] / weight;
       });
   }
 
   /**
-   * @brief Explicit vertex Laplacian of the four species, lumped mass:
+   * @brief Explicit vertex Laplacian of the species, lumped mass:
    *        c_i += dt D_c (sum_c sum_a V_c (grad phi_a . grad phi_i) c_a)/V_i,
-   *        with D for P and T, D_G for G and D_X for X.
+   *        with D for P and T, D_G for G and M and D_X for X.
    *
    * Stable for dt < h^2/(6 D); at D = 4.6e-11 m^2/s that is 700 s, so it never
    * binds. Zero flux everywhere, which is the condition left once the wall flux
@@ -826,7 +844,7 @@ namespace
     ::Kokkos::parallel_for(
       "AtriumThrombosis::diffuseSpecies", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
-        Real laplacian[4] = {0, 0, 0, 0};
+        Real laplacian[NS] = {0, 0, 0, 0, 0};
         for (int j = offsets(i); j < offsets(i + 1); ++j)
         {
           const int c = incident(j);
@@ -844,15 +862,15 @@ namespace
               dot += basis(13 * c + 3 * a + k) * basis(13 * c + 3 * self + k);
             const Real w = cellVolume * dot;
             const int v = cv(4 * c + a);
-            for (int k = 0; k < 4; ++k)
-              laplacian[k] -= w * from(4 * v + k);
+            for (int k = 0; k < NS; ++k)
+              laplacian[k] -= w * from(NS * v + k);
           }
         }
-        const Real D[4] = {D0, D0, DG, DX};
-        for (int k = 0; k < 4; ++k)
+        const Real D[NS] = {D0, D0, DG, DX, DG};
+        for (int k = 0; k < NS; ++k)
         {
-          const Real value = from(4 * i + k) + dt * D[k] / volume(i) * laplacian[k];
-          to(4 * i + k) = value > 0 ? value : Real(0);
+          const Real value = from(NS * i + k) + dt * D[k] / volume(i) * laplacian[k];
+          to(NS * i + k) = value > 0 ? value : Real(0);
         }
       });
   }
@@ -860,72 +878,91 @@ namespace
   /// @brief Maxima and volume integrals of the species.
   struct Coagulation
   {
-      Real maxThrombin = 0;
+      Real maxThrombin = 0;     ///< max T (total).
       Real maxThrombinRegion = 0;
+      Real maxActive = 0;       ///< max d, the thrombin not bound to the anti-IIa.
       Real maxFibrin = 0;
-      Real thrombinVolume = 0;  ///< Volume with T above the burst.
-      Real fibrin = 0;          ///< Total fibrin (mol).
-      Real fibrinRegion = 0;
+      Real thrombinVolume = 0;  ///< Volume with d above the burst.
+      Real fibrin = 0;          ///< Deposit F (mol).
+      Real fibrinRegion = 0;    ///< Q_g of section 18, with the film.
+      Real conversion = 0;      ///< C (mol).
+      Real conversionRegion = 0;
+      Real precursor = 0;       ///< int M (mol), the soluble precursor.
       Real prothrombin = 0;     ///< int P + T, which the inflow renews.
-      Real fibrinogen = 0;      ///< int G + F, exactly conserved by the reaction.
+      Real fibrinogen = 0;      ///< int G + M + F, conserved by the reaction.
   };
 
   /**
    * @brief Maxima and integrals of the species over the vertices off the wall.
-   * @param d Vertex data. @param burst Thrombin that counts as ignited.
+   * @param d Vertex data. @param chem For d = d(T) and the burst.
    */
-  Coagulation measure(const Nodal& d, Real burst)
+  Coagulation measure(const Nodal& d, const Chemistry& chem)
   {
     const int nodes = d.nodes;
     const auto species = d.species;
     const auto fibrin = d.fibrin;
+    const auto conversion = d.conversion;
     const auto volume = d.volume;
     const auto region = d.region;
     const auto interior = d.interior;
+    const Chemistry kin = chem;
+    const Real burst = chem.burst;
     Coagulation res;
+    // One reduction per maximum, as several Max reducers in one call need a
+    // recent Kokkos; zero off the volume.
     ::Kokkos::parallel_reduce(
       "AtriumThrombosis::maxThrombin", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i, Real& m) {
-        const Real T = interior(i) ? species(4 * i + 1) : Real(0);
-        if (T > m)
-          m = T;
+        const Real v = interior(i) ? species(NS * i + 1) : Real(0);
+        m = v > m ? v : m;
       },
       ::Kokkos::Max<Real>(res.maxThrombin));
     ::Kokkos::parallel_reduce(
       "AtriumThrombosis::maxThrombinRegion", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i, Real& m) {
-        const Real T = interior(i) && region(i) ? species(4 * i + 1) : Real(0);
-        if (T > m)
-          m = T;
+        const Real v = interior(i) && region(i) ? species(NS * i + 1) : Real(0);
+        m = v > m ? v : m;
       },
       ::Kokkos::Max<Real>(res.maxThrombinRegion));
     ::Kokkos::parallel_reduce(
+      "AtriumThrombosis::maxActive", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i, Real& m) {
+        const Real v = interior(i) ? kin.activeThrombin(species(NS * i + 1)) : Real(0);
+        m = v > m ? v : m;
+      },
+      ::Kokkos::Max<Real>(res.maxActive));
+    ::Kokkos::parallel_reduce(
       "AtriumThrombosis::maxFibrin", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i, Real& m) {
-        const Real F = interior(i) ? fibrin(i) : Real(0);
-        if (F > m)
-          m = F;
+        const Real v = interior(i) ? fibrin(i) : Real(0);
+        m = v > m ? v : m;
       },
       ::Kokkos::Max<Real>(res.maxFibrin));
     ::Kokkos::parallel_reduce(
       "AtriumThrombosis::integrals", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i, Real& hot, Real& total, Real& inside, Real& pt,
-        Real& gf) {
+      KOKKOS_LAMBDA(const int i, Real& hot, Real& total, Real& inside, Real& conv,
+        Real& convIn, Real& prec, Real& pt, Real& gmf) {
         if (!interior(i))
           return;
         const Real w = volume(i);
-        const Real T = species(4 * i + 1);
-        const Real F = fibrin(i);
-        if (T >= burst)
+        const Real T = species(NS * i + 1);
+        const Real M = species(NS * i + 4);
+        const Real F = fibrin(i), C = conversion(i);
+        if (kin.activeThrombin(T) >= burst)
           hot += w;
         total += w * F;
+        conv += w * C;
+        prec += w * M;
         if (region(i))
+        {
           inside += w * F;
-        pt += w * (species(4 * i) + T);
-        gf += w * (species(4 * i + 2) + F);
+          convIn += w * C;
+        }
+        pt += w * (species(NS * i) + T);
+        gmf += w * (species(NS * i + 2) + M + F);
       },
-      res.thrombinVolume, res.fibrin, res.fibrinRegion, res.prothrombin,
-      res.fibrinogen);
+      res.thrombinVolume, res.fibrin, res.fibrinRegion, res.conversion,
+      res.conversionRegion, res.precursor, res.prothrombin, res.fibrinogen);
     return res;
   }
 
@@ -1018,7 +1055,16 @@ namespace
     real("d_g", c.diffusivityFibrinogen);
     real("k_tm_half", c.thrombomodulinHalf);
     real("beta", c.thrombomodulinFloor);
-    real("c_iia", c.thrombinOccupancy);
+    // The reservoir law of v2.2 is gone; a key the parser does not know would
+    // be ignored, so the old one stops the run instead of running a control.
+    if (kv.count("c_iia"))
+      throw std::invalid_argument("c_iia is gone: the anti-IIa is i_iia (I_T, mol/m^3) "
+                                  "with kd_iia (1e-5); c_iia = 3.4 was i_iia = 3.4e-5.");
+    real("i_iia", c.iiaTotal);
+    real("kd_iia", c.iiaKd);
+    real("k_p", c.deposition);
+    if (kv.count("precursor"))
+      c.precursor = kv["precursor"] != "0";
     real("c_xa", c.xaOccupancy);
     real("hep_iia", c.heparinIIa);
     real("hep_xa", c.heparinXa);
@@ -1036,6 +1082,8 @@ namespace
       throw std::invalid_argument("beta is in [0, 1].");
     if (!(c.warfarin >= 0 && c.warfarin < 1))
       throw std::invalid_argument("warfarin is in [0, 1).");
+    if (!(c.iiaTotal >= 0) || !(c.iiaKd > 0) || !(c.deposition > 0) || !(c.xaOccupancy >= 0))
+      throw std::invalid_argument("i_iia, c_xa >= 0 and kd_iia, k_p > 0.");
     if (kv.count("species"))
       P.species = kv["species"] != "0";
     if (kv.count("diffusion"))
@@ -1243,7 +1291,7 @@ namespace
     nodal.filmNeighbours = upload("AtriumThrombosis::filmNeighbours", fs.neighbours.data(),
       std::max<size_t>(fs.neighbours.size(), 1));
     nodal.filmOut =
-      RealView("AtriumThrombosis::filmOut", 8 * std::max<size_t>(films.size(), 1));
+      RealView("AtriumThrombosis::filmOut", 2 * NS * std::max<size_t>(films.size(), 1));
     {
       // The films of each neighbour, in the order of the films.
       std::vector<std::vector<int>> of(nodes);
@@ -1269,13 +1317,13 @@ namespace
       nodal.receiverFilms = upload("AtriumThrombosis::receiverFilms", sources.data(),
         std::max<size_t>(sources.size(), 1));
     }
-    Vector f0 = Vector::Zero(5 * nodes);
+    Vector f0 = Vector::Zero(NF * nodes);
     for (size_t i = 0; i < nodes; ++i)
     {
       f0(i) = chem.plasmaProthrombin();
       f0(i + 2 * nodes) = chem.fibrinogen0;
     }
-    nodal.film = RealView("AtriumThrombosis::film", 5 * nodes);
+    nodal.film = RealView("AtriumThrombosis::film", NF * nodes);
     toDevice(f0.data(), nodal.film);
     toDevice(wallActivation.data(), nodal.activation);
     toDevice(layerSource.data(), nodal.source);
@@ -1305,15 +1353,19 @@ namespace
 
 #include "ptagx/residence_measure.inc"
 
-  /// @brief measure() with the film: maxima over both, fibrin of both.
-  Coagulation measureAll(const Nodal& nodal, Real burst, FilmMeasure& film)
+  /// @brief measure() with the film: maxima over both, deposit and
+  ///        conversion of both.
+  Coagulation measureAll(const Nodal& nodal, const Chemistry& chem, FilmMeasure& film)
   {
-    Coagulation m = measure(nodal, burst);
-    film = measureFilm(nodal);
+    Coagulation m = measure(nodal, chem);
+    film = measureFilm(nodal, chem);
     m.maxThrombin = std::max(m.maxThrombin, film.maxThrombin);
     m.maxThrombinRegion = std::max(m.maxThrombinRegion, film.maxThrombinRegion);
+    m.maxActive = std::max(m.maxActive, film.maxActive);
     m.fibrin += film.fibrin;
     m.fibrinRegion += film.fibrinRegion;
+    m.conversion += film.conversion;
+    m.conversionRegion += film.conversionRegion;
     return m;
   }
 }
@@ -1473,9 +1525,10 @@ int main(int argc, char** argv)
       nodal.wallShear = RealView("AtriumThrombosis::wallShear", nodes);
       nodal.activation = RealView("AtriumThrombosis::activation", nodes);
       nodal.source = RealView("AtriumThrombosis::source", nodes);
-      nodal.species = RealView("AtriumThrombosis::species", 4 * nodes);
-      nodal.speciesAdvected = RealView("AtriumThrombosis::speciesAdvected", 4 * nodes);
+      nodal.species = RealView("AtriumThrombosis::species", NS * nodes);
+      nodal.speciesAdvected = RealView("AtriumThrombosis::speciesAdvected", NS * nodes);
       nodal.fibrin = RealView("AtriumThrombosis::fibrin", nodes);
+      nodal.conversion = RealView("AtriumThrombosis::conversion", nodes);
       nodal.residence = RealView("AtriumThrombosis::residence", nodes);
       nodal.residenceAdvected = RealView("AtriumThrombosis::residenceAdvected", nodes);
       std::vector<int> inside(nodes), off(nodes);
@@ -1712,6 +1765,8 @@ int main(int argc, char** argv)
     GridFunction fibrinField(qh);
     GridFunction prothrombinField(qh);
     GridFunction factorXaField(qh);
+    GridFunction precursorField(qh);    ///< M (mol/m^3).
+    GridFunction conversionField(qh);   ///< C (mol/m^3).
     GridFunction activationField(qh);
     GridFunction filmThrombinField(qh); ///< T of the film (mol/m^3), 0 off it.
     GridFunction filmFibrinField(qh);   ///< delta F of the film (mol/m^2).
@@ -1720,13 +1775,19 @@ int main(int argc, char** argv)
     chem.setGain(P.gain, P.xaShare);
     if (P.species)
     {
-      std::cout << "[species] PTAGX-c v2.2, f = " << P.xaShare << ": k_a = "
+      std::cout << "[species] PTAGX-c v2.4, f = " << P.xaShare << ": k_a = "
                 << chem.amplification << " 1/s, k_XI = " << chem.xiRate
-                << " 1/s, k_a + g(1 - eps) = " << P.gain << " 1/s" << std::endl;
+                << " 1/s, k_a + g(1 - eps) = " << P.gain << " 1/s; "
+                << (chem.precursor ? "precursor M, k_p = " + std::to_string(chem.deposition)
+                                   : std::string("no precursor (F = C)"))
+                << "; anti-IIa I_T = " << chem.iiaTotal << ", K = " << chem.iiaKd
+                << "; anti-Xa C_X/K = " << chem.xaOccupancy << std::endl;
       const auto zero = HostVector(HostVector::Zero(nodes));
       thrombinField.setData(zero);
       fibrinField.setData(zero);
       factorXaField.setData(zero);
+      precursorField.setData(zero);
+      conversionField.setData(zero);
       activationField.setData(zero);
       filmThrombinField.setData(zero);
       filmFibrinField.setData(zero);
@@ -1766,6 +1827,8 @@ int main(int argc, char** argv)
           .add("fibrin", fibrinField)
           .add("prothrombin", prothrombinField)
           .add("factor_xa", factorXaField)
+          .add("precursor", precursorField)
+          .add("conversion", conversionField)
           .add("activation", activationField)
           .add("film_thrombin", filmThrombinField)
           .add("film_fibrin", filmFibrinField);
@@ -2240,11 +2303,11 @@ int main(int argc, char** argv)
 
       // 4. Plasma everywhere, and the seed if there is one.
       {
-        HostVector c = HostVector::Zero(4 * nodes);
+        HostVector c = HostVector::Zero(NS * nodes);
         for (size_t i = 0; i < nodes; ++i)
         {
-          c(4 * i) = chem.plasmaProthrombin();
-          c(4 * i + 2) = chem.fibrinogen0;
+          c(NS * i) = chem.plasmaProthrombin();
+          c(NS * i + 2) = chem.fibrinogen0;
         }
         if (P.seed[3] > 0)
         {
@@ -2260,7 +2323,7 @@ int main(int argc, char** argv)
             }
             if (r2 < P.scale * P.scale * P.seed[3] * P.seed[3])
             {
-              c(4 * i + 1) = P.seed[4];
+              c(NS * i + 1) = P.seed[4];
               ++seeded;
             }
           }
@@ -2269,17 +2332,19 @@ int main(int argc, char** argv)
         }
         toDevice(c.data(), nodal.species);
         ::Kokkos::deep_copy(nodal.fibrin, Real(0));
+        ::Kokkos::deep_copy(nodal.conversion, Real(0));
       }
 
       std::ofstream scsv(P.output + "_species.csv");
-      // maxThrombin and the fibrin columns include the film; the last four
-      // columns give the film alone.
+      // maxThrombin and the fibrin columns include the film; fibrin is the
+      // deposit F, conversion C = int R_F dt; maxActive is the thrombin not
+      // bound to the anti-IIa (equal to T without it).
       scsv << "t,tBlood,cycle,maxThrombin,maxThrombinRegion,dTdt,hotVolume,fibrin,"
               "fibrinRegion,fibrinFraction,maxFibrin,intProthrombin,intFibrinogen,"
               "seconds,maxThrombinFilm,maxThrombinFilmRegion,fibrinFilm,fibrinFilmRegion,"
               // Section 7: the time series the distal-localisation protocol reads.
               "distalIndex,tauFibrinMean,tauRegionMean,minProthrombinFilmRegion,"
-              "minProthrombinRegion\n";
+              "minProthrombinRegion,maxActive,conversion,conversionRegion,precursor\n";
       Real previousMax = 0, previousTime = 0, ignition = -1;
       const auto speciesStart = std::chrono::steady_clock::now();
       for (size_t k = 1; k <= speciesSteps; ++k)
@@ -2292,12 +2357,12 @@ int main(int argc, char** argv)
         if (k % every == 0 || k == speciesSteps || k == 1)
         {
           FilmMeasure fm;
-          const Coagulation m = measureAll(nodal, chem.burst, fm);
+          const Coagulation m = measureAll(nodal, chem, fm);
           const Real elapsed = tBlood - previousTime;
           const Real rate = elapsed > 0 ? (m.maxThrombin - previousMax) / elapsed : Real(0);
           previousMax = m.maxThrombin;
           previousTime = tBlood;
-          if (ignition < 0 && m.maxThrombin >= chem.burst)
+          if (ignition < 0 && m.maxActive >= chem.burst)
             ignition = tBlood;
           const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - speciesStart)
@@ -2312,7 +2377,8 @@ int main(int argc, char** argv)
                << fm.fibrin << ',' << fm.fibrinRegion << ','
                << fm.distalIndex << ',' << fm.residenceFibrin << ','
                << fm.residenceRegion << ',' << fm.minProthrombinRegion << ','
-               << volumeProthrombinFloor(nodal) << '\n';
+               << volumeProthrombinFloor(nodal) << ',' << m.maxActive << ','
+               << m.conversion << ',' << m.conversionRegion << ',' << m.precursor << '\n';
           scsv.flush();
           if (k % (every * 10) == 0 || k == speciesSteps || k == 1)
           {
@@ -2320,13 +2386,15 @@ int main(int argc, char** argv)
             const auto component = [&](int k) {
               HostVector v(nodes);
               for (size_t i = 0; i < nodes; ++i)
-                v(i) = c(4 * i + k);
+                v(i) = c(NS * i + k);
               return v;
             };
             prothrombinField.setData(component(0));
             thrombinField.setData(component(1));
             factorXaField.setData(component(3));
+            precursorField.setData(component(4));
             fibrinField.setData(toHost(nodal.fibrin));
+            conversionField.setData(toHost(nodal.conversion));
             activationField.setData(wallActivation);
             if (filmOn)
             {
@@ -2338,7 +2406,7 @@ int main(int argc, char** argv)
                 if (dl(i) > 0)
                 {
                   ft(i) = f(i + nodes);
-                  ff(i) = dl(i) * f(i + 4 * nodes);
+                  ff(i) = dl(i) * f(i + NS * nodes);
                 }
               }
               filmThrombinField.setData(ft);
@@ -2349,7 +2417,8 @@ int main(int argc, char** argv)
             std::cout << "[species] t=" << tBlood << " s  max T = " << 1e6 * m.maxThrombin
                       << " nM (region " << 1e6 * m.maxThrombinRegion << ", film "
                       << 1e6 * fm.maxThrombin << ")  dT/dt = "
-                      << 1e6 * rate << " nM/s  fibrin = " << m.fibrin << " mol ("
+                      << 1e6 * rate << " nM/s  active " << 1e6 * m.maxActive
+                      << " nM  deposit = " << m.fibrin << " mol ("
                       << 100 * (m.fibrin > 0 ? m.fibrinRegion / m.fibrin : Real(0))
                       << " % in the region)  " << seconds << " s" << std::endl;
           }
@@ -2359,18 +2428,19 @@ int main(int argc, char** argv)
         std::chrono::duration<double>(std::chrono::steady_clock::now() - speciesStart)
           .count();
       FilmMeasure summaryFilm;
-      const Coagulation summary = measureAll(nodal, chem.burst, summaryFilm);
+      const Coagulation summary = measureAll(nodal, chem, summaryFilm);
       std::cout << "[species] " << speciesSteps * dtChem << " s of blood in "
                 << speciesSeconds << " s of GPU; feet of " << nodal.feet.phases()
                 << " phases kept (" << nodal.feet.megabytes() << " MB)" << std::endl;
       if (ignition >= 0)
       {
         std::cout << "[species] ignited at t = " << ignition
-                  << " s of blood (max T above 100 nM)" << std::endl;
+                  << " s of blood (thrombin not bound to the anti-IIa above 100 nM)"
+                  << std::endl;
       }
       else
       {
-        std::cout << "[species] did not ignite: max T = " << 1e6 * summary.maxThrombin
+        std::cout << "[species] did not ignite: max active T = " << 1e6 * summary.maxActive
                   << " nM after " << speciesSteps * dtChem
                   << " s. Read dTdt of the CSV: if it has reached zero, no window "
                      "would ignite at this dose." << std::endl;

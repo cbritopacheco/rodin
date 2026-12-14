@@ -1,8 +1,8 @@
 #!/bin/bash
-# Pone al día el PC de la GPU con model/AtriumKokkos y comprueba PTAGX-c v2.2:
+# Pone al día el PC de la GPU con model/AtriumKokkos y comprueba PTAGX-c v2.4:
 #
 #   1. trae la rama a ~/gpu/rodin (la copia de install_rodin_gpu.sh);
-#   2. compila y corre los 8 tests de CPU (segundos, sin GPU);
+#   2. compila y corre los 9 tests de CPU (segundos, sin GPU);
 #   3. compila el solver, la prueba de especies con Kokkos y el remallador;
 #   4. corre la prueba de especies en la GPU (TestPTAGXSpeciesKokkos).
 #
@@ -35,11 +35,11 @@ if [ "$PULL" = 1 ]; then
 fi
 echo "  $(git -C "$SRC" log -1 --format='%h %s' | cut -c1-90)"
 HEART=$SRC/examples/Kokkos/Heart
-[ -f "$HEART/ptagx/chemistry.inc" ] || die "el código no es el de la v2.2"
+[ -f "$HEART/test_v24.cpp" ] || die "el código no es el de la v2.4"
 
 # ------------------------------------------------------- 2. tests de CPU
 say "2/4  tests de CPU"
-for t in owens formulation chem film mesh residence distal e1; do
+for t in owens formulation chem film mesh residence distal e1 v24; do
   g++ -O2 -std=c++17 -Wall -I"$HEART" -o "/tmp/rodin_test_$t" "$HEART/test_$t.cpp" \
     || die "test_$t no compila"
   out=$("/tmp/rodin_test_$t")
@@ -58,7 +58,7 @@ cmake --build "$BUILD" -j "$JOBS" \
   --target KokkosAtriumThrombosisPETSc KokkosAtriumRheologyPETSc TestPTAGXSpeciesKokkos \
   || die "no compila (ver arriba)"
 BIN=$BUILD/examples/Kokkos/Heart/KokkosAtriumThrombosisPETSc
-grep -aq "transportReact" "$BIN" || die "el ejecutable no es el de la v2.2"
+grep -aq "kd_iia" "$BIN" || die "el ejecutable no es el de la v2.4"
 if cmake --build "$BUILD" -j "$JOBS" --target KokkosAtriumRemesh > /tmp/remesh_build.log 2>&1; then
   echo "  remallador: ok"
 else

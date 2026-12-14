@@ -138,9 +138,9 @@ int main()
     const Real delta = 50e-6, E = 1, j = 4e-13;
     for (Real dt : {0.1, 1.0, 10.0})
     {
-      Real f[5] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0};
-      const Real cInt[4] = {c.prothrombin0, 0, c.fibrinogen0, 0};
-      Real out[4];
+      Real f[NF] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0, 0, 0};
+      const Real cInt[NS] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0};
+      Real out[NS];
       for (int k = 0; k < static_cast<int>(3000 / dt); ++k)
         c.film(f, cInt, dt, delta, E, j, out);
       const Real want = (j / delta) / (2 * c.diffusivity / (delta * delta) + c.xaDecay);
@@ -151,32 +151,34 @@ int main()
   }
 
   // 2. A closed pair film + well-mixed fluid (area A, volume W): the exchange
-  //    moves matter and does not make it. G + F is exactly conserved by the
-  //    reaction, so film + fluid must keep it to round-off, with a dose that
-  //    ignites.
+  //    moves matter and does not make it. G + M + F is exactly conserved by
+  //    the reaction, so film + fluid must keep it to round-off, with a dose
+  //    that ignites.
   {
     const Real delta = 40e-6, A = 1e-6, W = 2e-10, dt = 0.1, E = 1, j = 400 * 4e-13;
-    Real f[5] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0};
-    Real fluid[4] = {c.prothrombin0, 0, c.fibrinogen0, 0}, fluidF = 0;
-    const Real total0 = A * delta * (f[2] + f[4]) + W * (fluid[2] + fluidF);
+    Real f[NF] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0, 0, 0};
+    Real fluid[NS] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0}, fluidF = 0, fluidC = 0;
+    const auto held = [&] {
+      return A * delta * (f[2] + f[4] + f[NS]) + W * (fluid[2] + fluid[4] + fluidF);
+    };
+    const Real total0 = held();
     Real worst = 0, peak = 0;
     bool positive = true;
     for (int k = 0; k < 6000; ++k)
     {
-      Real out[4];
+      Real out[NS];
       c.film(f, fluid, dt, delta, E, j, out);
-      for (int s = 0; s < 4; ++s)
+      for (int s = 0; s < NS; ++s)
         fluid[s] += out[s] * A / W;
-      c.react(fluid, fluidF, dt, 0.0);
-      const Real total = A * delta * (f[2] + f[4]) + W * (fluid[2] + fluidF);
-      worst = std::max(worst, std::fabs(total - total0) / total0);
+      c.react(fluid, fluidF, fluidC, dt, 0.0);
+      worst = std::max(worst, std::fabs(held() - total0) / total0);
       peak = std::max(peak, f[1]);
-      for (int s = 0; s < 5; ++s)
+      for (int s = 0; s < NF; ++s)
         positive = positive && f[s] >= 0;
-      for (int s = 0; s < 4; ++s)
+      for (int s = 0; s < NS; ++s)
         positive = positive && fluid[s] >= 0;
     }
-    check(worst < 1e-12, "film + fluid conserve G + F (relative drift)", worst, 0);
+    check(worst < 1e-12, "film + fluid conserve G + M + F (relative drift)", worst, 0);
     check(positive, "every concentration stays non-negative", positive ? 1 : 0, 1);
     check(peak > 1e-4, "the film ignites at 400 x Kastrup (peak T, mol/m^3)", peak, 1e-4);
   }
@@ -186,17 +188,18 @@ int main()
   //    f_TM = 1 - beta), with no dose in either.
   {
     const Real delta = 50e-6, dt = 0.1;
-    Real a[5] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0, 0};
-    Real b[5] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0, 0};
-    const Real cInt[4] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0};
-    Real out[4];
+    Real a[NF] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0, 0, 0, 0};
+    Real b[NF] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0, 0, 0, 0};
+    const Real cInt[NS] = {c.prothrombin0, 2e-5, c.fibrinogen0, 0, 0};
+    Real out[NS];
     for (int k = 0; k < 300; ++k)
     {
       c.film(a, cInt, dt, delta, 0.0, 0.0, out);
       c.film(b, cInt, dt, delta, 1.0, 0.0, out);
     }
-    check(a[4] < b[4], "a healthy film makes less fibrin than an activated one (ratio)",
-      a[4] / b[4], 1);
+    check(a[NS + 1] < b[NS + 1],
+      "a healthy film converts less fibrinogen than an activated one (ratio)",
+      a[NS + 1] / b[NS + 1], 1);
   }
 
   // 4. Setup on the cube: neighbourhoods, h_w, where the film goes, and the
@@ -278,8 +281,8 @@ int main()
     check(s.active == 0, "no film where delta_c (2h) > h_w", static_cast<double>(s.active), 0);
   }
 
-  // 6. delta_c of eq. (19): the harmonic sum of Leveque and the reach of Xa,
-  //    the reach with D_X and not D_P.
+  // 6. delta of section 04: the harmonic sum of Leveque (prescribed flux,
+  //    c_L = Gamma(2/3)/9^(1/3)) and the reach of Xa, both with D_X.
   {
     Chemistry k;
     k.diffusivityXa = 2 * k.diffusivity;
@@ -293,10 +296,17 @@ int main()
     const Real l800 = 1 / k.filmThickness(800.0, xi) - 1 / reach;
     check(std::fabs(l800 / l100 - 2.0) < 1e-12, "Leveque part: 8 x the shear doubles it",
       l800 / l100, 2.0);
-    const Real lev = std::cbrt(k.diffusivity * xi / 100.0) / 0.538;
+    const Real lev = std::cbrt(k.diffusivityXa * xi / 100.0) / 0.651;
     check(k.filmThickness(100.0, xi) < std::min(lev, reach),
       "the sum is below both scales (um)", 1e6 * k.filmThickness(100.0, xi),
       1e6 * std::min(lev, reach));
+    // The table of section 21, default constants, xi = 5 mm.
+    Chemistry d;
+    const Real g[5] = {0, 1, 10, 100, 1000}, want[5] = {67.82, 39.42, 26.57, 15.61, 8.26};
+    Real worst = 0;
+    for (int i = 0; i < 5; ++i)
+      worst = std::max(worst, std::fabs(1e6 * d.filmThickness(g[i], xi) - want[i]));
+    check(worst < 0.006, "delta(g = 0, 1, 10, 100, 1000 1/s) of section 21 (um)", worst, 0);
   }
 
   std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);

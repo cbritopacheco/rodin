@@ -4,18 +4,18 @@
  *       (See accompanying file LICENSE or copy at
  *          https://www.boost.org/LICENSE_1_0.txt)
  */
-// Checks of PTAGX-c v2.2 as AtriumThrombosis.cpp implements it: the Chemistry
+// Checks of PTAGX-c v2.4 as AtriumThrombosis.cpp implements it: the Chemistry
 // struct is the solver's own (ptagx/chemistry.inc), compiled here with Kokkos
 // stubbed out.
 //
-//   1. The reaction step is a consistent discretisation of eqs. (3)-(16):
+//   1. The reaction step is a consistent discretisation of eqs. (6)-(11):
 //      against RK4 on an independently written right-hand side the error
 //      falls as O(dt).
-//   2. chi is a partition and not a sink: the closure (8) and G + F are exact.
-//   3. The bounds of eqs. (20)-(22) and positivity for any dt.
+//   2. chi is a partition and not a sink: the closure and G + M + F are exact.
+//   3. The bounds of chi and phi, and positivity for any dt.
 //   4. The steady film does not depend on dt.
-//   5. Pharmacology: P_ref is fixed, warfarin lowers P_0, dabigatran lowers
-//      R_I through T_d, and the iso-dynamic axis of eq. (28) holds its sum.
+//   5. Pharmacology: P_ref is fixed, warfarin lowers P_0, the anti-IIa lowers
+//      R_I by q_T = d/T, and the sum k_a + g (1 - eps) of eq. (7) holds.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -47,74 +47,78 @@ static void check(bool ok, const char* what, double got = 0, double want = 0)
 //
 // The right-hand side below is written from the formulation, not from the
 // solver, so that agreement is evidence and not a tautology. Volume kinetics
-// with chi and phi_APC held fixed over the step (which is what the film does):
+// with chi and phi held fixed over the step (which is what the film does):
 //
-//   T_d     = T/(1 + c_IIa/Ki),      T_f = (1 - chi) T_d
-//   X_f     = X/(1 + c_Xa/Ki)
-//   theta_X = [eps + (1 - eps) T_f/(K_T + T_f)] phi
-//   R       = [k_a phi T_f^2/(K_T + T_f) + kappa theta_X X_f] P/P_ref
-//   R_I     = k_on (1 + aH) A T_d,      A = A_0 - (1 - w) P_0 + P + T
-//   dP/dt   = -R
-//   dT/dt   =  R - R_I
-//   dX/dt   =  s + k_XI phi (1 - w) T_f - k_dX (1 + aH^Xa) X
-//   dG/dt   = -k_F (1 - chi) T/(1 + c_IIa/Ki) G/(K_G + G)
-//   dF/dt   = -dG/dt
+//   d       = e - B,  K B = (e - B)(I - B)  (finite anti-IIa),  z = (1 - chi) d
+//   q_X     = 1/(1 + C_X/K_app)
+//   theta   = eps + (1 - eps) z/(K_T + z)
+//   R       = phi q_X [k_a z^2/(K_T + z) + kappa theta X] P/P_ref     (M1)
+//   R_I     = k_on (1 + aH) A d,      A = A_0 - (1 - w) P_0 + P + T
+//   dP/dt   = -R,   dT/dt = R - R_I
+//   dX/dt   =  s + k_XI phi (1 - w) z - k_dX (1 + aH^Xa) X
+//   R_F     = k_F z G/(K_G + G),   R_p = k_p M^2
+//   dG/dt   = -R_F,  dM/dt = R_F - R_p,  dF/dt = R_p,  dC/dt = R_F
 // ---------------------------------------------------------------------------
+constexpr int NY = 7; // P, T, G, X, M, F, C
+
 struct Rhs
 {
     const Chemistry& k;
     Real chi, phi, source;
 
-    void operator()(const Real y[5], Real f[5]) const
+    void operator()(const Real y[NY], Real f[NY]) const
     {
-      const Real P = y[0], T = y[1], G = y[2], X = y[3];
-    const Real A = k.antithrombin0 - (1 - k.warfarin) * k.prothrombin0 + P + T;
-      const Real Td = T / (1 + k.thrombinOccupancy);
-      const Real Tf = (1 - chi) * Td;
-      const Real Xf = X / (1 + k.xaOccupancy);
-      const Real thetaX = (k.xaFloor + (1 - k.xaFloor) * Tf / (k.amplificationHalf + Tf)) * phi;
-      const Real R = (k.amplification * phi * Tf * Tf / (k.amplificationHalf + Tf) +
-                       k.xaRate * thetaX * Xf) * P / k.prothrombinRef;
-      const Real RI = k.inhibition * (1 + k.heparinIIa) * A * Td;
-      const Real RF = k.conversion * Tf * G / (k.conversionHalf + G);
+      const Real P = y[0], T = y[1], G = y[2], X = y[3], M = y[4];
+      const Real A = k.antithrombin0 - (1 - k.warfarin) * k.prothrombin0 + P + T;
+      // The binding written out from its quadratic, not with the solver's form.
+      const Real I = k.iiaTotal, K = k.iiaKd;
+      const Real B = I > 0 ? ((T + I + K) - std::sqrt((T + I + K) * (T + I + K) - 4 * T * I)) / 2
+                           : 0.0;
+      const Real d = T - B;
+      const Real z = (1 - chi) * d;
+      const Real qX = 1 / (1 + k.xaOccupancy);
+      const Real theta = k.xaFloor + (1 - k.xaFloor) * z / (k.amplificationHalf + z);
+      const Real R = phi * qX *
+        (k.amplification * z * z / (k.amplificationHalf + z) + k.xaRate * theta * X) * P /
+        k.prothrombinRef;
+      const Real RI = k.inhibition * (1 + k.heparinIIa) * A * d;
+      const Real RF = k.conversion * z * G / (k.conversionHalf + G);
+      const Real Rp = k.deposition * M * M;
       f[0] = -R;
       f[1] = R - RI;
       f[2] = -RF;
-      f[3] = source + k.xiRate * phi * (1 - k.warfarin) * Tf
+      f[3] = source + k.xiRate * phi * (1 - k.warfarin) * z
            - k.xaDecay * (1 + k.heparinXa) * X;
-      f[4] = RF;
+      f[4] = RF - Rp;
+      f[5] = Rp;
+      f[6] = RF;
     }
 };
 
 /// Classical RK4 on @p rhs, taken as the reference solution.
-static void reference(const Rhs& rhs, Real y[5], Real dt, long steps)
+static void reference(const Rhs& rhs, Real y[NY], Real dt, long steps)
 {
   for (long n = 0; n < steps; ++n)
   {
-    Real k1[5], k2[5], k3[5], k4[5], t[5];
+    Real k1[NY], k2[NY], k3[NY], k4[NY], t[NY];
     rhs(y, k1);
-    for (int i = 0; i < 5; ++i) t[i] = y[i] + 0.5 * dt * k1[i];
+    for (int i = 0; i < NY; ++i) t[i] = y[i] + 0.5 * dt * k1[i];
     rhs(t, k2);
-    for (int i = 0; i < 5; ++i) t[i] = y[i] + 0.5 * dt * k2[i];
+    for (int i = 0; i < NY; ++i) t[i] = y[i] + 0.5 * dt * k2[i];
     rhs(t, k3);
-    for (int i = 0; i < 5; ++i) t[i] = y[i] + dt * k3[i];
+    for (int i = 0; i < NY; ++i) t[i] = y[i] + dt * k3[i];
     rhs(t, k4);
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < NY; ++i)
       y[i] += dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
   }
 }
 
 /// The solver's step, marched to the same end time.
-static void solver(const Chemistry& k, Real y[5], Real dt, long steps,
+static void solver(const Chemistry& k, Real y[NY], Real dt, long steps,
   Real chi, Real phi, Real source)
 {
   for (long n = 0; n < steps; ++n)
-  {
-    Real c[4] = {y[0], y[1], y[2], y[3]};
-    Real f = y[4];
-    k.react(c, f, dt, source, chi, phi, false);
-    y[0] = c[0]; y[1] = c[1]; y[2] = c[2]; y[3] = c[3]; y[4] = f;
-  }
+    k.react(y, y[5], y[6], dt, source, chi, phi, false);
 }
 
 static void consistency()
@@ -130,7 +134,7 @@ static void consistency()
     {"volume, no drug        ", 0.0, 1.0, 0, 0, 0, 0, 0},
     {"film, chi = 0.5        ", 0.5, 1.0, 0, 0, 0, 0, 0},
     {"film, chi and phi_APC  ", 0.5, 0.7, 0, 0, 0, 0, 0},
-    {"dabigatran             ", 0.0, 1.0, 1.0, 0, 0, 0, 0},
+    {"dabigatran, I = K      ", 0.0, 1.0, 1.0, 0, 0, 0, 0},
     {"rivaroxaban            ", 0.0, 1.0, 0, 1.5, 0, 0, 0},
     {"enoxaparin             ", 0.0, 1.0, 0, 0, 2.0, 0.7, 0},
     {"warfarin               ", 0.3, 0.8, 0, 0, 0, 0, 0.4},
@@ -139,14 +143,14 @@ static void consistency()
   for (const Case& cs : cases)
   {
     Chemistry kk = k;
-    kk.thrombinOccupancy = cs.cIIa;
+    kk.iiaTotal = cs.cIIa * kk.iiaKd;
     kk.xaOccupancy = cs.cXa;
     kk.heparinIIa = cs.hIIa;
     kk.heparinXa = cs.hXa;
     kk.warfarin = cs.w;
     const Rhs rhs{kk, cs.chi, cs.phi, source};
 
-    Real ref[5] = {1.4e-3, 1e-6, 7.35e-3, 0, 0};
+    Real ref[NY] = {1.4e-3, 1e-6, 7.35e-3, 0, 0, 0, 0};
     reference(rhs, ref, 1e-4, static_cast<long>(tEnd / 1e-4 + 0.5));
 
     // Halving dt must halve the error: first order, and no missing term.
@@ -155,10 +159,10 @@ static void consistency()
     for (int r = 0; r < 4; ++r)
     {
       const Real dt = 0.08 / (1 << r);
-      Real y[5] = {1.4e-3, 1e-6, 7.35e-3, 0, 0};
+      Real y[NY] = {1.4e-3, 1e-6, 7.35e-3, 0, 0, 0, 0};
       solver(kk, y, dt, static_cast<long>(tEnd / dt + 0.5), cs.chi, cs.phi, source);
       Real e = 0;
-      for (int i = 0; i < 5; ++i)
+      for (int i = 0; i < NY; ++i)
       {
         const Real scale = std::max(std::fabs(ref[i]), 1e-9);
         e = std::max(e, std::fabs(y[i] - ref[i]) / scale);
@@ -187,17 +191,17 @@ static void conservation()
   Real worstClosure = 0, worstFibrin = 0;
   for (Real E : {0.0, 0.3, 1.0})
   {
-    // Reaction alone: P + T - A = (1 - w) P_0 - A_0 by construction, and G + F
-    // is conserved by the step.
-    Real c[4] = {k.plasmaProthrombin(), 1e-7, 7.35e-3, 1e-9};
-    Real fib = 0;
-    const Real g0 = c[2] + fib;
+    // Reaction alone: P + T - A = (1 - w) P_0 - A_0 by construction, and
+    // G + M + F is conserved by the step.
+    Real c[NS] = {k.plasmaProthrombin(), 1e-7, 7.35e-3, 1e-9, 0};
+    Real fib = 0, conv = 0;
+    const Real g0 = c[2] + c[4] + fib;
     for (int n = 0; n < 4000; ++n)
     {
       const Real chi = k.sequestered(E, c[1]);
-      const Real phi = k.proteinCBrake(E, c[1]);
-      k.react(c, fib, 0.5, 1e-9, chi, phi, false);
-      worstFibrin = std::max(worstFibrin, std::fabs(c[2] + fib - g0) / g0);
+      const Real phi = k.proteinCBrake(chi, k.activeThrombin(c[1]));
+      k.react(c, fib, conv, 0.5, 1e-9, chi, phi, false);
+      worstFibrin = std::max(worstFibrin, std::fabs(c[2] + c[4] + fib - g0) / g0);
       const Real A = k.antithrombin0 - k.plasmaProthrombin() + c[0] + c[1];
       worstClosure = std::max(worstClosure,
         std::fabs((c[0] + c[1] - A) - (k.plasmaProthrombin() - k.antithrombin0)) /
@@ -206,7 +210,7 @@ static void conservation()
   }
   check(worstClosure < 1e-15, "P + T - A = (1 - w) P_0 - A_0 to machine precision",
     worstClosure, 0);
-  check(worstFibrin < 1e-14, "G + F conserved to machine precision", worstFibrin, 0);
+  check(worstFibrin < 1e-14, "G + M + F conserved to machine precision", worstFibrin, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -214,7 +218,7 @@ static void conservation()
 // ---------------------------------------------------------------------------
 static void bounds()
 {
-  std::printf("\nthe bounds of eqs. (20), (21) and (22)\n");
+  std::printf("\nthe bounds of chi and phi\n");
   Chemistry k;
 
   // The floor itself: at E = 1 the surface keeps 1 - beta of its protection.
@@ -235,7 +239,7 @@ static void bounds()
     std::snprintf(what, sizeof(what),
       "beta = %.1f: phi_APC -> 1/(1 + f_TM) from above", beta);
     const Real want = 1 / (1 + (1 - beta));
-    const Real got = f.proteinCBrake(1.0, 1.0);
+    const Real got = f.proteinCBrake(f.sequestered(1.0, 1.0), 1.0);
     check(got > want && got - want < 1e-5, what, got, want);
   }
   bool chiOk = true, phiOk = true;
@@ -246,7 +250,7 @@ static void bounds()
     for (Real T : {0.0, 1e-9, 1e-5, 1e-4, 1e-3, 1e-1})
     {
       const Real chi = k.sequestered(E, T);
-      const Real phi = k.proteinCBrake(E, T);
+      const Real phi = k.proteinCBrake(chi, T);
       if (!(chi >= 0 && chi <= k.available(E) + 1e-15))
         chiOk = false;
       if (!(phi >= 0.5 - 1e-15 && phi <= 1 + 1e-15))
@@ -269,14 +273,15 @@ static void bounds()
   // Positivity for any dt, which is the point of the Patankar step.
   Chemistry p = k;
   bool positive = true;
-  Real c[4] = {1.4e-3, 1e-4, 7.35e-3, 1e-7};
-  Real fib = 0;
+  p.iiaTotal = 3.4e-5;
+  Real c[NS] = {1.4e-3, 1e-4, 7.35e-3, 1e-7, 0};
+  Real fib = 0, conv = 0;
   for (Real dt : {1e-3, 1.0, 100.0, 1e4})
   {
     for (int n = 0; n < 200; ++n)
     {
-      p.react(c, fib, dt, 1e-8, 0.4, 0.8, false);
-      for (int i = 0; i < 4; ++i)
+      p.react(c, fib, conv, dt, 1e-8, 0.4, 0.8, false);
+      for (int i = 0; i < NS; ++i)
       {
         if (!(c[i] >= 0))
           positive = false;
@@ -297,12 +302,12 @@ static void filmSteady()
   Chemistry k;
   k.amplification = 0;           // no ignition: a clean linear steady state
   k.xaRate = 0;
-  const Real cInt[4] = {1.4e-3, 0, 7.35e-3, 0};
+  const Real cInt[NS] = {1.4e-3, 0, 7.35e-3, 0, 0};
   Real reference = 0;
   for (Real dt : {0.1, 1.0, 10.0})
   {
-    Real f[5] = {1.4e-3, 0, 7.35e-3, 0, 0};
-    Real out[4];
+    Real f[NF] = {1.4e-3, 0, 7.35e-3, 0, 0, 0, 0};
+    Real out[NS];
     const long steps = static_cast<long>(4000 / dt);
     for (long n = 0; n < steps; ++n)
       k.film(f, cInt, dt, 6.78e-5, 1.0, 4e-13, out);
@@ -320,16 +325,16 @@ static void filmSteady()
 /// Prothrombin consumed by one short step from plasma with a given Xa.
 static Real consumption(const Chemistry& k, Real X)
 {
-  Real c[4] = {k.plasmaProthrombin(), 0, k.fibrinogen0, X};
-  Real f = 0;
+  Real c[NS] = {k.plasmaProthrombin(), 0, k.fibrinogen0, X, 0};
+  Real f = 0, conv = 0;
   const Real P = c[0];
-  k.react(c, f, 1e-3, 0, 0, 1, true);
+  k.react(c, f, conv, 1e-3, 0, 0, 1, true);
   return P - c[0];
 }
 
 static void pharmacology()
 {
-  std::printf("\nP_ref, warfarin, dabigatran and the axis of eq. (28)\n");
+  std::printf("\nP_ref, warfarin, the anti-IIa and the sum of eq. (7)\n");
   Chemistry k;
   check(Chemistry::prothrombinRef == 1.4e-3, "P_ref = 1.4 uM, a constant",
     Chemistry::prothrombinRef, 1.4e-3);
@@ -345,20 +350,20 @@ static void pharmacology()
   check(w.plasmaProthrombin() == 0.5 * k.prothrombin0, "warfarin: P_0 -> (1 - w) P_0",
     w.plasmaProthrombin(), 0.5 * k.prothrombin0);
 
-  // Dabigatran occupies the active site that antithrombin attacks: the
-  // inhibition of the same total thrombin falls as 1/(1 + c_IIa/Ki).
+  // The anti-IIa holds the active site that antithrombin attacks: the
+  // inhibition of the same total thrombin falls by q_T = d/T.
   {
     Chemistry d = k;
-    d.thrombinOccupancy = 1.0;
+    d.iiaTotal = d.iiaKd;
     const auto inhibited = [](const Chemistry& kk) {
-      Real c[4] = {0, 1e-5, 0, 0};
-      Real f = 0;
-      kk.react(c, f, 1e-4, 0);
+      Real c[NS] = {0, 1e-5, 0, 0, 0};
+      Real f = 0, conv = 0;
+      kk.react(c, f, conv, 1e-4, 0);
       return 1e-5 - c[1];
     };
     const Real r = inhibited(d) / inhibited(k);
-    check(
-      std::fabs(r - 0.5) < 1e-3, "dabigatran (c/Ki = 1) halves R_I through T_d", r, 0.5);
+    check(std::fabs(r - d.activeFraction(1e-5)) < 1e-3,
+      "anti-IIa (I = K = T): R_I falls by q_T = d/T", r, d.activeFraction(1e-5));
   }
 
   // The axis: k_a + kappa k_XI (1 - eps)/k_dX = gain for every f.

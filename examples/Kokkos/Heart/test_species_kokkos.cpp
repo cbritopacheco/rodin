@@ -217,9 +217,10 @@ namespace H
     d.wallArea = ::upload("wa", m.area.data(), m.area.size());
     d.residence = RealView("tauR", m.nodes);
     d.residenceAdvected = RealView("tauRa", m.nodes);
-    d.species = RealView("c", 4 * m.nodes);
-    d.speciesAdvected = RealView("ca", 4 * m.nodes);
+    d.species = RealView("c", NS * m.nodes);
+    d.speciesAdvected = RealView("ca", NS * m.nodes);
     d.fibrin = RealView("F", m.nodes);
+    d.conversion = RealView("C", m.nodes);
     return d;
   }
 
@@ -301,22 +302,23 @@ namespace H
       r.regionShare = std::stod(log.substr(at + 41));
     r.filmVertices = d.filmVertices.extent(0);
     // 3. Plasma.
-    std::vector<Real> c(4 * m.nodes, 0.0);
+    std::vector<Real> c(NS * m.nodes, 0.0);
     for (int i = 0; i < m.nodes; ++i)
     {
-      c[4 * i] = chem.plasmaProthrombin();
-      c[4 * i + 2] = chem.fibrinogen0;
+      c[NS * i] = chem.plasmaProthrombin();
+      c[NS * i + 2] = chem.fibrinogen0;
     }
     toDevice(c.data(), d.species);
     ::Kokkos::deep_copy(d.fibrin, Real(0));
-    // G + F of the volume and the film.
+    ::Kokkos::deep_copy(d.conversion, Real(0));
+    // G + M + F of the volume and the film.
     const auto gf = [&]() {
       const auto s = toHost(d.species);
       const auto f = toHost(d.fibrin);
       Real total = 0;
       for (int i = 0; i < m.nodes; ++i)
         if (m.interior[i])
-          total += m.volume[i] * (s(4 * i + 2) + f(i));
+          total += m.volume[i] * (s(NS * i + 2) + s(NS * i + 4) + f(i));
       if (d.filmDelta.extent(0) > 0)
       {
         const auto fl = toHost(d.film);
@@ -324,7 +326,8 @@ namespace H
         const auto ar = toHost(d.filmArea);
         for (int i = 0; i < m.nodes; ++i)
           if (dl(i) > 0)
-            total += ar(i) * dl(i) * (fl(i + 2 * m.nodes) + fl(i + 4 * m.nodes));
+            total += ar(i) * dl(i) *
+              (fl(i + 2 * m.nodes) + fl(i + 4 * m.nodes) + fl(i + NS * m.nodes));
       }
       return total;
     };
@@ -342,27 +345,27 @@ namespace H
       if (k % 50 == 0 || k == steps)
       {
         FilmMeasure fm;
-        const Coagulation cm = measureAll(d, chem.burst, fm);
-        if (r.ignition < 0 && cm.maxThrombin >= chem.burst)
+        const Coagulation cm = measureAll(d, chem, fm);
+        if (r.ignition < 0 && cm.maxActive >= chem.burst)
           r.ignition = tBlood;
       }
     }
     FilmMeasure fm;
-    const Coagulation cm = measureAll(d, chem.burst, fm);
+    const Coagulation cm = measureAll(d, chem, fm);
     r.maxT = cm.maxThrombin;
     r.maxTfilm = fm.maxThrombin;
     r.fibrin = cm.fibrin;
     r.fibrinRegion = cm.fibrinRegion;
     r.gf1 = gf();
     const auto s = toHost(d.species);
-    for (int i = 0; i < 4 * m.nodes; ++i)
+    for (int i = 0; i < NS * m.nodes; ++i)
     {
       r.finite = r.finite && std::isfinite(s(i));
       r.minC = std::min(r.minC, s(i));
     }
     for (int i = 0; i < m.nodes; ++i)
       if (m.interior[i])
-        r.maxXfluid = std::max(r.maxXfluid, s(4 * i + 3));
+        r.maxXfluid = std::max(r.maxXfluid, s(NS * i + 3));
     if (d.filmDelta.extent(0) > 0)
     {
       const auto fl = toHost(d.film);
@@ -371,7 +374,7 @@ namespace H
         if (dl(i) > 0)
         {
           r.maxXfilm = std::max(r.maxXfilm, fl(i + 3 * m.nodes));
-          for (int k = 0; k < 5; ++k)
+          for (int k = 0; k < NF; ++k)
           {
             r.finite = r.finite && std::isfinite(fl(i + k * m.nodes));
             r.minC = std::min(r.minC, fl(i + k * m.nodes));
@@ -405,7 +408,7 @@ int main(int argc, char** argv)
     const auto fine = H::box(32, 16, 16, 8e-3, 4e-3, 4e-3);
     Parameters P;
 
-    // 1. Quiescent and closed (no flow): G + F of volume + film is conserved
+    // 1. Quiescent and closed (no flow): G + M + F of volume + film is conserved
     //    exactly, nothing is negative, the films are where they should be.
     {
       Parameters Q = P;
@@ -414,7 +417,7 @@ int main(int argc, char** argv)
       std::printf("       films on %zu vertices\n", r.filmVertices);
       check(r.filmVertices > 0, "the film is on (delta_c = 68 um < h_w = 500 um)",
         r.filmVertices, 1);
-      check(std::fabs(r.gf1 - r.gf0) < 1e-12 * r.gf0, "quiescent: G + F conserved (rel.)",
+      check(std::fabs(r.gf1 - r.gf0) < 1e-12 * r.gf0, "quiescent: G + M + F conserved (rel.)",
         std::fabs(r.gf1 - r.gf0) / r.gf0, 0);
       check(r.finite && r.minC > -1e-15, "finite and non-negative", r.minC, 0);
       check(r.maxXfilm > r.maxXfluid,

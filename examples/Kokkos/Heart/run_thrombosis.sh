@@ -25,11 +25,12 @@
 # DOSES ("0.3 1 3 10", en unidades de Kastrup), RHYTHMS ("SR FA"), REGION
 # (la orejuela, x,y,z,r en mm), REPLAY (10), CK (170), MAXTRY (3), EXTRA.
 #
-# Modelo PTAGX-c v2.2, con los valores por omisión del ejecutable: TAU_A
+# Modelo PTAGX-c v2.4 (PTAGX_final.md), con los valores por omisión del ejecutable: TAU_A
 # (0.035 Pa, umbral absoluto, el mismo para RS y FA), HILL_N (2), K_TAU (30 s),
 # BETA (0.7), F_XI (0; reparto del eje k_a + g(1 - eps) = 0.035), TAU_MAX
 # (3600 s), TAU_SPIN (20000 s, máximo del arranque de tau_R, que se detiene al
-# converger). Fármacos: C_IIA, C_XA, HEP_IIA, HEP_XA, WARFARIN (todos 0).
+# converger). Fármacos: I_IIA (anti-IIa total, nM; K_d = 10 nM), C_XA,
+# HEP_IIA, HEP_XA, WARFARIN (todos 0).
 set -uo pipefail
 [ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
 export LC_ALL=C
@@ -62,7 +63,7 @@ BETA=${BETA:-0.7}
 F_XI=${F_XI:-0}
 TAU_MAX=${TAU_MAX:-3600}
 TAU_SPIN=${TAU_SPIN:-20000}
-C_IIA=${C_IIA:-0}
+I_IIA=${I_IIA:-0}
 C_XA=${C_XA:-0}
 HEP_IIA=${HEP_IIA:-0}
 HEP_XA=${HEP_XA:-0}
@@ -85,11 +86,12 @@ if [ $((STEPS % REPLAY)) -ne 0 ]; then
   die "replay_every ($REPLAY) tiene que dividir steps ($STEPS)"
 fi
 # El ejecutable ignora en silencio una opción que no conoce: se comprueba que
-# sea el de la v2.2 antes de gastar horas de GPU.
-grep -aq "transportReact" "$BIN" || die "el ejecutable es anterior a la v2.2: recompilar"
+# sea el de la v2.4 antes de gastar horas de GPU.
+grep -aq "kd_iia" "$BIN" || die "el ejecutable es anterior a la v2.4: recompilar"
 
 MODEL="tau_a=$TAU_A hill_n=$HILL_N k_tau=$K_TAU beta=$BETA f_xi=$F_XI"
-MODEL="$MODEL tau_max=$TAU_MAX tau_spin=$TAU_SPIN c_iia=$C_IIA c_xa=$C_XA"
+MODEL="$MODEL tau_max=$TAU_MAX tau_spin=$TAU_SPIN c_xa=$C_XA"
+MODEL="$MODEL i_iia=$(awk -v n="$I_IIA" 'BEGIN { printf "%g", n * 1e-6 }')"
 MODEL="$MODEL hep_iia=$HEP_IIA hep_xa=$HEP_XA warfarin=$WARFARIN"
 COMMON="steps=$STEPS period=$PERIOD checkpoint_every=$CK region=$REGION $MODEL $EXTRA"
 

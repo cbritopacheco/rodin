@@ -16,23 +16,23 @@
 #   3. tabla: ignición, trombina y fibrina por fármaco.
 #
 # Niveles de los fármacos, por omisión a IGUAL EFECTO: los tres alargan lo
-# mismo el tiempo de coagulación del plasma en 0D (fibrina = G_0/2 con 5 pM
-# de FT, sin pared ni flujo, la química de ptagx/chemistry.inc), 1.8 veces el
-# control, del orden de un INR de 2 a 3. Así la figura compara cómo actúa cada
-# uno en la orejuela y no cuánto se dio de cada uno:
-#   W    warfarina w = 0.7 (P_0, k_XI y phi_APC por 1 - w)
-#   IIA  anti-IIa directo (dabigatrán), c/Ki = 3.4
-#   XA   anti-Xa directo (apixabán, rivaroxabán), c/Ki = 2.5
-# (con F_XI = 0.2 salen los mismos: 3.4 y 2.5). Para niveles clínicos de valle
-# (estimaciones por revisar): XA=18 (rivaroxabán 20 mg/día; apixabán ~360),
-# IIA=28 (dabigatrán 150 mg c/12 h), W=0.65. A esos niveles los anti-Xa e
-# anti-IIa directos casi seguro apagan la ignición a la dosis crítica.
+# mismo el tiempo de coagulación del plasma en 0D (conversión C = G_0/2 con
+# 5 pM de FT, sin pared ni flujo, la química v2.4 de ptagx/chemistry.inc),
+# 1.8 veces el control (59 s -> 107 s), del orden de un INR de 2 a 3. Así la
+# figura compara cómo actúa cada uno en la orejuela y no cuánto se dio:
+#   W    warfarina w = 0.7 (P_0, k_XI y r_C por 1 - w)
+#   IIA  anti-IIa directo (dabigatrán), I_T = 43 nM con K_d = 10 nM
+#   XA   anti-Xa directo (apixabán, rivaroxabán), C_X/K = 2.4
+# Para niveles clínicos de valle (estimaciones por revisar): XA=18
+# (rivaroxabán 20 mg/día), W=0.65; el anti-IIa clínico en nM queda por fijar.
 #
-# Variables: DOSE (obligatoria), XA (2.5), IIA (3.4), W (0.7), DRUGS ("none xa
+# Variables: DOSE (obligatoria), XA (2.4), IIA (43 nM), W (0.7), DRUGS ("none xa
 # iia w"), RHYTHMS (FA; "SR FA" para ambos), DIR (~/runs/v22_fine), MESH
 # (~/gpu/meshes/Fine15M.mesh), BIN, SPIN (8),
 # CYCLES (6), SPECIES (600 s), DT (0.1 s), REPLAY (10), REGION, P_IN_SR
-# (1200), P_IN_FA (900), EXTRA. El modelo, con los valores del ejecutable.
+# (1200), P_IN_FA (900), EXTRA, TAG (v24). El modelo, con los valores del
+# ejecutable. El flujo se reutiliza entre versiones; las especies llevan TAG en
+# el nombre (ptagx_v24_FA_d0.3_iia), así no se confunden con las de la v2.2.
 set -uo pipefail
 [ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
 export LC_ALL=C
@@ -42,8 +42,8 @@ RUNS=${RUNS:-$HOME/runs}
 DIR=${DIR:-$RUNS/v22_fine}
 MESH=${MESH:-$HOME/gpu/meshes/Fine15M.mesh}
 BIN=${BIN:-${RODIN_BIN:-$HOME/gpu/rodin/build-cuda/examples/Kokkos/Heart}/KokkosAtriumThrombosisPETSc}
-XA=${XA:-2.5}
-IIA=${IIA:-3.4}
+XA=${XA:-2.4}
+IIA=${IIA:-43}
 W=${W:-0.7}
 DRUGS=${DRUGS:-"none xa iia w"}
 RHYTHMS=${RHYTHMS:-FA}
@@ -58,6 +58,7 @@ P_IN_FA=${P_IN_FA:-900}
 PERIOD=${PERIOD:-0.85}
 STEPS=${STEPS:-850}
 EXTRA=${EXTRA:-}
+TAG=${TAG:-v24}
 KASTRUP=4e-13
 
 log() { echo "[$(date '+%d %H:%M')] $*"; }
@@ -65,7 +66,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 [ -x "$BIN" ] || die "no encuentro el ejecutable $BIN"
 [ -f "$MESH" ] || die "no encuentro la malla $MESH"
-grep -aq "transportReact" "$BIN" || die "el ejecutable es anterior a la v2.2: recompilar"
+grep -aq "kd_iia" "$BIN" || die "el ejecutable es anterior a la v2.4: recompilar"
 mkdir -p "$DIR" && cd "$DIR" || die "no puedo entrar en $DIR"
 
 COMMON="steps=$STEPS period=$PERIOD region=$REGION $EXTRA"
@@ -74,7 +75,7 @@ drug() {
   case $1 in
     none) echo "" ;;
     xa) echo "c_xa=$XA" ;;
-    iia) echo "c_iia=$IIA" ;;
+    iia) echo "i_iia=$(awk -v n="$IIA" 'BEGIN { printf "%g", n * 1e-6 }') kd_iia=1e-5" ;;
     w) echo "warfarin=$W" ;;
     *) die "fármaco desconocido: $1 (none, xa, iia, w)" ;;
   esac
@@ -110,7 +111,7 @@ jx=$(python3 -c "print($DOSE * $KASTRUP)")
 for rhythm in $RHYTHMS; do
   p=$(pressure "$rhythm")
   for f in $DRUGS; do
-    name="ptagx_${rhythm}_d${DOSE}_$f"
+    name="ptagx_${TAG}_${rhythm}_d${DOSE}_$f"
     [ -f "$name.done" ] && { log "$name: ya está"; continue; }
     cp -f "cy_$rhythm.restart" "$name.restart"
     log "$name: j_x=$jx $(drug "$f")"
@@ -124,25 +125,28 @@ for rhythm in $RHYTHMS; do
 done
 
 # 3. Tabla: ignición (del log), pico de trombina y fibrina al final (del CSV).
-python3 - "$DOSE" "$RHYTHMS" "$DRUGS" << 'EOF' | tee "summary_d$DOSE.md"
+python3 - "$DOSE" "$RHYTHMS" "$DRUGS" "$TAG" << 'EOF' | tee "summary_${TAG}_d$DOSE.md"
 import csv, re, sys
-dose, rhythms, drugs = sys.argv[1], sys.argv[2].split(), sys.argv[3].split()
+dose, rhythms, drugs, tag = sys.argv[1], sys.argv[2].split(), sys.argv[3].split(), sys.argv[4]
 label = {"none": "sin fármaco", "xa": "anti-Xa", "iia": "anti-IIa", "w": "warfarina"}
 print(f"Dosis j_X = {dose} Kastrup, flujo CY\n")
 for r in rhythms:
-    print(f"| {r} | ignición (s) | T máx (nM) | fibrina total | fibrina orejuela |")
-    print("|---|---|---|---|---|")
+    print(f"| {r} | ignición (s) | T máx (nM) | T activa máx (nM) | fibrina total | "
+          "fibrina orejuela |")
+    print("|---|---|---|---|---|---|")
     for f in drugs:
-        n = f"ptagx_{r}_d{dose}_{f}"
+        n = f"ptagx_{tag}_{r}_d{dose}_{f}"
         try:
             rows = list(csv.DictReader(open(n + "_species.csv")))
             last = rows[-1]
             log = open(n + ".log").read()
         except (OSError, IndexError):
-            print(f"| {label[f]} | - | - | - | - |"); continue
+            print(f"| {label[f]} | - | - | - | - | - |"); continue
         m = re.search(r"ignited at t = ([0-9.eE+-]+)", log)
         peak = max(float(x["maxThrombin"]) for x in rows)
+        active = max(float(x["maxActive"]) for x in rows)
         print(f"| {label[f]} | {m.group(1) if m else 'no'} | {peak * 1e6:.1f} | "
+              f"{active * 1e6:.1f} | "
               f"{float(last['fibrin']):.3e} | {float(last['fibrinRegion']):.3e} |")
     print()
 EOF

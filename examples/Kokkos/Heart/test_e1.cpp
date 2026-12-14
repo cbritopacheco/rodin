@@ -61,21 +61,21 @@ static Thrombogram thrombogram(const Chemistry& c, Real tf, Real dt = 0.05)
 {
   constexpr Real duration = 3600;
   const long steps = std::lround(duration / dt);
-  Real s[4] = {c.plasmaProthrombin(), 0, c.fibrinogen0, 0};
-  Real f = 0;
+  Real s[NS] = {c.plasmaProthrombin(), 0, c.fibrinogen0, 0, 0};
+  Real f = 0, conv = 0;
   Thrombogram g;
   // Two passes: the peak first, then the lag at a sixth of it.
   Real peak = 0;
   for (long k = 0; k < steps; ++k)
   {
-    c.react(s, f, dt, tissueFactorTurnover * tf);
+    c.react(s, f, conv, dt, tissueFactorTurnover * tf);
     peak = std::fmax(peak, s[1]);
   }
-  Real t[4] = {c.plasmaProthrombin(), 0, c.fibrinogen0, 0};
-  f = 0;
+  Real t[NS] = {c.plasmaProthrombin(), 0, c.fibrinogen0, 0, 0};
+  f = conv = 0;
   for (long k = 0; k < steps; ++k)
   {
-    c.react(t, f, dt, tissueFactorTurnover * tf);
+    c.react(t, f, conv, dt, tissueFactorTurnover * tf);
     if (g.lag < 0 && t[1] >= peak / 6)
       g.lag = (k + 1) * dt / 60;
     g.etp += 1e6 * t[1] * dt / 60;

@@ -33,23 +33,24 @@ static void check(bool ok, const char* what, double got = 0, double want = 0)
     std::printf("  ok   %-58s %.6g\n", what, got);
 }
 
-/// 0D run of the reaction alone, with a fixed Xa source.
+/// 0D run of the reaction alone, with a fixed Xa source. out: P, T, G,
+/// G_0 - G (what left the fibrinogen: M + F) and the peak of T.
 static void run(const Chemistry& c, Real T0, Real dt, Real tEnd, Real source, Real out[5])
 {
-  Real s[4] = {c.prothrombin0, T0, c.fibrinogen0, 0};
-  Real f = 0;
+  Real s[NS] = {c.prothrombin0, T0, c.fibrinogen0, 0, 0};
+  Real f = 0, conv = 0;
   const long n = std::lround(tEnd / dt);
   Real peak = 0;
   for (long k = 0; k < n; ++k)
   {
-    c.react(s, f, dt, source);
+    c.react(s, f, conv, dt, source);
     if (s[1] > peak)
       peak = s[1];
   }
   out[0] = s[0];
   out[1] = s[1];
   out[2] = s[2];
-  out[3] = f;
+  out[3] = s[4] + f;
   out[4] = peak;
 }
 
@@ -67,7 +68,7 @@ int main()
   run(c, 1e-3, 100.0, 1000.0, 1e-6, o);
   check(o[0] >= 0 && o[1] >= 0 && o[2] >= 0 && o[3] >= 0, "positive at dt = 100 s", o[1]);
   check(std::fabs(o[2] + o[3] - c.fibrinogen0) < 1e-15 * c.fibrinogen0,
-    "G + F conserved at dt = 100 s", o[2] + o[3], c.fibrinogen0);
+    "G + M + F conserved at dt = 100 s", o[2] + o[3], c.fibrinogen0);
 
   // 2. The bistable threshold of the volume loop, with no Xa.
   const Real Tth = c.ignitionThreshold();
@@ -123,11 +124,11 @@ int main()
     const Real multiple[] = {1.1, 1.5, 2, 3, 5, 10, 30, 100};
     for (Real f : multiple)
     {
-      Real s[4] = {c.prothrombin0, 0, c.fibrinogen0, 0};
-      Real fib = 0, t = -1;
+      Real s[NS] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0};
+      Real fib = 0, conv = 0, t = -1;
       for (long k = 0; k < 60000; ++k)
       {
-        c.react(s, fib, 0.1, f * critical);
+        c.react(s, fib, conv, 0.1, f * critical);
         if (s[1] >= c.burst)
         {
           t = 0.1 * (k + 1);
@@ -154,12 +155,12 @@ int main()
 
   // 6. The closure keeps the antithrombin in range.
   {
-    Real s[4] = {c.prothrombin0, 0, c.fibrinogen0, 0};
-    Real f = 0;
+    Real s[NS] = {c.prothrombin0, 0, c.fibrinogen0, 0, 0};
+    Real f = 0, conv = 0;
     Real minA = 1e30, maxA = -1e30;
     for (long k = 0; k < 6000; ++k)
     {
-      c.react(s, f, 0.1, 5e-9);
+      c.react(s, f, conv, 0.1, 5e-9);
       const Real A = c.antithrombin0 - c.prothrombin0 + s[0] + s[1];
       if (A < minA)
         minA = A;

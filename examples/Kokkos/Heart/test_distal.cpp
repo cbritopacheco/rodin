@@ -82,7 +82,9 @@ namespace Kokkos
     for (int i = p.first; i < p.last; ++i)
       f(i, bare(r)...);
   }
+  inline Real sqrt(Real x) { return std::sqrt(x); }
 }
+#include "ptagx/chemistry.inc"
 
 struct Nodal
 {
@@ -118,8 +120,8 @@ struct Strip
     {
       d.nodes = n;
       d.region = IntView(n);
-      d.species = RealView(4 * n);
-      d.film = RealView(5 * n);
+      d.species = RealView(NS * n);
+      d.film = RealView(NF * n);
       d.filmDelta = RealView(n);
       d.filmArea = RealView(n);
       d.residence = RealView(n);
@@ -131,12 +133,12 @@ struct Strip
         d.filmArea(i) = area;
         tau[i] = tau0 + (tau1 - tau0) * i / (n - 1);
         d.residence(i) = tau[i];
-        d.species(4 * i) = 1.4e-3;
+        d.species(NS * i) = 1.4e-3;
         d.film(i) = 1.4e-3;
       }
     }
 
-    void fibrin(int i, Real F) { d.film(i + 4 * n) = F; }
+    void fibrin(int i, Real F) { d.film(i + NS * n) = F; }
     Real meanTau() const
     {
       Real s = 0;
@@ -148,6 +150,7 @@ struct Strip
 
 int main()
 {
+  const Chemistry chem;
   std::printf("the distal index I_dist of eq. (29)\n");
 
   // 1. Fibrin spread uniformly weighs every vertex the same, so the two means
@@ -156,7 +159,7 @@ int main()
     Strip s(41, 10, 300);
     for (int i = 0; i < s.n; ++i)
       s.fibrin(i, 3e-6);
-    const auto m = measureFilm(s.d);
+    const auto m = measureFilm(s.d, chem);
     check(std::fabs(m.distalIndex - 1) < 1e-14,
       "uniform fibrin gives exactly one", m.distalIndex, 1.0);
     check(std::fabs(m.residenceRegion - s.meanTau()) < 1e-12,
@@ -168,7 +171,7 @@ int main()
   {
     Strip s(41, 10, 300);
     s.fibrin(s.n - 1, 1.0);
-    auto m = measureFilm(s.d);
+    auto m = measureFilm(s.d, chem);
     check(std::fabs(m.distalIndex - 300 / s.meanTau()) < 1e-12,
       "all the fibrin at the apex: tau_max/<tau_R>",
       m.distalIndex, 300 / s.meanTau());
@@ -176,7 +179,7 @@ int main()
 
     Strip t(41, 10, 300);
     t.fibrin(0, 1.0);
-    m = measureFilm(t.d);
+    m = measureFilm(t.d, chem);
     check(std::fabs(m.distalIndex - 10 / t.meanTau()) < 1e-12,
       "all the fibrin at the ostium: tau_min/<tau_R>",
       m.distalIndex, 10 / t.meanTau());
@@ -194,8 +197,8 @@ int main()
       a.fibrin(i, shape);
       b.fibrin(i, 1e7 * shape);
     }
-    const Real ia = measureFilm(a.d).distalIndex;
-    const Real ib = measureFilm(b.d).distalIndex;
+    const Real ia = measureFilm(a.d, chem).distalIndex;
+    const Real ib = measureFilm(b.d, chem).distalIndex;
     check(std::fabs(ia - ib) < 1e-12 * ia,
       "invariant under scaling the fibrin by 1e7", ib, ia);
     check(ia > 1, "a tip-weighted profile reads distal", ia, 1.0);
@@ -207,7 +210,7 @@ int main()
     Strip s(41, 10, 300);
     for (int i = 0; i < s.n; ++i)
       s.fibrin(i, std::exp(-std::pow((i - 14) / 5.0, 2)));
-    const auto m = measureFilm(s.d);
+    const auto m = measureFilm(s.d, chem);
     check(m.distalIndex < 1, "a mid-appendage front reads proximal",
       m.distalIndex, 1.0);
     std::printf("       mid-appendage front: I_dist = %.4g\n", m.distalIndex);
@@ -223,7 +226,7 @@ int main()
     s.d.filmArea(2) = 2;   // tau = 0, 50, 100 with areas 1, 1, 2
     for (int i = 0; i < 3; ++i)
       s.fibrin(i, 1.0);
-    const auto m = measureFilm(s.d);
+    const auto m = measureFilm(s.d, chem);
     const Real want = (1 * 0 + 1 * 50 + 2 * 100) / 4.0;
     check(std::fabs(m.residenceRegion - want) < 1e-12,
       "<tau_R>_LAA weights by the area of the patch", m.residenceRegion, want);
@@ -234,7 +237,7 @@ int main()
   //    very first step and the second whenever tau_R is not solved.
   {
     Strip s(11, 10, 300);
-    auto m = measureFilm(s.d);
+    auto m = measureFilm(s.d, chem);
     check(m.distalIndex == 0 && m.residenceFibrin == 0,
       "no fibrin yet: zero, not NaN", m.distalIndex, 0);
 
@@ -242,7 +245,7 @@ int main()
     for (int i = 0; i < t.n; ++i)
       t.fibrin(i, 1.0);
     t.d.residence = RealView();          // not solved
-    m = measureFilm(t.d);
+    m = measureFilm(t.d, chem);
     check(m.distalIndex == 0, "tau_R not solved: zero, not NaN", m.distalIndex, 0);
     check(m.fibrin > 0, "and the fibrin is still measured", m.fibrin, 11.0);
   }
@@ -255,11 +258,11 @@ int main()
     for (int i = 0; i < s.n; ++i)
       s.fibrin(i, 1.0);
     s.d.film(4) = 2.5e-5;                // the apex of the film runs low
-    s.d.species(4 * 7) = 9e-5;            // and so does the volume behind it
+    s.d.species(NS * 7) = 9e-5;            // and so does the volume behind it
     s.d.region(9) = 0;                   // this one is outside the appendage
     s.d.film(9) = 1e-12;
-    s.d.species(4 * 9) = 1e-12;
-    const auto m = measureFilm(s.d);
+    s.d.species(NS * 9) = 1e-12;
+    const auto m = measureFilm(s.d, chem);
     check(std::fabs(m.minProthrombinRegion - 2.5e-5) < 1e-18,
       "min P over the film, inside the appendage only",
       m.minProthrombinRegion, 2.5e-5);
