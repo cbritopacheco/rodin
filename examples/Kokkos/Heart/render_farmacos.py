@@ -1,40 +1,43 @@
 #!/usr/bin/env python3
-"""Renders 3D de la fibrina en la pared del atrio, sin fármaco y con cada uno.
+"""Renders 3D de la fibrina en la pared del atrio, sin fármaco y con fármaco.
 
     python3 render_farmacos.py --dir ~/runs/v22_fine --dose 0.3
-        [--prefix ptagx_v24] [--rhythm FA] [--cases none,xa,iia,w]
-        [--size 3840x2160] [--video-size 1920x1080] [--seconds 20] [--fps 30]
-        [--turns 1] [--decades 3] [--dark] [--no-video]
+        [--prefix ptagx_v24] [--rhythm FA] [--cases none,w]
+        [--size 3840x2160] [--video-size 1920x1080] [--seconds 24] [--fps 30]
+        [--turns 1] [--lines 320] [--no-video]
 
 Lee las corridas de run_farmacos.sh, <prefijo>_<ritmo>_d<dosis>_<caso>.xdmf, y
 escribe en <dir>/render_farmacos_d<dosis>/:
 
-  <caso>_orejuela.png, <caso>_atrio.png   cada caso al final, en 4K, con fondo
-                                          transparente (para poner en láminas);
-  lamina_orejuela.png, lamina_atrio.png   los casos juntos, 16:9, una escala;
-  evolucion.mp4                           la fibrina de la pared creciendo en
-                                          el tiempo mientras el atrio gira.
+  <caso>_atrio.png, <caso>_orejuela.png   cada caso al final, 4K, fondo
+                                          transparente, sin texto;
+  lamina_atrio.png, lamina_orejuela.png   los casos lado a lado, con títulos y
+                                          escalas, fondo transparente;
+  escala_fibrina.png, escala_flujo.png    las barras de color, por separado;
+  evolucion.mp4                           la fibrina de la pared creciendo
+                                          mientras el atrio gira (fondo blanco:
+                                          un mp4 no lleva transparencia).
 
-La pared lleva la fibrina de la película (delta F, mol/m^2) en escala
-logarítmica de --decades décadas bajo el máximo de todos los casos: con una
-escala lineal los fármacos, con 10 a 20 veces menos fibrina, no se verían. Todos
-los casos comparten escala y cámara. Los campos se guardan cada 100 s de sangre
-(species_every=100 de run_farmacos.sh); el video interpola entre ellos, y lo
-dice en la imagen.
+La escena: la pared como vidrio, las líneas de corriente del flujo por |u| y
+la fibrina de la película (delta F, mol/m^2) sobre la pared, con una escala
+lineal común a todos los casos: la opacidad sube con F, así que la pared limpia
+no tapa nada. El flujo es el mismo en todos los casos (el coágulo no lo
+cambia), así que las líneas se trazan una vez.
 
-Paquetes: pyvista h5py matplotlib imageio imageio-ffmpeg. Sin pantalla usa EGL con la
-GPU NVIDIA (VTK_DEFAULT_OPENGL_WINDOW=vtkEGLRenderWindow); si no hay, xvfb-run.
+Paquetes: pyvista h5py matplotlib imageio imageio-ffmpeg. Sin pantalla usa EGL
+con la GPU NVIDIA; si falla, anteponer xvfb-run -a.
 """
 import argparse
 import csv
+import glob
 import os
 import re
 import sys
 
+import numpy as np
+
 if not os.environ.get("DISPLAY"):
     os.environ.setdefault("VTK_DEFAULT_OPENGL_WINDOW", "vtkEGLRenderWindow")
-
-import numpy as np
 
 try:
     import h5py
@@ -45,65 +48,51 @@ except ImportError as e:
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.colors import ListedColormap, LogNorm  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 
-LABELS = {"none": "Sin fármaco", "xa": "Anti-Xa", "iia": "Anti-IIa", "w": "Warfarina"}
-# inferno sin su extremo casi negro, que sobre el fondo oscuro desaparece.
-CMAP = ListedColormap(plt.get_cmap("inferno")(np.linspace(0.2, 1.0, 256)), "fibrina")
-THEMES = {
-    "dark": dict(bg="#07090f", top="#1a2130", text="#f2f2f2", muted="#9aa3b2",
-                 wall="#cdbfb6"),
-    "light": dict(bg="#ffffff", top="#e6e8ec", text="#191919", muted="#5c6370",
-                  wall="#d6c8bf"),
-}
+NAMES = {"none": "Sin fármaco", "xa": "Anti-Xa", "iia": "Anti-IIa", "w": "Warfarina"}
+INK, MUTED = "#1d1f24", "#6b7280"
+GLASS = "#aeb6c2"
+# Fibrina: de un rosa pálido a un granate, como un coágulo.
+FIBRIN = LinearSegmentedColormap.from_list(
+    "fibrina", ["#fde3d3", "#f6a582", "#de5b4a", "#b11d2b", "#5e0016"])
+# Opacidad de la fibrina a lo largo de su escala: la pared limpia no se pinta.
+FIBRIN_ALPHA = [0.0, 0.55, 0.8, 0.92, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+FLOW = LinearSegmentedColormap.from_list(
+    "flujo", ["#cfe0f1", "#8db7dc", "#4a86c0", "#1d5a9c", "#0b2f63"])
+# La dirección de la cámara del render anterior (render_atrium.py) para este atrio.
+ATRIUM_VIEW = np.array([0.16, 0.69, -0.71])
 
 
 # ------------------------------------------------------------------ lectura
 def frames(prefix):
-    """(índice, tiempo de sangre en s) de los cuadros que traen la película."""
-    xdmf = open(prefix + ".xdmf").read()
-    times = [float(t) for t in re.findall(r'Time Value="([^"]+)"', xdmf)]
+    """(índice, tiempo de sangre en s) de los cuadros con la película."""
+    times = [float(t) for t in re.findall(r'Time Value="([^"]+)"', open(prefix + ".xdmf").read())]
     offset = 0.0
     with open(prefix + "_species.csv") as h:
         first = next(csv.DictReader(h), None)
     if first:
         offset = float(first["t"]) - float(first["tBlood"])
-    out = [(k, t - offset) for k, t in enumerate(times)
-           if os.path.exists(f"{prefix}.film_fibrin.{k:06d}.h5")]
-    return [(k, t) for k, t in out if t >= 0]
+    return [(k, t - offset) for k, t in enumerate(times)
+            if os.path.exists(f"{prefix}.film_fibrin.{k:06d}.h5")]
 
 
 def values(prefix, name, k):
     with h5py.File(f"{prefix}.{name}.{k:06d}.h5", "r") as h:
-        return h["GridFunction/Values/Data"][:].ravel()
-
-
-def wall(prefix):
-    """La superficie del atrio, suavizada, y el vértice del volumen de cada punto."""
-    with h5py.File(prefix + ".mesh.h5", "r") as m:
-        X = m["Mesh/Geometry/Vertices"][:]
-        T = m["Mesh/XDMF/Topology"][:].reshape(-1, 5)[:, 1:].astype(np.int64)
-    cells = np.hstack([np.full((len(T), 1), 4), T]).ravel()
-    g = pv.UnstructuredGrid(cells, np.full(len(T), pv.CellType.TETRA, np.uint8), X)
-    s = g.extract_surface(pass_pointid=True)
-    ids = np.asarray(s.point_data["vtkOriginalPointIds"]).copy()
-    s = s.triangulate().smooth_taubin(n_iter=30, pass_band=0.05)
-    s.clear_data()
-    s = s.compute_normals(auto_orient_normals=True, split_vertices=False)
-    return s, ids
+        return h["GridFunction/Values/Data"][:]
 
 
 def summary(prefix):
-    """Fibrina de la pared (total y en la orejuela) al final, e ignición."""
-    with open(prefix + "_species.csv") as h:
-        rows = list(csv.DictReader(h))
-    last = rows[-1] if rows else {}
-    ign = None
+    """Ignición (s) y fibrina de la orejuela al final (mol), de la corrida."""
+    ignition, region = None, None
     if os.path.exists(prefix + ".log"):
         m = re.search(r"ignited at t = ([0-9.eE+-]+)", open(prefix + ".log").read())
-        ign = float(m.group(1)) if m else None
-    return dict(film=float(last.get("fibrinFilm", 0) or 0),
-                filmRegion=float(last.get("fibrinFilmRegion", 0) or 0), ignition=ign)
+        ignition = float(m.group(1)) if m else None
+    with open(prefix + "_species.csv") as h:
+        rows = list(csv.DictReader(h))
+    if rows and "fibrinRegion" in rows[-1]:
+        region = float(rows[-1]["fibrinRegion"])
+    return ignition, region
 
 
 class Case:
@@ -114,62 +103,138 @@ class Case:
             sys.exit(f"{prefix}: no hay cuadros con la película")
         self.times = np.array([t for _, t in self.frames])
         self.cache = {}
-        self.info = summary(prefix)
+        self.ignition, self.region = summary(prefix)
 
     def at(self, i):
         k = self.frames[i][0]
         if k not in self.cache:
-            self.cache[k] = values(self.prefix, "film_fibrin", k)[self.ids]
+            self.cache[k] = values(self.prefix, "film_fibrin", k).ravel()[self.ids]
         return self.cache[k]
 
     def interpolated(self, t):
-        """delta F en el tiempo t, lineal entre los dos cuadros que lo rodean."""
-        j = int(np.searchsorted(self.times, t))
-        if j <= 0:
+        i = int(np.searchsorted(self.times, t))
+        if i <= 0:
             return self.at(0)
-        if j >= len(self.times):
+        if i >= len(self.times):
             return self.at(len(self.times) - 1)
-        a = (t - self.times[j - 1]) / (self.times[j] - self.times[j - 1])
-        return (1 - a) * self.at(j - 1) + a * self.at(j)
+        t0, t1 = self.times[i - 1], self.times[i]
+        s = (t - t0) / (t1 - t0) if t1 > t0 else 1.0
+        return (1 - s) * self.at(i - 1) + s * self.at(i)
+
+    def note(self):
+        parts = []
+        parts.append(f"ignición {self.ignition / 60:.1f} min".replace(".", ",")
+                     if self.ignition is not None else "no enciende")
+        if self.region is not None:
+            parts.append(f"fibrina en la orejuela {1e9 * self.region:.1f} nmol".replace(".", ","))
+        return "  ·  ".join(parts)
 
 
 # ------------------------------------------------------------------ escena
-class Stage:
-    """Un plotter por caso, con la pared y su escala; la cámara la fija Orbit."""
+class Look:
+    """La geometría (pared, capa de fibrina, líneas) y las cámaras, comunes."""
 
-    def __init__(self, surface, size, theme, lo, hi):
-        T = THEMES[theme]
-        self.lo, self.hi = lo, hi
-        self.mesh = surface.copy()
-        self.mesh.point_data["F"] = np.full(self.mesh.n_points, 0.5 * lo)
+    def __init__(self, prefix, region, lines):
+        with h5py.File(prefix + ".mesh.h5", "r") as m:
+            X = m["Mesh/Geometry/Vertices"][:]
+            T = m["Mesh/XDMF/Topology"][:].reshape(-1, 5)[:, 1:].astype(np.int64)
+        cells = np.hstack([np.full((len(T), 1), 4), T]).ravel()
+        grid = pv.UnstructuredGrid(cells, np.full(len(T), pv.CellType.TETRA, np.uint8), X)
+        wall = grid.extract_surface(pass_pointid=True, algorithm="dataset_surface")
+        self.ids = np.asarray(wall.point_data["vtkOriginalPointIds"])
+        wall = wall.smooth_taubin(n_iter=40, pass_band=0.08)
+        wall = wall.compute_normals(auto_orient_normals=True, split_vertices=False)
+        self.centre = np.array(wall.center)
+        self.size = wall.length
+        self.glass = pv.PolyData(wall.points, wall.faces)
+        # La fibrina, apenas hacia la sangre: sobre la pared misma parpadea.
+        layer = pv.PolyData(wall.points - 0.0015 * self.size * wall.point_normals, wall.faces)
+        layer.point_data["Normals"] = wall.point_normals
+        layer.point_data.active_normals_name = "Normals"
+        self.layer = layer
+        # La orejuela: --region en mm, la salida del solver en metros.
+        laa, r = np.array(region[:3]), region[3]
+        if np.abs(laa).max() > 20 * np.abs(np.array(wall.bounds)).max():
+            laa, r = 1e-3 * laa, 1e-3 * r
+        self.laa, self.r = laa, r
+        self.up = np.array([0.0, 0.0, 1.0])
+        out = ATRIUM_VIEW / np.linalg.norm(ATRIUM_VIEW)
+        self.side = np.cross(out, self.up)
+        self.view = 0.75 * out + 0.45 * self.side + 0.35 * self.up
+        self.lines, self.speed = None, None
+        if lines > 0 and os.path.exists(f"{prefix}.velocity.000000.h5"):
+            self.trace(grid, prefix, lines)
+
+    def trace(self, grid, prefix, n):
+        k = len(glob.glob(f"{prefix}.velocity.*.h5")) - 1
+        u = values(prefix, "velocity", k).reshape(-1, 3)
+        if not np.abs(u).max() > 0:
+            return
+        grid.point_data["velocity"] = u
+        rng = np.random.default_rng(7)
+        seeds = pv.PolyData(grid.points[rng.choice(grid.n_points, n, replace=False)])
+        lines = grid.streamlines_from_source(seeds, vectors="velocity",
+                                             integration_direction="both", max_steps=4000,
+                                             max_length=2 * grid.length,
+                                             initial_step_length=0.5)
+        if not lines.n_points:
+            return
+        lines.point_data["speed"] = np.linalg.norm(lines.point_data["velocity"], axis=1)
+        self.speed = max(float(np.percentile(lines.point_data["speed"], 99)), 1e-6)
+        self.lines = lines.tube(radius=0.0011 * self.size, n_sides=14)
+
+    def atrium(self, angle=0.0):
+        c, s = np.cos(angle), np.sin(angle)
+        v = self.view
+        rotated = np.array([c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]])
+        half = 0.5 * self.size
+        return self.centre + self.size * rotated, self.centre, half, 2.3
+
+    def appendage(self):
+        out = self.laa - self.centre
+        out /= np.linalg.norm(out)
+        focus = self.laa + 0.2 * (self.centre - self.laa)
+        return focus + self.size * (out + 0.25 * self.up), focus, 2.4 * self.r, 1.5
+
+
+class Stage:
+    """Un plotter con la escena; la fibrina se cambia en su sitio."""
+
+    def __init__(self, look, size, hi, flow, background="white"):
+        self.look = look
         pl = pv.Plotter(off_screen=True, window_size=list(size))
-        pl.set_background(T["bg"])  # liso, igual a la lámina: los paneles no se notan
+        pl.set_background(background)
+        pl.enable_depth_peeling(number_of_peels=10)
         pl.enable_anti_aliasing("ssaa")
         pl.enable_lightkit()
-        try:  # sombras de contacto en los pliegues: le dan volumen a la pared
-            pl.enable_ssao(radius=0.015 * surface.length, bias=0.002 * surface.length,
-                           kernel_size=128)
-        except Exception:
-            pass
-        actor = pl.add_mesh(self.mesh, scalars="F", cmap=CMAP, log_scale=True, clim=(lo, hi),
-                            below_color=T["wall"], smooth_shading=True, ambient=0.18,
-                            diffuse=0.85, specular=0.35, specular_power=24,
-                            show_scalar_bar=False)
-        # La malla que dibuja el mapper: según la versión, add_mesh copia la nuestra.
-        self.drawn = actor.mapper.dataset
+        pl.add_mesh(look.glass, color=GLASS, opacity=0.16, smooth_shading=True,
+                    specular=0.6, specular_power=40, show_scalar_bar=False)
+        if flow and look.lines is not None:
+            pl.add_mesh(look.lines, scalars="speed", cmap=FLOW, clim=(0, look.speed),
+                        opacity=0.5, smooth_shading=True, specular=0.3,
+                        show_scalar_bar=False)
+        layer = look.layer.copy()
+        layer.point_data["F"] = np.zeros(layer.n_points)
+        # smooth_shading=True haría que add_mesh dibuje una copia, y show() no
+        # le llegaría: las normales ya vienen en la capa y el sombreado se pide
+        # aparte.
+        self.actor = pl.add_mesh(layer, scalars="F", cmap=FIBRIN, clim=(0, hi),
+                                 opacity=FIBRIN_ALPHA, smooth_shading=False, ambient=0.2,
+                                 diffuse=0.85, specular=0.35, specular_power=25,
+                                 show_scalar_bar=False)
+        self.actor.prop.interpolation = "phong"
         self.pl = pl
 
     def show(self, F):
-        self.drawn.point_data["F"] = np.where(F > self.lo, F, 0.5 * self.lo)
-        self.drawn.set_active_scalars("F")
-        self.drawn.Modified()
+        data = self.actor.mapper.dataset
+        data.point_data["F"][:] = F
+        data.point_data["F"].Modified()
+        data.Modified()
 
     def image(self, camera, transparent=False):
-        """camera: (posición, foco, arriba, caja a encuadrar, zoom)."""
-        pos, focus, up, box, zoom = camera
-        self.pl.camera_position = [pos, focus, up]
-        self.pl.camera.view_angle = 30
-        self.pl.reset_camera(bounds=box)  # conserva la dirección, ajusta la distancia
+        pos, focus, half, zoom = camera
+        self.pl.camera_position = [tuple(pos), tuple(focus), tuple(self.look.up)]
+        self.pl.reset_camera(bounds=np.ravel(np.column_stack([focus - half, focus + half])))
         self.pl.camera.zoom(zoom)
         self.pl.render()
         return self.pl.screenshot(return_img=True, transparent_background=transparent)
@@ -178,247 +243,230 @@ class Stage:
         self.pl.close()
 
 
-class Orbit:
-    """Cámaras: de frente a la orejuela, y girando alrededor del eje del atrio."""
-
-    def __init__(self, surface, region):
-        self.centre = np.array(surface.center)
-        self.radius = 0.5 * surface.length
-        self.box = surface.bounds
-        laa = np.array(region[:3]) if region else self.centre + [self.radius, 0, 0]
-        self.laa, self.r = laa, (region[3] if region else 0.3 * self.radius)
-        out = laa - self.centre
-        up = np.array([0.0, 0.0, 1.0])
-        out -= (out @ up) * up
-        if np.linalg.norm(out) < 1e-9:
-            out = np.array([1.0, 0.0, 0.0])
-        self.out = out / np.linalg.norm(out)
-        self.up = up
-        self.side = np.cross(up, self.out)
-
-    def atrium(self, angle=0.0, lift=0.25):
-        v = np.cos(angle) * self.out + np.sin(angle) * self.side + lift * self.up
-        v /= np.linalg.norm(v)
-        pos = self.centre + 3 * self.radius * v
-        # reset_camera encuadra la esfera que envuelve la caja; el atrio no la llena.
-        return (tuple(pos), tuple(self.centre), tuple(self.up), self.box, 1.45)
-
-    def appendage(self):
-        focus = self.laa + 0.25 * (self.centre - self.laa)
-        v = self.out + 0.3 * self.up + 0.2 * self.side
-        v /= np.linalg.norm(v)
-        half = 1.8 * self.r
-        box = np.ravel(np.column_stack([focus - half, focus + half]))
-        return (tuple(focus + 3 * self.radius * v), tuple(focus), tuple(self.up), box, 1.3)
+# ------------------------------------------------------------------ láminas
+def crop(img, pad=0.03):
+    """Recorta el margen transparente, dejando un poco de aire."""
+    alpha = img[..., 3] if img.shape[2] == 4 else (img[..., :3] < 250).any(axis=2)
+    rows, cols = np.where(alpha > 0)
+    if not len(rows):
+        return img
+    p = int(pad * max(img.shape[:2]))
+    r0, r1 = max(rows.min() - p, 0), min(rows.max() + p, img.shape[0])
+    c0, c1 = max(cols.min() - p, 0), min(cols.max() + p, img.shape[1])
+    return img[r0:r1, c0:c1]
 
 
-# ------------------------------------------------------------------ lámina
-class Sheet:
-    """La lámina 16:9: título, un panel por caso y la barra de color común."""
+def style():
+    plt.rcParams.update({"font.family": "sans-serif",
+                         "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans"]})
 
-    def __init__(self, cases, title, theme, lo, hi, width_px, dpi=100):
-        T = THEMES[theme]
-        self.T = T
-        n = len(cases)
-        cols = n if n <= 2 else (2 if n == 4 else 3)
-        rows = -(-n // cols)
-        w = width_px / dpi
-        self.fig = plt.figure(figsize=(w, w * 9 / 16), dpi=dpi, facecolor=T["bg"])
-        scale = w / 19.2
-        self.scale = scale
-        top, bottom = 0.85, 0.13
-        gs = self.fig.add_gridspec(rows, cols, left=0.02, right=0.98, top=top, bottom=bottom,
-                                   wspace=0.01, hspace=0.16)
-        self.axes, self.images = [], []
-        for i, c in enumerate(cases):
-            ax = self.fig.add_subplot(gs[i // cols, i % cols])
-            ax.set_axis_off()
-            name = LABELS.get(c.key, c.key)
-            ax.set_title(name, color=T["text"], fontsize=17 * scale, fontweight="bold",
-                         loc="left", pad=4 * scale)
-            self.axes.append(ax)
-            self.images.append(None)
-        self.fig.text(0.02, 0.955, title, color=T["text"], fontsize=22 * scale,
-                      fontweight="bold", va="center")
-        self.sub = self.fig.text(0.02, 0.915, "", color=T["muted"], fontsize=14 * scale,
-                                 va="center")
-        cax = self.fig.add_axes([0.30, 0.055, 0.40, 0.022])
-        cb = self.fig.colorbar(plt.cm.ScalarMappable(norm=LogNorm(lo, hi), cmap=CMAP),
-                               cax=cax, orientation="horizontal")
-        cb.outline.set_visible(False)
-        cb.ax.tick_params(colors=T["text"], labelsize=12 * scale, length=0)
-        cb.set_label("fibrina en la pared, δF (mol/m²)", color=T["text"],
-                     fontsize=13 * scale, labelpad=4 * scale)
-        self.notes = [ax.text(0.0, 0.01, "", transform=ax.transAxes, color=T["muted"],
-                              fontsize=12 * scale, va="bottom") for ax in self.axes]
-        self.bar = None
 
-    def fill(self, imgs, subtitle, notes=None, progress=None):
-        for i, img in enumerate(imgs):
-            if self.images[i] is None:
-                self.images[i] = self.axes[i].imshow(img, interpolation="antialiased")
-            else:
-                self.images[i].set_data(img)
-            if notes:
-                self.notes[i].set_text(notes[i])
-        self.sub.set_text(subtitle)
-        if progress is not None:
-            if self.bar is None:
-                self.fig.add_artist(plt.Rectangle((0.02, 0.89), 0.96, 0.004,
-                                                  transform=self.fig.transFigure,
-                                                  color=self.T["top"]))
-                self.bar = plt.Rectangle((0.02, 0.89), 0, 0.004,
-                                         transform=self.fig.transFigure, color="#f8a13f")
-                self.fig.add_artist(self.bar)
-            self.bar.set_width(0.96 * progress)
+def colorbar(ax, cmap, hi, label, scale, unit=1.0):
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(0, hi * unit))
+    cb = plt.colorbar(sm, cax=ax, orientation="horizontal")
+    cb.outline.set_visible(False)
+    cb.ax.tick_params(colors=INK, labelsize=11 * scale, length=0, pad=4 * scale)
+    cb.set_label(label, color=INK, fontsize=12 * scale, labelpad=6 * scale)
+    return cb
 
-    def array(self):
-        self.fig.canvas.draw()
-        return np.asarray(self.fig.canvas.buffer_rgba())[..., :3].copy()
 
-    def save(self, path):
-        self.fig.savefig(path, facecolor=self.T["bg"])
+def sheet(cases, imgs, path, title, subtitle, hi, speed):
+    style()
+    scale = 1.6
+    fig = plt.figure(figsize=(16, 9), dpi=240)
+    fig.patch.set_alpha(0)
+    fig.text(0.035, 0.935, title, color=INK, fontsize=19 * scale, fontweight="bold")
+    fig.text(0.035, 0.892, subtitle, color=MUTED, fontsize=12 * scale)
+    n = len(cases)
+    width = 0.93 / n
+    for i, (c, img) in enumerate(zip(cases, imgs)):
+        x = 0.035 + i * width
+        fig.text(x, 0.815, NAMES.get(c.key, c.key), color=INK, fontsize=16 * scale,
+                 fontweight="bold")
+        fig.text(x, 0.782, c.note(), color=MUTED, fontsize=11 * scale)
+        ax = fig.add_axes([x, 0.16, width - 0.01, 0.6])
+        ax.imshow(crop(img))
+        ax.set_axis_off()
+    colorbar(fig.add_axes([0.08, 0.085, 0.36, 0.022]), FIBRIN, hi,
+             "Fibrina depositada en la pared, ΔF (µmol/m²)", scale, unit=1e6)
+    if speed:
+        colorbar(fig.add_axes([0.56, 0.085, 0.36, 0.022]), FLOW, speed,
+                 "Velocidad de la sangre, |u| (m/s)", scale)
+    fig.savefig(path, transparent=True)
+    plt.close(fig)
+    print(f"  {os.path.basename(path)}", flush=True)
+
+
+def bar_image(cmap, hi, label, path, unit=1.0):
+    style()
+    fig = plt.figure(figsize=(6, 1.1), dpi=300)
+    fig.patch.set_alpha(0)
+    colorbar(fig.add_axes([0.05, 0.55, 0.9, 0.22]), cmap, hi, label, 1.0, unit)
+    fig.savefig(path, transparent=True)
+    plt.close(fig)
+    print(f"  {os.path.basename(path)}", flush=True)
 
 
 # ------------------------------------------------------------------ productos
-def note(c):
-    i = c.info
-    ign = f"ignición {i['ignition']:.0f} s" if i["ignition"] is not None else "no enciende"
-    return f"{ign}  ·  pared {i['film']:.2e} mol, orejuela {i['filmRegion']:.2e} mol"
-
-
-def stills(cases, surface, orbit, out, size, theme, lo, hi, title):
-    shots = {"orejuela": orbit.appendage(), "atrio": orbit.atrium(angle=np.radians(35))}
-    pics = {v: [] for v in shots}
-    for c in cases:
-        st = Stage(surface, size, theme, lo, hi)
-        st.show(c.at(len(c.frames) - 1))
-        for view, cam in shots.items():
+def stills(cases, look, out, size, hi, title, subtitle):
+    for view, flow in (("atrio", True), ("orejuela", False)):
+        imgs = []
+        for c in cases:
+            st = Stage(look, size, hi, flow)
+            st.show(c.at(len(c.frames) - 1))
+            cam = look.atrium() if view == "atrio" else look.appendage()
             img = st.image(cam, transparent=True)
+            st.close()
             path = os.path.join(out, f"{c.key}_{view}.png")
             plt.imsave(path, img)
-            # En la lámina, sobre su fondo.
-            a = img[..., 3:4] / 255.0
-            bg = np.array(matplotlib.colors.to_rgb(THEMES[theme]["bg"])) * 255
-            pics[view].append((img[..., :3] * a + bg * (1 - a)).astype(np.uint8))
-            print(f"  {os.path.basename(path)}")
-        st.close()
-    tEnd = max(c.times[-1] for c in cases)
-    for view, imgs in pics.items():
-        sheet = Sheet(cases, title, theme, lo, hi, size[0])
-        sheet.fill(imgs, f"al final: {tEnd / 60:.0f} min de sangre  ·  "
-                         f"{'la orejuela' if view == 'orejuela' else 'el atrio entero'}",
-                   notes=[note(c) for c in cases])
-        path = os.path.join(out, f"lamina_{view}.png")
-        sheet.save(path)
-        plt.close(sheet.fig)
-        print(f"  {os.path.basename(path)}")
+            print(f"  {os.path.basename(path)}", flush=True)
+            imgs.append(img)
+        sheet(cases, imgs, os.path.join(out, f"lamina_{view}.png"), title, subtitle,
+              hi, look.speed if flow else None)
 
 
-def video(cases, surface, orbit, out, size, theme, lo, hi, title, seconds, fps, turns):
+def font(size):
+    from PIL import ImageFont
+    from matplotlib import font_manager
+    for name in ("Helvetica", "Arial", "DejaVu Sans"):
+        try:
+            f = font_manager.findfont(font_manager.FontProperties(family=name),
+                                      fallback_to_default=False)
+            return ImageFont.truetype(f, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def video(cases, look, out, size, hi, title, seconds, fps, turns):
+    import imageio.v2 as imageio
+    from PIL import Image, ImageDraw
+    W, H = size
+    n = len(cases)
+    top, bottom = int(0.13 * H), int(0.13 * H)
+    panel = (W // n, H - top - bottom)
+    stages = [Stage(look, panel, hi, True) for _ in cases]
+    path = os.path.join(out, "evolucion.mp4")
     try:
-        import imageio.v2 as imageio
-        writer = imageio.get_writer(os.path.join(out, "evolucion.mp4"), fps=fps,
-                                    codec="libx264", quality=9, macro_block_size=8,
-                                    ffmpeg_params=["-pix_fmt", "yuv420p"])
+        writer = imageio.get_writer(path, fps=fps, codec="libx264", quality=9,
+                                    macro_block_size=8, pixelformat="yuv420p")
     except Exception as e:
         print(f"  sin video ({e}): pip install imageio imageio-ffmpeg")
         return
-    n = len(cases)
-    cols = n if n <= 2 else (2 if n == 4 else 3)
-    rows = -(-n // cols)
-    panel = (int(size[0] * 0.96 / cols), int(size[1] * 0.75 / rows))
-    stages = [Stage(surface, panel, theme, lo, hi) for _ in cases]
-    sheet = Sheet(cases, title, theme, lo, hi, size[0])
-    t0 = min(c.times[0] for c in cases)
-    t1 = max(c.times[-1] for c in cases)
-    every = np.median(np.diff(cases[0].times)) if len(cases[0].times) > 1 else 0
-    total = int(round(seconds * fps))
-    hold = int(round(1.5 * fps))  # al final se queda quieto un momento
+    # Las barras de color, hechas una vez.
+    style()
+    fig = plt.figure(figsize=(W / 100, bottom / 100), dpi=100)
+    colorbar(fig.add_axes([0.06, 0.55, 0.38, 0.16]), FIBRIN, hi,
+             "Fibrina en la pared, ΔF (µmol/m²)", W / 1920, unit=1e6)
+    if look.speed:
+        colorbar(fig.add_axes([0.56, 0.55, 0.38, 0.16]), FLOW, look.speed,
+                 "|u| (m/s)", W / 1920)
+    fig.canvas.draw()
+    bars = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3])
+    plt.close(fig)
+    big, mid, small = font(int(0.030 * H)), font(int(0.024 * H)), font(int(0.019 * H))
+    end = max(c.times[-1] for c in cases)
+    total = int(seconds * fps)
+    hold = int(1.5 * fps)
     for i in range(total + hold):
-        u = min(i / max(total - 1, 1), 1.0)
-        t = t0 + (t1 - t0) * (3 * u * u - 2 * u ** 3)  # empieza y termina suave
-        cam = orbit.atrium(angle=2 * np.pi * turns * u,
-                           lift=0.25 + 0.12 * np.sin(2 * np.pi * u))
-        imgs = []
-        for c, st in zip(cases, stages):
+        s = min(i / max(total - 1, 1), 1.0)
+        t = s * end
+        angle = 2 * np.pi * turns * s
+        canvas = Image.new("RGB", (W, H), "white")
+        draw = ImageDraw.Draw(canvas)
+        for j, (c, st) in enumerate(zip(cases, stages)):
             st.show(c.interpolated(t))
-            imgs.append(st.image(cam))
-        sheet.fill(imgs, f"t = {t / 60:4.1f} min de sangre"
-                         + (f"  ·  campos cada {every:.0f} s, interpolados" if every else ""),
-                   progress=(t - t0) / max(t1 - t0, 1e-9))
-        writer.append_data(sheet.array())
+            img = st.image(look.atrium(angle))
+            canvas.paste(Image.fromarray(img[..., :3]), (j * panel[0], top))
+            x = j * panel[0] + int(0.04 * panel[0])
+            draw.text((x, int(0.035 * H)), NAMES.get(c.key, c.key), fill=INK, font=big)
+            if c.ignition is None:
+                state = "no enciende"
+            elif t >= c.ignition:
+                state = f"encendida a los {c.ignition / 60:.1f} min".replace(".", ",")
+            else:
+                state = "aún sin ignición"
+            draw.text((x, int(0.035 * H) + int(0.04 * H)), state, fill=MUTED, font=small)
+        clock = f"t = {t / 60:4.1f} min de sangre".replace(".", ",")
+        tw = draw.textlength(clock, font=mid)
+        draw.text((W - tw - int(0.03 * W), int(0.04 * H)), clock, fill=INK, font=mid)
+        # Avance, una línea fina bajo el título.
+        y = top - int(0.012 * H)
+        draw.line([(int(0.03 * W), y), (W - int(0.03 * W), y)], fill="#e3e6ea", width=3)
+        draw.line([(int(0.03 * W), y), (int(0.03 * W + s * (W - 0.06 * W)), y)],
+                  fill="#b11d2b", width=3)
+        canvas.paste(bars, (0, H - bottom))
+        draw.text((int(0.03 * W), H - int(0.03 * H)), title, fill=MUTED, font=small)
+        writer.append_data(np.asarray(canvas))
         if i % fps == 0:
-            print(f"  video {i}/{total + hold}", end="\r", flush=True)
+            print(f"  video {i}/{total + hold}", flush=True)
     writer.close()
     for st in stages:
         st.close()
-    plt.close(sheet.fig)
-    print(f"\n  evolucion.mp4 ({(total + hold) / fps:.0f} s)")
+    print(f"  evolucion.mp4 ({(total + hold) / fps:.0f} s)", flush=True)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--dir", default=os.path.expanduser("~/runs/v22_fine"))
-    ap.add_argument("--dose", required=True)
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dir", default=".")
+    ap.add_argument("--dose", default="0.3")
     ap.add_argument("--prefix", default="ptagx_v24", help="ptagx para las corridas v2.2")
     ap.add_argument("--rhythm", default="FA")
-    ap.add_argument("--cases", default="none,xa,iia,w")
+    ap.add_argument("--cases", default="none,w")
     ap.add_argument("--region", default="44,188.4,-197.3,13",
-                    help="la orejuela, x,y,z,r en mm (como region= del solver); '' sin ella")
-    ap.add_argument("--size", default="3840x2160", help="las imágenes fijas")
+                    help="la orejuela, x,y,z,r en mm")
+    ap.add_argument("--size", default="3840x2160")
     ap.add_argument("--video-size", default="1920x1080")
-    ap.add_argument("--seconds", type=float, default=20, help="duración del giro")
+    ap.add_argument("--seconds", type=float, default=24)
     ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--turns", type=float, default=1, help="vueltas del atrio en el video")
-    ap.add_argument("--decades", type=float, default=3, help="décadas de la escala de color")
-    ap.add_argument("--dark", action="store_true", help="fondo oscuro en vez de blanco")
+    ap.add_argument("--turns", type=float, default=1)
+    ap.add_argument("--lines", type=int, default=320, help="líneas de corriente; 0 sin")
     ap.add_argument("--no-video", action="store_true")
     a = ap.parse_args()
-    theme = "dark" if a.dark else "light"
     size = [int(x) for x in a.size.lower().split("x")]
     vsize = [int(x) for x in a.video_size.lower().split("x")]
-
     prefixes = {}
     for key in a.cases.split(","):
         p = os.path.join(a.dir, f"{a.prefix}_{a.rhythm}_d{a.dose}_{key}")
-        if os.path.exists(p + ".xdmf") and os.path.exists(p + "_species.csv"):
+        if os.path.exists(p + ".xdmf"):
             prefixes[key] = p
         else:
             print(f"  falta {p}.xdmf: sin ese caso")
     if not prefixes:
-        sys.exit("no hay ninguna corrida")
-    print("  leyendo la malla...")
-    surface, ids = wall(next(iter(prefixes.values())))
-    cases = [Case(k, p, ids) for k, p in prefixes.items()]
-
-    final = np.concatenate([c.at(len(c.frames) - 1) for c in cases])
-    if not (final > 0).any():
-        sys.exit("ningún caso tiene fibrina en la pared")
-    hi = float(np.percentile(final[final > 0], 99.5))
-    lo = hi / 10 ** a.decades
-    region = [float(x) for x in a.region.split(",")] if a.region else None
-    if region and surface.length < 1 and max(abs(x) for x in region) > 1:
-        region = [1e-3 * x for x in region]  # la salida está en metros, --region en mm
-    orbit = Orbit(surface, region)
+        sys.exit("no hay corridas")
     out = os.path.join(a.dir, f"render_farmacos_d{a.dose}")
     os.makedirs(out, exist_ok=True)
-    # Dos copias a la vez escribirían el mismo video: la segunda se va.
     lock = os.path.join(out, ".corriendo")
     if os.path.exists(lock):
-        other = open(lock).read().strip()
-        if other.isdigit() and os.path.exists(f"/proc/{other}"):
-            sys.exit(f"ya hay un render en curso (pid {other}); espera o detenlo")
+        try:
+            os.kill(int(open(lock).read()), 0)
+            sys.exit(f"ya hay un render corriendo (pid {open(lock).read().strip()})")
+        except (ValueError, ProcessLookupError, PermissionError):
+            pass
     open(lock, "w").write(str(os.getpid()))
-    model = "v2.4" if a.prefix.endswith("v24") else "v2.2"
-    title = (f"Fibrina en la pared del atrio  ·  {a.rhythm}  ·  "
-             f"j_X = {a.dose}× Kastrup  ·  PTAGX-c {model}")
-    stills(cases, surface, orbit, out, size, theme, lo, hi, title)
-    if not a.no_video:
-        video(cases, surface, orbit, out, vsize, theme, lo, hi, title, a.seconds, a.fps,
-              a.turns)
-    os.remove(lock)
-    print(f"  listo: {out}")
+    try:
+        print("  leyendo la malla y trazando las líneas de corriente...", flush=True)
+        first = next(iter(prefixes.values()))
+        look = Look(first, [float(x) for x in a.region.split(",")], a.lines)
+        cases = [Case(k, p, look.ids) for k, p in prefixes.items()]
+        hi = max(float(np.percentile(c.at(len(c.frames) - 1), 99.7)) for c in cases)
+        hi = max(hi, 1e-30)
+        model = "v2.4" if a.prefix.endswith("v24") else "v2.2"
+        title = f"PTAGX-c {model} · {a.rhythm} · j_X = {a.dose}× Kastrup"
+        end = max(c.times[-1] for c in cases)
+        subtitle = f"Fibrina en la pared a los {end / 60:.0f} min de sangre; misma escala y cámara en todos los casos"
+        stills(cases, look, out, size, hi, title, subtitle)
+        bar_image(FIBRIN, hi, "Fibrina depositada en la pared, ΔF (µmol/m²)",
+                  os.path.join(out, "escala_fibrina.png"), unit=1e6)
+        if look.speed:
+            bar_image(FLOW, look.speed, "Velocidad de la sangre, |u| (m/s)",
+                      os.path.join(out, "escala_flujo.png"))
+        if not a.no_video:
+            video(cases, look, out, vsize, hi, title, a.seconds, a.fps, a.turns)
+    finally:
+        os.remove(lock)
+    print(f"  listo: {out}", flush=True)
 
 
 if __name__ == "__main__":
