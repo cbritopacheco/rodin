@@ -4,12 +4,13 @@
     python3 render_farmacos.py --dir ~/runs/v22_fine --dose 0.3
         [--prefix ptagx_v24] [--rhythm FA] [--cases none,xa,iia,w]
         [--size 3840x2160] [--video-size 1920x1080] [--seconds 20] [--fps 30]
-        [--turns 1] [--decades 3] [--light] [--no-video]
+        [--turns 1] [--decades 3] [--dark] [--no-video]
 
 Lee las corridas de run_farmacos.sh, <prefijo>_<ritmo>_d<dosis>_<caso>.xdmf, y
 escribe en <dir>/render_farmacos_d<dosis>/:
 
-  <caso>_orejuela.png, <caso>_atrio.png   cada caso al final, en 4K;
+  <caso>_orejuela.png, <caso>_atrio.png   cada caso al final, en 4K, con fondo
+                                          transparente (para poner en láminas);
   lamina_orejuela.png, lamina_atrio.png   los casos juntos, 16:9, una escala;
   evolucion.mp4                           la fibrina de la pared creciendo en
                                           el tiempo mientras el atrio gira.
@@ -52,8 +53,8 @@ CMAP = ListedColormap(plt.get_cmap("inferno")(np.linspace(0.2, 1.0, 256)), "fibr
 THEMES = {
     "dark": dict(bg="#07090f", top="#1a2130", text="#f2f2f2", muted="#9aa3b2",
                  wall="#cdbfb6"),
-    "light": dict(bg="#ffffff", top="#e8ecf2", text="#191919", muted="#5c6370",
-                  wall="#b9aaa1"),
+    "light": dict(bg="#ffffff", top="#e6e8ec", text="#191919", muted="#5c6370",
+                  wall="#d6c8bf"),
 }
 
 
@@ -160,7 +161,7 @@ class Stage:
         self.mesh.point_data["F"][:] = np.where(F > self.lo, F, 0.5 * self.lo)
         self.mesh.Modified()
 
-    def image(self, camera):
+    def image(self, camera, transparent=False):
         """camera: (posición, foco, arriba, caja a encuadrar, zoom)."""
         pos, focus, up, box, zoom = camera
         self.pl.camera_position = [pos, focus, up]
@@ -168,7 +169,7 @@ class Stage:
         self.pl.reset_camera(bounds=box)  # conserva la dirección, ajusta la distancia
         self.pl.camera.zoom(zoom)
         self.pl.render()
-        return self.pl.screenshot(return_img=True)
+        return self.pl.screenshot(return_img=True, transparent_background=transparent)
 
     def close(self):
         self.pl.close()
@@ -290,10 +291,13 @@ def stills(cases, surface, orbit, out, size, theme, lo, hi, title):
         st = Stage(surface, size, theme, lo, hi)
         st.show(c.at(len(c.frames) - 1))
         for view, cam in shots.items():
-            img = st.image(cam)
+            img = st.image(cam, transparent=True)
             path = os.path.join(out, f"{c.key}_{view}.png")
             plt.imsave(path, img)
-            pics[view].append(img)
+            # En la lámina, sobre su fondo.
+            a = img[..., 3:4] / 255.0
+            bg = np.array(matplotlib.colors.to_rgb(THEMES[theme]["bg"])) * 255
+            pics[view].append((img[..., :3] * a + bg * (1 - a)).astype(np.uint8))
             print(f"  {os.path.basename(path)}")
         st.close()
     tEnd = max(c.times[-1] for c in cases)
@@ -365,10 +369,10 @@ def main():
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--turns", type=float, default=1, help="vueltas del atrio en el video")
     ap.add_argument("--decades", type=float, default=3, help="décadas de la escala de color")
-    ap.add_argument("--light", action="store_true", help="fondo claro, para imprimir")
+    ap.add_argument("--dark", action="store_true", help="fondo oscuro en vez de blanco")
     ap.add_argument("--no-video", action="store_true")
     a = ap.parse_args()
-    theme = "light" if a.light else "dark"
+    theme = "dark" if a.dark else "light"
     size = [int(x) for x in a.size.lower().split("x")]
     vsize = [int(x) for x in a.video_size.lower().split("x")]
 
