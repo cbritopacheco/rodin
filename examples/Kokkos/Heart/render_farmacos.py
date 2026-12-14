@@ -13,7 +13,8 @@ corriente por |u|. Escribe en <dir>/render_farmacos_d<dosis>/:
 
   <caso>_atrio.png, <caso>_orejuela.png   cada caso al final, 4K, fondo
                                           transparente;
-  lamina_atrio.png, lamina_orejuela.png   los casos lado a lado, 4K;
+  lamina_atrio.png, lamina_orejuela.png   los casos lado a lado, 4K, fondo
+                                          transparente;
   evolucion.mp4                           la fibrina de la pared creciendo
                                           mientras el atrio gira, los casos
                                           lado a lado.
@@ -132,7 +133,7 @@ def stills(cases, look, out, size, theme, title):
             text(pl, c.name, theme, scale, (0.06, 0.87), 20)
             text(pl, c.caption(), theme, scale, (0.06, 0.83), 10)
             look.camera(pl, view)
-            imgs.append(pl.screenshot(return_img=True))
+            imgs.append(pl.screenshot(return_img=True, transparent_background=True))
             pl.close()
         path = os.path.join(out, f"lamina_{view}.png")
         imsave(path, np.hstack(imgs))
