@@ -159,7 +159,8 @@ def bare(m):
     return pv.PolyData(m.points, m.faces) if m.n_points else m
 
 
-def scene(pl, g, s, look, theme, flow=True, scale=1.0):
+def scene(pl, g, s, look, theme, flow=True, scale=1.0, legend=True):
+    """legend=False: sin barras de color (otro panel de la lámina las lleva)."""
     T = THEMES[theme]
     # Pared: vidrio esmerilado.
     pl.add_mesh(bare(s), color=T["wall"], opacity=0.13, smooth_shading=True, specular=0.6,
@@ -174,7 +175,7 @@ def scene(pl, g, s, look, theme, flow=True, scale=1.0):
             patch = patch.extract_surface(algorithm="dataset_surface")
             patch.points -= 0.002 * look.size * patch.point_normals
             pl.add_mesh(patch, scalars="film_fibrin", cmap="inferno", clim=(0, look.film),
-                        smooth_shading=True, specular=0.4, ambient=0.15,
+                        smooth_shading=True, specular=0.4, ambient=0.15, show_scalar_bar=legend,
                         scalar_bar_args=dict(bars, title="ΔF pared\n(mol/m²)",
                                              position_y=0.55))
     if "thrombin" in g.point_data and g.point_data["thrombin"].max() > BURST:
@@ -200,7 +201,7 @@ def scene(pl, g, s, look, theme, flow=True, scale=1.0):
             if lines.n_points:
                 pl.add_mesh(lines.tube(radius=0.0016 * look.size), scalars="speed",
                             cmap="GnBu_r" if theme == "dark" else "Blues", opacity=0.45,
-                            clim=(0, look.speed), smooth_shading=True,
+                            clim=(0, look.speed), smooth_shading=True, show_scalar_bar=legend,
                             scalar_bar_args=dict(bars, title="|u|\n(m/s)", fmt="%.2f",
                                                  position_y=0.12))
 
