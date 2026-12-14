@@ -151,15 +151,18 @@ class Stage:
                            kernel_size=128)
         except Exception:
             pass
-        pl.add_mesh(self.mesh, scalars="F", cmap=CMAP, log_scale=True, clim=(lo, hi),
-                    below_color=T["wall"], smooth_shading=True, ambient=0.18,
-                    diffuse=0.85, specular=0.35, specular_power=24,
-                    show_scalar_bar=False)
+        actor = pl.add_mesh(self.mesh, scalars="F", cmap=CMAP, log_scale=True, clim=(lo, hi),
+                            below_color=T["wall"], smooth_shading=True, ambient=0.18,
+                            diffuse=0.85, specular=0.35, specular_power=24,
+                            show_scalar_bar=False)
+        # La malla que dibuja el mapper: según la versión, add_mesh copia la nuestra.
+        self.drawn = actor.mapper.dataset
         self.pl = pl
 
     def show(self, F):
-        self.mesh.point_data["F"][:] = np.where(F > self.lo, F, 0.5 * self.lo)
-        self.mesh.Modified()
+        self.drawn.point_data["F"] = np.where(F > self.lo, F, 0.5 * self.lo)
+        self.drawn.set_active_scalars("F")
+        self.drawn.Modified()
 
     def image(self, camera, transparent=False):
         """camera: (posición, foco, arriba, caja a encuadrar, zoom)."""
@@ -362,7 +365,7 @@ def main():
     ap.add_argument("--rhythm", default="FA")
     ap.add_argument("--cases", default="none,xa,iia,w")
     ap.add_argument("--region", default="44,188.4,-197.3,13",
-                    help="la orejuela, x,y,z,r en unidades de la malla; '' sin ella")
+                    help="la orejuela, x,y,z,r en mm (como region= del solver); '' sin ella")
     ap.add_argument("--size", default="3840x2160", help="las imágenes fijas")
     ap.add_argument("--video-size", default="1920x1080")
     ap.add_argument("--seconds", type=float, default=20, help="duración del giro")
@@ -395,9 +398,18 @@ def main():
     hi = float(np.percentile(final[final > 0], 99.5))
     lo = hi / 10 ** a.decades
     region = [float(x) for x in a.region.split(",")] if a.region else None
+    if region and surface.length < 1 and max(abs(x) for x in region) > 1:
+        region = [1e-3 * x for x in region]  # la salida está en metros, --region en mm
     orbit = Orbit(surface, region)
     out = os.path.join(a.dir, f"render_farmacos_d{a.dose}")
     os.makedirs(out, exist_ok=True)
+    # Dos copias a la vez escribirían el mismo video: la segunda se va.
+    lock = os.path.join(out, ".corriendo")
+    if os.path.exists(lock):
+        other = open(lock).read().strip()
+        if other.isdigit() and os.path.exists(f"/proc/{other}"):
+            sys.exit(f"ya hay un render en curso (pid {other}); espera o detenlo")
+    open(lock, "w").write(str(os.getpid()))
     model = "v2.4" if a.prefix.endswith("v24") else "v2.2"
     title = (f"Fibrina en la pared del atrio  ·  {a.rhythm}  ·  "
              f"j_X = {a.dose}× Kastrup  ·  PTAGX-c {model}")
@@ -405,6 +417,7 @@ def main():
     if not a.no_video:
         video(cases, surface, orbit, out, vsize, theme, lo, hi, title, a.seconds, a.fps,
               a.turns)
+    os.remove(lock)
     print(f"  listo: {out}")
 
 
