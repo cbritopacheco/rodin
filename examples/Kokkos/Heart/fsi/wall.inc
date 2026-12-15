@@ -16,8 +16,10 @@
   struct Wall
   {
       Membrane law;
-      Real support = 0;        ///< Elastic bed, force per area and displacement (Pa/m).
-      Real supportDamping = 0; ///< Its damping (Pa s/m).
+      /// Elastic bed across the wall, the tissue around the atrium: force per
+      /// area and normal displacement (Pa/m), and its damping (Pa s/m).
+      Real support = 0;
+      Real supportDamping = 0;
       int nodes = 0;
       int triangles = 0;
       IntView triangleVertices; ///< Three dofs per triangle.
@@ -84,9 +86,11 @@
    * @brief Adds the wall to the system of the flow of a step.
    * @param w Wall. @param x Current coordinates. @param displacement d^n.
    * @param velocity u^n. @param fixed 1 at the vertices that do not move.
+   * @param normal Unit normal of the imaged wall at its vertices.
    */
   void assembleWall(const Wall& w, const RealView& x, const RealView& displacement,
-    const RealView& velocity, const IntView& fixed, Real dt, const CSRTarget& target)
+    const RealView& velocity, const IntView& fixed, const RealView& normal, Real dt,
+    const CSRTarget& target)
   {
     ::Kokkos::parallel_for("Wall::triangles", ::Kokkos::RangePolicy<Exec>(0, w.triangles),
       WallTerms{w.nodes, w.triangleVertices, w.gradients, w.fiber, w.volume, x, velocity,
@@ -100,14 +104,25 @@
       "Wall::vertices", ::Kokkos::RangePolicy<Exec>(0, N), KOKKOS_LAMBDA(const int i) {
         if (!moving(i))
           return;
+        // The bed acts across the wall: -(k d.n + c u.n) n per unit area, with
+        // d^{n+1} = d^n + dt u^{n+1}.
+        const Real n[3] = {normal(i), normal(i + N), normal(i + 2 * N)};
+        const Real across = n[0] * displacement(i) + n[1] * displacement(i + N) +
+          n[2] * displacement(i + 2 * N);
         for (int k = 0; k < 3; ++k)
         {
           const PetscInt row = i + k * N;
-          target.rhs(row) += reaction(row) - area(i) * bed * displacement(row);
+          target.rhs(row) += reaction(row) - area(i) * bed * across * n[k];
           if (bed > 0 || damping > 0)
           {
-            const PetscInt e = locate(target.offsets, target.columns, row, row);
-            target.values(e) += area(i) * (damping + dt * bed);
+            for (int l = 0; l < 3; ++l)
+            {
+              const PetscInt e = locate(target.offsets, target.columns, row, i + l * N);
+              if (e < 0)
+                ::Kokkos::atomic_add(&target.missing(0), 1);
+              else
+                target.values(e) += area(i) * (damping + dt * bed) * n[k] * n[l];
+            }
           }
         }
       });

@@ -250,7 +250,10 @@
  * The imaged wall is in equilibrium with the pressure wall_pressure: a
  * prestretch (uniform, or refined by prestress_iterations Newton steps;
  * fsi/prestress.inc) carries what a membrane can and the constant force r the
- * rest, which stands for the bending and the tissue around. The fibres turn
+ * rest, which stands for the bending and the tissue around. A membrane has
+ * no bending stiffness: where the wall is flat or bulges inwards (about a
+ * third of an atrium) only the elastic bed of wall_support holds it against
+ * a fall of the pressure. The fibres turn
  * around the axis from the mitral ring to wall_apex. The vertices of the wall
  * on the rim of a vein or of the mitral ring do not move.
  * The fluid is solved in ALE form on the mesh of the step (geometry explicit):
@@ -274,7 +277,9 @@
  * (12000 Pa), wall_bf (11.75), wall_viscosity (1000 Pa s), wall_density
  * (1060), wall_thickness (1e-3 m), wall_pressure (p_in), prestress_iterations
  * (0), wall_apex (46.396,187.443,-205.033,3: x,y,z,r in mesh units),
- * wall_support (0 Pa/m, an elastic bed) and wall_damping (0 Pa s/m),
+ * wall_support (2e5 Pa/m) and wall_damping (5e3 Pa s/m): an elastic bed
+ * across the wall, the support of the tissue around the atrium, with the
+ * pericardial constants of Pfaller et al. 2019 (0 removes it),
  * wall_geometric (tensile; full, none: the geometric stiffness of the step),
  * wall_pc (vertex; jacobi: Jacobi by vertex blocks, see fsi/blockjacobi.inc),
  * mesh_tolerance (1e-5), cycle_out and cycle (none). The CSV gains
@@ -446,8 +451,11 @@ namespace
       bool membrane = false;    ///< wall=membrane
       Membrane wallLaw;         ///< Constants of the wall.
       Real wallPressure = -1;   ///< Pressure the imaged wall balances (Pa); -1: p_in.
-      Real wallSupport = 0;     ///< Elastic bed around the wall (Pa/m).
-      Real wallDamping = 0;     ///< Its damping (Pa s/m).
+      /// Elastic bed across the wall and its damping: the pericardial support of
+      /// Pfaller et al. (Biomech. Model. Mechanobiol. 2019), 0.2 kPa/mm and
+      /// 0.005 kPa s/mm.
+      Real wallSupport = 2e5;   ///< (Pa/m)
+      Real wallDamping = 5e3;   ///< (Pa s/m)
       std::array<Real, 4> wallApex{46.396, 187.443, -205.033, 3}; ///< Mesh units.
       size_t prestressIterations = 0; ///< 0: the uniform prestretch.
       Real meshTolerance = 1e-5; ///< Of the extension of the displacement.
@@ -1709,7 +1717,7 @@ int main(int argc, char** argv)
       const Real wallStep = P.period / static_cast<Real>(P.steps);
       fused->wallTerms = [&, wallStep](const CSRTarget& target, const FusedFields& f) {
         assembleWall(*membrane, nodal.coordinates, moving.displacement, f.velocity,
-          fused->fixed, wallStep, target);
+          fused->fixed, nodal.wallNormal, wallStep, target);
       };
     }
 
