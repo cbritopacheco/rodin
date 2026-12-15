@@ -157,6 +157,28 @@ pc_lag=10 -ksp_type fgmres -pc_type fieldsplit -pc_fieldsplit_type schur
 took 17-38 iterations against 150-160 and half the time. Not tried with
 CUDA.
 
+## Fluid-structure interaction
+
+`KokkosAtriumThrombosisPETSc fsi=AtriumShell_Wedges_1mm.mesh` moves the wall
+of the atrium in fibrillation: the passive u-p wall of `examples/Heart/
+atriumShell` (`fsi/shell.inc`, Eigen on the host, about 11 000 vertices),
+coupled to the flow (N or CY, fused assembly, BDF1 recommended) on a moving
+mesh (`fsi/motion.inc`: harmonic extension with CG on the device, ALE
+convection u* - w, wall velocity lifted into the fused system). Each step
+iterates Dirichlet-Neumann on the endocardium with IQN-ILS
+(`fsi/interface.inc`); the two meshes need not be conforming. The wall is
+stress-free on the image geometry at p_in and is loaded with p - p_in: a
+prestress has no solution on a 1 mm wall without bending stiffness (header of
+`fsi/shell.inc`).
+
+The species then run on the stored cycle in the frame of the reference mesh,
+U = F^-1 (u - w): `record_cycles` averages it in phase over the last cycles,
+`save_cycle` writes it and `cycle` reads it back, so that one FSI run serves a
+sweep of doses. `run_fsi.sh` does both. Checks: `TestAtriumFSIKernels`
+(fused lifting, ALE terms, rigid motion of the mesh, forces; runs on a laptop
+too with a PETSc without Kokkos) and `TestAtriumShell` (Taylor test of the
+wedge, inflation against atriumShell, Newmark, interface, IQN-ILS).
+
 ## Not ported
 
 gsPTT, the Eulerian age, wall shear indices, probes, the appendage metrics,

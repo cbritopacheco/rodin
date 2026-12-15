@@ -4,13 +4,16 @@
 #   1. trae la rama a ~/gpu/rodin (la copia de install_rodin_gpu.sh);
 #   2. compila y corre los 9 tests de CPU (segundos, sin GPU);
 #   3. compila el solver, la prueba de especies con Kokkos y el remallador;
-#   4. corre la prueba de especies en la GPU (TestPTAGXSpeciesKokkos).
+#   4. corre la prueba de especies en la GPU (TestPTAGXSpeciesKokkos) y las
+#      del FSI: los kernels en la GPU (TestAtriumFSIKernels) y la pared contra
+#      atriumShell (TestAtriumShell, si está WALL).
 #
 # Si algo falla se detiene ahí. No corre el atrio: eso es run_fa_fine.sh.
 #
 # Uso:  bash gpu_tests.sh
 # Variables: PREFIX (~/gpu), BRANCH (model/AtriumKokkos), PULL (1; 0 no toca
-# el código), JOBS (núcleos).
+# el código), JOBS (núcleos), WALL (malla de la pared del FSI,
+# ~/gpu/meshes/AtriumShell_Wedges_1mm.mesh).
 set -uo pipefail
 PREFIX=${PREFIX:-$HOME/gpu}
 SRC=${SRC:-$PREFIX/rodin}
@@ -18,6 +21,7 @@ BUILD=${BUILD:-$SRC/build-cuda}
 BRANCH=${BRANCH:-model/AtriumKokkos}
 PULL=${PULL:-1}
 JOBS=${JOBS:-$(nproc)}
+WALL=${WALL:-$PREFIX/meshes/AtriumShell_Wedges_1mm.mesh}
 
 say() { echo; echo "=====[ $* ]====="; }
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -56,6 +60,7 @@ command -v nvcc > /dev/null 2>&1 \
   || die "no encuentro nvcc: carga $PREFIX/env.sh o agrega CUDA/bin al PATH"
 cmake --build "$BUILD" -j "$JOBS" \
   --target KokkosAtriumThrombosisPETSc KokkosAtriumRheologyPETSc TestPTAGXSpeciesKokkos \
+  TestAtriumFSIKernels TestAtriumShell \
   || die "no compila (ver arriba)"
 BIN=$BUILD/examples/Kokkos/Heart/KokkosAtriumThrombosisPETSc
 grep -aq "kd_iia" "$BIN" || die "el ejecutable no es el de la v2.4"
@@ -70,6 +75,16 @@ say "4/4  prueba de especies con Kokkos en la GPU"
 nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader | sed 's/^/  /'
 "$BUILD/examples/Kokkos/Heart/TestPTAGXSpeciesKokkos" 2>&1 | sed 's/^/  /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || die "la prueba de especies en la GPU falló"
+echo
+"$BUILD/examples/Kokkos/Heart/TestAtriumFSIKernels" 2>&1 | grep -v "^ *$" | sed 's/^/  /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || die "los kernels del FSI fallaron"
+if [ -f "$WALL" ]; then
+  echo
+  SHELL_QUICK=1 "$BUILD/examples/Kokkos/Heart/TestAtriumShell" "$WALL" 2>&1 | sed 's/^/  /'
+  [ "${PIPESTATUS[0]}" -eq 0 ] || die "la pared del FSI falló"
+else
+  echo "  sin $WALL: no pruebo la pared del FSI (run_fsi.sh la necesita)"
+fi
 
 say "todo pasa"
 echo "  solver: $BIN"

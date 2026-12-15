@@ -1,3 +1,9 @@
+# The atrial wall of the fluid-structure interaction (fsi/shell.inc) against
+# atriumShell, on the host; its argument is AtriumShell_Wedges_1mm.mesh.
+find_package(Threads)
+add_executable(TestAtriumShell fsi/test_shell.cpp)
+target_link_libraries(TestAtriumShell PRIVATE Eigen3::Eigen Threads::Threads)
+
 # Checks of PTAGX-c on the CPU. The tests compile the solver's own pieces
 # (ptagx/*.inc) with Kokkos stubbed out by a serial loop, so they need
 # neither a device nor Rodin and run in about a second.
@@ -81,6 +87,13 @@ if (TARGET Rodin::Kokkos::PETSc)
     Rodin::IO
     )
   add_test(NAME PTAGX_species_kokkos COMMAND TestPTAGXSpeciesKokkos)
+
+  # The device kernels of the fluid-structure interaction (fused assembly on
+  # a moving mesh, motion of the mesh, forces on the wall) on a cube, with
+  # the few names of Rodin they use stubbed: Kokkos, PETSc and Eigen only.
+  add_executable(TestAtriumFSIKernels fsi/test_fsi_kernels.cpp)
+  target_link_libraries(TestAtriumFSIKernels PRIVATE Kokkos::kokkos PETSc::PETSc Eigen3::Eigen)
+  add_test(NAME Atrium_fsi_kernels COMMAND TestAtriumFSIKernels)
 
   # Graded remeshing of the atrium towards the appendage, to a target cell
   # count. Needs MMG but not Kokkos, so it builds on any machine.

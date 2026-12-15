@@ -16,6 +16,13 @@
   // assembly: its rows and columns are dropped and its rows carry a unit
   // diagonal and a zero right-hand side. check_assembly=<step> compares the
   // two assemblies of a step.
+  //
+  // On a moving mesh (fsi/, ALE) the convective velocity is u* - w, w the
+  // velocity of the mesh, and the cells add rho/2 (div w) (u, v): with the
+  // skew-symmetric convection this is rho (u* - w).grad u for div u = 0, and
+  // the kinetic energy of the moving domain then obeys the fixed-domain
+  // balance. A wall that moves with velocity g keeps its rows g and lifts
+  // its dropped columns, -A_{:,wall} g, to the right-hand side.
 
   /// @brief Position of column c in row r of a CSR pattern with sorted
   ///        columns. @return The position, or -1.
@@ -64,6 +71,8 @@
       RealView past;      ///< History of the time derivative.
       RealView velocity;  ///< u^n.
       RealView viscosity, increment, extra0, extra1, extra2;
+      RealView meshVelocity; ///< w on a moving mesh, by component; empty if fixed.
+      RealView wallVelocity; ///< g at the vertices of the wall; empty if at rest.
   };
 
   /// @brief The volume terms of assembleFlow() on one cell (file header).
@@ -118,11 +127,19 @@
 
         Real W[4][3], Wsum[3] = {0, 0, 0}, P[4][3], Psum[3] = {0, 0, 0};
         Real eta = 0, etaD = 0, Eta[4];
+        const bool moving = f.meshVelocity.extent(0) > 0;
+        Real divW = 0; // div w, constant on the cell.
         for (int a = 0; a < 4; ++a)
         {
           for (int k = 0; k < 3; ++k)
           {
             W[a][k] = f.advecting(d[a] + k * N);
+            if (moving)
+            {
+              const Real w = f.meshVelocity(d[a] + k * N);
+              W[a][k] -= w;
+              divW += w * G[a][k];
+            }
             Wsum[k] += W[a][k];
             P[a][k] = f.past(d[a] + k * N);
             Psum[k] += P[a][k];
@@ -160,7 +177,7 @@
             const Real gg = G[a][0] * G[b][0] + G[a][1] * G[b][1] + G[a][2] * G[b][2];
             const Real convA = G[a][0] * Wb[b][0] + G[a][1] * Wb[b][1] + G[a][2] * Wb[b][2];
             const Real convB = G[b][0] * Wb[a][0] + G[b][1] * Wb[a][1] + G[b][2] * Wb[a][2];
-            uu[b][a] = mass * volume * (a == b ? 2 : 1) / 20 +
+            uu[b][a] = (mass + Real(0.5) * rho * divW) * volume * (a == b ? 2 : 1) / 20 +
               Real(0.5) * rho * (convA - convB) + eta * volume * gg;
             pp[b][a] = tauC / rho * volume * gg;
             for (int i = 0; i < 3; ++i)
@@ -278,8 +295,10 @@
           }
         }
 
-        // Scatter, without the rows and columns of the wall.
+        // Scatter, without the rows and columns of the wall; the columns of a
+        // moving wall go to the right-hand side.
         const PetscInt pressure = 3 * N;
+        const bool lift = f.wallVelocity.extent(0) > 0;
         for (int b = 0; b < 4; ++b)
         {
           if (!fixed(d[b]))
@@ -291,6 +310,8 @@
               {
                 if (!fixed(d[a]))
                   target.add(row, d[a] + i * N, uu[b][a]);
+                else if (lift)
+                  ru[b][i] -= uu[b][a] * f.wallVelocity(d[a] + i * N);
                 target.add(row, pressure + d[a], up[b][a][i]);
               }
               ::Kokkos::atomic_add(&target.rhs(row), ru[b][i]);
@@ -303,6 +324,11 @@
             {
               for (int j = 0; j < 3; ++j)
                 target.add(row, d[a] + j * N, pu[b][a][j]);
+            }
+            else if (lift)
+            {
+              for (int j = 0; j < 3; ++j)
+                rp[b] -= pu[b][a][j] * f.wallVelocity(d[a] + j * N);
             }
             target.add(row, pressure + d[a], pp[b][a]);
           }
@@ -321,6 +347,7 @@
       IntView fixed;
       Real pIn, pOut, inletImpedance, mitralImpedance;
       CSRTarget target;
+      RealView wallVelocity; ///< g at the vertices of the wall; empty if at rest.
 
       KOKKOS_INLINE_FUNCTION void operator()(const int f) const
       {
@@ -343,9 +370,23 @@
             ::Kokkos::atomic_add(&target.rhs(row), -pressure * n[i] * area / 3);
             for (int a = 0; a < 3; ++a)
             {
-              if (fixed(d[a]))
-                continue;
               const Real m = area * (a == b ? 2 : 1) / 12;
+              if (fixed(d[a]))
+              {
+                // The rim of a moving wall: its column to the right-hand side.
+                if (wallVelocity.extent(0) == 0)
+                  continue;
+                Real lift = 0;
+                if (!mitral)
+                  lift = inletImpedance * m * wallVelocity(d[a] + i * N);
+                else
+                {
+                  for (int j = 0; j < 3; ++j)
+                    lift += mitralImpedance * n[i] * n[j] * m * wallVelocity(d[a] + j * N);
+                }
+                ::Kokkos::atomic_add(&target.rhs(row), -lift);
+                continue;
+              }
               if (!mitral)
                 target.add(row, d[a] + i * N, inletImpedance * m);
               else if (mitralImpedance != 0)
@@ -520,9 +561,11 @@
         k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target});
     ::Kokkos::parallel_for("Fused::faces", ::Kokkos::RangePolicy<Exec>(0, s.faces),
       FaceTerms{s.nodes, s.faceVertices, s.faceGeometry, s.faceMitral, s.fixed, k.pIn,
-        k.pOut, k.inletImpedance, k.mitralImpedance, target});
+        k.pOut, k.inletImpedance, k.mitralImpedance, target, f.wallVelocity});
     const int N = s.nodes;
     const auto fixed = s.fixed;
+    const auto wallVelocity = f.wallVelocity;
+    const bool moving = wallVelocity.extent(0) > 0;
     ::Kokkos::parallel_for(
       "Fused::wall", ::Kokkos::RangePolicy<Exec>(0, N), KOKKOS_LAMBDA(const int i) {
         if (!fixed(i))
@@ -535,6 +578,8 @@
             ::Kokkos::atomic_add(&target.missing(0), 1);
           else
             target.values(e) = 1;
+          if (moving)
+            target.rhs(row) = wallVelocity(row);
         }
       });
     // The guess: u* and p^n.
