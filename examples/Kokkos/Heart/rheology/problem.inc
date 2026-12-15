@@ -322,11 +322,20 @@ void assembleStep(Problem& flow, std::optional<FusedFlow>& fused, bool first, bo
   const FlowCoefficients& k)
 {
   auto& system = flow.getLinearSystem();
+  // The generic assembly has no moving mesh: a moving wall cannot fall back.
+  const auto noFallback = [&](const char* why) {
+    if (fused && fused->moving)
+    {
+      std::cerr << "wall=membrane needs the fused assembly, but " << why << std::endl;
+      std::exit(EXIT_FAILURE);
+    }
+  };
   if (first || !fused)
   {
     generic();
     if (first && fused && !fusable(system.getOperator()))
     {
+      noFallback("the matrix is not of type " MATSEQAIJKOKKOS);
       std::cout << "[assembly] the matrix is not of type " << MATSEQAIJKOKKOS
                 << ": generic assembly" << std::endl;
       fused.reset();
@@ -344,6 +353,7 @@ void assembleStep(Problem& flow, std::optional<FusedFlow>& fused, bool first, bo
   if (!assembleFused(*fused, system.getOperator(), system.getVector(),
         system.getSolution(), fields, pressure, k))
   {
+    noFallback("an entry of the fused assembly is not in the pattern of the matrix");
     std::cerr << "An entry of the fused assembly is not in the pattern of the matrix; "
               << "the generic assembly takes over." << std::endl;
     fused.reset();

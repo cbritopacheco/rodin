@@ -417,6 +417,49 @@
   }
 
   /**
+   * @brief Unit normals of the moved wall at its vertices, the area-weighted
+   *        mean of those of its triangles, with the sign of the imaged ones.
+   *        The wall shear (recoverGradient()) and with it the TAWSS of the
+   *        cycle are taken along them.
+   * @param x Current coordinates. @param imaged Normals of the imaged wall.
+   * @param out Receives them at the vertices of the wall; left elsewhere.
+   */
+  void wallNormals(const Wall& w, const RealView& x, const RealView& imaged, const RealView& out)
+  {
+    const int N = w.nodes;
+    const auto tv = w.triangleVertices;
+    RealView sum("Wall::normalSum", 3 * static_cast<size_t>(N));
+    ::Kokkos::parallel_for(
+      "Wall::normals", ::Kokkos::RangePolicy<Exec>(0, w.triangles), KOKKOS_LAMBDA(const int t) {
+        int d[3];
+        Real e[2][3];
+        for (int a = 0; a < 3; ++a)
+          d[a] = tv(3 * t + a);
+        for (int k = 0; k < 3; ++k)
+        {
+          e[0][k] = x(d[1] + k * N) - x(d[0] + k * N);
+          e[1][k] = x(d[2] + k * N) - x(d[0] + k * N);
+        }
+        const Real n[3] = {e[0][1] * e[1][2] - e[0][2] * e[1][1],
+          e[0][2] * e[1][0] - e[0][0] * e[1][2], e[0][0] * e[1][1] - e[0][1] * e[1][0]};
+        for (int a = 0; a < 3; ++a)
+          for (int k = 0; k < 3; ++k)
+            ::Kokkos::atomic_add(&sum(d[a] + k * N), n[k]);
+      });
+    ::Kokkos::parallel_for(
+      "Wall::normalize", ::Kokkos::RangePolicy<Exec>(0, N), KOKKOS_LAMBDA(const int i) {
+        const Real n[3] = {sum(i), sum(i + N), sum(i + 2 * N)};
+        const Real length = ::Kokkos::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (length == 0)
+          return;
+        const Real side =
+          n[0] * imaged(i) + n[1] * imaged(i + N) + n[2] * imaged(i + 2 * N) < 0 ? -1 : 1;
+        for (int k = 0; k < 3; ++k)
+          out(i + k * N) = side * n[k] / length;
+      });
+  }
+
+  /**
    * @brief Velocity of the blood seen from the reference mesh,
    *        F^-1 (u - w), F being the gradient of the motion of the mesh at
    *        a vertex (the volume-weighted mean of those of its cells). The

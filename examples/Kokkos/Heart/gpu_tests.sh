@@ -4,7 +4,8 @@
 #   1. trae la rama a ~/gpu/rodin (la copia de install_rodin_gpu.sh);
 #   2. compila y corre los tests de CPU (segundos, sin GPU);
 #   3. compila el solver, la prueba de especies con Kokkos y el remallador;
-#   4. corre la prueba de especies en la GPU (TestPTAGXSpeciesKokkos).
+#   4. corre en la GPU la prueba de especies (TestPTAGXSpeciesKokkos) y la de la
+#      pared móvil (TestAtriumFSI_ale).
 #
 # Si algo falla se detiene ahí. No corre el atrio: eso es run_fa_fine.sh.
 #
@@ -57,6 +58,7 @@ command -v nvcc > /dev/null 2>&1 \
   || die "no encuentro nvcc: carga $PREFIX/env.sh o agrega CUDA/bin al PATH"
 cmake --build "$BUILD" -j "$JOBS" \
   --target KokkosAtriumThrombosisPETSc KokkosAtriumRheologyPETSc TestPTAGXSpeciesKokkos \
+  TestAtriumFSI_ale \
   || die "no compila (ver arriba)"
 BIN=$BUILD/examples/Kokkos/Heart/KokkosAtriumThrombosisPETSc
 grep -aq "kd_iia" "$BIN" || die "el ejecutable no es el de la v2.4"
@@ -67,10 +69,12 @@ else
 fi
 
 # ------------------------------------------------- 4. especies en la GPU
-say "4/4  prueba de especies con Kokkos en la GPU"
+say "4/4  pruebas de especies y de pared móvil con Kokkos en la GPU"
 nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader | sed 's/^/  /'
 "$BUILD/examples/Kokkos/Heart/TestPTAGXSpeciesKokkos" 2>&1 | sed 's/^/  /'
 [ "${PIPESTATUS[0]}" -eq 0 ] || die "la prueba de especies en la GPU falló"
+"$BUILD/examples/Kokkos/Heart/TestAtriumFSI_ale" 2>&1 | sed 's/^/  /'
+[ "${PIPESTATUS[0]}" -eq 0 ] || die "la prueba de la pared móvil en la GPU falló"
 
 say "todo pasa"
 echo "  solver: $BIN"

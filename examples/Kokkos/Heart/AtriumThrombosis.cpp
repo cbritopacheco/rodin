@@ -1687,6 +1687,7 @@ int main(int argc, char** argv)
     std::optional<Wall> membrane;
     MeshMotion motion;
     MovingMesh moving;
+    RealView imagedNormal; // Of the wall: the bed acts along it; nodal.wallNormal follows the wall.
     // Pressure the imaged wall is in equilibrium with.
     const Real wallPressure = P.wallPressure < 0 ? P.inletPressureMean : P.wallPressure;
     if (P.membrane)
@@ -1715,9 +1716,11 @@ int main(int argc, char** argv)
       fused->volumeOld = moving.volumeOld;
       fused->volumeNew = moving.volumeNew;
       const Real wallStep = P.period / static_cast<Real>(P.steps);
+      imagedNormal = RealView("Wall::imagedNormal", 3 * nodes);
+      ::Kokkos::deep_copy(imagedNormal, nodal.wallNormal);
       fused->wallTerms = [&, wallStep](const CSRTarget& target, const FusedFields& f) {
         assembleWall(*membrane, nodal.coordinates, moving.displacement, f.velocity,
-          fused->fixed, nodal.wallNormal, wallStep, target);
+          fused->fixed, imagedNormal, wallStep, target);
       };
     }
 
@@ -2284,6 +2287,7 @@ int main(int argc, char** argv)
                     << moving.worst << " of its volume" << std::endl;
           return EXIT_FAILURE;
         }
+        wallNormals(*membrane, nodal.coordinates, imagedNormal, nodal.wallNormal);
       }
       if (recording)
       {
@@ -2461,7 +2465,10 @@ int main(int argc, char** argv)
     }
     // The species live on the reference mesh.
     if (P.membrane)
+    {
       ::Kokkos::deep_copy(nodal.coordinates, moving.reference);
+      ::Kokkos::deep_copy(nodal.wallNormal, imagedNormal);
+    }
     if (!P.cycleOut.empty())
     {
       const HostVector stored = toHost(replay), tawss = toHost(nodal.tawss),

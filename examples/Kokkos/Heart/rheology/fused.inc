@@ -125,12 +125,24 @@
         // of the cell before and after the step, and the history that of the
         // volume before: with the skew-symmetric convection by u* - w, the
         // kinetic energy then telescopes whatever the motion of the mesh.
+        // These volumes advance by the divergence of w that the convection
+        // sees, V_new = V_old + dt |K| div w, so that the scheme also keeps a
+        // uniform flow exactly (discrete geometric conservation law). They
+        // differ from the geometric volumes by terms of second order in the
+        // motion of a step.
         Real massVolume = volume, pastVolume = volume;
         if (moving)
         {
+          Real divergence = 0;
+          for (int a = 0; a < 4; ++a)
+          {
+            for (int k = 0; k < 3; ++k)
+              divergence += G[a][k] * meshVelocity(d[a] + k * N);
+          }
           pastVolume = volumeOld(c);
-          massVolume = Real(0.5) * (volume + pastVolume);
-          volumeNew(c) = volume;
+          const Real next = pastVolume + rho / mass * volume * divergence;
+          massVolume = Real(0.5) * (next + pastVolume);
+          volumeNew(c) = next;
         }
 
         Real W[4][3], Wsum[3] = {0, 0, 0}, P[4][3], Psum[3] = {0, 0, 0};

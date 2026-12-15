@@ -91,6 +91,22 @@ if (TARGET Rodin::Kokkos::PETSc)
     )
   add_test(NAME PTAGX_species_kokkos COMMAND TestPTAGXSpeciesKokkos)
 
+  # The moving wall of the solver with the real Kokkos: the flow kernel on a
+  # moving mesh, the velocity stored for the species and the wall terms.
+  add_executable(TestAtriumFSI_ale test_ale.cpp)
+  target_link_libraries(TestAtriumFSI_ale
+    PUBLIC
+    Rodin::Kokkos::PETSc
+    Rodin::Kokkos::Kernels
+    Rodin::Heart
+    Rodin::Solver
+    Rodin::Geometry
+    Rodin::Assembly
+    Rodin::Variational
+    Rodin::IO
+    )
+  add_test(NAME AtriumFSI_ale COMMAND TestAtriumFSI_ale)
+
   # Graded remeshing of the atrium towards the appendage, to a target cell
   # count. Needs MMG but not Kokkos, so it builds on any machine.
   if (TARGET Rodin::MMG)
