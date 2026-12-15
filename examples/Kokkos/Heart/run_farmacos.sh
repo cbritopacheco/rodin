@@ -112,14 +112,31 @@ flow() {
 
 # 1. Flujo desarrollado por ritmo.
 # Pared móvil: una corrida FSI desde el reposo deja su último ciclo en
-# fsi_<ritmo>.cycle; no usa reinicio, si se cae parte de nuevo.
+# fsi_<ritmo>.cycle. Si se cayó, sigue desde el último ciclo que alcanzó a
+# guardar en fsi_<ritmo>.restart (el paso está en los bytes 16 a 23).
 fsi() {
   local name=fsi_$1
   [ -f "$name.done" ] && { log "$name: ya está"; return 0; }
-  log "$name: pared móvil, $FSI_CYCLES ciclos"
+  local resume="" cycles=$FSI_CYCLES step=0 ran=0
+  if [ -f "$name.restart" ]; then
+    step=$(od -An -tu8 -j16 -N8 "$name.restart" | tr -d ' ')
+    ran=$((step / STEPS))
+    if [ "$ran" -ge 1 ] && [ "$ran" -lt "$FSI_CYCLES" ]; then
+      resume="restart=$name.restart"
+      cycles=$((FSI_CYCLES - ran))
+      [ -f "$name.csv" ] && mv -f "$name.csv" "$name.hasta$step.csv"
+    fi
+  fi
+  if [ -n "$resume" ]; then
+    log "$name: pared móvil, sigue en el ciclo $((ran + 1)) de $FSI_CYCLES (paso $step)"
+    echo "=== sigue desde el paso $step ===" >> "$name.log"
+  else
+    log "$name: pared móvil, $FSI_CYCLES ciclos"
+    : > "$name.log"
+  fi
   "$BIN" "$MESH" output="$name" max_iterations=$FSI_ITS $COMMON fluid=CY order=1 wall=membrane \
-    cycles=$FSI_CYCLES p_in=$2 species=0 replay_every=$REPLAY \
-    cycle_out="$name.cycle" output_every=$STEPS > "$name.log" 2>&1 && touch "$name.done"
+    cycles=$cycles $resume p_in=$2 species=0 replay_every=$REPLAY \
+    cycle_out="$name.cycle" output_every=$STEPS >> "$name.log" 2>&1 && touch "$name.done"
 }
 
 for rhythm in $RHYTHMS; do

@@ -282,7 +282,8 @@
  * pericardial constants of Pfaller et al. 2019 (0 removes it),
  * wall_geometric (tensile; full, none: the geometric stiffness of the step),
  * wall_pc (vertex; jacobi: Jacobi by vertex blocks, see fsi/blockjacobi.inc),
- * mesh_tolerance (1e-5), cycle_out and cycle (none). The CSV gains
+ * mesh_tolerance (1e-5), cycle_out and cycle (none). The wall moves with
+ * restart too: the checkpoint carries it. The CSV gains
  * cavityVolume, maxDisplacement, minCellRatio and meshIterations; the XDMF,
  * displacement (warp the reference mesh by it).
  *
@@ -308,7 +309,9 @@
  * numbers and the ventricle go on, and cycles / t_end count from there. psi and
  * n are taken from the file only if it was written by the same fluid; otherwise
  * they start from c = I and n_init, so that every fluid can start from one
- * developed flow (e.g. a Newtonian spin-up).
+ * developed flow (e.g. a Newtonian spin-up). A run with wall=membrane also
+ * writes the moving mesh and takes it from the file, so that a long FSI run
+ * goes on from the end of a cycle instead of starting over.
  * PETSc options: the flow solver has no prefix; BiCGStab(4) with Jacobi by
  * default, and a step whose solve fails is solved again with GMRES(100)
  * before the run stops. The unknowns are split in u and p for -pc_type
@@ -1269,11 +1272,11 @@ namespace
     {
       if (P.fluid != Fluid::Newtonian && P.fluid != Fluid::CarreauYasuda)
         throw std::invalid_argument("wall=membrane runs with fluid=N or fluid=CY.");
-      if (P.order != 1 || P.tracers || !P.fused || !P.restart.empty() || P.checkAssembly > 0)
+      if (P.order != 1 || P.tracers || !P.fused || P.checkAssembly > 0)
       {
         throw std::invalid_argument(
-          "wall=membrane needs order=1 and the fused assembly, and runs without tracers, "
-          "restart or check_assembly.");
+          "wall=membrane needs order=1 and the fused assembly, and runs without tracers "
+          "or check_assembly.");
       }
     }
     return P;
@@ -1845,6 +1848,7 @@ int main(int argc, char** argv)
       // Tracers, appended to the checkpoints of runs with tracers=1.
       bool tracersRead = false;
       {
+        const auto position = f.tellg();
         char tag[4] = {};
         f.read(tag, 4);
         if (f && std::string(tag, 4) == "TRC1")
@@ -1862,6 +1866,44 @@ int main(int argc, char** argv)
             tracersRead = true;
           }
         }
+        else
+        {
+          // The tag is of what comes after the tracers, or the file ends here.
+          f.clear();
+          f.seekg(position);
+        }
+      }
+      // The moving mesh, appended by the checkpoints of a run with
+      // wall=membrane: its displacement, its velocity w and the cell volumes
+      // that the geometric conservation law carries from one step to the next.
+      if (P.membrane)
+      {
+        char tag[4] = {};
+        f.read(tag, 4);
+        if (!f || std::string(tag, 4) != "FSI1")
+        {
+          std::cerr << "The checkpoint " << P.restart
+                    << " is of a run with a rigid wall: it has no moving mesh"
+                    << std::endl;
+          return EXIT_FAILURE;
+        }
+        HostVector d(3 * nodes), w(3 * nodes), volumes(cells);
+        if (!Checkpoint::getVector(f, d.data(), 3 * nodes) ||
+          !Checkpoint::getVector(f, w.data(), 3 * nodes) ||
+          !Checkpoint::getVector(f, volumes.data(), cells))
+        {
+          std::cerr << "The moving mesh of the checkpoint " << P.restart
+                    << " is incomplete" << std::endl;
+          return EXIT_FAILURE;
+        }
+        toDevice(d.data(), moving.displacement);
+        toDevice(w.data(), moving.velocity);
+        toDevice(volumes.data(), moving.volumeOld);
+        // x = X + d, and the normals where the wall stands now. The prestress
+        // and the fibres are those of the reference mesh, which has not moved.
+        combine(nodal.coordinates, 1, moving.reference, 1, moving.displacement);
+        wallNormals(*membrane, nodal.coordinates, imagedNormal, nodal.wallNormal);
+        std::cout << "[restart] the wall and the mesh of the file" << std::endl;
       }
       if (P.tracers)
       {
@@ -1922,6 +1964,18 @@ int main(int argc, char** argv)
           const HostVector tr = toHost(nodal.tracer);
           f.write("TRC1", 4);
           Checkpoint::putVector(f, tr.data(), 3 * nodes);
+        }
+        if (P.membrane)
+        {
+          // The mesh of the step: the wall of the checkpoint stands where the
+          // displacement puts it, and w and the old volumes start the next step.
+          const HostVector d = toHost(moving.displacement);
+          const HostVector w = toHost(moving.velocity);
+          const HostVector volumes = toHost(moving.volumeOld);
+          f.write("FSI1", 4);
+          Checkpoint::putVector(f, d.data(), 3 * nodes);
+          Checkpoint::putVector(f, w.data(), 3 * nodes);
+          Checkpoint::putVector(f, volumes.data(), cells);
         }
       }
       std::rename((name + ".tmp").c_str(), name.c_str());
