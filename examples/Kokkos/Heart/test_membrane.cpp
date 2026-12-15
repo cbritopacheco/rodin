@@ -97,7 +97,7 @@ static void testDerivatives()
   std::printf("Force and matrix against finite differences\n");
   std::mt19937 rng(7);
   Membrane wall;
-  wall.tensileGeometric = false;
+  wall.geometric = Membrane::Geometric::Full;
   Real worstForce = 0, worstMatrix = 0, worstSymmetry = 0;
   for (int trial = 0; trial < 20; ++trial)
   {

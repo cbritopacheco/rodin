@@ -25,9 +25,11 @@
       Real density = 1060;         ///< rho_s (kg/m^3)
       Real thickness = 1e-3;       ///< h (m), that of the imaged wall.
 
-      /// Uses the tensile part of the stress in the geometric stiffness, which
-      /// keeps the matrix of a compressed (wrinkling) triangle positive.
-      bool tensileGeometric = true;
+      /// Geometric stiffness of the matrix: that of the stress, that of its
+      /// tensile part, which keeps the matrix of a compressed (wrinkling)
+      /// triangle positive, or none, which leaves the material stiffness.
+      enum class Geometric { Full, Tensile, None };
+      Geometric geometric = Geometric::Tensile;
 
       /**
        * @brief Second Piola stress s = 2 dW/dC and tangent d = 2 ds/dC, the
@@ -110,8 +112,10 @@
         for (int p = 0; p < 9; ++p)
           f[p] = -volume * (B[0][p] * s[0] + B[1][p] * s[1] + B[2][p] * s[2]);
         Real t[3] = {s[0], s[1], s[2]};
-        if (tensileGeometric)
+        if (geometric == Geometric::Tensile)
           tensilePart(t);
+        else if (geometric == Geometric::None)
+          t[0] = t[1] = t[2] = 0;
         const Real damping[3] = {viscous * viscosity, viscous * viscosity,
                                  Real(0.5) * viscous * viscosity};
         for (int p = 0; p < 9; ++p)

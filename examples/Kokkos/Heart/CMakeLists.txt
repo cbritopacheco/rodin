@@ -7,6 +7,15 @@ foreach(check formulation chem film mesh residence distal e1 v24)
   add_test(NAME PTAGX_${check} COMMAND TestPTAGX_${check})
 endforeach()
 
+# Checks of the wall of the atrial FSI (fsi/*.inc), on the CPU as those above:
+# the membrane law, and the fibres and the prestress, which need Eigen.
+foreach(check membrane wall)
+  add_executable(TestAtriumFSI_${check} test_${check}.cpp)
+  target_include_directories(TestAtriumFSI_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME AtriumFSI_${check} COMMAND TestAtriumFSI_${check})
+endforeach()
+target_link_libraries(TestAtriumFSI_wall PRIVATE Eigen3::Eigen)
+
 add_executable(KokkosAtriumFlow AtriumFlow.cpp)
 target_link_libraries(KokkosAtriumFlow
   PUBLIC
