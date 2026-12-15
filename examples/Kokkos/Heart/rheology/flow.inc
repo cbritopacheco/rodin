@@ -108,6 +108,7 @@
       Real mitralImpedance; ///< Of the mitral plane; 0 without the ventricle.
       Fluid fluid;
       bool residual;               ///< stab=asgs
+      Real backflow = 0;           ///< beta of the backflow term of the openings.
   };
 
   /// @brief out = a x + b y, entry by entry.

@@ -240,7 +240,9 @@
  * Keys: fluid (TVE; N, CY, VE, TVE), stab (asgs; split), order (2; 1), cycles
  * (2), steps (850, per cycle), t_end (stop at that time), period (0.85), rho
  * (1060), mu (0.0049, fluid N), p_in (1200), p_in_amplitude (200), ramp
- * (0.25, cycles), z_in (1000), lv (1), p_out (0), inlet (developed; relaxed),
+ * (0.25, cycles), z_in (1000), backflow (0, 1 with fsi: beta of the backflow
+ * term beta rho/2 max(-u*.n, 0) (u, v) on the openings), lv (1), p_out (0),
+ * inlet (developed; relaxed),
  * n_in (1.5, with inlet=relaxed), n_init (-1: n_st(0)), devss (1), implicit
  * (2), ptt (0), eta_plasma (0.0012), lambda_h (0.005), output (AtriumThrombosis),
  * output_every (17), tolerance (1e-8), max_iterations (5000), pc_lag (1:
@@ -283,8 +285,9 @@
  * fluid on the wall (p n - 2 eta D n), then the wall. Keys: fsi (none),
  * fsi_tol (1e-3, the interface residual relative to the step of the wall),
  * fsi_iterations (20), fsi_relax (0.1, the first relaxation), fsi_reuse (4).
- * Fluids N and CY (no polymer stress in the forces), order 1 recommended
- * (the moving mesh is first order in time), no restart. The CSV gets the
+ * Fluids N and CY (no polymer stress in the forces), order=1 (the
+ * conservative BDF1 of rheology/fused.inc, with the geometric conservation
+ * law built in), backflow 1 by default, no restart. The CSV gets the
  * volume of the fluid (mL), the largest displacement of the wall (mm), the
  * coupling iterations and the iterations of the mesh; <output>.xdmf gets the
  * displacement of the fluid mesh and <output>_wall_<step>.vtk the wall, at
@@ -390,6 +393,7 @@ namespace
       Real inletPressureAmplitude = 200;
       Real rampCycles = 0.25;
       Real inletImpedance = 1000;
+      Real backflow = -1;       ///< -1: 1 with fsi, 0 without.
       bool ventricle = true;
       Real outletPressure = 0;
       bool developedInlet = true;
@@ -1097,6 +1101,7 @@ namespace
     real("p_in_amplitude", P.inletPressureAmplitude);
     real("ramp", P.rampCycles);
     real("z_in", P.inletImpedance);
+    real("backflow", P.backflow);
     real("p_out", P.outletPressure);
     real("n_in", P.inletSize);
     real("n_init", P.initialSize);
@@ -1164,6 +1169,8 @@ namespace
       if (!kv.count("ramp"))
         P.rampCycles = 0;
     }
+    if (P.backflow < 0)
+      P.backflow = P.fsi.empty() ? 0 : 1;
     real("fsi_tol", P.fsiTolerance);
     count("fsi_iterations", P.fsiIterations);
     real("fsi_relax", P.fsiRelaxation);
@@ -1747,9 +1754,10 @@ int main(int argc, char** argv)
     std::optional<FluidMotion> motion;
     if (!P.fsi.empty())
     {
-      if (!fused || elastic || !P.restart.empty() || !P.cycle.empty())
+      if (!fused || elastic || P.order != 1 || !P.restart.empty() || !P.cycle.empty())
       {
-        std::cerr << "fsi needs assembly=fused, fluid N or CY, no restart and no cycle."
+        std::cerr << "fsi needs assembly=fused, fluid N or CY, order=1, no restart and no "
+                     "cycle."
                   << std::endl;
         return EXIT_FAILURE;
       }
@@ -2196,7 +2204,7 @@ int main(int argc, char** argv)
       const auto r1 = std::chrono::steady_clock::now();
 
       const FlowCoefficients coefficientsOfStep{rho, dtEff, pIn, pOut, P.inletImpedance,
-        mitralImpedance, fluid, P.residual};
+        mitralImpedance, fluid, P.residual, P.backflow};
       FusedFields fields{coefficients(advecting), coefficients(past), un,
         nodal.viscosity, nodal.increment, nodal.extra0, nodal.extra1, nodal.extra2};
       std::chrono::duration<double> assemblyOfStep{0}, solveOfStep{0};
@@ -2239,6 +2247,13 @@ int main(int argc, char** argv)
         {
           std::cerr << "The linear solver failed at step " << step << ": "
                     << KSPConvergedReasons[reason] << " after " << its << " iterations"
+                    << std::endl;
+          return false;
+        }
+        if (motion && !fused)
+        {
+          std::cerr << "[fsi] the fused assembly fell back to the generic one, which has "
+                       "no moving mesh"
                     << std::endl;
           return false;
         }
@@ -2544,6 +2559,9 @@ int main(int argc, char** argv)
     // ----------------------------------------------------------- SPECIES ---
     if (P.species)
     {
+      // The cycle of a moving mesh is stored on the reference one.
+      if (motion)
+        restoreReferenceMesh(*motion, nodal);
       const Real endOfFlow = last * dt;
       // 1. Time step: a whole number of stored snapshots, so that the phase of
       //    the cycle is exact.

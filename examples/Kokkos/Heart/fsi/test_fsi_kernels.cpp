@@ -18,10 +18,15 @@
 //   1. Lifting: the system of a moving wall equals the full system with the
 //      columns of the wall times g moved to the right-hand side.
 //   2. ALE: a uniform mesh velocity is the same as a convective velocity
-//      u* - w; a dilating one adds rho/2 div(w) times the mass.
-//   3. A translation of the wall moves the whole mesh rigidly: displacement,
-//      mesh velocity, areas, normals and volumes; U = F^-1 (u - w).
-//   4. Forces: a uniform pressure gives (p - p_ref) int_wall n, a uniform shear
+//      u* - w; on a dilating mesh the conservative BDF1 with the geometric
+//      conservation law has the masses (1 + r)/2 and r of the volume ratio.
+//   3. Backflow: beta rho/2 |u*.n| times the mass of the face where the flow
+//      enters an opening, nothing where it leaves.
+//   4. A translation of the wall moves the whole mesh rigidly: displacement,
+//      mesh velocity, areas, normals and volumes; U = F^-1 (u - w). Under a
+//      linear displacement d = A X, F = I + A at every vertex: U = F^-1 (u - w)
+//      and the normals of the wall cof(F) N / |cof(F) N|, exactly.
+//   5. Forces: a uniform pressure gives (p - p_ref) int_wall n, a uniform shear
 //      -2 eta D int_wall n; the endocardium receives the same totals.
 #include <algorithm>
 #include <array>
@@ -155,6 +160,7 @@ namespace
       Real inletImpedance, mitralImpedance;
       Fluid fluid;
       bool residual;
+      Real backflow = 0;
   };
 
   struct FlowData
@@ -166,6 +172,7 @@ namespace
       IntView nodeOffsets;
       IntView nodeCells;
       RealView volume;
+      RealView wallNormal; ///< Unit normal at the vertices of the wall, zero elsewhere.
   };
 
   constexpr Rodin::Geometry::Attribute wall = 4;
@@ -363,6 +370,29 @@ namespace
     d.nodeOffsets = upload("offsets", offsets.data(), offsets.size());
     d.nodeCells = upload("cells", cells.data(), cells.size());
     d.volume = upload("volume", volume.data(), volume.size());
+    // Normals of the wall: the normalized sum of the outward normals of its
+    // faces (corners and edges lean).
+    std::vector<Real> normal(3 * N, 0);
+    for (size_t f = 0; f < c.faces.size(); ++f)
+    {
+      if (c.faceLabel[f] != wall)
+        continue;
+      Real centre[3] = {0, 0, 0};
+      for (int v : c.faces[f])
+        for (int k = 0; k < 3; ++k)
+          centre[k] += c.X[v][k] / 3;
+      for (int v : c.faces[f])
+        for (int k = 0; k < 3; ++k)
+          normal[v + k * N] += std::abs(centre[k]) < 1e-12 ? -1 : (std::abs(centre[k] - c.L) < 1e-12 ? 1 : 0);
+    }
+    for (int i = 0; i < N; ++i)
+    {
+      const Real norm = std::sqrt(normal[i] * normal[i] + normal[i + N] * normal[i + N] +
+        normal[i + 2 * N] * normal[i + 2 * N]);
+      for (int k = 0; norm > 0 && k < 3; ++k)
+        normal[i + k * N] /= norm;
+    }
+    d.wallNormal = upload("wallNormal", normal.data(), normal.size());
     return d;
   }
 
@@ -484,12 +514,15 @@ int main(int argc, char** argv)
     {
       const IntView fixed = fused.fixed;
       FusedFields f{advecting, past, velocity, viscosity, increment, extra, extra, extra};
+      // With the backflow, whose rim columns are lifted too.
+      FlowCoefficients kb = k;
+      kb.backflow = 1;
       fused.fixed = IntView("none", N);
-      const System full = assemble(fused, f, pressure, k, A, b, x);
+      const System full = assemble(fused, f, pressure, kb, A, b, x);
       fused.fixed = fixed;
       const RealView g = randomView("g", 3 * N, 0.05, random);
       f.wallVelocity = g;
-      const System lifted = assemble(fused, f, pressure, k, A, b, x);
+      const System lifted = assemble(fused, f, pressure, kb, A, b, x);
       const auto gh = toHost(g);
       std::vector<int> isWall(N);
       {
@@ -556,10 +589,16 @@ int main(int argc, char** argv)
       std::printf("  uniform w: matrix %.1e, rhs %.1e\n", d / scale, dr);
       check(d < 1e-13 * scale && dr < 1e-10, "uniform w is u* - w");
 
-      // w = beta x e_x: div w = beta. Compare with the convective velocity
-      // u* - w on a fixed mesh: the difference is rho beta / 2 times the mass,
-      // whose rows sum to the lumped volume.
+      // w = beta x e_x: every cell had the volume ratio r = 1 - beta dt at
+      // t^n. Against the convective velocity u* - w on a fixed mesh the
+      // matrix changes by rho/dt ((1 + r)/2 - 1) M = -rho beta/2 M and, with
+      // the history 1 in x, the right-hand side by rho/dt (r - 1) M 1 =
+      // -rho beta |V_i|: the rows sum to multiples of the lumped volume.
       const Real beta = 3;
+      std::vector<Real> one(3 * N, 0);
+      for (int i = 0; i < N; ++i)
+        one[i] = 1;
+      moving.past = fixedMesh.past = upload("one", one.data(), one.size());
       std::vector<Real> wl(3 * N, 0), sl(3 * N);
       for (int i = 0; i < N; ++i)
       {
@@ -575,7 +614,7 @@ int main(int argc, char** argv)
       const System m = assemble(fused, moving, pressure, k, A, b, x);
       const System s = assemble(fused, fixedMesh, pressure, k, A, b, x);
       const auto vh = toHost(nodal.volume);
-      Real worst = 0;
+      Real worst = 0, worstRhs = 0;
       fused.fixed = wallOf;
       for (int i = 0; i < N; ++i)
       {
@@ -584,12 +623,76 @@ int main(int argc, char** argv)
         for (PetscInt e = m.offsets[r]; e < m.offsets[r + 1]; ++e)
           if (m.columns[e] < N)
             sum += m.values[e] - s.values[e];
-        worst = std::max(worst, std::abs(sum - 0.5 * k.rho * beta * vh(i)) /
-          (0.5 * k.rho * beta * vh(i)));
+        const Real unit = k.rho * beta * vh(i);
+        worst = std::max(worst, std::abs(sum + 0.5 * unit) / unit);
+        worstRhs = std::max(worstRhs, std::abs(m.rhs[r] - s.rhs[r] + unit) / unit);
       }
-      std::printf("  div w = %.0f 1/s: row sums of the difference vs rho div(w)/2 |V_i|: %.1e\n",
-        beta, worst);
-      check(worst < 1e-10, "rho/2 div(w) (u, v) with the consistent mass");
+      std::printf("  w = %.0f x e_x: rows of the matrix %.1e, of the right-hand side %.1e\n",
+        beta, worst, worstRhs);
+      check(worst < 1e-10 && worstRhs < 1e-10,
+        "conservative BDF1 with the geometric conservation law");
+    }
+
+    std::cout << "3. Backflow on the mitral plane (x = L)" << std::endl;
+    {
+      // u* = (-c, 0, 0) enters through the face x = L, whose outward normal
+      // is e_x: beta rho/2 c times the mass of its faces; (c, 0, 0) leaves.
+      const Real c = 0.2;
+      std::vector<Real> in(3 * N, 0), out(3 * N, 0);
+      for (int i = 0; i < N; ++i)
+      {
+        in[i] = -c;
+        out[i] = c;
+      }
+      std::vector<int> isWall(N);
+      {
+        ::Kokkos::View<int*, ::Kokkos::HostSpace> h("h", N);
+        ::Kokkos::deep_copy(h, fused.fixed);
+        for (int i = 0; i < N; ++i)
+          isWall[i] = h(i);
+      }
+      // The expected mass of the mitral faces, on free rows and columns.
+      std::map<std::pair<int, int>, Real> mass;
+      for (size_t f = 0; f < cube.faces.size(); ++f)
+      {
+        if (cube.faceLabel[f] != 6)
+          continue;
+        const auto& v = cube.faces[f];
+        const Real area = 0.5 * (L / cube.n) * (L / cube.n);
+        for (int a = 0; a < 3; ++a)
+          for (int bb = 0; bb < 3; ++bb)
+            mass[{v[bb], v[a]}] += area * (a == bb ? 2 : 1) / 12;
+      }
+      FlowCoefficients with = k, without = k;
+      with.backflow = 1;
+      Real worstIn = 0, worstOut = 0, scale = 0;
+      for (const bool entering : {true, false})
+      {
+        FusedFields fields{upload("adv", (entering ? in : out).data(), 3 * N), past, velocity,
+          viscosity, increment, extra, extra, extra};
+        const System on = assemble(fused, fields, pressure, with, A, b, x);
+        const System off = assemble(fused, fields, pressure, without, A, b, x);
+        for (PetscInt r = 0; r < 3 * N; ++r)
+        {
+          if (isWall[r % N])
+            continue;
+          for (PetscInt e = on.offsets[r]; e < on.offsets[r + 1]; ++e)
+          {
+            const PetscInt col = on.columns[e];
+            if (col >= 3 * N || col / N != r / N || isWall[col % N])
+              continue; // the columns of the wall are dropped
+            const auto it = mass.find({static_cast<int>(r % N), static_cast<int>(col % N)});
+            const Real expected =
+              entering && it != mass.end() ? 0.5 * k.rho * c * it->second : 0;
+            const Real d = std::abs(on.values[e] - off.values[e] - expected);
+            scale = std::max(scale, expected);
+            (entering ? worstIn : worstOut) = std::max(entering ? worstIn : worstOut, d);
+          }
+        }
+      }
+      std::printf("  entering: %.1e, leaving: %.1e (entries up to %.1e)\n", worstIn, worstOut,
+        scale);
+      check(worstIn < 1e-12 * scale && worstOut < 1e-12 * scale, "beta rho/2 max(-u*.n, 0) (u, v)");
     }
 
     // The wall of the cube extruded outward by 1 mm into wedges (mm).
@@ -646,7 +749,7 @@ int main(int argc, char** argv)
     std::printf("  %d vertices of the fluid wall, farthest %.1e mm from the endocardium\n",
       motion.wallNodes, motion.projection);
 
-    std::cout << "3. Rigid translation of the wall" << std::endl;
+    std::cout << "4. Rigid translation of the wall" << std::endl;
     {
       const Real dt = 1e-3;
       const Real t[3] = {0.2, -0.1, 0.05}; // mm
@@ -694,9 +797,62 @@ int main(int argc, char** argv)
       std::printf("  U - (u - w): %.1e\n", worstU);
       check(worstU < 1e-6 * 0.2, "the velocity of the reference mesh");
       acceptFluidMesh(motion);
+
+      // d = A X, a shear and a stretch of the mesh.
+      const Real Am[3][3] = {{0.10, 0.05, 0}, {0, -0.04, 0.08}, {0.03, 0, 0.06}};
+      Real F[3][3], C[3][3];
+      for (int r = 0; r < 3; ++r)
+        for (int s = 0; s < 3; ++s)
+          F[r][s] = (r == s) + Am[r][s];
+      for (int r = 0; r < 3; ++r)
+        for (int s = 0; s < 3; ++s)
+          C[r][s] = F[(r + 1) % 3][(s + 1) % 3] * F[(r + 2) % 3][(s + 2) % 3] -
+            F[(r + 1) % 3][(s + 2) % 3] * F[(r + 2) % 3][(s + 1) % 3];
+      const Real det = F[0][0] * C[0][0] + F[0][1] * C[0][1] + F[0][2] * C[0][2];
+      const auto X = toHost(motion.reference);
+      std::vector<Real> dl(3 * N), wl(3 * N, 0);
+      for (int i = 0; i < N; ++i)
+        for (int r = 0; r < 3; ++r)
+        {
+          dl[i + r * N] = 0;
+          for (int s = 0; s < 3; ++s)
+            dl[i + r * N] += Am[r][s] * X(i + s * N);
+          wl[i + r * N] = 0.01 * (r + 1);
+        }
+      ::Kokkos::deep_copy(motion.displacement, upload("dl", dl.data(), dl.size()));
+      ::Kokkos::deep_copy(motion.meshVelocity, upload("wl", wl.data(), wl.size()));
+      referenceVelocity(motion, nodal, uv, U);
+      updateWallNormals(motion, nodal);
+      const auto Ul = toHost(U);
+      const auto N0 = toHost(motion.referenceNormal);
+      const auto n1 = toHost(nodal.wallNormal);
+      Real worstUl = 0, worstN = 0;
+      for (int i = 0; i < N; ++i)
+      {
+        Real b[3], norm = 0;
+        for (int r = 0; r < 3; ++r)
+        {
+          Real expected = 0;
+          for (int s = 0; s < 3; ++s)
+            expected += C[s][r] * (uh[i + s * N] - wl[i + s * N]) / det;
+          worstUl = std::max(worstUl, std::abs(Ul(i + r * N) - expected));
+          b[r] = C[r][0] * N0(i) + C[r][1] * N0(i + N) + C[r][2] * N0(i + 2 * N);
+          norm += b[r] * b[r];
+        }
+        if (norm == 0)
+          continue;
+        for (int r = 0; r < 3; ++r)
+          worstN = std::max(worstN, std::abs(n1(i + r * N) - b[r] / std::sqrt(norm)));
+      }
+      std::printf("  d = A X: U %.1e, normals of the wall %.1e\n", worstUl, worstN);
+      check(worstUl < 1e-12 && worstN < 1e-12, "F = I + A: U = F^-1 (u - w), n = cof(F) N");
+      // Back to rest.
+      ::Kokkos::deep_copy(motion.displacement, Real(0));
+      ::Kokkos::deep_copy(motion.meshVelocity, Real(0));
+      restoreReferenceMesh(motion, nodal);
     }
 
-    std::cout << "4. Forces of the fluid on the wall" << std::endl;
+    std::cout << "5. Forces of the fluid on the wall" << std::endl;
     {
       // Back to the reference geometry for the exact integrals.
       ::Kokkos::deep_copy(nodal.coordinates, motion.reference);

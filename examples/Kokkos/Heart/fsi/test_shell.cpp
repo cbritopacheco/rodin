@@ -14,7 +14,10 @@
 //   3. static inflation to 6.6 mmHg from the mesh geometry, against
 //      atriumShell (104.5 -> 157.7 mL, README);
 //   4. Newmark steps of 1 ms under a step of 1 mmHg as nodal forces, the
-//      load of the fluid: every step converges and the cavity grows.
+//      load of the fluid: every step converges and the cavity grows;
+//   5. Taylor test of the assembled Newton matrix of a Newmark step (ring
+//      springs and dashpots, Kelvin-Voigt, inertia, constraints): one Newton
+//      step from rest under a load e f misses the solution by O(e^2).
 //
 //   g++ -O3 -std=c++17 -I<eigen3> test_shell.cpp -o test_shell -pthread
 //   ./test_shell AtriumShell_Wedges_1mm.mesh [v]
@@ -272,6 +275,41 @@ int main(int argc, char** argv)
     }
     check(converged, "every step converged");
     check(growing, "the cavity grows under the step");
+  }
+  std::cout << "5. Taylor test of the Newton matrix of a Newmark step" << std::endl;
+  {
+    std::vector<Real> R0(4 * mesh.X.size()), R1(4 * mesh.X.size());
+    wall.residual(Shell::Load{0, nullptr}, 0, 0, 0, R0);
+    wall.residual(Shell::Load{mmHg, nullptr}, 0, 0, 0, R1);
+    ShellParameters once = parameters;
+    once.maxIterations = 1;
+    Shell newton(mesh, once), exact(mesh, parameters);
+    exact.setTolerances(1e-12, 1e-12);
+    std::vector<Real> errors;
+    for (const Real e : {8.0, 4.0, 2.0, 1.0})
+    {
+      std::vector<Real> forces(3 * mesh.X.size());
+      for (size_t i = 0; i < mesh.X.size(); ++i)
+      {
+        for (int k = 0; k < 3; ++k)
+          forces[3 * i + k] = e * (R0[4 * i + k] - R1[4 * i + k]);
+      }
+      for (Shell* s : {&newton, &exact})
+      {
+        s->restartStep();
+        s->beginStep(1e-3);
+        s->trialStep(forces);
+      }
+      Real d = 0;
+      for (size_t i = 0; i < newton.displacement().size(); ++i)
+        d = std::max(d, std::abs(newton.displacement()[i] - exact.displacement()[i]));
+      errors.push_back(d);
+      std::printf("  load %.0f mmHg: one Newton step misses by %.3e mm\n", e, d);
+    }
+    Real order = 10;
+    for (size_t k = 1; k < errors.size(); ++k)
+      order = std::min(order, std::log2(errors[k - 1] / errors[k]));
+    check(order > 1.8, "one Newton step converges as e^2, order " + std::to_string(order));
   }
   std::cout << (failures ? "FAILED" : "passed") << std::endl;
   return failures ? 1 : 0;

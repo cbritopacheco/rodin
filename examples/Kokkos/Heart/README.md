@@ -162,28 +162,41 @@ CUDA.
 `KokkosAtriumThrombosisPETSc fsi=AtriumShell_Wedges_1mm.mesh` moves the wall
 of the atrium in fibrillation: the passive u-p wall of `examples/Heart/
 atriumShell` (`fsi/shell.inc`, Eigen on the host, about 11 000 vertices),
-coupled to the flow (N or CY, fused assembly, BDF1 recommended) on a moving
-mesh (`fsi/motion.inc`: harmonic extension with CG on the device, ALE
-convection u* - w, wall velocity lifted into the fused system). Each step
+coupled to the flow (N or CY, fused assembly, `order=1`) on a moving mesh
+(`fsi/motion.inc`: harmonic extension with CG on the device, ALE convection
+u* - w, wall velocity lifted into the fused system). The flow keeps the
+stabilisation of the fixed mesh (quasi-static ASGS tau on u* - w, convection
+and CY viscosity lagged, IMEX) and adds, in `rheology/fused.inc`, the
+conservative BDF1 of the moving cells, whose volume ratio |K^n|/|K^{n+1}| is
+the discrete geometric conservation law and gives the energy balance of the
+fixed mesh, and the backflow term beta rho/2 max(-(u* - w).n, 0) (u, v) on
+the openings (`backflow`, 1 with `fsi`). Each step
 iterates Dirichlet-Neumann on the endocardium with IQN-ILS
 (`fsi/interface.inc`); the two meshes need not be conforming. The wall is
 stress-free on the image geometry at p_in and is loaded with p - p_in: a
 prestress has no solution on a 1 mm wall without bending stiffness (header of
 `fsi/shell.inc`).
 
-The species then run on the stored cycle in the frame of the reference mesh,
-U = F^-1 (u - w): `record_cycles` averages it in phase over the last cycles,
+The shear of the wall, and so the TAWSS, uses the normals of the moved wall,
+cof(F) N/|cof(F) N|. The species then run on the stored cycle in the frame of
+the reference mesh, U = F^-1 (u - w), the mesh restored to its reference
+geometry: `record_cycles` averages it in phase over the last cycles,
 `save_cycle` writes it and `cycle` reads it back, so that one FSI run serves a
 sweep of doses. `run_fsi.sh` does both. Checks: `TestAtriumFSIKernels`
-(fused lifting, ALE terms, rigid motion of the mesh, forces; runs on a laptop
-too with a PETSc without Kokkos) and `TestAtriumShell` (Taylor test of the
-wedge, inflation against atriumShell, Newmark, interface, IQN-ILS).
+(fused lifting, conservative ALE terms, backflow, rigid and linear motion of
+the mesh, U and normals, forces; runs on a laptop too with a PETSc without
+Kokkos) and `TestAtriumShell` (Taylor tests of the wedge and of the assembled
+Newton matrix of a Newmark step, inflation against atriumShell, Newmark,
+interface, IQN-ILS).
 
 ## Not ported
 
 gsPTT, the Eulerian age, wall shear indices, probes, the appendage metrics,
 the periodic initialisation of the aggregate size (`resetCycle`), orthogonal
-subscales with dynamic subscales, BDF2 with step control, and MPI.
+subscales with dynamic subscales, BDF2 with step control, and MPI. Of the
+moving-mesh flow of `model/AtriumFSI-VMS` (CPU): the grad-div term and the
+tangential damping of the inlets (the fused rows are by component, and grad-div
+couples them).
 
 ## Memory
 

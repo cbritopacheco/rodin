@@ -15,14 +15,28 @@
   // the stress at the centroid. The wall is eliminated as by the generic
   // assembly: its rows and columns are dropped and its rows carry a unit
   // diagonal and a zero right-hand side. check_assembly=<step> compares the
-  // two assemblies of a step.
+  // two assemblies of a step on a fixed mesh (the generic one has no moving
+  // mesh; its backflow uses its own quadrature, the fused one the edge
+  // midpoints, so the two differ on an opening where the flow reverses).
   //
-  // On a moving mesh (fsi/, ALE) the convective velocity is u* - w, w the
-  // velocity of the mesh, and the cells add rho/2 (div w) (u, v): with the
-  // skew-symmetric convection this is rho (u* - w).grad u for div u = 0, and
-  // the kinetic energy of the moving domain then obeys the fixed-domain
-  // balance. A wall that moves with velocity g keeps its rows g and lifts
-  // its dropped columns, -A_{:,wall} g, to the right-hand side.
+  // Backflow (backflow=beta): beta rho/2 max(-(u* - w).n, 0) (u, v) on the
+  // veins and the mitral plane removes the kinetic energy that a reversed
+  // flow carries in through an opening, where the skew-symmetric convection
+  // has no control of it.
+  //
+  // On a moving mesh (fsi/, ALE, BDF1) the convective velocity is u* - w, w
+  // the velocity of the mesh, and the time derivative is the conservative
+  // one: on a cell K, whose vertices were at x - dt w at t^n,
+  //   rho/dt [ (1 + r)/2 (u^{n+1}, v)_K - r (u^n, v)_K ],  r = |K^n|/|K^{n+1}|,
+  // both on K^{n+1} (for P1, r (u, v)_{K^{n+1}} = (u, v)_{K^n}). The half of
+  // (1 - r)/dt, the discrete div w of the cell (geometric conservation law),
+  // that the conservative form puts on u^{n+1} cancels the -rho/2 div w of
+  // the skew-symmetric convection on a uniform flow; and v = u^{n+1} gives
+  // the kinetic energy balance of the fixed mesh,
+  //   ||u^{n+1}||^2_{n+1} - ||u^n||^2_n + ||u^{n+1} - u^n||^2_n <= 0
+  // (no forces), whatever the motion. On a fixed mesh r = 1. A wall that
+  // moves with velocity g keeps its rows g and lifts its dropped columns,
+  // -A_{:,wall} g, to the right-hand side.
 
   /// @brief Position of column c in row r of a CSR pattern with sorted
   ///        columns. @return The position, or -1.
@@ -128,17 +142,19 @@
         Real W[4][3], Wsum[3] = {0, 0, 0}, P[4][3], Psum[3] = {0, 0, 0};
         Real eta = 0, etaD = 0, Eta[4];
         const bool moving = f.meshVelocity.extent(0) > 0;
-        Real divW = 0; // div w, constant on the cell.
+        Real Xn[4][3]; // The cell at t^n, x - dt w (file header).
+        const Real dt = rho / mass;
         for (int a = 0; a < 4; ++a)
         {
           for (int k = 0; k < 3; ++k)
           {
             W[a][k] = f.advecting(d[a] + k * N);
+            Xn[a][k] = X[a][k];
             if (moving)
             {
               const Real w = f.meshVelocity(d[a] + k * N);
               W[a][k] -= w;
-              divW += w * G[a][k];
+              Xn[a][k] -= dt * w;
             }
             Wsum[k] += W[a][k];
             P[a][k] = f.past(d[a] + k * N);
@@ -148,6 +164,22 @@
           eta += Eta[a] / 4;
           etaD += f.increment(d[a]) / 4;
         }
+        // r = |K^n| / |K^{n+1}|: the mass of the history and (1 + r)/2 that of u.
+        Real ratio = 1;
+        if (moving)
+        {
+          Real Jn[3][3];
+          for (int k = 0; k < 3; ++k)
+          {
+            for (int m = 0; m < 3; ++m)
+              Jn[k][m] = Xn[m + 1][k] - Xn[0][k];
+          }
+          ratio = ::Kokkos::abs(Jn[0][0] * (Jn[1][1] * Jn[2][2] - Jn[1][2] * Jn[2][1]) -
+                    Jn[0][1] * (Jn[1][0] * Jn[2][2] - Jn[1][2] * Jn[2][0]) +
+                    Jn[0][2] * (Jn[1][0] * Jn[2][1] - Jn[1][1] * Jn[2][0])) /
+            distortion;
+        }
+        const Real massU = mass * (1 + ratio) / 2, massPast = mass * ratio;
         // int w phi_b = |K| (sum_c w_c + w_b) / 20.
         Real Wb[4][3];
         for (int b = 0; b < 4; ++b)
@@ -177,7 +209,7 @@
             const Real gg = G[a][0] * G[b][0] + G[a][1] * G[b][1] + G[a][2] * G[b][2];
             const Real convA = G[a][0] * Wb[b][0] + G[a][1] * Wb[b][1] + G[a][2] * Wb[b][2];
             const Real convB = G[b][0] * Wb[a][0] + G[b][1] * Wb[a][1] + G[b][2] * Wb[a][2];
-            uu[b][a] = (mass + Real(0.5) * rho * divW) * volume * (a == b ? 2 : 1) / 20 +
+            uu[b][a] = massU * volume * (a == b ? 2 : 1) / 20 +
               Real(0.5) * rho * (convA - convB) + eta * volume * gg;
             pp[b][a] = tauC / rho * volume * gg;
             for (int i = 0; i < 3; ++i)
@@ -224,7 +256,7 @@
         for (int b = 0; b < 4; ++b)
         {
           for (int i = 0; i < 3; ++i)
-            ru[b][i] = mass * volume * (Psum[i] + P[b][i]) / 20;
+            ru[b][i] = massPast * volume * (Psum[i] + P[b][i]) / 20;
         }
         if (!newtonian)
         {
@@ -348,6 +380,22 @@
       Real pIn, pOut, inletImpedance, mitralImpedance;
       CSRTarget target;
       RealView wallVelocity; ///< g at the vertices of the wall; empty if at rest.
+      RealView advecting, meshVelocity; ///< u*, and w (empty on a fixed mesh).
+      Real backflow;                    ///< beta rho / 2.
+
+      /// @return (u* - w).n at a vertex of the face.
+      KOKKOS_INLINE_FUNCTION Real outflow(int vertex, const Real* n) const
+      {
+        Real s = 0;
+        for (int k = 0; k < 3; ++k)
+        {
+          Real c = advecting(vertex + k * nodes);
+          if (meshVelocity.extent(0) > 0)
+            c -= meshVelocity(vertex + k * nodes);
+          s += c * n[k];
+        }
+        return s;
+      }
 
       KOKKOS_INLINE_FUNCTION void operator()(const int f) const
       {
@@ -360,6 +408,27 @@
         int d[3];
         for (int a = 0; a < 3; ++a)
           d[a] = faceVertices(3 * f + a);
+        // Backflow, beta rho/2 int max(-(u* - w).n, 0) u.v, by the rule of the
+        // edge midpoints (exact for quadratics): B[b][a] = sum_q |f|/3 g_q
+        // phi_a phi_b, g_q = max(-(u* - w).n, 0) at the midpoint.
+        Real s[3], B[3][3];
+        for (int a = 0; a < 3; ++a)
+          s[a] = backflow > 0 ? outflow(d[a], n) : 0;
+        for (int b = 0; b < 3; ++b)
+        {
+          for (int a = 0; a < 3; ++a)
+          {
+            B[b][a] = 0;
+            for (int e = 0; e < 3; ++e) // midpoint of the edge (e, e + 1)
+            {
+              const int p = e, r = (e + 1) % 3;
+              const Real phiA = (a == p || a == r) ? Real(0.5) : 0;
+              const Real phiB = (b == p || b == r) ? Real(0.5) : 0;
+              const Real ge = ::Kokkos::max(Real(0), -(s[p] + s[r]) / 2);
+              B[b][a] += backflow * area / 3 * ge * phiA * phiB;
+            }
+          }
+        }
         for (int b = 0; b < 3; ++b)
         {
           if (fixed(d[b]))
@@ -376,9 +445,9 @@
                 // The rim of a moving wall: its column to the right-hand side.
                 if (wallVelocity.extent(0) == 0)
                   continue;
-                Real lift = 0;
+                Real lift = B[b][a] * wallVelocity(d[a] + i * N);
                 if (!mitral)
-                  lift = inletImpedance * m * wallVelocity(d[a] + i * N);
+                  lift += inletImpedance * m * wallVelocity(d[a] + i * N);
                 else
                 {
                   for (int j = 0; j < 3; ++j)
@@ -387,9 +456,9 @@
                 ::Kokkos::atomic_add(&target.rhs(row), -lift);
                 continue;
               }
-              if (!mitral)
-                target.add(row, d[a] + i * N, inletImpedance * m);
-              else if (mitralImpedance != 0)
+              if (!mitral || B[b][a] != 0)
+                target.add(row, d[a] + i * N, (mitral ? 0 : inletImpedance * m) + B[b][a]);
+              if (mitral && mitralImpedance != 0)
               {
                 for (int j = 0; j < 3; ++j)
                   target.add(row, d[a] + j * N, mitralImpedance * n[i] * n[j] * m);
@@ -561,7 +630,8 @@
         k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target});
     ::Kokkos::parallel_for("Fused::faces", ::Kokkos::RangePolicy<Exec>(0, s.faces),
       FaceTerms{s.nodes, s.faceVertices, s.faceGeometry, s.faceMitral, s.fixed, k.pIn,
-        k.pOut, k.inletImpedance, k.mitralImpedance, target, f.wallVelocity});
+        k.pOut, k.inletImpedance, k.mitralImpedance, target, f.wallVelocity, f.advecting,
+        f.meshVelocity, Real(0.5) * k.rho * k.backflow});
     const int N = s.nodes;
     const auto fixed = s.fixed;
     const auto wallVelocity = f.wallVelocity;

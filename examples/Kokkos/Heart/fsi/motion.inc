@@ -33,6 +33,7 @@
   {
       int nodes = 0, cells = 0;
       RealView reference;       ///< X, 3 N by component (m).
+      RealView referenceNormal; ///< Unit normals of the vertices of the wall on X.
       RealView displacement;    ///< d^{n+1} (trial of the iteration).
       RealView previous;        ///< d^n.
       RealView meshVelocity;    ///< w = (d^{n+1} - d^n)/dt.
@@ -89,6 +90,58 @@
   }
 
   /**
+   * @brief Deformation gradient of the mesh at a vertex, F = I + grad_X d
+   *        with grad_X d the mean of its cells weighted by their reference
+   *        volume; and the cofactor matrix C = det(F) F^-T.
+   */
+  struct VertexDeformation
+  {
+      int nodes;
+      RealView reference, displacement;
+      IntView cellVertices, nodeOffsets, nodeCells;
+
+      KOKKOS_INLINE_FUNCTION void operator()(int i, Real F[3][3], Real C[3][3]) const
+      {
+        Real H[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}, weight = 0;
+        for (int e = nodeOffsets(i); e < nodeOffsets(i + 1); ++e)
+        {
+          const int c = nodeCells(e);
+          int v[4];
+          Real P[4][3], G[4][3];
+          for (int a = 0; a < 4; ++a)
+          {
+            v[a] = cellVertices(4 * c + a);
+            for (int k = 0; k < 3; ++k)
+              P[a][k] = reference(v[a] + k * nodes);
+          }
+          const Real volume = ::Kokkos::abs(tetrahedronGradients(P, G));
+          for (int r = 0; r < 3; ++r)
+          {
+            for (int s = 0; s < 3; ++s)
+            {
+              for (int a = 0; a < 4; ++a)
+                H[r][s] += volume * displacement(v[a] + r * nodes) * G[a][s];
+            }
+          }
+          weight += volume;
+        }
+        for (int r = 0; r < 3; ++r)
+        {
+          for (int s = 0; s < 3; ++s)
+            F[r][s] = (r == s ? 1 : 0) + H[r][s] / weight;
+        }
+        for (int r = 0; r < 3; ++r)
+        {
+          for (int s = 0; s < 3; ++s)
+          {
+            const int r1 = (r + 1) % 3, r2 = (r + 2) % 3, s1 = (s + 1) % 3, s2 = (s + 2) % 3;
+            C[r][s] = F[r1][s1] * F[r2][s2] - F[r1][s2] * F[r2][s1];
+          }
+        }
+      }
+  };
+
+  /**
    * @brief Sets up the motion of the fluid mesh and its interface with the
    *        wall.
    * @param nodal Geometry of the flow; its coordinates become the moving ones.
@@ -108,6 +161,8 @@
     m.cells = nodal.cells;
     m.reference = RealView("FSI::reference", 3 * N);
     ::Kokkos::deep_copy(m.reference, nodal.coordinates);
+    m.referenceNormal = RealView("FSI::referenceNormal", 3 * N);
+    ::Kokkos::deep_copy(m.referenceNormal, nodal.wallNormal);
     m.displacement = RealView("FSI::displacement", 3 * N);
     m.previous = RealView("FSI::previous", 3 * N);
     m.meshVelocity = RealView("FSI::meshVelocity", 3 * N);
@@ -276,6 +331,36 @@
           data, static_cast<size_t>(size));
       }
   };
+
+  /**
+   * @brief Normals of the vertices of the wall on the current mesh,
+   *        n = cof(F) N / |cof(F) N| (Nanson): the shear of the moving wall
+   *        and its TAWSS.
+   */
+  void updateWallNormals(const FluidMotion& m, FlowData& nodal)
+  {
+    const int N = m.nodes;
+    const VertexDeformation deformation{
+      N, m.reference, m.displacement, nodal.cellVertices, nodal.nodeOffsets, nodal.nodeCells};
+    const auto N0 = m.referenceNormal;
+    const auto n = nodal.wallNormal;
+    ::Kokkos::parallel_for("FSI::wallNormals", ::Kokkos::RangePolicy<Exec>(0, N),
+      KOKKOS_LAMBDA(const int i) {
+        const Real a[3] = {N0(i), N0(i + N), N0(i + 2 * N)};
+        if (a[0] == 0 && a[1] == 0 && a[2] == 0)
+          return;
+        Real F[3][3], C[3][3], b[3], norm = 0;
+        deformation(i, F, C);
+        for (int r = 0; r < 3; ++r)
+        {
+          b[r] = C[r][0] * a[0] + C[r][1] * a[1] + C[r][2] * a[2];
+          norm += b[r] * b[r];
+        }
+        norm = ::Kokkos::sqrt(norm);
+        for (int r = 0; r < 3; ++r)
+          n(i + r * N) = b[r] / norm;
+      });
+  }
 
   /**
    * @brief Moves the fluid mesh to the wall displacement @p endocardium (3
@@ -451,7 +536,40 @@
             ::Kokkos::atomic_add(&volume(v[a]), share);
         });
     }
+    // 6. Normals of the wall.
+    updateWallNormals(m, nodal);
     ::Kokkos::fence("FSI::move");
+  }
+
+  /**
+   * @brief Back to the reference geometry, on which the species of a
+   *        moving-mesh cycle are transported: coordinates, normals of the
+   *        wall and lumped volumes.
+   */
+  void restoreReferenceMesh(const FluidMotion& m, FlowData& nodal)
+  {
+    ::Kokkos::deep_copy(nodal.coordinates, m.reference);
+    ::Kokkos::deep_copy(nodal.wallNormal, m.referenceNormal);
+    const int N = m.nodes;
+    const auto x = nodal.coordinates;
+    const auto cv = nodal.cellVertices;
+    const auto volume = nodal.volume;
+    ::Kokkos::deep_copy(volume, Real(0));
+    ::Kokkos::parallel_for("FSI::referenceVolumes", ::Kokkos::RangePolicy<Exec>(0, m.cells),
+      KOKKOS_LAMBDA(const int c) {
+        Real P[4][3], G[4][3];
+        int v[4];
+        for (int a = 0; a < 4; ++a)
+        {
+          v[a] = cv(4 * c + a);
+          for (int k = 0; k < 3; ++k)
+            P[a][k] = x(v[a] + k * N);
+        }
+        const Real share = ::Kokkos::abs(tetrahedronGradients(P, G)) / 24;
+        for (int a = 0; a < 4; ++a)
+          ::Kokkos::atomic_add(&volume(v[a]), share);
+      });
+    ::Kokkos::fence("FSI::restore");
   }
 
   /// @brief The step is accepted: d^n <- d^{n+1}.
@@ -577,60 +695,18 @@
     const RealView& out)
   {
     const int N = m.nodes;
-    const auto X = m.reference;
-    const auto d = m.displacement;
+    const VertexDeformation deformation{
+      N, m.reference, m.displacement, nodal.cellVertices, nodal.nodeOffsets, nodal.nodeCells};
     const auto w = m.meshVelocity;
-    const auto cv = nodal.cellVertices;
-    const auto offsets = nodal.nodeOffsets;
-    const auto incident = nodal.nodeCells;
     ::Kokkos::parallel_for("FSI::referenceVelocity", ::Kokkos::RangePolicy<Exec>(0, N),
       KOKKOS_LAMBDA(const int i) {
-        // grad_X d, the mean of the cells of the vertex weighted by volume.
-        Real H[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}, weight = 0;
-        for (int e = offsets(i); e < offsets(i + 1); ++e)
-        {
-          const int c = incident(e);
-          int v[4];
-          Real P[4][3], G[4][3];
-          for (int a = 0; a < 4; ++a)
-          {
-            v[a] = cv(4 * c + a);
-            for (int k = 0; k < 3; ++k)
-              P[a][k] = X(v[a] + k * N);
-          }
-          const Real volume = ::Kokkos::abs(tetrahedronGradients(P, G));
-          for (int r = 0; r < 3; ++r)
-          {
-            for (int s = 0; s < 3; ++s)
-            {
-              Real g = 0;
-              for (int a = 0; a < 4; ++a)
-                g += d(v[a] + r * N) * G[a][s];
-              H[r][s] += volume * g;
-            }
-          }
-          weight += volume;
-        }
-        Real F[3][3];
-        for (int r = 0; r < 3; ++r)
-        {
-          for (int s = 0; s < 3; ++s)
-            F[r][s] = (r == s ? 1 : 0) + H[r][s] / weight;
-        }
-        const Real det = F[0][0] * (F[1][1] * F[2][2] - F[1][2] * F[2][1]) -
-          F[0][1] * (F[1][0] * F[2][2] - F[1][2] * F[2][0]) +
-          F[0][2] * (F[1][0] * F[2][1] - F[1][1] * F[2][0]);
+        Real F[3][3], C[3][3];
+        deformation(i, F, C);
+        const Real det = F[0][0] * C[0][0] + F[0][1] * C[0][1] + F[0][2] * C[0][2];
         const Real c[3] = {velocity(i) - w(i), velocity(i + N) - w(i + N),
           velocity(i + 2 * N) - w(i + 2 * N)};
-        // F^-1 c by Cramer's rule.
-        const Real inv[3][3] = {
-          {F[1][1] * F[2][2] - F[1][2] * F[2][1], F[0][2] * F[2][1] - F[0][1] * F[2][2],
-            F[0][1] * F[1][2] - F[0][2] * F[1][1]},
-          {F[1][2] * F[2][0] - F[1][0] * F[2][2], F[0][0] * F[2][2] - F[0][2] * F[2][0],
-            F[0][2] * F[1][0] - F[0][0] * F[1][2]},
-          {F[1][0] * F[2][1] - F[1][1] * F[2][0], F[0][1] * F[2][0] - F[0][0] * F[2][1],
-            F[0][0] * F[1][1] - F[0][1] * F[1][0]}};
+        // F^-1 = cof(F)^T / det F.
         for (int r = 0; r < 3; ++r)
-          out(i + r * N) = (inv[r][0] * c[0] + inv[r][1] * c[1] + inv[r][2] * c[2]) / det;
+          out(i + r * N) = (C[0][r] * c[0] + C[1][r] * c[1] + C[2][r] * c[2]) / det;
       });
   }

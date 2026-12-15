@@ -214,6 +214,20 @@ void assembleFlow(Problem& flow, Trial& u, PressureTrial& p, Test& v, PressureTe
     const Real c = 4 * eta.getValue(point) / (rho * hk * hk);
     return 1 / (rho * ::Kokkos::sqrt(b2 + c * c));
   });
+  // Backflow on the openings, beta rho/2 max(-u*.n, 0): the energy that a
+  // reversed flow carries into the domain is taken out again (the fused
+  // assembly integrates it at the edge midpoints, here the rule is the
+  // generic one; it vanishes while the openings do not reverse).
+  const ::Rodin::Kokkos::Variational::View<Normal> outward(normal);
+  const Real backflowScale = Real(0.5) * k.rho * k.backflow;
+  RealFunction backflow(KOKKOS_LAMBDA(const PointView& point)->Real {
+    const auto wp = w.getValue(point);
+    const auto n = outward.getValue(point);
+    Real s = 0;
+    for (Index i = 0; i < 3; ++i)
+      s += wp(i) * n(i);
+    return s < 0 ? -backflowScale * s : Real(0);
+  });
   // div E, constant by cell: the force of the residual of the subscales.
   VectorFunction force(
     KOKKOS_LAMBDA(const PointView& point)->Real {
@@ -246,7 +260,9 @@ void assembleFlow(Problem& flow, Trial& u, PressureTrial& p, Test& v, PressureTe
     k.pOut * BoundaryIntegral(normal, v).over(mitral) +
     k.inletImpedance *
       BoundaryIntegral(u, v).over(veins[0], veins[1], veins[2], veins[3]) +
-    k.mitralImpedance * BoundaryIntegral(Dot(normal, u), Dot(normal, v)).over(mitral) -
+    k.mitralImpedance * BoundaryIntegral(Dot(normal, u), Dot(normal, v)).over(mitral) +
+    BoundaryIntegral(Mult(backflow, u), v)
+      .over(veins[0], veins[1], veins[2], veins[3], mitral) -
     (k.rho / k.dtEff) * Integral(past, v);
   const auto diagonal = k.rho *
       Integral(
