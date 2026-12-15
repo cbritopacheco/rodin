@@ -37,6 +37,10 @@
 # WALL=membrane: pared móvil pasiva. El flujo es una sola corrida FSI de
 # FSI_CYCLES (3) ciclos desde el reposo, fsi_<ritmo>.cycle, y las especies la
 # reproducen (TAG pasa a v24fsi). STEPS=425 (2 ms) la deja en la mitad.
+# FSI_ITS (20000): tope de iteraciones del solver lineal en el FSI; en la malla
+# fina, con la válvula cerrada, Jacobi por vértice pide 3000 a 5000 por paso.
+# Con EXTRA="tolerance=1e-7" hace un 20 % menos (malla chica: desplazamiento
+# máximo igual a 6e-4 relativo).
 set -uo pipefail
 [ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
 export LC_ALL=C
@@ -64,6 +68,7 @@ STEPS=${STEPS:-850}
 EXTRA=${EXTRA:-}
 WALL=${WALL:-rigid}
 FSI_CYCLES=${FSI_CYCLES:-3}
+FSI_ITS=${FSI_ITS:-20000}
 [ "$WALL" = membrane ] && TAG=${TAG:-v24fsi}
 TAG=${TAG:-v24}
 KASTRUP=4e-13
@@ -112,7 +117,7 @@ fsi() {
   local name=fsi_$1
   [ -f "$name.done" ] && { log "$name: ya está"; return 0; }
   log "$name: pared móvil, $FSI_CYCLES ciclos"
-  "$BIN" "$MESH" output="$name" $COMMON fluid=CY order=1 wall=membrane \
+  "$BIN" "$MESH" output="$name" max_iterations=$FSI_ITS $COMMON fluid=CY order=1 wall=membrane \
     cycles=$FSI_CYCLES p_in=$2 species=0 replay_every=$REPLAY \
     cycle_out="$name.cycle" output_every=$STEPS > "$name.log" 2>&1 && touch "$name.done"
 }
