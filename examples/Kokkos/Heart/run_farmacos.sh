@@ -37,8 +37,8 @@
 # WALL=membrane: pared móvil pasiva. El flujo es una sola corrida FSI de
 # FSI_CYCLES (3) ciclos desde el reposo, fsi_<ritmo>.cycle, y las especies la
 # reproducen (TAG pasa a v24fsi). STEPS=425 (2 ms) la deja en la mitad.
-# FSI_ITS (20000): tope de iteraciones del solver lineal en el FSI; en la malla
-# fina, con la válvula cerrada, Jacobi por vértice pide 3000 a 5000 por paso.
+# FSI_ITS (60000): tope de iteraciones del solver lineal en el FSI; en la malla
+# fina, al cerrarse la válvula, Jacobi por vértice pide varios miles por paso.
 # Con EXTRA="tolerance=1e-7" hace un 20 % menos (malla chica: desplazamiento
 # máximo igual a 6e-4 relativo).
 set -uo pipefail
@@ -68,7 +68,7 @@ STEPS=${STEPS:-850}
 EXTRA=${EXTRA:-}
 WALL=${WALL:-rigid}
 FSI_CYCLES=${FSI_CYCLES:-3}
-FSI_ITS=${FSI_ITS:-20000}
+FSI_ITS=${FSI_ITS:-60000}
 [ "$WALL" = membrane ] && TAG=${TAG:-v24fsi}
 TAG=${TAG:-v24}
 KASTRUP=4e-13

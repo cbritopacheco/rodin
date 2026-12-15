@@ -109,7 +109,8 @@ void configureSolver(Solver& solver, Rodin::Real tolerance, size_t iterations)
 
 /**
  * @brief Solves the flow problem; a solve that breaks down is done again with
- *        GMRES(100) from a zero guess.
+ *        GMRES from a zero guess, with as many vectors as a GiB takes (100 at
+ *        most).
  * @param fallbacks Counts the solves done again.
  * @return The reason of the last solve and its iterations.
  */
@@ -139,8 +140,19 @@ std::pair<KSPConvergedReason, PetscInt> solveFlow(
         PETSC_NULLPTR, PETSC_NULLPTR, "-ksp_gmres_restart", &restart));
     if (!restart)
     {
+      // GMRES(m) keeps m vectors of the system. On a fine mesh the 100 of
+      // GMRES(100) are several GB, which the device does not give: the solve
+      // that follows a breakdown would abort the run where the first one only
+      // failed. At most a GiB of them, and never fewer than ten.
+      PetscInt unknowns = 0;
+      PetscCallAbort(
+        PETSC_COMM_SELF, VecGetSize(flow.getLinearSystem().getSolution(), &unknowns));
+      const double vector = static_cast<double>(unknowns) * sizeof(PetscScalar);
+      const auto vectors = static_cast<int>(
+        std::min(100.0, std::max(10.0, std::floor(1073741824.0 / std::max(vector, 1.0)))));
       PetscCallAbort(PETSC_COMM_SELF,
-        PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_gmres_restart", "100"));
+        PetscOptionsSetValue(
+          PETSC_NULLPTR, "-ksp_gmres_restart", std::to_string(vectors).c_str()));
     }
     PetscCallAbort(PETSC_COMM_SELF, VecSet(flow.getLinearSystem().getSolution(), 0));
     solver.setType(KSPGMRES);
