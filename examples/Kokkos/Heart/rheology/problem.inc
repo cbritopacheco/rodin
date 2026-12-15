@@ -61,6 +61,14 @@ struct Checkpoint
     }
 };
 
+/// @brief File of a stored cycle (cycle_out, cycle): the vertex and snapshot
+///        counts, the period, whether the wall moved, then the TAWSS, the
+///        mean wall shear rate and the snapshots of the velocity.
+struct Cycle
+{
+    static constexpr char magic[8] = {'A', 'T', 'R', 'C', 'Y', 'C', 'L', '1'};
+};
+
 /**
  * @brief The linear solver of the flow: BiCGStab(4) with Jacobi unless the
  *        PETSc options say otherwise, from the guess in the solution vector.
@@ -261,7 +269,15 @@ void assembleFlow(Problem& flow, Trial& u, PressureTrial& p, Test& v, PressureTe
     Integral(Dot(column1, Mult(Jacobian(v), axis1))) +
     Integral(Dot(column2, Mult(Jacobian(v), axis2)));
   const auto noSlip = DirichletBC(u, Zero(3)).on(wall);
-  if (k.fluid == Fluid::Newtonian)
+  if (k.membrane)
+  {
+    // Moving wall: this assembly only leaves the pattern of the matrix, which
+    // the fused one fills. The wall term couples the three components of the
+    // velocity between the vertices of a wall face, as the membrane does.
+    flow = galerkin + diagonal + cross - Integral(force, v) - stressResidual +
+      BoundaryIntegral(Dot(normal, u), Dot(normal, v)).over(wall);
+  }
+  else if (k.fluid == Fluid::Newtonian)
   {
     if (k.residual)
       flow = galerkin + diagonal + cross + noSlip;
@@ -315,7 +331,9 @@ void assembleStep(Problem& flow, std::optional<FusedFlow>& fused, bool first, bo
                 << ": generic assembly" << std::endl;
       fused.reset();
     }
-    return;
+    // A moving wall is only in the fused assembly, from the first step on.
+    if (!(fused && fused->moving))
+      return;
   }
   std::optional<std::pair<RealView, RealView>> reference;
   if (check)

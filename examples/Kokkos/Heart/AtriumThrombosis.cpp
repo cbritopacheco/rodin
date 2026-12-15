@@ -235,6 +235,52 @@
  * conversion, activation, film_thrombin (mol/m^3), film_fibrin (delta F,
  * mol/m^2) and residence (s).
  *
+ * WALL. With wall=membrane the wall moves (fluid N or CY, order=1): a passive
+ * atrium, as in atrial fibrillation. The wall is a membrane on the wall faces
+ * of the fluid mesh with the passive law of the u-p shell of
+ * examples/Heart/atriumShell (Demiray matrix and one fibre family, Kelvin-Voigt
+ * viscosity; incompressible, the pressure of the wall eliminated by plane
+ * stress; fsi/membrane.inc). Its velocity is that of the fluid at its
+ * vertices, so wall and blood are one linear system per step, with no
+ * coupling iteration and no added-mass instability (fsi/wall.inc):
+ *
+ *   (M_s/dt + dt K_T(d^n) + K_v) u^{n+1} + [fluid] = M_s u^n/dt + f(d^n) + r,
+ *   d^{n+1} = d^n + dt u^{n+1}.
+ *
+ * The imaged wall is in equilibrium with the pressure wall_pressure: a
+ * prestretch (uniform, or refined by prestress_iterations Newton steps;
+ * fsi/prestress.inc) carries what a membrane can and the constant force r the
+ * rest, which stands for the bending and the tissue around. The fibres turn
+ * around the axis from the mitral ring to wall_apex. The vertices of the wall
+ * on the rim of a vein or of the mitral ring do not move.
+ * The fluid is solved in ALE form on the mesh of the step (geometry explicit):
+ * the convecting velocity is u* - w, w being the velocity of the mesh, the
+ * mass matrix that of the mean of the cell volumes before and after the step
+ * and the history that of the volume before, which keeps the energy balance
+ * of the fixed mesh. The displacement of the wall is extended into the cavity
+ * as a harmonic field (fsi/mesh.inc). The run starts at rest at
+ * wall_pressure, and ramp blends the pressures of the openings from it.
+ * The species see the motion: the stored snapshots are the velocity seen
+ * from the reference mesh, F^-1 (u - w), with which the advection on the
+ * reference mesh is the advection in the moving cavity and nothing crosses
+ * the wall. Areas and volumes of the wall film stay those of the image.
+ *
+ * Stored cycle. cycle_out=<file> writes the cycle that the species replay
+ * (snapshots, TAWSS, wall shear rate), with species=0 too; cycle=<file> reads
+ * it instead of running the flow stage, on the same mesh and period. One
+ * flow run then serves any number of species runs (doses, drugs).
+ *
+ * Wall keys: wall (rigid; membrane), wall_a (6000 Pa), wall_b (5.5), wall_af
+ * (12000 Pa), wall_bf (11.75), wall_viscosity (1000 Pa s), wall_density
+ * (1060), wall_thickness (1e-3 m), wall_pressure (p_in), prestress_iterations
+ * (0), wall_apex (46.396,187.443,-205.033,3: x,y,z,r in mesh units),
+ * wall_support (0 Pa/m, an elastic bed) and wall_damping (0 Pa s/m),
+ * wall_geometric (tensile; full, none: the geometric stiffness of the step),
+ * wall_pc (vertex; jacobi: Jacobi by vertex blocks, see fsi/blockjacobi.inc),
+ * mesh_tolerance (1e-5), cycle_out and cycle (none). The CSV gains
+ * cavityVolume, maxDisplacement, minCellRatio and meshIterations; the XDMF,
+ * displacement (warp the reference mesh by it).
+ *
  * Usage:
  *   KokkosAtriumThrombosisPETSc mesh.mesh [key=value ...] [PETSc options]
  * Keys: fluid (TVE; N, CY, VE, TVE), stab (asgs; split), order (2; 1), cycles
@@ -272,6 +318,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -295,6 +342,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include <Eigen/Sparse>
 #include <petscmat_kokkos.hpp>
 
 #if defined(KOKKOS_ENABLE_CUDA)
@@ -324,6 +372,11 @@ namespace
 #include "ptagx/foot.inc"
 #include "rheology/flow.inc"
 #include "rheology/fused.inc"
+#include "fsi/membrane.inc"
+#include "fsi/prestress.inc"
+#include "fsi/mesh.inc"
+#include "fsi/wall.inc"
+#include "fsi/blockjacobi.inc"
 
   /// @brief Run parameters, set by key=value arguments.
   struct Parameters
@@ -388,6 +441,19 @@ namespace
       Real residenceTol = 1e-3; ///< Drift rate d<tau_R>/dt that ends it.
       Real filmLength = 5e-3;   ///< xi of eq. (19), the ostium diameter (m).
       Real footCache = 1024;    ///< Device memory for the feet of the phases (MB).
+
+      // Moving wall and stored cycle. See WALL in the file header.
+      bool membrane = false;    ///< wall=membrane
+      Membrane wallLaw;         ///< Constants of the wall.
+      Real wallPressure = -1;   ///< Pressure the imaged wall balances (Pa); -1: p_in.
+      Real wallSupport = 0;     ///< Elastic bed around the wall (Pa/m).
+      Real wallDamping = 0;     ///< Its damping (Pa s/m).
+      std::array<Real, 4> wallApex{46.396, 187.443, -205.033, 3}; ///< Mesh units.
+      size_t prestressIterations = 0; ///< 0: the uniform prestretch.
+      Real meshTolerance = 1e-5; ///< Of the extension of the displacement.
+      bool vertexJacobi = true;  ///< wall_pc=vertex: Jacobi by vertex.
+      std::string cycleIn;      ///< cycle=<file>: replay it, no flow stage.
+      std::string cycleOut;     ///< cycle_out=<file>: write the stored cycle.
   };
 
   using FootTable = FootTableT<IntView, RealView>;
@@ -1114,6 +1180,47 @@ namespace
     }
     choice("stab", "asgs", "split", P.residual);
     choice("assembly", "fused", "generic", P.fused);
+    choice("wall", "membrane", "rigid", P.membrane);
+    choice("wall_pc", "vertex", "jacobi", P.vertexJacobi);
+    real("wall_a", P.wallLaw.matrixScale);
+    real("wall_b", P.wallLaw.matrixExponent);
+    real("wall_af", P.wallLaw.fiberScale);
+    real("wall_bf", P.wallLaw.fiberExponent);
+    real("wall_viscosity", P.wallLaw.viscosity);
+    real("wall_density", P.wallLaw.density);
+    real("wall_thickness", P.wallLaw.thickness);
+    real("wall_pressure", P.wallPressure);
+    real("wall_support", P.wallSupport);
+    real("wall_damping", P.wallDamping);
+    count("prestress_iterations", P.prestressIterations);
+    real("mesh_tolerance", P.meshTolerance);
+    if (kv.count("wall_apex"))
+    {
+      std::string r = kv["wall_apex"];
+      std::replace(r.begin(), r.end(), ',', ' ');
+      std::istringstream in(r);
+      for (auto& v : P.wallApex)
+      {
+        if (!(in >> v))
+          throw std::invalid_argument("wall_apex is x,y,z,r.");
+      }
+    }
+    if (kv.count("wall_geometric"))
+    {
+      const std::string g = kv["wall_geometric"];
+      if (g == "tensile")
+        P.wallLaw.geometric = Membrane::Geometric::Tensile;
+      else if (g == "full")
+        P.wallLaw.geometric = Membrane::Geometric::Full;
+      else if (g == "none")
+        P.wallLaw.geometric = Membrane::Geometric::None;
+      else
+        throw std::invalid_argument("wall_geometric is tensile, full or none.");
+    }
+    if (kv.count("cycle"))
+      P.cycleIn = kv["cycle"];
+    if (kv.count("cycle_out"))
+      P.cycleOut = kv["cycle_out"];
     choice("inlet", "developed", "relaxed", P.developedInlet);
     if (kv.count("lv"))
       P.ventricle = kv["lv"] != "0";
@@ -1143,6 +1250,23 @@ namespace
       else
         throw std::invalid_argument("fluid is N, CY, VE or TVE.");
       P.fluidName = f;
+    }
+    // A stored cycle already holds the motion of its wall.
+    if (!P.cycleIn.empty())
+    {
+      P.membrane = false;
+      P.cycleOut.clear();
+    }
+    if (P.membrane)
+    {
+      if (P.fluid != Fluid::Newtonian && P.fluid != Fluid::CarreauYasuda)
+        throw std::invalid_argument("wall=membrane runs with fluid=N or fluid=CY.");
+      if (P.order != 1 || P.tracers || !P.fused || !P.restart.empty() || P.checkAssembly > 0)
+      {
+        throw std::invalid_argument(
+          "wall=membrane needs order=1 and the fused assembly, and runs without tracers, "
+          "restart or check_assembly.");
+      }
     }
     return P;
   }
@@ -1389,6 +1513,8 @@ int main(int argc, char** argv)
   {
     const Parameters P = parse(argc, argv);
     const Fluid fluid = P.fluid;
+    // The cycle is stored for the species of this run or for those of others.
+    const bool record = P.species || !P.cycleOut.empty();
     const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
     const bool thixotropic = fluid == Fluid::Thixotropic;
 
@@ -1502,7 +1628,7 @@ int main(int argc, char** argv)
 
     Nodal nodal;
     const auto meshData = setupFlow(
-      nodal, host, qh, vh, P.scale, P.region, P.tracers, P.tracers || P.species);
+      nodal, host, qh, vh, P.scale, P.region, P.tracers, P.tracers || record);
     if (!meshData)
       return EXIT_FAILURE;
     const HostVector& lumpedVolume = meshData->lumpedVolume;
@@ -1519,10 +1645,13 @@ int main(int argc, char** argv)
     nodal.extra0 = coefficients(extra0);
     nodal.extra1 = coefficients(extra1);
     nodal.extra2 = coefficients(extra2);
-    if (P.species)
+    if (record)
     {
       nodal.tawss = RealView("AtriumThrombosis::tawss", nodes);
       nodal.wallShear = RealView("AtriumThrombosis::wallShear", nodes);
+    }
+    if (P.species)
+    {
       nodal.activation = RealView("AtriumThrombosis::activation", nodes);
       nodal.source = RealView("AtriumThrombosis::source", nodes);
       nodal.species = RealView("AtriumThrombosis::species", NS * nodes);
@@ -1544,7 +1673,45 @@ int main(int argc, char** argv)
     ::Kokkos::deep_copy(nodal.relaxation, model.steadyRelaxation(0));
     std::optional<FusedFlow> fused;
     if (P.fused)
-      fused = makeFusedFlow(nodal, host, qh, P.tauOrder);
+      fused = makeFusedFlow(nodal, host, qh, P.tauOrder, P.membrane);
+    // Moving wall: the membrane, the motion of the mesh and its geometry. The
+    // coordinates of nodal are those of the moving mesh during the flow stage.
+    std::optional<Wall> membrane;
+    MeshMotion motion;
+    MovingMesh moving;
+    // Pressure the imaged wall is in equilibrium with.
+    const Real wallPressure = P.wallPressure < 0 ? P.inletPressureMean : P.wallPressure;
+    if (P.membrane)
+    {
+      // The blood starts at rest at that pressure.
+      pressure.setData(HostVector(HostVector::Constant(nodes, wallPressure)));
+      WallBoundary boundary;
+      const std::array<Real, 4> apex{P.scale * P.wallApex[0], P.scale * P.wallApex[1],
+        P.scale * P.wallApex[2], P.scale * P.wallApex[3]};
+      membrane = makeWall(host, qh, P.wallLaw, wallPressure, apex,
+        static_cast<int>(P.prestressIterations), boundary);
+      membrane->support = P.wallSupport;
+      membrane->supportDamping = P.wallDamping;
+      motion = makeMeshMotion(hostCellVertices, toHost(nodal.coordinates), boundary.boundary);
+      motion.tolerance = P.meshTolerance;
+      moving.reference = RealView("MovingMesh::reference", 3 * nodes);
+      ::Kokkos::deep_copy(moving.reference, nodal.coordinates);
+      moving.displacement = RealView("MovingMesh::displacement", 3 * nodes);
+      moving.velocity = RealView("MovingMesh::velocity", 3 * nodes);
+      moving.volumeOld = RealView("MovingMesh::volumeOld", cells);
+      moving.volumeNew = RealView("MovingMesh::volumeNew", cells);
+      cellVolumes(nodal, moving.volumeOld);
+      moving.cavity = host.getVolume();
+      fused->moving = true;
+      fused->meshVelocity = moving.velocity;
+      fused->volumeOld = moving.volumeOld;
+      fused->volumeNew = moving.volumeNew;
+      const Real wallStep = P.period / static_cast<Real>(P.steps);
+      fused->wallTerms = [&, wallStep](const CSRTarget& target, const FusedFields& f) {
+        assembleWall(*membrane, nodal.coordinates, moving.displacement, f.velocity,
+          fused->fixed, wallStep, target);
+      };
+    }
 
     // Areas of the openings, and the functionals that give the flow rates and
     // the mean pressure of the mitral plane: int_G phi n and int_G psi, assembled
@@ -1586,7 +1753,8 @@ int main(int argc, char** argv)
 
     // Lumped ventricle, on the host. It reads the mean pressure of the mitral
     // plane at the last step as its atrial pressure.
-    Real atrialPressure = P.rampCycles > 0 ? Real(0) : P.inletPressureMean;
+    Real atrialPressure =
+      P.membrane ? wallPressure : (P.rampCycles > 0 ? Real(0) : P.inletPressureMean);
     Ventricle::Input input = ventricleInput(P.period, &atrialPressure);
     Ventricle ventricle(input);
     {
@@ -1771,6 +1939,9 @@ int main(int argc, char** argv)
     GridFunction filmThrombinField(qh); ///< T of the film (mol/m^3), 0 off it.
     GridFunction filmFibrinField(qh);   ///< delta F of the film (mol/m^2).
     GridFunction residenceField(qh);    ///< tau_R (s).
+    GridFunction displacementField(vh); ///< Of the mesh, that of the wall on it (m).
+    if (P.membrane)
+      displacementField.setData(HostVector(HostVector::Zero(3 * nodes)));
     Chemistry chem = P.chemistry;
     chem.setGain(P.gain, P.xaShare);
     if (P.species)
@@ -1814,6 +1985,8 @@ int main(int argc, char** argv)
           .add("psi_diagonal", psiDiagonal)
           .add("psi_off_diagonal", psiOffDiagonal);
       }
+      if (P.membrane)
+        grid.add("displacement", displacementField);
       if (P.tracers)
       {
         grid.add("age", age)
@@ -1842,6 +2015,8 @@ int main(int argc, char** argv)
            "polymerPower,"
            "elasticEnergy,maxWeissenberg,maxTraceConformation,meanAggregateSize,"
            "rheology,assembly,solve,iterations";
+    if (P.membrane)
+      csv << ",cavityVolume,maxDisplacement,minCellRatio,meshIterations";
     if (P.tracers)
     {
       csv << ",meanAge,regionMeanAge,regionAgeAbove,meanAccumulation,"
@@ -1855,12 +2030,18 @@ int main(int argc, char** argv)
     Problem flow(u, p, v, q);
     PETSc::Solver::KSP solver(flow);
     configureSolver(solver, P.tolerance, P.maxIterations);
+    // With a moving wall, Jacobi by vertex: the wall is stiff in its plane only.
+    VertexJacobi vertexJacobi;
+    if (P.membrane && P.vertexJacobi &&
+      useVertexJacobi(solver.getHandle(), vertexJacobi, static_cast<int>(nodes)))
+      std::cout << "[wall] preconditioner: Jacobi by vertex" << std::endl;
     bool fieldSplits = false;
     size_t fallbacks = 0;
 
     const Real rho = P.rho;
     const Real pi = Math::Constants::pi();
-    size_t total = P.cycles * P.steps;
+    // No flow stage when the cycle comes from a file.
+    size_t total = P.cycleIn.empty() ? P.cycles * P.steps : 0;
     if (P.endTime > 0)
       total = std::min<size_t>(total, static_cast<size_t>(std::llround(P.endTime / dt)));
     const bool second = P.order == 2;
@@ -1872,10 +2053,52 @@ int main(int argc, char** argv)
     // One stored cycle for the species: the velocity every replay_every steps
     // of the LAST cycle, and the TAWSS averaged over it.
     const size_t replayEvery = P.replayEvery > 0 ? P.replayEvery : 1;
-    const size_t snapshots = P.steps / replayEvery;
+    size_t snapshots = P.steps / replayEvery;
     RealView replay;
     size_t recordFrom = 0;
-    if (P.species)
+    if (!P.cycleIn.empty())
+    {
+      // The cycle of another run (cycle_out): no flow stage in this one.
+      std::ifstream f(P.cycleIn, std::ios::binary);
+      char magic[8] = {};
+      f.read(magic, 8);
+      std::uint64_t savedNodes = 0, savedSnapshots = 0;
+      Real savedPeriod = 0;
+      std::uint8_t savedMoving = 0;
+      Checkpoint::get(f, savedNodes);
+      Checkpoint::get(f, savedSnapshots);
+      Checkpoint::get(f, savedPeriod);
+      Checkpoint::get(f, savedMoving);
+      if (!f || std::string(magic, 8) != std::string(Cycle::magic, 8))
+      {
+        std::cerr << "Cannot read the cycle " << P.cycleIn << std::endl;
+        return EXIT_FAILURE;
+      }
+      if (savedNodes != nodes || std::abs(savedPeriod - P.period) > 1e-12 * P.period)
+      {
+        std::cerr << "The cycle " << P.cycleIn << " is of another mesh or period ("
+                  << savedNodes << " vertices, period = " << savedPeriod << " s)"
+                  << std::endl;
+        return EXIT_FAILURE;
+      }
+      snapshots = savedSnapshots;
+      HostVector stored(3 * nodes * snapshots), tawss(nodes), wallShear(nodes);
+      if (!Checkpoint::getVector(f, tawss.data(), nodes) ||
+        !Checkpoint::getVector(f, wallShear.data(), nodes) ||
+        !Checkpoint::getVector(f, stored.data(), 3 * nodes * snapshots))
+      {
+        std::cerr << "The cycle " << P.cycleIn << " is incomplete" << std::endl;
+        return EXIT_FAILURE;
+      }
+      replay = RealView("AtriumThrombosis::replay", 3 * nodes * snapshots);
+      toDevice(stored.data(), replay);
+      toDevice(tawss.data(), nodal.tawss);
+      toDevice(wallShear.data(), nodal.wallShear);
+      std::cout << "[species] cycle " << P.cycleIn << ": " << snapshots << " snapshots"
+                << (savedMoving ? ", of a moving wall, seen from the reference mesh" : "")
+                << "; no flow stage" << std::endl;
+    }
+    else if (record)
     {
       if (snapshots < 4 || P.steps % replayEvery != 0)
       {
@@ -1902,12 +2125,15 @@ int main(int argc, char** argv)
       const Real ramp = rampTime > 0 && time < rampTime
         ? 0.5 * (1 - std::cos(pi * time / rampTime))
         : Real(1);
-      const Real pIn = ramp *
+      // With a moving wall the ramp starts from the pressure of its prestress,
+      // at which the blood at rest and the wall are in equilibrium.
+      const Real rampFrom = P.membrane ? wallPressure : Real(0);
+      const Real pIn = rampFrom + ramp *
         (P.inletPressureMean +
-          P.inletPressureAmplitude * std::sin(2 * pi * time / P.period));
+          P.inletPressureAmplitude * std::sin(2 * pi * time / P.period) - rampFrom);
 
       // Mitral plane: ventricular pressure and valve law, or a prescribed pressure.
-      Real pOut = ramp * P.outletPressure;
+      Real pOut = rampFrom + ramp * (P.outletPressure - rampFrom);
       Real mitralImpedance = 0;
       bool valveOpen = true;
       if (P.ventricle)
@@ -1921,6 +2147,8 @@ int main(int argc, char** argv)
         pOut = ventricle.getState().pv;
         valveOpen = atrialPressure > pOut;
         mitralImpedance = mitralArea / (valveOpen ? input.Kat : input.Kp);
+        if (P.membrane)
+          pOut = rampFrom + ramp * (pOut - rampFrom);
       }
 
       // Time levels of the velocity, on the device: u* = 2 u^n - u^{n-1}
@@ -1968,7 +2196,7 @@ int main(int argc, char** argv)
       const auto r1 = std::chrono::steady_clock::now();
 
       const FlowCoefficients coefficientsOfStep{rho, dtEff, pIn, pOut, P.inletImpedance,
-        mitralImpedance, fluid, P.residual};
+        mitralImpedance, fluid, P.residual, P.membrane};
       const auto t0 = std::chrono::steady_clock::now();
       const FusedFields fields{coefficients(advecting), coefficients(past), un,
         nodal.viscosity, nodal.increment, nodal.extra0, nodal.extra1, nodal.extra2};
@@ -1979,6 +2207,12 @@ int main(int argc, char** argv)
             extra2, viscosity, increment, normal, coefficientsOfStep);
         },
         fields, coefficients(pressure), coefficientsOfStep);
+      if (P.membrane && !fused)
+      {
+        std::cerr << "wall=membrane needs the fused assembly, which this matrix does "
+                  << "not take." << std::endl;
+        return EXIT_FAILURE;
+      }
       if (!fieldSplits)
       {
         // Named splits u and p for -pc_type fieldsplit; harmless otherwise.
@@ -2019,12 +2253,29 @@ int main(int argc, char** argv)
         advanceStructure(nodal, nodal.psi, nodal.size, model, thixotropic, dt, P.ptt);
         diagnostics = diagnose(nodal, model, true);
       }
-      const bool recording = P.species && step > recordFrom;
+      const bool recording = record && step > recordFrom;
       if (P.tracers || recording)
       {
         updateTracers(nodal, model, fluid, P.mu, dt, P.tracers);
         if (P.tracers)
           wallTracers(nodal);
+      }
+      if (P.membrane)
+      {
+        // The wall follows the velocity of the step and the mesh follows the
+        // wall; the volumes left by the assembly are those of the mesh of the
+        // step, the old ones of the next.
+        std::swap(moving.volumeOld, moving.volumeNew);
+        fused->volumeOld = moving.volumeOld;
+        fused->volumeNew = moving.volumeNew;
+        moveMesh(moving, motion, *membrane, nodal.coordinates, nodal.next,
+          nodal.cellVertices, nodal.cells, dt);
+        if (!(moving.worst > 0.05))
+        {
+          std::cerr << "The mesh folds at step " << step << ": a cell is at "
+                    << moving.worst << " of its volume" << std::endl;
+          return EXIT_FAILURE;
+        }
       }
       if (recording)
       {
@@ -2035,9 +2286,14 @@ int main(int argc, char** argv)
         if (local % replayEvery == 0)
         {
           const size_t slot = (local / replayEvery) % snapshots;
-          ::Kokkos::deep_copy(::Kokkos::subview(replay,
-                                std::make_pair(3 * slot * nodes, 3 * (slot + 1) * nodes)),
-            nodal.next);
+          const auto stored = ::Kokkos::subview(
+            replay, std::make_pair(3 * slot * nodes, 3 * (slot + 1) * nodes));
+          // With a moving wall, the velocity seen from the reference mesh, on
+          // which the species are carried.
+          if (P.membrane)
+            referenceVelocity(nodal, moving, nodal.next, RealView(stored));
+          else
+            ::Kokkos::deep_copy(stored, nodal.next);
         }
       }
       ::Kokkos::fence("AtriumThrombosis::rheology");
@@ -2095,6 +2351,11 @@ int main(int argc, char** argv)
           << ',' << diagnostics.elasticEnergy << ',' << diagnostics.maxWeissenberg << ','
           << diagnostics.maxTrace << ',' << diagnostics.meanSize << ',' << rheologySeconds
           << ',' << assemblySeconds << ',' << solveSeconds << ',' << iterations;
+      if (P.membrane)
+      {
+        csv << ',' << moving.cavity << ',' << moving.largest << ',' << moving.worst << ','
+            << moving.iterations;
+      }
       if (P.tracers)
       {
         const HostVector uh = toHost(un);
@@ -2148,6 +2409,8 @@ int main(int argc, char** argv)
           return ::Kokkos::subview(v, std::make_pair(from, from + count));
         };
         ::Kokkos::deep_copy(coefficients(shearRate), nodal.shearRate);
+        if (P.membrane)
+          ::Kokkos::deep_copy(coefficients(displacementField), moving.displacement);
         if (elastic)
         {
           ::Kokkos::deep_copy(coefficients(relaxation), nodal.relaxation);
@@ -2172,6 +2435,11 @@ int main(int argc, char** argv)
                   << " s  p_pv=" << pIn << "  p_out=" << pOut << " Pa  valve "
                   << (valveOpen ? "open" : "closed") << "  qIn=" << qIn
                   << "  qOut=" << qOut << " m^3/s  max|u_i|=" << speed << " m/s";
+        if (P.membrane)
+        {
+          std::cout << "  V=" << 1e6 * moving.cavity << " mL  max|d_i|="
+                    << 1e3 * moving.largest << " mm  mesh its=" << moving.iterations;
+        }
         if (elastic)
         {
           std::cout << "  Wi_max=" << diagnostics.maxWeissenberg
@@ -2182,6 +2450,29 @@ int main(int argc, char** argv)
                   << assemblySeconds << " s  solve " << solveSeconds
                   << " s  its=" << iterations << std::endl;
       }
+    }
+    // The species live on the reference mesh.
+    if (P.membrane)
+      ::Kokkos::deep_copy(nodal.coordinates, moving.reference);
+    if (!P.cycleOut.empty())
+    {
+      const HostVector stored = toHost(replay), tawss = toHost(nodal.tawss),
+                       wallShear = toHost(nodal.wallShear);
+      {
+        std::ofstream f(P.cycleOut + ".tmp", std::ios::binary);
+        f.write(Cycle::magic, 8);
+        Checkpoint::put(f, static_cast<std::uint64_t>(nodes));
+        Checkpoint::put(f, static_cast<std::uint64_t>(snapshots));
+        Checkpoint::put(f, P.period);
+        Checkpoint::put(f, static_cast<std::uint8_t>(P.membrane ? 1 : 0));
+        Checkpoint::putVector(f, tawss.data(), nodes);
+        Checkpoint::putVector(f, wallShear.data(), nodes);
+        Checkpoint::putVector(f, stored.data(), 3 * nodes * snapshots);
+      }
+      std::rename((P.cycleOut + ".tmp").c_str(), P.cycleOut.c_str());
+      std::cout << "[cycle] " << P.cycleOut << ": " << snapshots
+                << " snapshots of the last cycle, " << 1e-6 * 8.0 * stored.size() << " MB"
+                << std::endl;
     }
     std::cout << "Rheology " << rheologyTime.count() << " s, assembly "
               << assembly.count() << " s, solve " << solve.count() << " s in " << total

@@ -39,7 +39,7 @@ HEART=$SRC/examples/Kokkos/Heart
 
 # ------------------------------------------------------- 2. tests de CPU
 say "2/4  tests de CPU"
-for t in owens formulation chem film mesh residence distal e1 v24; do
+for t in owens formulation chem film mesh residence distal e1 v24 membrane; do
   g++ -O2 -std=c++17 -Wall -I"$HEART" -o "/tmp/rodin_test_$t" "$HEART/test_$t.cpp" \
     || die "test_$t no compila"
   out=$("/tmp/rodin_test_$t")

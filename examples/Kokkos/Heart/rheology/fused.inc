@@ -15,7 +15,9 @@
   // the stress at the centroid. The wall is eliminated as by the generic
   // assembly: its rows and columns are dropped and its rows carry a unit
   // diagonal and a zero right-hand side. check_assembly=<step> compares the
-  // two assemblies of a step.
+  // two assemblies of a step. With a moving wall (wall=membrane, fsi/wall.inc)
+  // the mesh moves, only the rims of the openings are fixed and the terms of
+  // the wall are added to the rows of its vertices.
 
   /// @brief Position of column c in row r of a CSR pattern with sorted
   ///        columns. @return The position, or -1.
@@ -79,6 +81,10 @@
       Real rho, mass; ///< rho, rho/dtEff.
       bool residual, newtonian, weak;
       CSRTarget target;
+      // Moving mesh (FusedFlow::moving): its velocity, the volumes of the
+      // cells at the step before and, written here, those of this step.
+      bool moving;
+      RealView meshVelocity, volumeOld, volumeNew;
 
       KOKKOS_INLINE_FUNCTION void operator()(const int c) const
       {
@@ -115,6 +121,17 @@
           G[0][k] = -(G[1][k] + G[2][k] + G[3][k]);
         const Real distortion = ::Kokkos::abs(det);
         const Real volume = distortion / 6;
+        // On a moving mesh the mass matrix is that of the mean of the volumes
+        // of the cell before and after the step, and the history that of the
+        // volume before: with the skew-symmetric convection by u* - w, the
+        // kinetic energy then telescopes whatever the motion of the mesh.
+        Real massVolume = volume, pastVolume = volume;
+        if (moving)
+        {
+          pastVolume = volumeOld(c);
+          massVolume = Real(0.5) * (volume + pastVolume);
+          volumeNew(c) = volume;
+        }
 
         Real W[4][3], Wsum[3] = {0, 0, 0}, P[4][3], Psum[3] = {0, 0, 0};
         Real eta = 0, etaD = 0, Eta[4];
@@ -123,6 +140,8 @@
           for (int k = 0; k < 3; ++k)
           {
             W[a][k] = f.advecting(d[a] + k * N);
+            if (moving)
+              W[a][k] -= meshVelocity(d[a] + k * N);
             Wsum[k] += W[a][k];
             P[a][k] = f.past(d[a] + k * N);
             Psum[k] += P[a][k];
@@ -160,7 +179,7 @@
             const Real gg = G[a][0] * G[b][0] + G[a][1] * G[b][1] + G[a][2] * G[b][2];
             const Real convA = G[a][0] * Wb[b][0] + G[a][1] * Wb[b][1] + G[a][2] * Wb[b][2];
             const Real convB = G[b][0] * Wb[a][0] + G[b][1] * Wb[a][1] + G[b][2] * Wb[a][2];
-            uu[b][a] = mass * volume * (a == b ? 2 : 1) / 20 +
+            uu[b][a] = mass * massVolume * (a == b ? 2 : 1) / 20 +
               Real(0.5) * rho * (convA - convB) + eta * volume * gg;
             pp[b][a] = tauC / rho * volume * gg;
             for (int i = 0; i < 3; ++i)
@@ -207,7 +226,7 @@
         for (int b = 0; b < 4; ++b)
         {
           for (int i = 0; i < 3; ++i)
-            ru[b][i] = mass * volume * (Psum[i] + P[b][i]) / 20;
+            ru[b][i] = mass * pastVolume * (Psum[i] + P[b][i]) / 20;
         }
         if (!newtonian)
         {
@@ -377,6 +396,11 @@
       RealView rule;        ///< Points of the convective terms of tau.
       int points = 0;
       IntView missing;
+      /// Moving mesh: coordinates holds the current positions (CellTerms).
+      bool moving = false;
+      RealView meshVelocity, volumeOld, volumeNew;
+      /// Adds the terms of a moving wall to the system (fsi/wall.inc).
+      std::function<void(const CSRTarget&, const FusedFields&)> wallTerms;
   };
 
   /**
@@ -386,10 +410,12 @@
    * @param host Mesh on the host, with its incidences computed.
    * @param qh Scalar P1 space, which numbers the vertices.
    * @param tauOrder Order of the rule of the convective terms of tau.
+   * @param membrane Whether the wall moves: then only its vertices on the
+   *        rim of an opening are fixed.
    */
   template <class Mesh, class ScalarSpace>
-  FusedFlow makeFusedFlow(
-    const FlowData& nodal, const Mesh& host, const ScalarSpace& qh, size_t tauOrder)
+  FusedFlow makeFusedFlow(const FlowData& nodal, const Mesh& host, const ScalarSpace& qh,
+    size_t tauOrder, bool membrane = false)
   {
     using Rodin::Index;
     FusedFlow res;
@@ -398,7 +424,7 @@
     res.cellVertices = nodal.cellVertices;
     res.coordinates = nodal.coordinates;
     const size_t nodes = host.getVertexCount();
-    std::vector<int> fixed(nodes, 0), vertices;
+    std::vector<int> fixed(nodes, 0), other(nodes, 0), vertices;
     std::vector<Real> geometry;
     std::vector<int> mitralFace;
     const auto dof = [&](Index v) { return static_cast<int>(qh.getDOFs(0, v)(0)); };
@@ -407,9 +433,14 @@
       if (!host.isBoundary(f))
         continue;
       const auto attribute = host.getAttribute(2, f);
+      const auto& key = host.getConnectivity().getPolytope(2, f);
+      if (!attribute || *attribute != wall)
+      {
+        for (std::uint8_t a = 0; a < 3; ++a)
+          other[dof(key(a))] = 1;
+      }
       if (!attribute)
         continue;
-      const auto& key = host.getConnectivity().getPolytope(2, f);
       if (*attribute == wall)
       {
         for (std::uint8_t a = 0; a < 3; ++a)
@@ -451,6 +482,11 @@
       for (std::uint8_t a = 0; a < 3; ++a)
         vertices.push_back(dof(key(a)));
       mitralFace.push_back(vein ? 0 : 1);
+    }
+    if (membrane)
+    {
+      for (size_t i = 0; i < nodes; ++i)
+        fixed[i] = fixed[i] && other[i];
     }
     res.faces = static_cast<int>(mitralFace.size());
     res.fixed = upload("Fused::fixed", fixed.data(), fixed.size());
@@ -517,10 +553,13 @@
     const bool weak = k.fluid == Fluid::Viscoelastic || k.fluid == Fluid::Thixotropic;
     ::Kokkos::parallel_for("Fused::cells", ::Kokkos::RangePolicy<Exec>(0, s.cells),
       CellTerms{s.nodes, s.cellVertices, s.coordinates, s.fixed, f, s.rule, s.points,
-        k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target});
+        k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target, s.moving,
+        s.meshVelocity, s.volumeOld, s.volumeNew});
     ::Kokkos::parallel_for("Fused::faces", ::Kokkos::RangePolicy<Exec>(0, s.faces),
       FaceTerms{s.nodes, s.faceVertices, s.faceGeometry, s.faceMitral, s.fixed, k.pIn,
         k.pOut, k.inletImpedance, k.mitralImpedance, target});
+    if (s.wallTerms)
+      s.wallTerms(target, f);
     const int N = s.nodes;
     const auto fixed = s.fixed;
     ::Kokkos::parallel_for(

@@ -25,6 +25,8 @@
       std::vector<Real> reaction;  ///< Constant force by vertex (see prestress()).
       Real residual = 0;           ///< |elastic + pressure| / |pressure| reached.
       Real stretchMin = 1, stretchMax = 1; ///< Principal prestretches.
+      Real stretchMean = 1;        ///< Uniform stretch that balances the pressure in the mean.
+      Real residualUniform = 0;    ///< The residual of that uniform stretch.
       int iterations = 0;
   };
 
@@ -159,7 +161,8 @@
    *
    * @param m Wall. @param law Constants. @param pressure Mean pressure (Pa).
    * @param tolerance On |R| / |pressure force|.
-   * @param stall The steps stop when one leaves more than this share of |R|.
+   * @param stall The steps stop when three in a row each leave more than this
+   *        share of |R|.
    */
   inline WallState prestress(const WallMesh& m, const Membrane& law, Real pressure,
     int maxIterations = 30, Real tolerance = 1e-3, Real stall = 0.9)
@@ -281,17 +284,94 @@
       return R.norm();
     };
 
-    Real alpha = 1e-8;
+    // Start: the uniform stretch whose tension balances the pressure in the
+    // mean, by the virtual work of a dilation about the centroid c of the
+    // wall, sum_t A_t tr N_t = p sum_t A_t n_t . (x_t - c).
+    Real centroid[3] = {0, 0, 0}, work = 0, wallArea = 0;
+    for (size_t i = 0; i < nv; ++i)
+      for (int k = 0; k < 3; ++k)
+        centroid[k] += m.x[3 * i + k] / nv;
+    for (size_t t = 0; t < nt; ++t)
+    {
+      Real arm = 0;
+      for (int a = 0; a < 3; ++a)
+        for (int k = 0; k < 3; ++k)
+          arm += frames[t].n[k] * (m.x[3 * m.triangles[3 * t + a] + k] - centroid[k]) / 3;
+      work += pressure * frames[t].area * arm;
+      wallArea += frames[t].area;
+    }
+    const auto traction = [&](Real lambda) {
+      // sum_t A_t tr N_t for M = lambda I: N = h lambda^2 S.
+      Real sum = 0;
+      const Real c[3] = {lambda * lambda, lambda * lambda, 0};
+      for (size_t t = 0; t < nt; ++t)
+      {
+        Real S[3], d[3][3];
+        law.law(c, &imaged[2 * t], S, d);
+        sum += frames[t].area * law.thickness * lambda * lambda * (S[0] + S[1]);
+      }
+      return sum;
+    };
+    Real low = 1, high = 1.5;
+    for (int k = 0; k < 50; ++k)
+    {
+      const Real middle = (low + high) / 2;
+      (traction(middle) < work ? low : high) = middle;
+    }
+    s.stretchMean = (low + high) / 2;
+    // Bounds of the principal prestretches: the wall stays in tension, which
+    // is what stiffens a flat patch against the pressure, and far from the
+    // steep end of the exponential law.
+    const Real least = 1 + (s.stretchMean - 1) / 4, most = 1 + 2 * (s.stretchMean - 1);
+    for (size_t t = 0; t < nt; ++t)
+    {
+      M[4 * t] = M[4 * t + 3] = s.stretchMean;
+      setGradients(t);
+    }
+    const auto bound = [&](size_t t) {
+      // Singular values of M into [least, most]: M <- M V diag(s'/s) V^T,
+      // V the eigenvectors of C = M^T M.
+      Real* q = &M[4 * t];
+      const Real c0 = q[0] * q[0] + q[2] * q[2], c1 = q[1] * q[1] + q[3] * q[3];
+      const Real c2 = q[0] * q[1] + q[2] * q[3];
+      const Real mean = (c0 + c1) / 2, half = (c0 - c1) / 2;
+      const Real radius = std::sqrt(half * half + c2 * c2);
+      const Real s1 = std::sqrt(mean + radius), s2 = std::sqrt(std::max(mean - radius, Real(1e-12)));
+      const Real r1 = std::min(std::max(s1, least), most) / s1;
+      const Real r2 = std::min(std::max(s2, least), most) / s2;
+      if (r1 == 1 && r2 == 1)
+        return;
+      // Projector on the first eigenvector: (I + D / radius) / 2, D the deviator.
+      Real P[2][2] = {{1, 0}, {0, 0}};
+      if (radius > 0)
+      {
+        P[0][0] = (1 + half / radius) / 2;
+        P[1][1] = (1 - half / radius) / 2;
+        P[0][1] = P[1][0] = c2 / (2 * radius);
+      }
+      const Real R[2][2] = {{r2 + (r1 - r2) * P[0][0], (r1 - r2) * P[0][1]},
+                            {(r1 - r2) * P[1][0], r2 + (r1 - r2) * P[1][1]}};
+      const Real old[4] = {q[0], q[1], q[2], q[3]};
+      q[0] = old[0] * R[0][0] + old[1] * R[1][0];
+      q[1] = old[0] * R[0][1] + old[1] * R[1][1];
+      q[2] = old[2] * R[0][0] + old[3] * R[1][0];
+      q[3] = old[2] * R[0][1] + old[3] * R[1][1];
+    };
+
+    Real alpha = 1e-2;
     Real norm = assemble(true);
+    s.residualUniform = loadNorm > 0 ? norm / loadNorm : 0;
     std::vector<Real> kept;
     Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver;
     bool analysed = false;
-    while (s.iterations < maxIterations && norm > tolerance * loadNorm && alpha < 1)
+    int stalled = 0;
+    while (s.iterations < maxIterations && norm > tolerance * loadNorm && alpha < 1e4)
     {
       Eigen::SparseMatrix<double> K(3 * free, 3 * free);
       K.setFromTriplets(entries.begin(), entries.end());
-      // Shift of a vertex, against the rigid motions of a wall without rims:
-      // alpha times the mean of its three diagonal entries.
+      // Damping of a vertex, as in Levenberg-Marquardt: alpha times the mean
+      // of its three diagonal entries. The material stiffness alone hardly
+      // resists the motions normal to a flat or saddle-shaped patch.
       for (int i = 0; i < free; ++i)
       {
         const Real mean = (K.coeff(3 * i, 3 * i) + K.coeff(3 * i + 1, 3 * i + 1)
@@ -305,7 +385,7 @@
       solver.factorize(K);
       if (solver.info() != Eigen::Success)
       {
-        alpha *= 100;
+        alpha *= 10;
         continue;
       }
       const Eigen::VectorXd delta = solver.solve(R);
@@ -346,6 +426,7 @@
           M[4 * t + 1] = U[0][0] * old[1] + U[0][1] * old[3];
           M[4 * t + 2] = U[1][0] * old[0] + U[1][1] * old[2];
           M[4 * t + 3] = U[1][0] * old[1] + U[1][1] * old[3];
+          bound(t);
           setGradients(t);
         }
         trial = valid ? assemble(true) : norm;
@@ -355,18 +436,21 @@
       }
       if (!(trial < norm))
       {
-        // No shorter step helps: back to the state before it.
+        // No shorter step helps: back to the state before it, more damping.
         M = kept;
         for (size_t t = 0; t < nt; ++t)
           setGradients(t);
-        assemble(false);
-        break;
+        assemble(true);
+        alpha *= 10;
+        continue;
       }
+      // Less damping after a whole step, more after a shortened one.
+      alpha = length == 1 ? std::max(alpha / 4, Real(1e-8)) : alpha * 4;
       // What is left when the steps stall is what the membrane cannot hold.
-      const bool stalled = trial > stall * norm;
+      stalled = trial > stall * norm ? stalled + 1 : 0;
       norm = trial;
       ++s.iterations;
-      if (stalled)
+      if (stalled == 3)
         break;
     }
     s.residual = loadNorm > 0 ? norm / loadNorm : 0;
