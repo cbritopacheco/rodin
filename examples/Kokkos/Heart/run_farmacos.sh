@@ -33,6 +33,10 @@
 # (1200), P_IN_FA (900), EXTRA, TAG (v24). El modelo, con los valores del
 # ejecutable. El flujo se reutiliza entre versiones; las especies llevan TAG en
 # el nombre (ptagx_v24_FA_d0.3_iia), así no se confunden con las de la v2.2.
+#
+# WALL=membrane: pared móvil pasiva. El flujo es una sola corrida FSI de
+# FSI_CYCLES (3) ciclos desde el reposo, fsi_<ritmo>.cycle, y las especies la
+# reproducen (TAG pasa a v24fsi). STEPS=425 (2 ms) la deja en la mitad.
 set -uo pipefail
 [ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
 export LC_ALL=C
@@ -58,6 +62,9 @@ P_IN_FA=${P_IN_FA:-900}
 PERIOD=${PERIOD:-0.85}
 STEPS=${STEPS:-850}
 EXTRA=${EXTRA:-}
+WALL=${WALL:-rigid}
+FSI_CYCLES=${FSI_CYCLES:-3}
+[ "$WALL" = membrane ] && TAG=${TAG:-v24fsi}
 TAG=${TAG:-v24}
 KASTRUP=4e-13
 
@@ -99,8 +106,23 @@ flow() {
 }
 
 # 1. Flujo desarrollado por ritmo.
+# Pared móvil: una corrida FSI desde el reposo deja su último ciclo en
+# fsi_<ritmo>.cycle; no usa reinicio, si se cae parte de nuevo.
+fsi() {
+  local name=fsi_$1
+  [ -f "$name.done" ] && { log "$name: ya está"; return 0; }
+  log "$name: pared móvil, $FSI_CYCLES ciclos"
+  "$BIN" "$MESH" output="$name" $COMMON fluid=CY order=1 wall=membrane \
+    cycles=$FSI_CYCLES p_in=$2 species=0 replay_every=$REPLAY \
+    cycle_out="$name.cycle" output_every=$STEPS > "$name.log" 2>&1 && touch "$name.done"
+}
+
 for rhythm in $RHYTHMS; do
   p=$(pressure "$rhythm")
+  if [ "$WALL" = membrane ]; then
+    fsi "$rhythm" "$p" || die "no terminó el FSI de $rhythm (ver fsi_$rhythm.log)"
+    continue
+  fi
   flow "spin_$rhythm" fluid=N cycles=$SPIN p_in=$p || die "no arrancó el flujo de $rhythm"
   [ -f "cy_$rhythm.done" ] || cp -f "spin_$rhythm.restart" "cy_$rhythm.restart"
   flow "cy_$rhythm" fluid=CY cycles=$CYCLES p_in=$p || die "no convergió el CY de $rhythm"
@@ -113,10 +135,15 @@ for rhythm in $RHYTHMS; do
   for f in $DRUGS; do
     name="ptagx_${TAG}_${rhythm}_d${DOSE}_$f"
     [ -f "$name.done" ] && { log "$name: ya está"; continue; }
-    cp -f "cy_$rhythm.restart" "$name.restart"
+    if [ "$WALL" = membrane ]; then
+      source="cycle=fsi_$rhythm.cycle"
+    else
+      cp -f "cy_$rhythm.restart" "$name.restart"
+      source="restart=$name.restart"
+    fi
     log "$name: j_x=$jx $(drug "$f")"
     "$BIN" "$MESH" output="$name" $COMMON fluid=CY cycles=1 p_in=$p \
-      restart="$name.restart" species=1 species_time=$SPECIES species_dt=$DT \
+      $source species=1 species_time=$SPECIES species_dt=$DT \
       replay_every=$REPLAY j_x="$jx" $(drug "$f") \
       checkpoint_every=$((STEPS * 1000)) output_every=$STEPS species_every=100 \
       > "$name.log" 2>&1 && touch "$name.done" || log "$name: FALLÓ"

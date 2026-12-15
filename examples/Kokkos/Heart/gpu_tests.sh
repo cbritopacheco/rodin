@@ -2,7 +2,7 @@
 # Pone al día el PC de la GPU con model/AtriumKokkos y comprueba PTAGX-c v2.4:
 #
 #   1. trae la rama a ~/gpu/rodin (la copia de install_rodin_gpu.sh);
-#   2. compila y corre los 9 tests de CPU (segundos, sin GPU);
+#   2. compila y corre los tests de CPU (segundos, sin GPU);
 #   3. compila el solver, la prueba de especies con Kokkos y el remallador;
 #   4. corre la prueba de especies en la GPU (TestPTAGXSpeciesKokkos).
 #
@@ -39,8 +39,9 @@ HEART=$SRC/examples/Kokkos/Heart
 
 # ------------------------------------------------------- 2. tests de CPU
 say "2/4  tests de CPU"
-for t in owens formulation chem film mesh residence distal e1 v24 membrane; do
-  g++ -O2 -std=c++17 -Wall -I"$HEART" -o "/tmp/rodin_test_$t" "$HEART/test_$t.cpp" \
+EIGEN=$(pkg-config --cflags eigen3 2> /dev/null || echo -I/usr/include/eigen3)
+for t in owens formulation chem film mesh residence distal e1 v24 membrane wall; do
+  g++ -O2 -std=c++17 -Wall -I"$HEART" $EIGEN -o "/tmp/rodin_test_$t" "$HEART/test_$t.cpp" \
     || die "test_$t no compila"
   out=$("/tmp/rodin_test_$t")
   status=$?
