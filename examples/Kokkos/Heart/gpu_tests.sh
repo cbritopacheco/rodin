@@ -41,7 +41,7 @@ HEART=$SRC/examples/Kokkos/Heart
 # ------------------------------------------------------- 2. tests de CPU
 say "2/4  tests de CPU"
 EIGEN=$(pkg-config --cflags eigen3 2> /dev/null || echo -I/usr/include/eigen3)
-for t in owens formulation chem film mesh residence distal e1 v24 membrane wall; do
+for t in owens formulation chem film mesh residence distal e1 v24 indices membrane wall; do
   g++ -O2 -std=c++17 -Wall -I"$HEART" $EIGEN -o "/tmp/rodin_test_$t" "$HEART/test_$t.cpp" \
     || die "test_$t no compila"
   out=$("/tmp/rodin_test_$t")

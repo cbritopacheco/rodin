@@ -55,6 +55,7 @@
       RealView tracer; ///< Age, accumulation, maximum at i + k nodes.
       RealView tracerAdvected;
       RealView scalarStress; ///< tau_s.
+      RealView wallStress;   ///< tau_w at i + k nodes, where the driver allocates it.
   };
 
   /// @brief Volume integrals and maxima of the vertex fields.
@@ -571,6 +572,9 @@
     const auto from = d.tracerAdvected;
     const auto to = d.tracer;
     const auto scalar = d.scalarStress;
+    const auto wall = d.wallNormal;
+    const auto traction = d.wallStress;
+    const bool withTraction = traction.extent(0) > 0;
     const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
     const bool newtonian = fluid == Fluid::Newtonian;
     ::Kokkos::parallel_for(
@@ -607,6 +611,19 @@
         }
         const Real ts = ::Kokkos::sqrt(0.5 * j2);
         scalar(i) = ts;
+        if (withTraction)
+        {
+          // tau_w = t n - (n . t n) n; zero off the wall, where n is zero.
+          const Real n[3] = {wall(i), wall(i + nodes), wall(i + 2 * nodes)};
+          Real tn[3], normal = 0;
+          for (int a = 0; a < 3; ++a)
+          {
+            tn[a] = t[a][0] * n[0] + t[a][1] * n[1] + t[a][2] * n[2];
+            normal += tn[a] * n[a];
+          }
+          for (int a = 0; a < 3; ++a)
+            traction(i + a * nodes) = tn[a] - normal * n[a];
+        }
         if (!withTracers)
           return;
         to(i) = from(i) + dt;
@@ -897,11 +914,14 @@
     return s * s * (3 - 2 * s);
   }
 
+  /// Time of the cycle at which the ventricle starts to contract (s).
+  constexpr Real activationOnset = 0.15;
+
   /// @brief Ventricular activation of Atrium/Fluid, periodic.
   Real activation(Real period, Real t)
   {
-    constexpr Real rampStart = 0.15, rampEnd = 0.21, plateauEnd = 0.36, relaxEnd = 0.45,
-                   negativeEnd = 0.6, positive = 35, negative = -20;
+    constexpr Real rampStart = activationOnset, rampEnd = 0.21, plateauEnd = 0.36,
+                   relaxEnd = 0.45, negativeEnd = 0.6, positive = 35, negative = -20;
     const Real tau = t - period * std::floor(t / period);
     if (tau < rampStart)
       return 0;
@@ -923,8 +943,10 @@
    * @brief Lumped ventricle of Atrium/Fluid, its parameters unchanged.
    * @param period Cardiac period.
    * @param atrialPressure Mean pressure of the mitral plane, read at every step.
+   * @param stiffness Factor on C0 and C2 of the passive law: the diastolic
+   *        stiffness of the chamber, 1 for that of Atrium/Fluid.
    */
-  Ventricle::Input ventricleInput(Real period, const Real* atrialPressure)
+  Ventricle::Input ventricleInput(Real period, const Real* atrialPressure, Real stiffness = 1)
   {
     Ventricle::Input input;
     input.rho = 1.0e3;
@@ -978,9 +1000,9 @@
     };
     using PassiveEnergy = std::decay_t<decltype(input.passiveEnergy)>;
     typename PassiveEnergy::Parameters hp;
-    hp.C0 = 1.9e3;
+    hp.C0 = 1.9e3 * stiffness;
     hp.C1 = 1.1e-1;
-    hp.C2 = 1.9e3;
+    hp.C2 = 1.9e3 * stiffness;
     hp.C3 = 1.1e-1;
     input.passiveEnergy = PassiveEnergy(hp);
     return input;

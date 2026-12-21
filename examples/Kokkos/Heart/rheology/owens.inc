@@ -345,14 +345,14 @@
   /**
    * @param lambdaH Relaxation time of a single cell (s).
    * @param etaPlasma Plasma (solvent) viscosity (Pa s).
+   * @param model The Carreau-Yasuda constants; those of Atrium/Fluid if left out.
    * @return The fluid constants, with G = (eta_inf - eta_plasma)/lambda_H and
    *         b floored at its maximum above the shear rate where it peaks: b
    *         falls to zero with a(gd) near gd_max, which would freeze n in the
    *         jets.
    */
-  inline Rheology makeRheology(Real lambdaH, Real etaPlasma)
+  inline Rheology makeRheology(Real lambdaH, Real etaPlasma, Rheology model = Rheology())
   {
-    Rheology model;
     model.lambdaH = lambdaH;
     model.etaPlasma = etaPlasma;
     model.etaPolymer = model.etaInf - model.etaPlasma;

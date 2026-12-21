@@ -273,6 +273,28 @@
  * it instead of running the flow stage, on the same mesh and period. One
  * flow run then serves any number of species runs (doses, drugs).
  *
+ * INDICES. A run that records its last cycle (species=1 or cycle_out) also
+ * averages over it the vector tau_w at the wall and the speed, and writes
+ * <output>_indices.csv, one row:
+ *   the flow of the cycle: cardiacOutput (L/min), strokeVolume (mL),
+ *     peakMitralFlow (mL/s), openFraction of the valve, the means of the
+ *     pressure of the veins and of the mitral plane, pVentricleFilling (mean
+ *     of the ventricle with the valve open) and pVentricleEnd (at the end of
+ *     diastole, when the ventricle starts to contract) in Pa, and the mean
+ *     kinetic energy (J);
+ *   then, over the Wall and over the wall of the Region: area (m^2), tawss
+ *     and its median (Pa), lowShearFraction (area with TAWSS < tau_a), osi,
+ *     ecapMedian and ecapP90 of ECAP = OSI/TAWSS (1/Pa; its mean is that of
+ *     the few points with no stress), rrtMedian with RRT = 1/((1 - 2 OSI)
+ *     TAWSS), shearRate (1/s) and, with species=1, activation (area mean of
+ *     E) and activatedArea (int E dA, m^2), which is what multiplies j_X;
+ *   speedCavity and speedRegion (volume means of the cycle mean of |u|, m/s),
+ *     residenceRegion and residenceWall (tau_R on the wall of the region and
+ *     off it, s) and residenceConverged.
+ * OSI = (1 - |int tau_w dt|/int |tau_w| dt)/2. The XDMF gets tawss, osi, ecap
+ * and rrt at the last step of the flow. species=1 species_time=0 is the flow
+ * with its wall (tau_R and E) and no chemistry.
+ *
  * Wall keys: wall (rigid; membrane), wall_a (6000 Pa), wall_b (5.5), wall_af
  * (12000 Pa), wall_bf (11.75), wall_viscosity (1000 Pa s), wall_density
  * (1060), wall_thickness (1e-3 m), wall_pressure (p_in), prestress_iterations
@@ -294,7 +316,11 @@
  * (1060), mu (0.0049, fluid N), p_in (1200), p_in_amplitude (200), ramp
  * (0.25, cycles), z_in (1000), lv (1), p_out (0), inlet (developed; relaxed),
  * n_in (1.5, with inlet=relaxed), n_init (-1: n_st(0)), devss (1), implicit
- * (2), ptt (0), eta_plasma (0.0012), lambda_h (0.005), output (AtriumThrombosis),
+ * (2), ptt (0), eta_plasma (0.0012), lambda_h (0.005), eta_zero (0.0720),
+ * eta_inf (0.0049), cy_lambda (6.1529), cy_n (0.2081), cy_a (1.4173: the
+ * Carreau-Yasuda constants, e.g. those of another haematocrit), lv_stiffness
+ * (1: factor on C0 and C2 of the passive law of the lumped ventricle, its
+ * diastolic stiffness), output (AtriumThrombosis),
  * output_every (17), tolerance (1e-8), max_iterations (5000), pc_lag (1:
  * steps between two set-ups of the preconditioner), restart (none),
  * checkpoint_every (steps per cycle), tracers (0), region (none),
@@ -385,6 +411,7 @@ namespace
 #include "fsi/mesh.inc"
 #include "fsi/wall.inc"
 #include "fsi/blockjacobi.inc"
+#include "rheology/indices.inc"
 
   /// @brief Run parameters, set by key=value arguments.
   struct Parameters
@@ -414,6 +441,8 @@ namespace
       Real ptt = 0;
       Real etaPlasma = 1.2e-3;
       Real lambdaH = 0.005;
+      Rheology blood;            ///< Carreau-Yasuda constants (eta_zero ... cy_a).
+      Real ventricleStiffness = 1; ///< lv_stiffness: factor on the passive law.
       std::string output = "AtriumThrombosis";
       std::string restart;
       size_t checkpointEvery = 0; ///< Steps between checkpoints; 0: one cycle.
@@ -565,6 +594,9 @@ namespace
   {
       RealView tawss;      ///< Time mean of |tau_w| at the vertices of the wall.
       RealView wallShear;  ///< Time mean of the shear rate there (1/s).
+      RealView wallMean;   ///< Time means there: tau_w at i + k nodes, |tau_w| at
+                           ///< i + 3 nodes. Allocated for the wall indices.
+      RealView speedMean;  ///< Time mean of |u| at every vertex, as wallMean.
       RealView film;       ///< P, T, G, X, M, F, C of the wall film at i + k nodes.
       RealView filmDelta;  ///< delta_c of the film; 0 where there is none.
       RealView filmArea;   ///< Lumped area A_i of a vertex with a film, 0 elsewhere.
@@ -596,10 +628,14 @@ namespace
    * @brief Adds |tau_w| dt to the mean at the vertices of the wall. tau_s of
    *        updateTracers() is exactly |tau_w| there, because the gradient that
    *        recoverGradient() leaves on a no-slip wall is a simple shear.
+   *
+   * Where wallMean and speedMean are allocated, the vector tau_w of
+   * updateTracers() and its norm, and the speed of @p u, are averaged too.
    * @param d Vertex data; scalarStress is read, tawss is accumulated.
+   * @param u Velocity of the step.
    * @param weight dt/period.
    */
-  void accumulateTawss(const Nodal& d, Real weight)
+  void accumulateTawss(const Nodal& d, const RealView& u, Real weight)
   {
     const int nodes = d.nodes;
     const auto wall = d.wallNormal;
@@ -607,11 +643,27 @@ namespace
     const auto tawss = d.tawss;
     const auto shear = d.shearRate;
     const auto wallShear = d.wallShear;
+    const auto traction = d.wallStress;
+    const auto mean = d.wallMean;
+    const auto speed = d.speedMean;
+    const bool indices = mean.extent(0) > 0;
     ::Kokkos::parallel_for(
       "AtriumThrombosis::tawss", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
         const bool onTheWall = wall(i) != 0 || wall(i + nodes) != 0 ||
           wall(i + 2 * nodes) != 0;
+        if (indices)
+        {
+          Real u2 = 0, t2 = 0;
+          for (int k = 0; k < 3; ++k)
+          {
+            u2 += u(i + k * nodes) * u(i + k * nodes);
+            t2 += traction(i + k * nodes) * traction(i + k * nodes);
+            mean(i + k * nodes) += weight * traction(i + k * nodes);
+          }
+          mean(i + 3 * nodes) += weight * ::Kokkos::sqrt(t2);
+          speed(i) += weight * ::Kokkos::sqrt(u2);
+        }
         if (onTheWall)
         {
           tawss(i) += weight * scalar(i);
@@ -1096,6 +1148,20 @@ namespace
     real("ptt", P.ptt);
     real("eta_plasma", P.etaPlasma);
     real("lambda_h", P.lambdaH);
+    real("eta_zero", P.blood.etaZero);
+    real("eta_inf", P.blood.etaInf);
+    real("cy_lambda", P.blood.cyLambda);
+    real("cy_n", P.blood.cyN);
+    real("cy_a", P.blood.cyA);
+    if (!(P.blood.etaInf > 0 && P.blood.etaZero >= P.blood.etaInf && P.blood.cyLambda > 0 &&
+          P.blood.cyN > 0 && P.blood.cyN <= 1 && P.blood.cyA > 0))
+    {
+      throw std::invalid_argument(
+        "Carreau-Yasuda: eta_zero >= eta_inf > 0, cy_lambda > 0, 0 < cy_n <= 1, cy_a > 0.");
+    }
+    real("lv_stiffness", P.ventricleStiffness);
+    if (!(P.ventricleStiffness > 0))
+      throw std::invalid_argument("lv_stiffness is positive.");
     real("tolerance", P.tolerance);
     count("max_iterations", P.maxIterations);
     count("pc_lag", P.preconditionerLag);
@@ -1505,6 +1571,138 @@ namespace
   }
 }
 
+  /// @brief The wall indices of the recorded cycle, at the vertices of the
+  ///        wall and zero elsewhere.
+  struct WallIndices
+  {
+      Rodin::Math::Vector<Real> tawss; ///< (Pa)
+      Rodin::Math::Vector<Real> osi;   ///< 0 to 1/2.
+      Rodin::Math::Vector<Real> ecap;  ///< OSI/TAWSS (1/Pa).
+      Rodin::Math::Vector<Real> rrt;   ///< 1/((1 - 2 OSI) TAWSS) (1/Pa).
+  };
+
+  /**
+   * @brief TAWSS, OSI, ECAP and RRT (rheology/indices.inc) from the means of
+   *        accumulateTawss().
+   * @param nodal Vertex data; tawss and wallMean are read.
+   * @param interior 1 off the wall.
+   */
+  WallIndices wallIndices(const Nodal& nodal, const std::vector<char>& interior)
+  {
+    using Vector = Rodin::Math::Vector<Real>;
+    const size_t nodes = interior.size();
+    const Vector tawss = toHost(nodal.tawss);
+    const Vector mean = toHost(nodal.wallMean);
+    WallIndices w{Vector::Zero(nodes), Vector::Zero(nodes), Vector::Zero(nodes),
+      Vector::Zero(nodes)};
+    for (size_t i = 0; i < nodes; ++i)
+    {
+      if (interior[i])
+        continue;
+      const Real net[3] = {mean(i), mean(i + nodes), mean(i + 2 * nodes)};
+      const WallIndex index = wallIndex(net, mean(i + 3 * nodes), tawss(i));
+      w.tawss(i) = tawss(i);
+      w.osi(i) = index.osi;
+      w.ecap(i) = index.ecap;
+      w.rrt(i) = index.rrt;
+    }
+    return w;
+  }
+
+  /**
+   * @brief Writes <output>_indices.csv: one row with the flow of the recorded
+   *        cycle and the wall indices over the wall and over the region. See
+   *        INDICES in the file header.
+   * @param cycle Sums of the recorded cycle. @param w Wall indices.
+   * @param area Lumped wall area. @param volume Lumped volume.
+   * @param shear Cycle mean of the wall shear rate. @param speed Of |u|.
+   * @param activation E, or empty without species. @param residence tau_R
+   *        means on the wall of the region and off it. @param settled Whether
+   *        tau_R converged.
+   */
+  void writeIndices(const Parameters& P, const CycleSummary& cycle, const WallIndices& w,
+    const std::vector<char>& interior, const std::vector<char>& region,
+    const Rodin::Math::Vector<Real>& area, const Rodin::Math::Vector<Real>& volume,
+    const Rodin::Math::Vector<Real>& shear, const Rodin::Math::Vector<Real>& speed,
+    const Rodin::Math::Vector<Real>& activation, Real residenceRegion, Real residenceWall,
+    bool settled)
+  {
+    using Samples = std::vector<std::pair<Real, Real>>;
+    const Real nan = std::numeric_limits<Real>::quiet_NaN();
+    const size_t nodes = interior.size();
+    const bool species = activation.size() > 0;
+    Samples tawss[2], osi[2], ecap[2], rrt[2], rate[2], active[2];
+    Real wallArea[2] = {0, 0}, low[2] = {0, 0}, speedSum[2] = {0, 0}, speedVolume[2] = {0, 0};
+    for (size_t i = 0; i < nodes; ++i)
+    {
+      for (int r = 0; r < 2; ++r)
+      {
+        // 0: everywhere, 1: the region.
+        if (r == 1 && !region[i])
+          continue;
+        speedSum[r] += volume(i) * speed(i);
+        speedVolume[r] += volume(i);
+        if (interior[i])
+          continue;
+        const Real a = area(i);
+        wallArea[r] += a;
+        low[r] += w.tawss(i) < P.threshold ? a : Real(0);
+        tawss[r].emplace_back(w.tawss(i), a);
+        osi[r].emplace_back(w.osi(i), a);
+        ecap[r].emplace_back(w.ecap(i), a);
+        rrt[r].emplace_back(w.rrt(i), a);
+        rate[r].emplace_back(shear(i), a);
+        if (species)
+          active[r].emplace_back(activation(i), a);
+      }
+    }
+    std::ostringstream header, row;
+    row.precision(8);
+    const auto put = [&](const std::string& name, Real value) {
+      const char* comma = header.tellp() > 0 ? "," : "";
+      header << comma << name;
+      row << comma << value;
+    };
+    const Real T = cycle.time;
+    put("period", P.period);
+    put("cardiacOutput", T > 0 ? 6e4 * cycle.outflow / T : nan);           // L/min
+    put("strokeVolume", 1e6 * cycle.outflow);                              // mL
+    put("peakMitralFlow", 1e6 * cycle.peak);                               // mL/s
+    put("openFraction", T > 0 ? cycle.open / T : nan);
+    put("pVenousMean", T > 0 ? cycle.venous / T : nan);                    // Pa
+    put("pMitralMean", T > 0 ? cycle.plane / T : nan);
+    put("pVentricleFilling", cycle.open > 0 ? cycle.ventricle / cycle.open : nan);
+    put("pVentricleEnd", cycle.ventricleEnd);
+    put("kineticEnergyMean", T > 0 ? cycle.kinetic / T : nan);             // J
+    static const char* const where[2] = {"Wall", "Region"};
+    for (int r = 0; r < 2; ++r)
+    {
+      const auto name = [&](const char* base) { return std::string(base) + where[r]; };
+      const auto t = areaStatistics(tawss[r]), o = areaStatistics(osi[r]),
+                 e = areaStatistics(ecap[r]), rr = areaStatistics(rrt[r]),
+                 g = areaStatistics(rate[r]), act = areaStatistics(active[r]);
+      put(name("area"), wallArea[r]);                              // m^2
+      put(name("tawss"), t[0]);                                    // Pa
+      put(name("tawssMedian"), t[1]);
+      put(name("lowShearFraction"), wallArea[r] > 0 ? low[r] / wallArea[r] : nan);
+      put(name("osi"), o[0]);
+      put(name("ecapMedian"), e[1]);                               // 1/Pa
+      put(name("ecapP90"), e[2]);
+      put(name("rrtMedian"), rr[1]);                               // 1/Pa
+      put(name("shearRate"), g[0]);                                // 1/s
+      put(name("activation"), act[0]);
+      put(name("activatedArea"), species ? act[0] * wallArea[r] : nan); // m^2
+    }
+    put("speedCavity", speedVolume[0] > 0 ? speedSum[0] / speedVolume[0] : nan); // m/s
+    put("speedRegion", speedVolume[1] > 0 ? speedSum[1] / speedVolume[1] : nan);
+    put("residenceRegion", species ? residenceRegion : nan);               // s
+    put("residenceWall", species ? residenceWall : nan);
+    put("residenceConverged", species ? (settled ? 1 : 0) : nan);
+    std::ofstream f(P.output + "_indices.csv");
+    f << header.str() << '\n' << row.str() << '\n';
+    std::cout << "[indices] " << P.output << "_indices.csv" << std::endl;
+  }
+
 #include "rheology/problem.inc"
 
 int main(int argc, char** argv)
@@ -1529,7 +1727,7 @@ int main(int argc, char** argv)
     const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
     const bool thixotropic = fluid == Fluid::Thixotropic;
 
-    const Rheology model = makeRheology(P.lambdaH, P.etaPlasma);
+    const Rheology model = makeRheology(P.lambdaH, P.etaPlasma, P.blood);
     const Real inletSize = P.inletSize > 0 ? P.inletSize : model.steadySize(0);
     const Real initialSize = P.initialSize < 0
       ? model.steadySize(0)
@@ -1661,6 +1859,14 @@ int main(int argc, char** argv)
       nodal.tawss = RealView("AtriumThrombosis::tawss", nodes);
       nodal.wallShear = RealView("AtriumThrombosis::wallShear", nodes);
     }
+    // The wall indices need the flow stage: a stored cycle does not hold tau_w.
+    const bool indices = record && P.cycleIn.empty();
+    if (indices)
+    {
+      nodal.wallStress = RealView("AtriumThrombosis::wallStress", 3 * nodes);
+      nodal.wallMean = RealView("AtriumThrombosis::wallMean", 4 * nodes);
+      nodal.speedMean = RealView("AtriumThrombosis::speedMean", nodes);
+    }
     if (P.species)
     {
       nodal.activation = RealView("AtriumThrombosis::activation", nodes);
@@ -1769,7 +1975,8 @@ int main(int argc, char** argv)
     // plane at the last step as its atrial pressure.
     Real atrialPressure =
       P.membrane ? wallPressure : (P.rampCycles > 0 ? Real(0) : P.inletPressureMean);
-    Ventricle::Input input = ventricleInput(P.period, &atrialPressure);
+    Ventricle::Input input =
+      ventricleInput(P.period, &atrialPressure, P.ventricleStiffness);
     Ventricle ventricle(input);
     {
       Ventricle::State s0;
@@ -2005,6 +2212,20 @@ int main(int argc, char** argv)
     GridFunction filmFibrinField(qh);   ///< delta F of the film (mol/m^2).
     GridFunction residenceField(qh);    ///< tau_R (s).
     GridFunction displacementField(vh); ///< Of the mesh, that of the wall on it (m).
+    GridFunction tawssField(qh);        ///< Wall indices of the recorded cycle,
+    GridFunction osiField(qh);          ///< filled at its last step.
+    GridFunction ecapField(qh);
+    GridFunction rrtField(qh);
+    WallIndices wallIndex;
+    CycleSummary cycleSummary;
+    if (indices)
+    {
+      const auto zero = HostVector(HostVector::Zero(nodes));
+      tawssField.setData(zero);
+      osiField.setData(zero);
+      ecapField.setData(zero);
+      rrtField.setData(zero);
+    }
     if (P.membrane)
       displacementField.setData(HostVector(HostVector::Zero(3 * nodes)));
     Chemistry chem = P.chemistry;
@@ -2052,6 +2273,13 @@ int main(int argc, char** argv)
       }
       if (P.membrane)
         grid.add("displacement", displacementField);
+      if (indices)
+      {
+        grid.add("tawss", tawssField)
+          .add("osi", osiField)
+          .add("ecap", ecapField)
+          .add("rrt", rrtField);
+      }
       if (P.tracers)
       {
         grid.add("age", age)
@@ -2347,7 +2575,7 @@ int main(int argc, char** argv)
       {
         // tau_s at a vertex of the wall is |tau_w|: recoverGradient() leaves a
         // simple shear there.
-        accumulateTawss(nodal, dt / P.period);
+        accumulateTawss(nodal, nodal.next, dt / P.period);
         const size_t local = step - recordFrom;
         if (local % replayEvery == 0)
         {
@@ -2409,6 +2637,14 @@ int main(int argc, char** argv)
       ::Kokkos::deep_copy(nodal.previous, un);
       ::Kokkos::deep_copy(un, nodal.next);
       const size_t cycle = (step - 1) / P.steps + 1;
+      if (indices && recording)
+      {
+        cycleSummary.add(dt, valveOpen, qOut, pVein, planePressure, pOut, kinetic);
+        // End of diastole: the last step before the ventricle contracts. The
+        // valve closes later, with the ventricle already rising.
+        if ((step - recordFrom) * dt <= activationOnset + 0.5 * dt)
+          cycleSummary.ventricleEnd = pOut;
+      }
 
       csv << time << ',' << cycle << ',' << pIn << ',' << pOut << ','
           << (valveOpen ? 1 : 0) << ',' << qIn << ',' << qOut << ',' << pVein << ','
@@ -2495,6 +2731,14 @@ int main(int argc, char** argv)
             coefficients(peakStress), part(nodal.tracer, 2 * nodes, nodes));
           ::Kokkos::deep_copy(coefficients(scalarStress), nodal.scalarStress);
         }
+        if (indices && step == last)
+        {
+          wallIndex = wallIndices(nodal, interiorMask);
+          tawssField.setData(wallIndex.tawss);
+          osiField.setData(wallIndex.osi);
+          ecapField.setData(wallIndex.ecap);
+          rrtField.setData(wallIndex.rrt);
+        }
         xdmf.write(time).flush();
         csv.flush();
         std::cout << "Step " << step << " / " << last << "  t=" << time
@@ -2546,6 +2790,12 @@ int main(int argc, char** argv)
     std::cout << "Rheology " << rheologyTime.count() << " s, assembly "
               << assembly.count() << " s, solve " << solve.count() << " s in " << total
               << " steps, " << fallbacks << " solved again with GMRES" << std::endl;
+    if (indices && !P.species)
+    {
+      writeIndices(P, cycleSummary, wallIndex, interiorMask, regionMask, wallAreaHost,
+        lumpedVolume, toHost(nodal.wallShear), toHost(nodal.speedMean), HostVector(), 0, 0,
+        false);
+    }
 
     // ----------------------------------------------------------- SPECIES ---
     if (P.species)
@@ -2581,6 +2831,8 @@ int main(int argc, char** argv)
       }
 
       // 2. tau_R, spun up to its cyclic steady state and then frozen.
+      Real tauRegion = 0, tauBody = 0;
+      bool settled = false;
       {
         std::vector<Real> area(nodes);
         for (size_t i = 0; i < nodes; ++i)
@@ -2598,10 +2850,9 @@ int main(int argc, char** argv)
         const size_t most =
           std::max<size_t>(perPeriod,
             static_cast<size_t>(std::llround(P.residenceSpin / dtChem)));
-        Real tauRegion = 0, tauBody = 0, wasRegion = 0, wasBody = 0;
+        Real wasRegion = 0, wasBody = 0;
         Real drift = 1;
         size_t k = 0, checked = 0;
-        bool settled = false;
         while (k < most && !settled)
         {
           ++k;
@@ -2660,6 +2911,19 @@ int main(int argc, char** argv)
           return EXIT_FAILURE;
       }
       const bool filmOn = nodal.filmVertices.extent(0) > 0;
+      if (indices)
+      {
+        writeIndices(P, cycleSummary, wallIndex, interiorMask, regionMask, wallAreaHost,
+          lumpedVolume, toHost(nodal.wallShear), toHost(nodal.speedMean), wallActivation,
+          tauRegion, tauBody, settled);
+        if (speciesSteps == 0)
+        {
+          // Flow only: one frame with the wall that the species would see.
+          activationField.setData(wallActivation);
+          residenceField.setData(toHost(nodal.residence));
+          xdmf.write(endOfFlow + dtChem).flush();
+        }
+      }
 
       // 4. Plasma everywhere, and the seed if there is one.
       {
