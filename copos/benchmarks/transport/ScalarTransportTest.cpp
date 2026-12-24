@@ -18,15 +18,18 @@
  * tau and D' are supgParameter and crosswindDiffusivity; D' takes the residual
  * and the gradient of the previous step.
  *
- * What the scheme has, each with a control that loses it:
+ * The coefficients are checked by value, because a wrong factor in them keeps
+ * every order. What the scheme has, each with a control that loses it:
  * - order two in space in two and three dimensions, and order one in time;
  * - affine states of an affine velocity are exact, which needs the skew term
  *   div(a) (c - c_in)/2 in the strong residual. Without it the scheme is of
  *   first order, unless a approximates a field of zero divergence;
  * - c = c_in is exact, which needs the skew term on the difference;
- * - the L2 norm does not grow when no fluid crosses the boundary, for any
- *   velocity and step, if the skew term stays out of the strong residual;
- * - the crosswind flux is of order h^2 on resolved fields.
+ * - without load and sink the L2 norm of c - c_in does not grow when no fluid
+ *   crosses the boundary, for any velocity and step, if the skew term stays out
+ *   of the strong residual;
+ * - the crosswind flux has no component along a, and is of order h^2 on resolved
+ *   fields.
  *
  * What it does not have:
  * - exact affine states and a bounded norm at once: with the skew term in the
@@ -90,6 +93,7 @@ namespace
       Real crosswind = CrosswindConstant;  ///< Constant of the crosswind term.
   };
 
+  /// @brief An integral with the quadrature of degree FormOrder.
   template <class Integrand>
   auto exact(Integrand integral)
   {
@@ -259,6 +263,7 @@ namespace
       }
   };
 
+  /// @brief Vector function from a callable that gives one component at a point.
   template <int D, class Component>
   auto makeVector(const Component& component)
   {
@@ -268,6 +273,20 @@ namespace
         value(i) = component(p, i);
       return value;
     });
+  }
+
+  TEST(Copos_ScalarTransport, Coefficients)
+  {
+    // The rates of the four terms are 2, 4, 5 and 6, and 4 + 16 + 25 + 36 = 81.
+    EXPECT_NEAR(Copos::Transport::supgParameter(0.5, 1, 0.3125, 6, 1), 1.0 / 9, Rounding);
+    // 0.7 * 4 * 0.5 / (2 * 2) = 0.35, less the diffusion already present.
+    const auto crosswind = [](Real gradientNorm, Real diffusivity) {
+      return Copos::Transport::crosswindDiffusivity(
+        0.7, -4, 0.5, gradientNorm, diffusivity);
+    };
+    EXPECT_NEAR(crosswind(2, 0.1), 0.25, Rounding);
+    EXPECT_EQ(crosswind(2, 0.4), 0);
+    EXPECT_EQ(crosswind(0, 0.1), 0);
   }
 
   /// @brief Smooth solution c_in + T(t) S(x) in a smooth velocity.
@@ -647,6 +666,7 @@ namespace
   TEST(Copos_ScalarTransport, CrosswindVanishesWithTheResidual)
   {
     std::vector<Real> fluxes;
+    Real along = 0;
     for (size_t n : {8, 16, 32})
     {
       const Smooth<2> solution{1e-8, 0.4, 0.7};
@@ -659,12 +679,16 @@ namespace
         const Math::SpatialVector<Real> gradient = Grad(problem.c).getValue(ip);
         const Math::SpatialVector<Real> flux =
           problem.getCrosswind(ip.getPoint()) * gradient;
+        along = std::max(along, std::abs(Math::dot(flux, problem.a.getValue(ip))));
         return Math::dot(flux, flux);
       };
       fluxes.push_back(std::sqrt(integrate(problem.mesh, ErrorOrder, getSquare)));
     }
     for (Real order : getOrders("crosswind flux", fluxes))
       EXPECT_GT(order, 1.9);
+    // An isotropic diffusivity has the same order; only this tells them apart.
+    std::cout << "crosswind flux along the velocity: " << along << std::endl;
+    EXPECT_LT(along, Rounding);
   }
 }
 
