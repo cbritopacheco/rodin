@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <optional>
 
 #include "Rodin/Math/LinearSystem.h"
 #include "Rodin/Math/Matrix.h"
@@ -102,7 +103,13 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             return *this;
           }
 
-          /// @brief Assembles the dense linear system for one step.
+          /**
+           * @brief Assembles the dense linear system for one step.
+           *
+           * The rows are divided by
+           * Numerics::DynamicSystem::evaluateResidualScales, so the Newton
+           * residual norm and its tolerances are dimensionless.
+           */
           Problem& assemble() override
           {
             assert(m_xCurrent);
@@ -117,6 +124,10 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             m_dynamicSystem.evaluateResidual(evalData, rightHandSide);
             rightHandSide = -rightHandSide;
             m_dynamicSystem.evaluateJacobian(evalData, operatorMatrix, m_dt);
+
+            m_dynamicSystem.evaluateResidualScales(m_dt, m_scales);
+            rightHandSide.array() /= m_scales.array();
+            operatorMatrix.array().colwise() /= m_scales.array();
             return *this;
           }
 
@@ -184,6 +195,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
           Numerics::DynamicSystem<PassiveLaw, Input> m_dynamicSystem;
           DenseVector* m_xCurrent = nullptr;
           DenseLinearSystem m_system;
+          DenseVector m_scales;
 
           History m_history;
           Scalar m_time = 0.0;
@@ -203,9 +215,15 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         m_x = packUnknowns(m_state);
       }
 
+      /// @brief Not copyable: the problem and solvers refer to their owner.
+      StepperT(const StepperT&) = delete;
+
+      /// @brief Not copyable: the problem and solvers refer to their owner.
+      StepperT& operator=(const StepperT&) = delete;
+
       /**
        * @brief Sets the Newton absolute residual tolerance.
-       * @param atol Absolute tolerance.
+       * @param atol Absolute tolerance (dimensionless, see Problem::assemble).
        * @return Reference to this stepper.
        */
       StepperT& setAbsoluteTolerance(const Scalar atol)
@@ -267,7 +285,9 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        * @brief Initializes the dynamic state and history.
        *
        * A zero initial porosity is replaced by the reference porosity
-       * @f$ \phi_0 @f$; the active defaults follow CCMLC2014.
+       * @f$ \phi_0 @f$; the active defaults follow CCMLC2014. The explicit
+       * quantities (pore pressure, multiplier, thickness, flows) are evaluated
+       * for the initial unknowns at rest.
        *
        * @param initial Initial state.
        */
@@ -317,8 +337,14 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         else
           m_state.w = std::max<Scalar>(m_input.m0(m_state.ec), Scalar(0));
 
-        m_history.nm1 = m_state;
         m_x = packUnknowns(m_state);
+
+        // Zero rates: both history levels equal the state, for any step size.
+        m_history = {m_state, m_state, std::nullopt};
+        m_problem.setStepData(m_history, m_state.t, Scalar(1));
+        updateExplicitQuantities();
+
+        m_history = {m_state, m_state, std::nullopt};
       }
 
       /**
@@ -348,21 +374,10 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
 
         if (nr.converged)
         {
-          EvalData evalData;
-          m_problem.buildEvalData(m_x, evalData);
-
           m_history.nm2 = m_history.nm1;
           m_history.nm1 = m_history.n;
           m_state = unpackUnknownsIntoState(m_x, m_state, m_history.n.t + dt);
-          m_state.lambdaBar = evalData.lambdaBar;
-          m_state.pf = evalData.pf;
-          m_state.pP = evalData.pP;
-          m_state.thickness = evalData.thickness;
-          m_state.yEpi = m_state.y + Scalar(0.5) * (evalData.thickness - m_input.d0);
-          m_state.qArterial = evalData.qArterial;
-          m_state.qVenous = evalData.qVenous;
-          m_state.shearRate = evalData.shearRate;
-          m_state.poreViscosity = evalData.poreViscosity;
+          updateExplicitQuantities();
         }
 
         return m_report;
@@ -411,6 +426,23 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
       }
 
     private:
+      // Evaluates the explicit quantities of m_state at m_x for the current
+      // step data of the problem.
+      void updateExplicitQuantities()
+      {
+        EvalData evalData;
+        m_problem.buildEvalData(m_x, evalData);
+        m_state.lambdaBar = evalData.lambdaBar;
+        m_state.pf = evalData.pf;
+        m_state.pP = evalData.pP;
+        m_state.thickness = evalData.thickness;
+        m_state.yEpi = m_state.y + Scalar(0.5) * (evalData.thickness - m_input.d0);
+        m_state.qArterial = evalData.qArterial;
+        m_state.qVenous = evalData.qVenous;
+        m_state.shearRate = evalData.shearRate;
+        m_state.poreViscosity = evalData.poreViscosity;
+      }
+
       static DenseVector packUnknowns(const State& s)
       {
         DenseVector x(Model::NumberOfVariables);

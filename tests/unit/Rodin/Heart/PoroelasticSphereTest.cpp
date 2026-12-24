@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <type_traits>
 
 #include "Rodin/Heart/CCMLC2014.h"
 #include "Rodin/Heart/PoroelasticSphere.h"
@@ -692,4 +693,202 @@ TEST(PoroelasticSphereTest, ExampleSetupCompletesThreeCyclesWithPhysicalState)
   EXPECT_GT(maxPf - minPf, 0.3 * (maxPv - minPv));
   EXPECT_LT(firstStepBalance, 1e-6);
   EXPECT_LT(maxIterations, 20u);
+}
+
+namespace
+{
+  // Summary of the last simulated cycle.
+  struct CycleSummary
+  {
+      Real strokeVolume = 0.0;
+      Real endDiastolicVolume = 0.0;
+      Real maxPv = -1e9;
+      Real meanPar = 0.0;
+      Real meanPf = 0.0;
+      Real meanPhi = 0.0;
+      Real porositySwing = 0.0;
+      Real meanSupply = 0.0;
+  };
+
+  CycleSummary summarizeCycle(const Model::Input& cardiacInput)
+  {
+    constexpr Real Period = 0.85;
+    constexpr int StepsPerCycle = 425;
+    constexpr int Cycles = 3;
+
+    Model model(cardiacInput);
+    model.initialize(makeExampleInitialState(cardiacInput));
+
+    CycleSummary summary;
+    Real minV = 1e9, maxV = 0.0, minPhi = 1.0, maxPhi = 0.0;
+    for (int step = 0; step < Cycles * StepsPerCycle; ++step)
+    {
+      const auto report = model.step(Period / StepsPerCycle);
+      EXPECT_TRUE(report.converged) << "step " << step;
+      if (!report.converged)
+        break;
+      if (step < (Cycles - 1) * StepsPerCycle)
+        continue;
+      const auto& s = model.getState();
+      const Real V =
+        4.0 / 3.0 * std::numbers::pi_v<Real> * std::pow(cardiacInput.R0 + s.y, 3);
+      minV = std::min(minV, V);
+      maxV = std::max(maxV, V);
+      minPhi = std::min(minPhi, s.phi);
+      maxPhi = std::max(maxPhi, s.phi);
+      summary.maxPv = std::max(summary.maxPv, s.pv);
+      summary.meanPar += s.par / StepsPerCycle;
+      summary.meanPf += s.pf / StepsPerCycle;
+      summary.meanPhi += s.phi / StepsPerCycle;
+      summary.meanSupply += s.qArterial / StepsPerCycle;
+    }
+    summary.strokeVolume = maxV - minV;
+    summary.endDiastolicVolume = maxV;
+    summary.porositySwing = maxPhi - minPhi;
+    return summary;
+  }
+}
+
+/// @brief Verifies the explicit quantities are available before the first step.
+TEST(PoroelasticSphereTest, InitializeEvaluatesExplicitQuantities)
+{
+  const auto cardiacInput = makeExampleCardiacInput();
+  Model model(cardiacInput);
+  const auto initial = makeExampleInitialState(cardiacInput);
+  model.initialize(initial);
+
+  // Undeformed wall at the reference porosity: no storage pressure, no
+  // skeletal stress, and the multiplier balances the cavity pressure.
+  const auto& s = model.getState();
+  EXPECT_EQ(s.t, initial.t);
+  EXPECT_NEAR(s.thickness, cardiacInput.d0, 1e-14);
+  EXPECT_NEAR(s.yEpi, 0.0, 1e-14);
+  EXPECT_NEAR(s.pP, 0.0, 1e-9);
+  EXPECT_NEAR(s.lambdaBar, -0.5 * initial.pv, 1e-9);
+  EXPECT_NEAR(s.pf, 0.5 * initial.pv, 1e-9);
+  EXPECT_NEAR(s.qArterial, cardiacInput.gammaAr * (initial.par - s.pf), 1e-18);
+  EXPECT_GT(s.poreViscosity, cardiacInput.poreViscosity.etaInf);
+}
+
+/// @brief Verifies that every accepted step with the default tolerances satisfies the blood-volume balances.
+TEST(PoroelasticSphereTest, DefaultTolerancesEnforceFlowBalances)
+{
+  const auto cardiacInput = makeExampleCardiacInput();
+  Heart::PoroelasticSphere::Numerics::DynamicSystem<PassiveLaw, Model::Input> sys(
+    cardiacInput);
+  Model model(cardiacInput);
+  model.initialize(makeExampleInitialState(cardiacInput));
+
+  const Real dt = 1e-3;
+  Real worst = 0.0;
+  for (int step = 0; step < 1700; ++step)
+  {
+    const auto sn = model.getState();
+    const auto snm1 = model.getHistory().nm1;
+    ASSERT_TRUE(model.step(dt).converged) << "step " << step;
+
+    Model::EvalData data;
+    Model::DenseVector residual;
+    sys.buildEvalData(model.getUnknowns(), sn, snm1, sn.t + dt, dt, data);
+    sys.evaluateResidual(data, residual);
+    worst = std::max({worst, std::abs(residual[Vars::Porosity]) * data.Vw0,
+      std::abs(residual[Vars::VentricularPressure]),
+      std::abs(residual[Vars::ArterialPressure]),
+      std::abs(residual[Vars::DistalPressure])});
+  }
+  // The aortic flow peaks near 1e-4 m^3/s.
+  EXPECT_LT(worst, 1e-10);
+}
+
+/// @brief Verifies the trajectory stays second-order accurate when the time step changes.
+TEST(PoroelasticSphereTest, VariableStepTrajectoryIsSecondOrder)
+{
+  // Smooth activation: a jump at t = 0 delays the asymptotic range.
+  auto cardiacInput = makeGenericCardiacInput();
+  cardiacInput.u = [](Real t) { return 25.0 * std::pow(std::sin(20.0 * t), 2); };
+  const Real T = 0.08;
+  const auto integrate = [&](Real dt, Real variation) {
+    Model model(cardiacInput);
+    Model::State initial;
+    initial.pv = cardiacInput.pAt(0.0) - 100.0;
+    initial.par = 11000.0;
+    initial.pd = 10000.0;
+    model.initialize(initial);
+    const int pairs = static_cast<int>(std::lround(T / (2.0 * dt)));
+    for (int i = 0; i < pairs; ++i)
+    {
+      EXPECT_TRUE(model.step(dt * (1.0 + variation)).converged);
+      EXPECT_TRUE(model.step(dt * (1.0 - variation)).converged);
+    }
+    return model.getState();
+  };
+
+  // Reducing the step by 4 divides a second-order error by 16.
+  const auto reference = integrate(2e-5, 0.0);
+  const auto coarse = integrate(5e-4, 0.25);
+  const auto fine = integrate(1.25e-4, 0.25);
+  EXPECT_GT(std::abs(coarse.y - reference.y), 10.0 * std::abs(fine.y - reference.y));
+  EXPECT_GT(std::abs(coarse.pv - reference.pv), 10.0 * std::abs(fine.pv - reference.pv));
+}
+
+/// @brief Verifies the direction of the response to each physiological parameter.
+TEST(PoroelasticSphereTest, ParameterVariationsFollowPhysiology)
+{
+  const auto baseInput = makeExampleCardiacInput();
+  const auto base = summarizeCycle(baseInput);
+  const auto vary = [&](auto&& change) {
+    auto cardiacInput = baseInput;
+    change(cardiacInput);
+    return summarizeCycle(cardiacInput);
+  };
+
+  // Aortic stenosis: afterload rises, ejection falls.
+  const auto stenosis = vary([](auto& in) { in.Kar *= 0.25; });
+  EXPECT_GT(stenosis.maxPv, base.maxPv);
+  EXPECT_LT(stenosis.strokeVolume, base.strokeVolume);
+  EXPECT_LT(stenosis.meanPar, base.meanPar);
+
+  // Systemic resistance: pressure rises, ejection falls.
+  const auto hypertension = vary([](auto& in) { in.distalLength *= 2.0; });
+  EXPECT_GT(hypertension.meanPar, base.meanPar);
+  EXPECT_LT(hypertension.strokeVolume, base.strokeVolume);
+
+  // Contractility: pressure, ejection and porosity swing rise.
+  const auto inotropy = vary([](auto& in) {
+    in.k0 *= 1.5;
+    in.sigma0 *= 1.5;
+  });
+  EXPECT_GT(inotropy.maxPv, base.maxPv);
+  EXPECT_GT(inotropy.strokeVolume, base.strokeVolume);
+  EXPECT_GT(inotropy.porositySwing, base.porositySwing);
+
+  // Preload (Frank-Starling).
+  const auto preload = vary(
+    [](auto& in) { in.pAt = [](Real t) { return 1.5 * exampleAtrialPressure(t); }; });
+  EXPECT_GT(preload.endDiastolicVolume, base.endDiastolicVolume);
+  EXPECT_GT(preload.strokeVolume, base.strokeVolume);
+
+  // Passive stiffness limits filling.
+  const auto stiff = vary([](auto& in) {
+    auto parameters = in.passiveEnergy.getParameters();
+    parameters.c0 *= 2.0;
+    in.passiveEnergy = std::decay_t<decltype(in.passiveEnergy)>(parameters);
+  });
+  EXPECT_LT(stiff.endDiastolicVolume, base.endDiastolicVolume);
+
+  // Impaired drainage and venous congestion: blood pools in the wall, the
+  // pore pressure rises and the supply falls.
+  const auto obstruction = vary([](auto& in) { in.venousConductance *= 0.5; });
+  const auto congestion = vary([](auto& in) { in.pSv = [](Real) { return 3.0e3; }; });
+  for (const auto& s : {obstruction, congestion})
+  {
+    EXPECT_GT(s.meanPhi, base.meanPhi);
+    EXPECT_GT(s.meanPf, base.meanPf);
+    EXPECT_LT(s.meanSupply, base.meanSupply);
+  }
+
+  // Vascular compliance buffers a larger blood volume.
+  const auto compliant = vary([](auto& in) { in.storageCompliance *= 2.0; });
+  EXPECT_GT(compliant.meanPhi, base.meanPhi);
+  EXPECT_GT(compliant.porositySwing, base.porositySwing);
 }

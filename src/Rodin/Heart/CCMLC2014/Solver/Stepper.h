@@ -84,7 +84,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
           /**
            * @brief Constructs the problem adapter from model inputs.
-           * @param in Model input parameters.
+           * @param in Model input parameters (must outlive the problem).
            */
           explicit Problem(const Input& in)
             : m_dynamicSystem(in)
@@ -172,13 +172,22 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
       /**
        * @brief Constructs a stepper from model input parameters.
-       * @param input Model input parameters.
+       * @param input Model input parameters (copied).
        */
       explicit StepperT(const Input& input)
-        : m_input(input), m_problem(input), m_solver(m_problem), m_newton(m_solver)
+        : m_input(input),
+          m_problem(m_input),
+          m_solver(m_problem),
+          m_newton(m_solver)
       {
         m_x = packUnknowns(m_state);
       }
+
+      /// @brief Not copyable: the problem and solvers refer to their owner.
+      StepperT(const StepperT&) = delete;
+
+      /// @brief Not copyable: the problem and solvers refer to their owner.
+      StepperT& operator=(const StepperT&) = delete;
 
       /**
        * @brief Sets the Newton absolute residual tolerance.

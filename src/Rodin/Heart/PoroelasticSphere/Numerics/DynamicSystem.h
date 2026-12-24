@@ -36,6 +36,8 @@
 #include <numbers>
 #include <utility>
 
+#include "Rodin/Heart/CCMLC2014/Numerics/TimeIntegration.h"
+#include "Rodin/Heart/CCMLC2014/Physics/ActiveRates.h"
 #include "Rodin/Heart/CCMLC2014/Physics/Windkessel.h"
 #include "Rodin/Heart/PoroelasticSphere/Model/State.h"
 #include "Rodin/Heart/PoroelasticSphere/Physics/Kinematics.h"
@@ -44,6 +46,10 @@
 
 namespace Rodin::Heart::PoroelasticSphere::Numerics
 {
+  using CCMLC2014::Numerics::timeDerivative;
+  using CCMLC2014::Physics::activeStretch;
+  using CCMLC2014::Physics::evaluateActiveRates;
+
   /**
    * @brief Assembles the coupled full-state residual and exact tangent.
    *
@@ -154,7 +160,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
               (Scalar(1) + Scalar(2) * evalData.strain1D);
         }
 
-        const auto active = evaluateActiveRates(evalData, ecDot);
+        const auto active = evaluateActiveRates(m_input, evalData, ecDot);
         residualVector[Model::ActiveStiffness] = kcDot + active.rate * evalData.kc -
           active.recruitment * m_input.k0 * active.uPositive;
 
@@ -265,7 +271,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
 
         jacobianMatrix(Model::FiberDeformation, Model::ActiveStress) = h3;
 
-        const auto active = evaluateActiveRates(evalData, ecDot);
+        const auto active = evaluateActiveRates(m_input, evalData, ecDot);
         const Scalar dRateDec = active.dRateDEcDot * a0;
         const Scalar dn0Dec = active.dRecruitmentDEc;
 
@@ -306,146 +312,52 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         }
       }
 
+      /**
+       * @brief Characteristic magnitude of each residual row.
+       *
+       * The rows carry different units (Pa, 1/s, m@f$^3@f$/s, ...), so their
+       * raw Euclidean norm is dominated by the active equations and leaves the
+       * flow balances uncontrolled. Dividing row @f$ i @f$ by the returned
+       * value makes the residual dimensionless: the rate equations are
+       * measured by the increment they produce over one step relative to the
+       * reference porosity, cavity volume, and active coefficients, and the
+       * algebraic ones by a reference stress.
+       *
+       * @param dt Time-step size.
+       * @param scales Output scales, strictly positive.
+       */
+      template <class DenseVector>
+      void evaluateResidualScales(
+        typename DenseVector::Scalar dt, DenseVector& scales) const
+      {
+        using Scalar = typename DenseVector::Scalar;
+        const Scalar pressure = m_input.storagePressureScale;
+        const auto positiveOr = [](Scalar value, Scalar fallback) {
+          return value > Scalar(0) ? value : fallback;
+        };
+        const Scalar cavityVolume = Scalar(4) / Scalar(3) * std::numbers::pi_v<Scalar> *
+          m_input.R0 * m_input.R0 * m_input.R0;
+
+        scales.resize(Model::NumberOfVariables);
+        scales[Model::RadialDisplacement] = pressure;
+        scales[Model::Porosity] = positiveOr(m_input.phi0, Scalar(1)) / dt;
+        scales[Model::VentricularPressure] = cavityVolume / dt;
+        scales[Model::ArterialPressure] = cavityVolume / dt;
+        scales[Model::DistalPressure] = cavityVolume / dt;
+        scales[Model::FiberDeformation] = positiveOr(m_input.Es, pressure);
+        scales[Model::ActiveStiffness] = positiveOr(m_input.k0, pressure) / dt;
+        scales[Model::ActiveStress] = positiveOr(m_input.sigma0, pressure) / dt;
+        scales[Model::LoadDependentRelaxation] =
+          (m_input.alphaR <= std::numeric_limits<Scalar>::epsilon()) ? Scalar(1)
+                                                                     : Scalar(1) / dt;
+      }
+
     private:
-      template <class Scalar>
-      struct TimeCoefficients
-      {
-          Scalar current = 0.0;
-          Scalar previous = 0.0;
-          Scalar previousPrevious = 0.0;
-      };
-
-      template <class Scalar>
-      struct RecruitmentData
-      {
-          Scalar value = 0.0;
-          Scalar derivative = 0.0;
-      };
-
-      template <class Scalar>
-      struct ActiveRateData
-      {
-          Scalar uPositive = 0.0;
-          Scalar uNegative = 0.0;
-          Scalar recruitment = 0.0;
-          Scalar dRecruitmentDEc = 0.0;
-          Scalar rate = 0.0;
-          Scalar dRateDEcDot = 0.0;
-      };
-
       template <class EvalData>
-      TimeCoefficients<decltype(std::declval<EvalData>().y)> getTimeCoefficients(
-        const EvalData& data) const
+      auto getTimeCoefficients(const EvalData& data) const
       {
-        using Scalar = decltype(data.y);
-        if (m_input.timeScheme == Model::TimeScheme::BDF2 &&
-          data.sn.t > data.snm1.t + Scalar(0.5) * data.dt)
-        {
-          return {Scalar(1.5) / data.dt, -Scalar(2) / data.dt, Scalar(0.5) / data.dt};
-        }
-        return {Scalar(1) / data.dt, -Scalar(1) / data.dt, Scalar(0)};
-      }
-
-      template <class Scalar>
-      static Scalar timeDerivative(Scalar current, Scalar previous,
-        Scalar previousPrevious, const TimeCoefficients<Scalar>& tc)
-      {
-        return tc.current * current + tc.previous * previous +
-          tc.previousPrevious * previousPrevious;
-      }
-
-      template <class Scalar>
-      static Scalar activeStretch(Scalar ec)
-      {
-        return Scalar(1) + Scalar(2) * ec;
-      }
-
-      template <class Scalar>
-      Scalar regularizedAbs(Scalar x) const
-      {
-        const Scalar eps = m_input.absRegularization;
-        return std::sqrt(x * x + eps * eps);
-      }
-
-      template <class Scalar>
-      Scalar regularizedAbsDerivative(Scalar x) const
-      {
-        const Scalar ax = regularizedAbs(x);
-        if (ax <= std::numeric_limits<Scalar>::epsilon())
-          return Scalar(0);
-        return x / ax;
-      }
-
-      // Recruitment fraction n_0(e_c): piecewise linear, identical to CCMLC2014.
-      template <class Scalar>
-      static RecruitmentData<Scalar> computeRecruitment(Scalar ec)
-      {
-        const Scalar x1 = Scalar(-0.4);
-        const Scalar y1 = Scalar(0.0);
-        const Scalar x2 = Scalar(0.3);
-        const Scalar y2 = Scalar(0.38);
-        const Scalar x3 = Scalar(0.73);
-        const Scalar y3 = Scalar(0.74);
-        const Scalar x4 = Scalar(1.0);
-        const Scalar y4 = Scalar(1.0);
-        const Scalar x5 = Scalar(1.3);
-        const Scalar y5 = Scalar(1.0);
-        const Scalar x6 = Scalar(2.4);
-        const Scalar y6 = Scalar(0.0);
-
-        RecruitmentData<Scalar> result;
-        if (ec < x2)
-        {
-          result.derivative = (y2 - y1) / (x2 - x1);
-          result.value = result.derivative * (ec - x2) + y2;
-        }
-        else if (ec < x3)
-        {
-          result.derivative = (y3 - y2) / (x3 - x2);
-          result.value = result.derivative * (ec - x3) + y3;
-        }
-        else if (ec < x4)
-        {
-          result.derivative = (y4 - y3) / (x4 - x3);
-          result.value = result.derivative * (ec - x4) + y4;
-        }
-        else if (ec < x5)
-        {
-          result.value = y4;
-          result.derivative = Scalar(0);
-        }
-        else if (ec < x6)
-        {
-          result.derivative = (y6 - y5) / (x6 - x5);
-          result.value = result.derivative * (ec - x6) + y6;
-        }
-
-        if (result.value <= Scalar(0))
-        {
-          result.value = Scalar(0);
-          result.derivative = Scalar(0);
-        }
-        return result;
-      }
-
-      template <class EvalData>
-      ActiveRateData<decltype(std::declval<EvalData>().y)> evaluateActiveRates(
-        const EvalData& data, decltype(std::declval<EvalData>().y) ecDot) const
-      {
-        using Scalar = decltype(data.y);
-        ActiveRateData<Scalar> result;
-        const Scalar u = m_input.u(data.tnp1);
-        result.uPositive = std::max<Scalar>(u, Scalar(0));
-        result.uNegative = std::max<Scalar>(-u, Scalar(0));
-
-        const auto recruitment = computeRecruitment(data.ec);
-        result.recruitment = recruitment.value;
-        result.dRecruitmentDEc = recruitment.derivative;
-
-        result.rate = result.uPositive + data.w * result.uNegative +
-          m_input.alpha * regularizedAbs(ecDot);
-        result.dRateDEcDot = m_input.alpha * regularizedAbsDerivative(ecDot);
-        return result;
+        return CCMLC2014::Numerics::getTimeCoefficients(
+          m_input.timeScheme, data.sn.t, data.snm1.t, data.dt);
       }
 
       template <class EvalData>
@@ -483,7 +395,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         using Scalar = decltype(data.y);
         const auto tc = getTimeCoefficients(data);
         const Scalar ecDot = timeDerivative(data.ec, data.sn.ec, data.snm1.ec, tc);
-        const auto active = evaluateActiveRates(data, ecDot);
+        const auto active = evaluateActiveRates(m_input, data, ecDot);
 
         data.active.activationDrive = m_input.u(data.tnp1);
         data.active.activationDrivePositivePart = active.uPositive;

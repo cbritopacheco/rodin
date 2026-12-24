@@ -47,16 +47,21 @@ with reduced invariants and first/second derivatives). Pairs with the
 Solid active law for lumped-parameter studies (examples/Heart,
 examples/Models).
 
-`PoroelasticSphere` — 0D thick-walled, solid-incompressible poroelastic
-sphere with the same passive/active/valve/Windkessel laws and stepper
-interface as `CCMLC2014`. Uniform Lagrangian porosity `Φ` makes the
-incompressibility constraint integrate exactly (`r³ = r_in³ + J(R³ − R_in³)`);
-the momentum balance is projected on the two tangent fields `v₁` (cavity
-pressure–volume law, multiplier cancels) and `v₂` (wall-averaged multiplier
-`λ̄`, hence the interstitial pressure `p̃ = K_Φ(Φ − φ₀) − λ̄`), both by
-Gauss–Legendre quadrature across the wall (`Physics/WallStress.h`), and the
-porosity ODE is fed by a two-resistor coronary source. In the membrane limit
-at `J = 1` it reduces to the CCMLC2014 wall law (unit-tested).
+`PoroelasticSphere` — 0D solid-incompressible poroelastic shell with the
+same active/valve/Windkessel laws and stepper interface as `CCMLC2014`.
+Mid-surface displacement `y` and uniform Lagrangian porosity `Φ` are
+unknowns; `λ_r λ_θ² = 1 − φ₀ + Φ` and the closure `σ_rr = −p_v/2` give the
+multiplier `λ̄` explicitly (`Physics/WallStress.h`), hence the pore pressure
+`p̃ = p_P(Φ) − λ̄`. The porosity balance `V_w0 Φ̇ = Q_ar − Q_ven` is fed by a
+lumped supply and/or an external coronary model through two lagged sources:
+`qArterialExternal` (drawn from the proximal node) and `qPerfusionExternal`
+(delivered to the wall). `CCMLC2014` has no such hooks, so the 3D drivers
+built on it do not return the coronary inflow to the 0D circulation.
+
+Shared by both models: the BE/BDF2 formulas (`Numerics/TimeIntegration.h`,
+variable-step) and the active recruitment and rates (`Physics/ActiveRates.h`).
+The Newton residual of `PoroelasticSphere` is scaled row by row, so its
+tolerances are dimensionless; that of `CCMLC2014` keeps the raw units.
 
 ## Level-set toolkit
 
