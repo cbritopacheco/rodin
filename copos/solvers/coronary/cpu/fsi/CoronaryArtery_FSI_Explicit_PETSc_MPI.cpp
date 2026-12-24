@@ -19,9 +19,10 @@
  * inlet; RCR windkessels with implicit outlet impedance at the outlets.
  *
  * Startup: static follower-pressure prestress to par(0) (exact load
- * stiffness, quadratic Newton).  The dynamic wall load is split into a
- * follower-pressure LEVEL + projected transfer REMAINDER, so the first
- * dynamic residual vanishes identically: no ramps, no startup transient.
+ * stiffness, quadratic Newton).  In the time loop the wall receives the
+ * variational reaction of the fluid.  It starts as the load of the prestress
+ * pressure, so the first dynamic residual of the wall vanishes: no ramps, no
+ * startup transient.
  *
  * Step n -> n+1 (per coupling iterate; 1 = loose):
  *   solid (SNES) -> harmonic ALE lift + mesh move -> fluid (Oseen, KSP);
@@ -239,8 +240,8 @@ namespace
     // steps) so the acceleration spike cannot blow up the predictor.
     // Classic non-dissipative trapezoidal pair: beta = 0.25, gamma = 0.5.
     // Mildly dissipative Newmark (gamma = 0.6, beta = (gamma + 1/2)^2 / 4).
-    // With the level/remainder load split the handoff residual is zero by
-    // construction, so only a LIGHT touch of dissipation is kept as a safety
+    // The wall starts from the load of the prestress, so the handoff residual is
+    // zero and only a LIGHT touch of dissipation is kept as a safety
     // margin for the loose coupling; (0.25, 0.5) is worth trying once a clean
     // start is confirmed, or with >= 2 coupling iterations.
     Real newmarkBeta = 0.3025;
