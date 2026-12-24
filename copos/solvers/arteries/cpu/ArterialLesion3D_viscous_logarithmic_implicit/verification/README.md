@@ -36,7 +36,7 @@ EXE3D=<driver> BASE_EXE=<driver of the commit to compare with> \
   ASSERT_EXE=<driver with assertions> bash run_protocol.sh
 ```
 
-1. **Kernel.** `copos/benchmarks/arteries/LogConformationTest.cpp` compares exp, Dexp, D²exp, N(ψ, L) and its derivatives (`LogConformation.h`) with 60-digit central differences, for eigenvalues of ψ from degenerate to a spread of 36.
+1. **Kernel.** `copos/benchmarks/arteries/LogConformationTest.cpp` compares exp, Dexp, D²exp, N(ψ, L) and its derivatives (`LogConformation.h`) with 60-digit central differences, for eigenvalues of ψ from degenerate to a spread of 36. It checks the plane and axisymmetric case, ψ = diag(P, t), as well.
 2. **Jacobian.** For each variant of the formulation, (F(x + e d) − F(x))/e is compared with A(x) d, F(x) = A(x) x − b(x), by blocks (u, p, ψ_D, ψ_O) and for e = 1e-1 … 1e-7. The state x and the direction d are pseudo-random (`-al_jacobian_perturbation`). With the first Newton increment of a smooth step instead (perturbation 0), the nonlinear terms are at roundoff and the check passes whatever they are; it then says `VACUOUS`. The last variant drops the D²exp terms on purpose and has to come out `INCONSISTENT`.
 3. **Benchmark.** Three steps of fluid R on `pipe_verification_rf0.5`. With `BASE_EXE` the results have to agree to 1e-5. The times are appended to `performance_history.csv`; only rows of the same `cpu` and `np` are comparable.
 4. **Processes and assertions.** Six steps on 1, 2 and 3 processes have to give the same CSV to 1e-5. With `ASSERT_EXE`, one step of every variant runs with the assertions of Rodin on. The form language checks there, and only there, that the terms of a sum act on the same trial function; the driver before December 2026 aborts in `Sum.h`.
