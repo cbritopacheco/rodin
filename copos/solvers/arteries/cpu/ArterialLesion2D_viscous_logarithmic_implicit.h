@@ -434,6 +434,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       // ---- VMS, split OSS (updateParameters, advanceSubscales) -------------
       CellGridFunctionType m_tauK;    ///< dynamic convective tau_K
+      CellGridFunctionType m_alphaP; ///< Of grad p, 1/(rho/dt + rho/tau_1)
       CellGridFunctionType m_alpha1;  ///< tau_1/rho
       CellGridFunctionType m_alpha2;  ///< rho h^2/(4 tau_1)
       CellGridFunctionType m_alpha3;

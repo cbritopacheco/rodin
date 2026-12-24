@@ -582,6 +582,9 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       // ---- VMS, split OSS --------------------------------------------------
       CellGridFunctionType m_tauK;
+
+      /// @brief Of grad p, 1/(rho/dt + rho/tau_1), see updateParameters.
+      CellGridFunctionType m_alphaP;
       CellGridFunctionType m_alpha1;
       CellGridFunctionType m_alpha2;
       CellGridFunctionType m_alpha3;

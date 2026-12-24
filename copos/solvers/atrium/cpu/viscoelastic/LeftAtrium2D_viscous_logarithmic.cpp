@@ -415,6 +415,7 @@ namespace Rodin::Examples::Heart
       m_wTrial(m_vh),
       m_wTest(m_vh),
       m_tauK(m_ch),
+      m_alphaP(m_ch),
       m_alpha1(m_ch),
       m_alpha2(m_ch),
       m_alpha3(m_ch),
@@ -864,8 +865,8 @@ namespace Rodin::Examples::Heart
       // ---- S1, momentum (Eqs. 52, 74) -------------------------------------
       + rho * rho * Integral(m_tauK * convU, streamV) -
       rho * rho * Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * subscale), streamV) +
-      m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q)) -
-      m_cfg.pressureScale * Integral(Sqrt(m_alpha1) * m_piGradP.get(), Grad(m_q)) +
+      m_cfg.pressureScale * Integral(m_alphaP * Grad(m_p), Grad(m_q)) -
+      m_cfg.pressureScale * Integral(Sqrt(m_alphaP) * m_piGradP.get(), Grad(m_q)) +
       m_cfg.stressDivScale * s * Integral(m_alpha1 * divExp(m_psi), divergence(m_chi)) -
       m_cfg.stressDivScale *
         Integral(Sqrt(m_alpha1) * m_piDivSigma.get(), divergence(m_chi))
@@ -1073,7 +1074,7 @@ namespace Rodin::Examples::Heart
   {
     const auto& u = m_u.getSolution();
     m_piDiv.project(Sqrt(m_alpha2) * Div(u));
-    m_piGradP.project(Sqrt(m_alpha1) * Grad(m_p.getSolution()));
+    m_piGradP.project(Sqrt(m_alphaP) * Grad(m_p.getSolution()));
     m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * (Jacobian(u) + Transpose(Jacobian(u)))));
     // sigma^{n+1} = s (exp(psi^{n+1}) - I), with the operators of setupFlow().
     const Real s = m_cfg.oldroydB.etaP / lambda0();
@@ -1099,7 +1100,15 @@ namespace Rodin::Examples::Heart
     // Cellwise parameters at u^n, Eqs. (40)-(42); tau_K is the dynamic alpha1.
     m_tauK.project(RealFunction([this, rho, dt, vms](const Point& p) {
       return vms / (rho / dt + rho / tau1At(p)); }));
-    m_alpha1.project(RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
+    // The projection of grad p is that of the last step, which leaves
+    // alphaP dt d(grad p)/dt in the continuity equation. Without the inertia this is
+    // not small when dt < tau_1, and the error of the pressure does not decay with dt.
+    // div sigma enters the constitutive equation, which has its own time derivative:
+    // there the inertia does not lower the error.
+    m_alphaP.project(RealFunction(
+      [this, rho, dt](const Point& p) { return 1.0 / (rho / dt + rho / tau1At(p)); }));
+    m_alpha1.project(
+      RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
     m_alpha2.project(RealFunction([this, rho, gradDiv](const Point& p) {
       const Real h = cellSize(p);
       return gradDiv * rho * h * h / (4.0 * tau1At(p));
