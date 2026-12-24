@@ -1,0 +1,226 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+// The local updates of rheology/owens.inc (Kokkos stubbed out) against
+// fine Runge-Kutta integrations of their equations, and the identities of
+// Owens' model that the drivers rely on.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+
+using Real = double;
+#define KOKKOS_INLINE_FUNCTION inline
+namespace Kokkos
+{
+  inline Real sqrt(Real x) { return std::sqrt(x); }
+  inline Real exp(Real x) { return std::exp(x); }
+  inline Real log(Real x) { return std::log(x); }
+  inline Real pow(Real x, Real y) { return std::pow(x, y); }
+  inline Real fabs(Real x) { return std::fabs(x); }
+}
+#include "rheology/owens.inc"
+
+static int failures = 0;
+
+static void check(bool ok, const char* what, double got)
+{
+  if (!ok)
+    ++failures;
+  std::printf("  %s %-60s %.3g\n", ok ? "ok  " : "FAIL", what, got);
+}
+
+/// dc/dt = L c + c L^T - (c - I)/lambda.
+static Tensor rate(const Tensor& c, const Tensor& L, Real lambda)
+{
+  const Tensor lc = multiply(L, c);
+  Tensor r;
+  for (int i = 0; i < 3; ++i)
+  {
+    for (int j = 0; j < 3; ++j)
+      r.a[i][j] = lc.a[i][j] + lc.a[j][i] - (c.a[i][j] - (i == j)) / lambda;
+  }
+  return r;
+}
+
+/// c after t by RK4 with 20000 steps.
+static Tensor integrate(Tensor c, const Tensor& L, Real lambda, Real t)
+{
+  const int steps = 20000;
+  const Real h = t / steps;
+  const auto add = [](const Tensor& x, const Tensor& y, Real s) {
+    Tensor r;
+    for (int i = 0; i < 3; ++i)
+    {
+      for (int j = 0; j < 3; ++j)
+        r.a[i][j] = x.a[i][j] + s * y.a[i][j];
+    }
+    return r;
+  };
+  for (int s = 0; s < steps; ++s)
+  {
+    const Tensor k1 = rate(c, L, lambda);
+    const Tensor k2 = rate(add(c, k1, h / 2), L, lambda);
+    const Tensor k3 = rate(add(c, k2, h / 2), L, lambda);
+    const Tensor k4 = rate(add(c, k3, h), L, lambda);
+    for (int i = 0; i < 3; ++i)
+    {
+      for (int j = 0; j < 3; ++j)
+      {
+        c.a[i][j] +=
+          h / 6 * (k1.a[i][j] + 2 * k2.a[i][j] + 2 * k3.a[i][j] + k4.a[i][j]);
+      }
+    }
+  }
+  return c;
+}
+
+/// Largest |x_ij - y_ij| / max(1, |y|).
+static Real distance(const Tensor& x, const Tensor& y)
+{
+  Real d = 0, s = 1;
+  for (int i = 0; i < 3; ++i)
+  {
+    for (int j = 0; j < 3; ++j)
+    {
+      d = std::fmax(d, std::fabs(x.a[i][j] - y.a[i][j]));
+      s = std::fmax(s, std::fabs(y.a[i][j]));
+    }
+  }
+  return d / s;
+}
+
+static void toPsi(const Tensor& c, Real psi[6])
+{
+  Real w[3];
+  Tensor r;
+  eigen(c, w, r);
+  for (Real& v : w)
+    v = std::log(v);
+  const Tensor l = spectral(w, r);
+  psi[0] = l.a[0][0], psi[1] = l.a[1][1], psi[2] = l.a[2][2];
+  psi[3] = l.a[0][1], psi[4] = l.a[0][2], psi[5] = l.a[1][2];
+}
+
+int main()
+{
+  const Rheology m = makeRheology(0.005, 1.2e-3);
+  std::printf("Owens' blood (rheology/owens.inc): G = %.4g Pa, b floor %.4g 1/s above "
+              "%.4g 1/s\n", m.modulus, m.bPeak, m.gdPeak);
+
+  // G lambda(n_st) = eta_CY - eta_plasma below the floor of b.
+  Real worst = 0;
+  for (Real gd = 1e-3; gd < m.gdPeak; gd *= 1.1)
+  {
+    const Real lhs = m.modulus * m.relaxation(m.steadySize(gd), gd);
+    worst = std::fmax(worst, std::fabs(lhs / (m.viscosity(gd) - m.etaPlasma) - 1));
+  }
+  check(worst < 1e-12, "G lambda(n_st) = eta_CY - eta_p below gd_peak", worst);
+  worst = 0;
+  for (Real gd = 1e-3; gd < 1e4; gd *= 1.1)
+  {
+    worst = std::fmax(worst,
+      std::fabs(m.modulus * m.steadyRelaxation(gd) / (m.viscosity(gd) - m.etaPlasma) - 1));
+  }
+  check(worst < 1e-12, "VE: G lambda = eta_CY - eta_p", worst);
+  worst = 0;
+  for (Real gd = m.gdPeak; gd < 1e4; gd *= 1.1)
+  {
+    const Real lhs = m.modulus * m.relaxation(m.steadySize(gd), gd) + m.etaPlasma;
+    worst = std::fmax(worst, std::fabs(lhs / m.viscosity(gd) - 1));
+  }
+  check(worst < 2e-3, "steady viscosity above gd_peak within 0.2 % of CY", worst);
+
+  // Aggregate size: exact solution against RK4 of -(b/2)(n - n_st)(n + n_st - 1).
+  worst = 0;
+  for (Real gd : {0.0, 1.0, 5.78, 50.0, 300.0})
+  {
+    for (Real n0 : {1.0, 1.5, 3.0, 12.0})
+    {
+      const Real nst = m.steadySize(gd), b = m.fragmentation(gd);
+      const Real t = 2 / (b * (2 * nst - 1) + 1e-30) < 5 ? 2 / (b * (2 * nst - 1)) : 5;
+      Real n = n0;
+      const int steps = 100000;
+      const Real h = t / steps;
+      const auto f = [&](Real x) { return -0.5 * b * (x - nst) * (x + nst - 1); };
+      for (int s = 0; s < steps; ++s)
+      {
+        const Real k1 = f(n), k2 = f(n + h / 2 * k1), k3 = f(n + h / 2 * k2),
+                   k4 = f(n + h * k3);
+        n += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+      }
+      worst = std::fmax(worst, std::fabs(aggregateSize(n0, nst, b, t) / n - 1));
+    }
+  }
+  check(worst < 1e-10, "aggregate size: exact Riccati solution = RK4", worst);
+
+  // Conformation: advance() against RK4, in a flow with rotation and
+  // stretching, for dt |L| and dt/lambda from small to large.
+  Tensor L;
+  const Real l[3][3] = {{0.3, 2.0, -0.4}, {-0.7, -0.1, 0.9}, {0.2, -1.1, -0.2}};
+  for (int i = 0; i < 3; ++i)
+  {
+    for (int j = 0; j < 3; ++j)
+      L.a[i][j] = l[i][j];
+  }
+  Tensor c0 = identity();
+  c0.a[0][0] = 2.0, c0.a[0][1] = c0.a[1][0] = 0.5, c0.a[1][1] = 1.5;
+  worst = 0;
+  for (Real scale : {0.1, 1.0, 10.0, 40.0})
+  {
+    for (Real lambda : {0.002, 0.05, 1.0})
+    {
+      Tensor Ls = L;
+      for (auto& row : Ls.a)
+      {
+        for (Real& v : row)
+          v *= scale;
+      }
+      const Real dt = 1e-3 * (lambda > 0.01 ? 10 : 1);
+      Real psi[6];
+      toPsi(c0, psi);
+      advance(psi, Ls, lambda, dt, 0);
+      const Tensor got = conformation(psi);
+      worst = std::fmax(worst, distance(got, integrate(c0, Ls, lambda, dt)));
+    }
+  }
+  // Simpson's rule on substeps h with h |L|, h/lambda <= 1/2: error O(h^5).
+  check(worst < 1e-4, "log-conformation step = RK4 of the Oldroyd-B equation", worst);
+
+  // The steady conformation of a simple shear, the inflow value of the veins,
+  // is a fixed point of advance(), up to the error of Simpson's rule.
+  worst = 0;
+  for (Real gd : {1.0, 30.0, 300.0})
+  {
+    const Real lambda = m.steadyRelaxation(gd);
+    Tensor S = {};
+    S.a[0][1] = gd;
+    Tensor c = identity();
+    c.a[0][1] = c.a[1][0] = lambda * gd;
+    c.a[0][0] += 2 * lambda * lambda * gd * gd;
+    Real psi[6];
+    toPsi(c, psi);
+    advance(psi, S, lambda, 1e-3, 0);
+    worst = std::fmax(worst, distance(conformation(psi), c));
+  }
+  check(worst < 1e-5, "steady shear conformation is a fixed point", worst);
+
+  // A strong extension over a long step keeps c symmetric positive definite.
+  {
+    Tensor E = {};
+    E.a[0][0] = 400, E.a[1][1] = -200, E.a[2][2] = -200;
+    Real psi[6] = {0, 0, 0, 0, 0, 0}, largest = 0;
+    advance(psi, E, 0.02, 1e-3, 0);
+    conformation(psi, largest);
+    const Real exact = (1 / 0.02) / (1 / 0.02 - 800) *
+      (1 - std::exp((800 - 1 / 0.02) * 1e-3)) + std::exp((800 - 1 / 0.02) * 1e-3);
+    check(std::isfinite(largest) && std::fabs(largest / exact - 1) < 1e-4,
+      "uniaxial extension: c_xx = exact solution", std::fabs(largest / exact - 1));
+  }
+
+  std::printf(failures ? "%d checks FAILED\n" : "all checks passed\n", failures);
+  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
