@@ -771,12 +771,12 @@ try
   }
   std::ofstream saved(argv[6]);
   saved << std::setprecision(17)
-        << "phase_s,lv_Pa,aortic_Pa,fiber_strain,terminal_load_Pa,pore_mean_Pa,pore_min_"
-           "Pa,pore_max_Pa,"
-           "storage_mean_Pa,radial_stress_mean_Pa,inflow_m3_s,tissue_supply_m3_s,pore_"
-           "drainage_m3_s,"
-           "porosity_mean,porosity_min,porosity_max,radius_m,ptm_Pa,mass_residual_m3_s,"
-           "terminal_residual_m3_s,"
+        << "phase_s,lv_Pa,aortic_Pa,fiber_strain,terminal_load_Pa,"
+           "pore_mean_Pa,pore_min_Pa,pore_max_Pa,"
+           "storage_mean_Pa,radial_stress_mean_Pa,"
+           "inflow_m3_s,tissue_supply_m3_s,pore_drainage_m3_s,"
+           "porosity_mean,porosity_min,porosity_max,radius_m,ptm_Pa,"
+           "mass_residual_m3_s,terminal_residual_m3_s,"
            "traction_residual_Pa,active_series_stress_Pa\n";
   Real maxWallBalance = 0., maxTerminalBalance = 0., maxTractionResidual = 0.;
   for (int j = 0; j < steps; ++j)
@@ -797,8 +797,8 @@ try
   }
   std::ofstream diagnostic(argv[7]);
   diagnostic << std::setprecision(17)
-             << "cycles,cycle_endpoint_mismatch,wall_mass_residual_m3_s,terminal_mass_"
-                "residual_m3_s,traction_residual_Pa\n"
+             << "cycles,cycle_endpoint_mismatch,wall_mass_residual_m3_s,"
+                "terminal_mass_residual_m3_s,traction_residual_Pa\n"
              << cycle << ',' << mismatch << ',' << maxWallBalance << ','
              << maxTerminalBalance << ',' << maxTractionResidual << '\n';
   if (!saved || !diagnostic)
