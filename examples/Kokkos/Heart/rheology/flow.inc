@@ -366,9 +366,11 @@
    * @param developed Whether the veins carry developed blood; otherwise
    *        psi = 0 and the aggregate size @p relaxedSize.
    * @param relaxedSize Aggregate size on the veins without @p developed.
+   * @param epsilon Linear PTT factor of advance(), which divides lambda by
+   *        steadyPTTFactor().
    */
   void inflowValues(const FlowData& d, const Rheology& model, bool thixotropic,
-    bool developed, Real relaxedSize)
+    bool developed, Real relaxedSize, Real epsilon)
   {
     const int nodes = d.nodes;
     const auto gradient = d.gradient;
@@ -410,8 +412,9 @@
         }
         const Real gd = ::Kokkos::sqrt(gd2);
         const Real nst = model.steadySize(gd);
-        const Real lambda =
+        Real lambda =
           thixotropic ? model.relaxation(nst, gd) : model.steadyRelaxation(gd);
+        lambda /= steadyPTTFactor(lambda * gd, epsilon);
         Tensor c;
         for (int a = 0; a < 3; ++a)
         {

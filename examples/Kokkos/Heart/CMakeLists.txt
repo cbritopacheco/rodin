@@ -7,6 +7,12 @@ foreach(check formulation chem film mesh residence distal e1 v24 indices)
   add_test(NAME PTAGX_${check} COMMAND TestPTAGX_${check})
 endforeach()
 
+# Material functions and local updates of the viscoelastic blood
+# (rheology/owens.inc), on the CPU as those above.
+add_executable(TestAtriumRheology_owens test_owens.cpp)
+target_include_directories(TestAtriumRheology_owens PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME AtriumRheology_owens COMMAND TestAtriumRheology_owens)
+
 # Checks of the wall of the atrial FSI (fsi/*.inc), on the CPU as those above:
 # the membrane law, and the fibres and the prestress, which need Eigen.
 foreach(check membrane wall)

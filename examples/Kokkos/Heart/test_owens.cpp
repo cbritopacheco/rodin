@@ -46,10 +46,9 @@ static Tensor rate(const Tensor& c, const Tensor& L, Real lambda)
   return r;
 }
 
-/// c after t by RK4 with 20000 steps.
-static Tensor integrate(Tensor c, const Tensor& L, Real lambda, Real t)
+/// c after t by RK4 with @p steps steps.
+static Tensor integrate(Tensor c, const Tensor& L, Real lambda, Real t, int steps = 20000)
 {
-  const int steps = 20000;
   const Real h = t / steps;
   const auto add = [](const Tensor& x, const Tensor& y, Real s) {
     Tensor r;
@@ -207,6 +206,58 @@ int main()
     worst = std::fmax(worst, distance(conformation(psi), c));
   }
   check(worst < 1e-5, "steady shear conformation is a fixed point", worst);
+
+  // Linear PTT: the steady shear of the inflow, eta/f and N1/f^2 with
+  // f^3 - f^2 = 2 epsilon Wi^2, is a fixed point of advance().
+  worst = 0;
+  for (Real epsilon : {0.05, 0.5})
+  {
+    for (Real gd : {1.0, 30.0, 300.0})
+    {
+      const Real lambda = m.steadyRelaxation(gd);
+      const Real f = steadyPTTFactor(lambda * gd, epsilon), wi = lambda * gd / f;
+      Tensor S = {};
+      S.a[0][1] = gd;
+      Tensor c = identity();
+      c.a[0][1] = c.a[1][0] = wi;
+      c.a[0][0] += 2 * wi * wi;
+      worst = std::fmax(worst, std::fabs(1 + epsilon * 2 * wi * wi - f) / f);
+      Real psi[6];
+      toPsi(c, psi);
+      advance(psi, S, lambda, 1e-3, epsilon);
+      worst = std::fmax(worst, distance(conformation(psi), c));
+    }
+  }
+  check(worst < 1e-5, "steady shear of the linear PTT model is a fixed point", worst);
+
+  // Linear PTT: start of a shear from rest, against RK4 with the factor of the
+  // current trace. The factor is taken at the start of a step: first order.
+  {
+    const Real lambda = 0.1, gd = 200, epsilon = 0.5, t = 0.02;
+    Tensor S = {};
+    S.a[0][1] = gd;
+    Tensor exact = identity();
+    const int fine = 2000;
+    for (int s = 0; s < fine; ++s)
+    {
+      const Real f = 1 + epsilon * (exact.a[0][0] + exact.a[1][1] + exact.a[2][2] - 3);
+      const Tensor half = integrate(exact, S, lambda / f, t / fine / 2, 1);
+      const Real g = 1 + epsilon * (half.a[0][0] + half.a[1][1] + half.a[2][2] - 3);
+      exact = integrate(exact, S, lambda / g, t / fine, 1);
+    }
+    Real error[2];
+    for (int k = 0; k < 2; ++k)
+    {
+      const int steps = 20 << k;
+      Real psi[6] = {0, 0, 0, 0, 0, 0};
+      for (int s = 0; s < steps; ++s)
+        advance(psi, S, lambda, t / steps, epsilon);
+      error[k] = distance(conformation(psi), exact);
+    }
+    check(error[0] < 3e-2, "linear PTT start-up, dt = 1 ms", error[0]);
+    check(error[1] < 0.6 * error[0], "linear PTT start-up: error ratio on halving dt",
+      error[1] / error[0]);
+  }
 
   // A strong extension over a long step keeps c symmetric positive definite.
   {

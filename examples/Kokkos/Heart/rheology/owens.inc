@@ -250,6 +250,33 @@
   }
 
   /**
+   * @brief Factor f = 1 + epsilon (tr c - 3) of the linear Phan-Thien-Tanner
+   *        model in steady simple shear: the root f >= 1 of
+   *        f^3 - f^2 = 2 epsilon Wi^2, by Newton's method from above.
+   *
+   * The conformation is that of Hookean dumbbells of relaxation time lambda/f.
+   *
+   * @param wi Weissenberg number, lambda times the shear rate.
+   * @param epsilon Linear PTT factor; 0 for Hookean dumbbells.
+   * @return The factor f.
+   */
+  KOKKOS_INLINE_FUNCTION Real steadyPTTFactor(Real wi, Real epsilon)
+  {
+    const Real a = 2 * epsilon * wi * wi;
+    if (!(a > 0))
+      return 1;
+    Real f = 1 + ::Kokkos::pow(a, Real(1) / 3);
+    for (int k = 0; k < 40; ++k)
+    {
+      const Real step = (f * f * (f - 1) - a) / (f * (3 * f - 2));
+      f -= step;
+      if (step < 1e-14 * f)
+        break;
+    }
+    return f < 1 ? Real(1) : f;
+  }
+
+  /**
    * @brief Advances psi = log c over dt by the exact solution of
    *        dc/dt = L c + c L^T - (c - I)/lambda with L and lambda frozen.
    *

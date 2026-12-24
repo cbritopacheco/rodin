@@ -544,9 +544,9 @@ int main(int argc, char** argv)
     mitralFlux.assemble();
     veinMean.assemble();
     mitralMean.assemble();
-    const auto mitralFluxHost = mitralFlux.getVector().toHost();
-    const auto mitralMeanHost = mitralMean.getVector().toHost();
-    const Real veinArea = veinMean.getVector().toHost().sum();
+    const auto mitralFluxHost = mitralFlux.getVector().download();
+    const auto mitralMeanHost = mitralMean.getVector().download();
+    const Real veinArea = veinMean.getVector().download().sum();
     const Real mitralArea = mitralMeanHost.sum();
     const Real volume = host.getVolume();
     const Real h = std::cbrt(volume / static_cast<Real>(cells));
@@ -838,7 +838,7 @@ int main(int argc, char** argv)
         // Steps 1 to 3: gradient of u^n, advection, prediction.
         ::Kokkos::deep_copy(nodal.velocity, un);
         recoverGradient(nodal);
-        inflowValues(nodal, model, thixotropic, P.developedInlet, inletSize);
+        inflowValues(nodal, model, thixotropic, P.developedInlet, inletSize, P.ptt);
         combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
         advect(nodal, dt);
         advanceStructure(

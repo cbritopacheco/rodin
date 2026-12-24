@@ -375,10 +375,10 @@ int main(int argc, char** argv)
     mitralFlux.assemble();
     veinMean.assemble();
     mitralMean.assemble();
-    const auto veinFluxHost = veinFlux.getVector().toHost();
-    const auto mitralFluxHost = mitralFlux.getVector().toHost();
-    const auto veinMeanHost = veinMean.getVector().toHost();
-    const auto mitralMeanHost = mitralMean.getVector().toHost();
+    const auto veinFluxHost = veinFlux.getVector().download();
+    const auto mitralFluxHost = mitralFlux.getVector().download();
+    const auto veinMeanHost = veinMean.getVector().download();
+    const auto mitralMeanHost = mitralMean.getVector().download();
     const Real veinArea = veinMeanHost.sum();
     const Real mitralArea = mitralMeanHost.sum();
     const Real volume = host.getVolume();
@@ -592,8 +592,8 @@ int main(int argc, char** argv)
 
       // Diagnostics on the host copies of the solution. n is outward: the
       // venous flux is negated to read as the inflow.
-      const auto uh = velocity.getData().toHost();
-      const auto ph = pressure.getData().toHost();
+      const auto uh = velocity.getData().download();
+      const auto ph = pressure.getData().download();
       const Real qIn = -veinFluxHost.dot(uh);
       const Real qOut = mitralFluxHost.dot(uh);
       const Real pVein = veinMeanHost.dot(ph) / veinArea;

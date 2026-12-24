@@ -14,7 +14,8 @@
       RealView values;
       RealView inverseDiagonal;
       IntView interior;   ///< 1 at the vertices off the boundary.
-      RealView residual, direction, product; ///< 3 nodes each.
+      RealView residual, direction, directionProduct; ///< 3 nodes each.
+      RealView preconditioned, product; ///< z = D^-1 r and K z, 3 nodes each.
       Real tolerance = 1e-5;
       int maxIterations = 2000;
   };
@@ -97,12 +98,60 @@
     res.interior = upload("MeshMotion::interior", interior.data(), nodes);
     res.residual = RealView("MeshMotion::residual", 3 * nodes);
     res.direction = RealView("MeshMotion::direction", 3 * nodes);
+    res.directionProduct = RealView("MeshMotion::directionProduct", 3 * nodes);
+    res.preconditioned = RealView("MeshMotion::preconditioned", 3 * nodes);
     res.product = RealView("MeshMotion::product", 3 * nodes);
     return res;
   }
 
   /**
+   * @brief Computes K z, for the three components of each row together.
+   * @param m Laplacian; preconditioned is read and product is written.
+   * @param[out] rz Product r.z.
+   * @param[out] zKz Product z.K z.
+   */
+  void multiplyPreconditioned(const MeshMotion& m, Real& rz, Real& zKz)
+  {
+    const int N = m.nodes;
+    const auto offsets = m.offsets;
+    const auto columns = m.columns;
+    const auto values = m.values;
+    const auto interior = m.interior;
+    const auto r = m.residual;
+    const auto z = m.preconditioned;
+    const auto w = m.product;
+    ::Kokkos::parallel_reduce(
+      "MeshMotion::product", ::Kokkos::RangePolicy<Exec>(0, N),
+      KOKKOS_LAMBDA(const int i, Real& dotR, Real& dotK) {
+        if (!interior(i))
+          return;
+        Real sum[3] = {0, 0, 0};
+        for (int e = offsets(i); e < offsets(i + 1); ++e)
+        {
+          const int c = columns(e);
+          const Real v = values(e);
+          for (int k = 0; k < 3; ++k)
+            sum[k] += v * z(c + k * N);
+        }
+        for (int k = 0; k < 3; ++k)
+        {
+          w(i + k * N) = sum[k];
+          dotR += r(i + k * N) * z(i + k * N);
+          dotK += z(i + k * N) * sum[k];
+        }
+      },
+      rz, zKz);
+  }
+
+  /**
    * @brief Makes a displacement harmonic in the cavity.
+   *
+   * Conjugate gradient of Chronopoulos and Gear (J. Comput. Appl. Math. 25,
+   * 1989): the iterates of the standard one, whose two reductions are merged
+   * into that of the matrix product. An iteration takes two kernels and waits
+   * once for the device.
+   *
+   * @param m Laplacian and work vectors.
    * @param d On entry, the displacement of the boundary at its vertices and a
    *        guess elsewhere; on return, the harmonic field with those values on
    *        the boundary.
@@ -118,7 +167,9 @@
     const auto interior = m.interior;
     const auto r = m.residual;
     const auto p = m.direction;
-    const auto q = m.product;
+    const auto s = m.directionProduct;
+    const auto z = m.preconditioned;
+    const auto w = m.product;
     // r = -K d at the interior vertices, and the size the residual would have
     // from a zero guess: that of K applied to the boundary values alone.
     Real scale2 = 0, rz = 0;
@@ -139,50 +190,38 @@
             }
           }
           r(i + k * N) = -all;
-          p(i + k * N) = -inverse(i) * all;
+          z(i + k * N) = -inverse(i) * all;
+          // The products at the vertices of the boundary stay zero.
+          w(i + k * N) = 0;
           scale += inverse(i) * lift * lift;
           dot += inverse(i) * all * all;
         }
       },
       scale2, rz);
-    if (!(scale2 > 0))
-      return 0;
     const Real target = m.tolerance * m.tolerance * scale2;
+    if (!(scale2 > 0) || !(rz > target))
+      return 0;
+    Real zKz = 0;
+    multiplyPreconditioned(m, rz, zKz);
+    Real alpha = rz / zKz, beta = 0;
     int iterations = 0;
     while (rz > target && iterations < m.maxIterations)
     {
-      Real pq = 0;
-      ::Kokkos::parallel_reduce(
-        "MeshMotion::product", ::Kokkos::RangePolicy<Exec>(0, N),
-        KOKKOS_LAMBDA(const int i, Real& dot) {
-          for (int k = 0; k < 3; ++k)
-          {
-            Real sum = 0;
-            if (interior(i))
-            {
-              for (int e = offsets(i); e < offsets(i + 1); ++e)
-                sum += values(e) * p(columns(e) + k * N);
-            }
-            q(i + k * N) = sum;
-            dot += p(i + k * N) * sum;
-          }
-        },
-        pq);
-      const Real alpha = rz / pq;
-      Real next = 0;
-      ::Kokkos::parallel_reduce(
-        "MeshMotion::update", ::Kokkos::RangePolicy<Exec>(0, 3 * N),
-        KOKKOS_LAMBDA(const int e, Real& dot) {
-          d(e) += alpha * p(e);
-          r(e) -= alpha * q(e);
-          dot += inverse(e % N) * r(e) * r(e);
-        },
-        next);
-      const Real beta = next / rz;
-      rz = next;
+      const bool first = iterations == 0;
       ::Kokkos::parallel_for(
-        "MeshMotion::direction", ::Kokkos::RangePolicy<Exec>(0, 3 * N),
-        KOKKOS_LAMBDA(const int e) { p(e) = inverse(e % N) * r(e) + beta * p(e); });
+        "MeshMotion::update", ::Kokkos::RangePolicy<Exec>(0, 3 * N),
+        KOKKOS_LAMBDA(const int e) {
+          // The first directions are not read: they hold those of the last solve.
+          p(e) = first ? z(e) : z(e) + beta * p(e);
+          s(e) = first ? w(e) : w(e) + beta * s(e);
+          d(e) += alpha * p(e);
+          r(e) -= alpha * s(e);
+          z(e) = inverse(e % N) * r(e);
+        });
+      const Real last = rz;
+      multiplyPreconditioned(m, rz, zKz);
+      beta = rz / last;
+      alpha = rz / (zKz - beta * rz / alpha);
       ++iterations;
     }
     return iterations;

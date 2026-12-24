@@ -483,9 +483,8 @@ namespace
       bool membrane = false;    ///< wall=membrane
       Membrane wallLaw;         ///< Constants of the wall.
       Real wallPressure = -1;   ///< Pressure the imaged wall balances (Pa); -1: p_in.
-      /// Elastic bed across the wall and its damping: the pericardial support of
-      /// Pfaller et al. (Biomech. Model. Mechanobiol. 2019), 0.2 kPa/mm and
-      /// 0.005 kPa s/mm.
+    // Pericardial support of Pfaller et al. (Biomech. Model. Mechanobiol.
+    // 2019), 0.2 kPa/mm and 0.005 kPa s/mm: a damped elastic bed.
       Real wallSupport = 2e5;   ///< (Pa/m)
       Real wallDamping = 5e3;   ///< (Pa s/m)
       std::array<Real, 4> wallApex{46.396, 187.443, -205.033, 3}; ///< Mesh units.
@@ -1201,8 +1200,10 @@ namespace
     // The reservoir law of v2.2 is gone; a key the parser does not know would
     // be ignored, so the old one stops the run instead of running a control.
     if (kv.count("c_iia"))
+    {
       throw std::invalid_argument("c_iia is gone: the anti-IIa is i_iia (I_T, mol/m^3) "
                                   "with kd_iia (1e-5); c_iia = 3.4 was i_iia = 3.4e-5.");
+    }
     real("i_iia", c.iiaTotal);
     real("kd_iia", c.iiaKd);
     real("k_p", c.deposition);
@@ -1554,8 +1555,7 @@ namespace
 
 #include "ptagx/residence_measure.inc"
 
-  /// @brief measure() with the film: maxima over both, deposit and
-  ///        conversion of both.
+  /// @brief measure() with the film: maxima, deposit and conversion of both.
   Coagulation measureAll(const Nodal& nodal, const Chemistry& chem, FilmMeasure& film)
   {
     Coagulation m = measure(nodal, chem);
@@ -1571,8 +1571,7 @@ namespace
   }
 }
 
-  /// @brief The wall indices of the recorded cycle, at the vertices of the
-  ///        wall and zero elsewhere.
+/// @brief Wall indices of the recorded cycle by vertex, zero off the wall.
   struct WallIndices
   {
       Rodin::Math::Vector<Real> tawss; ///< (Pa)
@@ -1950,14 +1949,14 @@ int main(int argc, char** argv)
     mitralFlux.assemble();
     veinMean.assemble();
     mitralMean.assemble();
-    const auto mitralFluxHost = mitralFlux.getVector().toHost();
+    const auto mitralFluxHost = mitralFlux.getVector().download();
     // Lumped area of a vertex of the wall, for the dose of the layer.
     LinearForm wallMean(qk);
     wallMean = BoundaryIntegral(RealFunction(1), qk).over(wall);
     wallMean.assemble();
-    const auto wallAreaHost = wallMean.getVector().toHost();
-    const auto mitralMeanHost = mitralMean.getVector().toHost();
-    const Real veinArea = veinMean.getVector().toHost().sum();
+    const auto wallAreaHost = wallMean.getVector().download();
+    const auto mitralMeanHost = mitralMean.getVector().download();
+    const Real veinArea = veinMean.getVector().download().sum();
     const Real mitralArea = mitralMeanHost.sum();
     const Real volume = host.getVolume();
     const Real h = std::cbrt(volume / static_cast<Real>(cells));
@@ -2462,7 +2461,7 @@ int main(int argc, char** argv)
         // Steps 1 to 3: gradient of u^n, advection, prediction.
         ::Kokkos::deep_copy(nodal.velocity, un);
         recoverGradient(nodal);
-        inflowValues(nodal, model, thixotropic, P.developedInlet, inletSize);
+        inflowValues(nodal, model, thixotropic, P.developedInlet, inletSize, P.ptt);
         combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
         advect(nodal, dt);
         advanceStructure(
