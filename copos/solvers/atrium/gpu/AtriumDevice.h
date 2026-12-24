@@ -17,7 +17,7 @@
 
 #include "Copos/Flow/Backflow.h"
 
-namespace Rodin::Kokkos
+namespace Rodin::Kokkos::Variational
 {
   /// @brief Speed at which a fluid enters: the device evaluates its maximum.
   template <class NormalFlux>
