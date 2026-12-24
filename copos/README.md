@@ -1,0 +1,49 @@
+# COPOS
+
+Solvers cardiovasculares sobre Rodin: **co**razón, **p**robabilidad, **o**ptimización, va**s**cular. Antes de cambiar
+algo, lee [PROTOCOLO.md](PROTOCOLO.md).
+
+```
+copos/
+  include/Copos/   cabeceras compartidas: Flow, Solid, Ventricle, Transport, Species, Run
+  solvers/         un solver por programa: <aplicación>/<cpu|gpu>
+  benchmarks/      pruebas manufacturadas de cada formulación, con su control
+```
+
+## Compilar y comprobar
+
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DRODIN_USE_MPI=ON -DRODIN_USE_PETSC=ON -DRODIN_USE_SCOTCH=ON \
+      -DRODIN_INSTALL_RESOURCES=OFF          # y -DRODIN_USE_KOKKOS=ON para los de dispositivo
+cmake --build build --target copos/all -j2   # Ninja; los drivers grandes usan de 3 a 5 GB cada uno
+ctest --test-dir build/copos -L copos        # todas las pruebas de COPOS
+```
+
+Los programas quedan en `build/copos/bin`. `-DRODIN_BUILD_COPOS=OFF` compila Rodin sin COPOS. Lo que necesita una
+biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
+
+## Solvers en CPU
+
+| aplicación | programa | formulación | procesos |
+|---|---|---|---|
+| ventrículo | `CCMLC2014_0D`, `PoroelasticSphere_0D` | sistema algebraico-diferencial de 9 incógnitas, BDF de paso variable, Newton escalado | 1 |
+| coronaria, flujo | `CoronaryArtery` | P2/P1, viscosidad dependiente del corte, acoplado al ventrículo 0D | MPI |
+| coronaria, pared | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | hiperelástico casi incompresible, Newmark | 1, MPI |
+| coronaria, fluido-estructura | `CoronaryArtery_FSI_PETSc_MPI` | monolítico sobre la configuración de referencia | MPI |
+| | `CoronaryArtery_FSI_Explicit_PETSc_Seq`, `…_P1P1_PETSc_Seq`, `…_PETSc_MPI` | particionado Robin-Robin, subescalas ortogonales | 1 |
+| coronaria, pared poroelástica | `CoronaryArtery_Explicit_PoroElastic[_MPI]`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `PoroelasticWall_Radial` | lazo cerrado con el ventrículo 0D; pared radial independiente | 1, MPI |
+| arterias, viscoelástico | `ArterialLesion{2D,3D,Axi}_viscous_logarithmic_implicit`, `Pathlines3D` | log-conformación, Newton, subescalas ortogonales | MPI |
+| aurícula | `Atrium` | P1 o P2/P1, paso de Oseen o Newton; con `-atrium_device` el paso de flujo va al dispositivo | MPI |
+| | `LeftAtrium2D`, `LeftAtrium2D_viscous*` | sección plana: newtoniano generalizado y viscoelástico | MPI |
+| transporte | `ProteinTest` | escalares transportados con SUPG y difusión transversal | 1 |
+
+## Solvers en GPU
+
+| aplicación | programa | formulación |
+|---|---|---|
+| aurícula, flujo | `KokkosAtriumFlow`, `KokkosAtriumFlowPETSc` | newtoniano, dominio fijo |
+| aurícula, reología | `KokkosAtriumRheologyPETSc` | newtoniano, Carreau-Yasuda y log-conformación por características |
+| aurícula, transporte y pared | `KokkosAtriumThrombosisPETSc` | los fluidos anteriores, escalares sobre un ciclo grabado y pared de membrana |
+| mallas | `KokkosAtriumRemesh` | refinamiento graduado (CPU, MMG) |
+
+No hay solver de GPU para ventrículo (un sistema denso de 9×9 por paso no lo necesita), coronarias ni arterias.

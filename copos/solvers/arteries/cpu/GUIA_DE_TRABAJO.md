@@ -3,7 +3,7 @@
 Referencia para retomar este trabajo en cualquier sesión, sea una persona o un agente. Dice **cómo** se trabaja; **qué**
 se encontró en cada revisión está en
 [AUDITORIA_VISCOELASTICO.md](ArterialLesion3D_viscous_logarithmic_implicit/AUDITORIA_VISCOELASTICO.md), y las reglas
-generales del repositorio en [doc/agents](../../doc/agents/README.md). Si algo de aquí deja de ser cierto, se corrige
+generales del repositorio en [doc/agents](../../../../doc/agents/README.md). Si algo de aquí deja de ser cierto, se corrige
 en el mismo commit que lo cambió.
 
 ## 1. Encargo permanente
