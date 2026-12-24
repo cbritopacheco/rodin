@@ -1,0 +1,73 @@
+if (RODIN_BUILD_COPOS_TESTS)
+  # Checks of PTAGX-c on the CPU. The tests compile the solver's own pieces
+  # (ptagx/*.inc) with Kokkos stubbed out by a serial loop, so they need
+  # neither a device nor Rodin and run in about a second.
+  foreach(check formulation chem film mesh residence distal e1 v24 indices)
+    add_executable(TestPTAGX_${check} test_${check}.cpp)
+    target_include_directories(TestPTAGX_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME PTAGX_${check} COMMAND TestPTAGX_${check})
+  endforeach()
+
+  # Material functions and local updates of the viscoelastic blood
+  # (rheology/owens.inc), on the CPU as those above.
+  add_executable(TestAtriumRheology_owens test_owens.cpp)
+  target_include_directories(TestAtriumRheology_owens PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME AtriumRheology_owens COMMAND TestAtriumRheology_owens)
+
+  # Checks of the wall of the atrial FSI (fsi/*.inc), on the CPU as those above:
+  # the membrane law, and the fibres and the prestress, which need Eigen.
+  foreach(check membrane wall)
+    add_executable(TestAtriumFSI_${check} test_${check}.cpp)
+    target_include_directories(TestAtriumFSI_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME AtriumFSI_${check} COMMAND TestAtriumFSI_${check})
+  endforeach()
+  target_link_libraries(TestAtriumFSI_wall PRIVATE Eigen3::Eigen)
+endif()
+
+if (NOT RODIN_USE_KOKKOS)
+  return()
+endif()
+
+# copos_device_program(<name> <source> [<library>...])
+function(copos_device_program name source)
+  add_executable(${name} ${source})
+  copos_link(${name})
+  target_link_libraries(${name} PUBLIC Rodin::Kokkos::Kernels ${ARGN})
+endfunction()
+
+copos_device_program(KokkosAtriumFlow AtriumFlow.cpp)
+
+if (TARGET Rodin::Kokkos::PETSc)
+  # The same solver on the PETSc Kokkos path: COO assembly into a PETSc matrix
+  # of the Kokkos type and an iterative KSP on the device.
+  copos_device_program(KokkosAtriumFlowPETSc AtriumFlow.cpp Rodin::Kokkos::PETSc)
+  target_compile_definitions(KokkosAtriumFlowPETSc PRIVATE RODIN_ATRIUM_PETSC)
+
+  # Newtonian, Carreau-Yasuda and Owens (log-conformation) blood, PETSc only.
+  copos_device_program(KokkosAtriumRheologyPETSc AtriumRheology.cpp Rodin::Kokkos::PETSc)
+
+  # The same fluids carrying the reduced coagulation model PTAGX-c: the flow of
+  # one cycle is stored and replayed while the species run with their own time
+  # step, so minutes of blood cost no linear system at all.
+  copos_device_program(KokkosAtriumThrombosisPETSc AtriumThrombosis.cpp
+    Rodin::Kokkos::PETSc)
+
+  if (RODIN_BUILD_COPOS_TESTS)
+    # The species stage of the solver itself, with the real Kokkos, on a box.
+    copos_device_program(TestPTAGXSpeciesKokkos test_species_kokkos.cpp
+      Rodin::Kokkos::PETSc)
+    add_test(NAME PTAGX_species_kokkos COMMAND TestPTAGXSpeciesKokkos)
+
+    # The moving wall of the solver with the real Kokkos: the flow kernel on a
+    # moving mesh, the velocity stored for the species and the wall terms.
+    copos_device_program(TestAtriumFSI_ale test_ale.cpp Rodin::Kokkos::PETSc)
+    add_test(NAME AtriumFSI_ale COMMAND TestAtriumFSI_ale)
+  endif()
+endif()
+
+# Graded remeshing of the atrium towards the appendage, to a target cell count.
+# Needs MMG but not the device.
+if (TARGET Rodin::MMG)
+  copos_program(KokkosAtriumRemesh SOURCES atrium_remesh.cpp)
+  target_link_libraries(KokkosAtriumRemesh PUBLIC Rodin::MMG)
+endif()

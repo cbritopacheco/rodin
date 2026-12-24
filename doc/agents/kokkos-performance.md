@@ -92,7 +92,7 @@ repository.
   host waits for the device. A vector update can carry the preconditioning and
   the reductions following it (`Solver::CG`, `Solver::BiCGSTAB`). The
   conjugate gradient of Chronopoulos and Gear needs one reduction per iteration
-  (`examples/Kokkos/Heart/fsi/mesh.inc`).
+  (`copos/solvers/atrium/gpu/fsi/mesh.inc`).
 - **Integrate a constant once.** The gradients of a P1 function are constant on
   a simplex, so a hyperelastic integrand takes one point there
   (`getConstitutiveOrder()`).
@@ -108,9 +108,9 @@ repository.
   (`LocalCapacity`).
 - **Locate once.** Fields carried by the same velocity share the feet of the
   characteristics: one walk through the mesh, then one interpolation per field
-  (`examples/Kokkos/Heart/rheology/transport.inc`).
+  (`copos/solvers/atrium/gpu/rheology/transport.inc`).
 - **Reduce on the device.** The statistics of a step are one reduction, not
-  copies of the fields to the host (`examples/Kokkos/Heart/rheology/statistics.inc`).
+  copies of the fields to the host (`copos/solvers/atrium/gpu/rheology/statistics.inc`).
 - **Keep the values of a team between its passes** when a single group of points
   holds the whole quadrature rule.
 
@@ -121,7 +121,7 @@ Each needs steps 1 to 4 before it is adopted.
 - Compute one triangle of the hyperelastic tangents, which are symmetric for a
   single space, and mirror it. Half the contractions, more complex kernels.
 - Store the positions of the entries of a cell in the matrix of the fused atrial
-  assembly (`examples/Kokkos/Heart/rheology/fused.inc`), which searches the
+  assembly (`copos/solvers/atrium/gpu/rheology/fused.inc`), which searches the
   columns of each row for every entry. Faster, for more device memory.
 - Tabulate the reference gradients of the H1 bases once per quadrature point.
   Every cell evaluates the same reference basis again, 343 times on a quadratic

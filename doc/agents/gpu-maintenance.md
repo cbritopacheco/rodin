@@ -45,7 +45,7 @@ Read in this order, and stop when the question is answered:
 1. [State](#state), then `git log --stat` of the device directories. The body of
    a commit tells the reason and the check; a diff does not.
 2. The *Unreleased* section of `CHANGELOG.md`, and
-   `examples/Kokkos/Heart/README.md` for the atrial solvers.
+   `copos/solvers/atrium/gpu/README.md` for the atrial solvers.
 3. The tests. They say what is guaranteed; prose says what was intended.
 4. Notes and conversations of earlier or parallel work, when the person gives
    them.
@@ -63,7 +63,7 @@ answer to a compiler or to a device.
 ```sh
 git fetch origin '+refs/heads/*:refs/remotes/origin/*'
 git for-each-ref --sort=-committerdate --format='%(committerdate:short) %(refname:short)' refs/remotes/origin
-git log --oneline <last reviewed>..origin/<branch> -- src/Rodin/Kokkos src/Rodin/PETSc src/Rodin/Heart examples/Kokkos examples/Heart examples/viscoelastic_fluids
+git log --oneline <last reviewed>..origin/<branch> -- src/Rodin/Kokkos src/Rodin/PETSc src/Rodin/Heart examples/Kokkos examples/Heart examples/viscoelastic_fluids copos
 git merge-tree --write-tree --name-only HEAD origin/<branch>
 ```
 
@@ -212,7 +212,7 @@ Validation on the GPU, by whoever has one:
 
 ```sh
 dev/docker/kokkos/ci-test.sh
-PULL=0 bash examples/Kokkos/Heart/gpu_tests.sh
+PULL=0 bash copos/solvers/atrium/gpu/gpu_tests.sh
 ```
 
 The first one runs in the container of the backend, as

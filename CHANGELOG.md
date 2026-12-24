@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Kokkos solvers of the left atrium (`examples/Kokkos/Heart`): blood flow and
+- Kokkos solvers of the left atrium (`copos/solvers/atrium/gpu`): blood flow and
   rheology, thrombosis, and the FSI with a passive membrane wall whose only
   unknown is the displacement.
 - The Kokkos rheology of the left atrium has a multimode Phan-Thien-Tanner fluid

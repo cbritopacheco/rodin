@@ -64,6 +64,8 @@ endif()
 # ---- Options ---------------------------------------------------------------
 option(RODIN_BUILD_SRC                "Build the Rodin source code"               ON)
 option(RODIN_BUILD_EXAMPLES           "Build the Rodin examples"                  ON)
+option(RODIN_BUILD_COPOS              "Build the cardiovascular solvers"         ON)
+option(RODIN_BUILD_COPOS_TESTS        "Build the manufactured benchmarks of COPOS" ON)
 option(RODIN_BUILD_UNIT_TESTS         "Build Rodin unit tests"                    OFF)
 option(RODIN_BUILD_MANUFACTURED_TESTS "Build Rodin manufactured solution tests"   OFF)
 option(RODIN_BUILD_CONVERGENCE_TESTS  "Build Rodin numerical convergence tests"    OFF)
@@ -444,6 +446,10 @@ if (RODIN_BUILD_SRC)
     endif()
 
     add_subdirectory(tests)
+  endif()
+
+  if (RODIN_BUILD_COPOS)
+    add_subdirectory(copos)
   endif()
 
   if (RODIN_WITH_PY)

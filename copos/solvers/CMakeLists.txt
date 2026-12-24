@@ -1,0 +1,96 @@
+# Solvers by application and by device: <application>/cpu and <application>/gpu.
+
+# ---- Ventricle, 0D ---------------------------------------------------------
+copos_program(CCMLC2014_0D SOURCES ventricle/cpu/CCMLC2014_0D.cpp)
+copos_program(PoroelasticSphere_0D SOURCES ventricle/cpu/PoroelasticSphere_0D.cpp)
+
+# ---- Coronary arteries -----------------------------------------------------
+# Rigid wall: P2/P1 generalized-Newtonian flow coupled to the 0D ventricle.
+copos_program(CoronaryArtery PETSC MPI SOURCES
+  coronary/cpu/flow/CoronaryArtery.cpp
+  coronary/cpu/flow/CoupledLV0DCoronary3D.cpp)
+
+# Wall alone.
+copos_program(CoronarySolid SOURCES coronary/cpu/solid/CoronarySolid.cpp)
+copos_program(CoronaryArterySolid_PETSc_MPI PETSC MPI SOURCES
+  coronary/cpu/solid/CoronaryArterySolid_PETSc_MPI.cpp)
+
+# Fluid-structure interaction: monolithic, and Robin-Robin explicit.
+foreach(variant PETSc_MPI Explicit_PETSc_MPI)
+  copos_program(CoronaryArtery_FSI_${variant} PETSC MPI SOURCES
+    coronary/cpu/fsi/CoronaryArtery_FSI_${variant}.cpp)
+endforeach()
+foreach(variant Explicit_PETSc_Seq Explicit_P1P1_PETSc_Seq)
+  copos_program(CoronaryArtery_FSI_${variant} PETSC SOURCES
+    coronary/cpu/fsi/CoronaryArtery_FSI_${variant}.cpp)
+endforeach()
+
+# Poroelastic wall in closed loop with the 0D ventricle, and its radial model.
+copos_program(PoroelasticWall_Radial SOURCES
+  coronary/cpu/poroelastic/PoroelasticWall_Radial.cpp)
+copos_program(CoronaryArtery_Explicit_PoroElastic PETSC SOURCES
+  coronary/cpu/poroelastic/CoronaryArtery_Explicit_PoroElastic.cpp)
+foreach(variant Explicit Monolithic)
+  copos_program(CoronaryArtery_${variant}_PoroElastic_MPI PETSC MPI SOURCES
+    coronary/cpu/poroelastic/CoronaryArtery_${variant}_PoroElastic_MPI.cpp)
+endforeach()
+
+# ---- Arteries, viscoelastic flow -------------------------------------------
+# The same log-conformation formulation in the plane, in a pipe and on the
+# meridian half-plane.
+copos_program(ArterialLesion2D_viscous_logarithmic_implicit PETSC MPI SOURCES
+  arteries/cpu/ArterialLesion2D_viscous_logarithmic_implicit.cpp)
+foreach(geometry 3D Axi)
+  set(name ArterialLesion${geometry}_viscous_logarithmic_implicit)
+  copos_program(${name} PETSC MPI SOURCES arteries/cpu/${name}/${name}.cpp)
+endforeach()
+copos_program(Pathlines3D SOURCES arteries/cpu/Pathlines3D/Pathlines3D.cpp)
+target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
+
+# ---- Species ---------------------------------------------------------------
+copos_program(ProteinTest PETSC SOURCES species/cpu/ProteinTest.cpp)
+
+# ---- Atrium ----------------------------------------------------------------
+copos_program(LeftAtrium2D PETSC MPI SOURCES atrium/cpu/LeftAtrium2D.cpp)
+# Viscoelastic blood on the same section: stress as an unknown, conformation
+# as an exponential, and the logarithm itself as the unknown (Newton).
+foreach(variant viscous viscous_logarithmic viscous_logarithmic_implicit)
+  copos_program(LeftAtrium2D_${variant} PETSC MPI SOURCES
+    atrium/cpu/viscoelastic/LeftAtrium2D_${variant}.cpp)
+endforeach()
+
+# Atrium in three dimensions. Its flow step also runs on the device, under
+# -atrium_device.
+#
+# Atrium<1> and Atrium<2> are instantiated in one object library each, and the
+# device flow step is spread over several sources, so that the device compiler
+# works on ten small units in parallel instead of one: under NVCC the single
+# unit took hours. Each source instantiates the members it defines for the
+# degree RODIN_EXAMPLES_ATRIUM_K.
+copos_program(Atrium PETSC MPI SOURCES atrium/cpu/Atrium.cpp)
+if (TARGET Atrium)
+  set(units atrium/cpu/AtriumHost.cpp)
+  if (TARGET Rodin::Kokkos::MPI AND TARGET Rodin::Kokkos::PETSc)
+    foreach(unit Setup Assemble Project Shear)
+      list(APPEND units atrium/gpu/AtriumDevice${unit}.cpp)
+    endforeach()
+  endif()
+  foreach(degree 1 2)
+    add_library(AtriumP${degree} OBJECT ${units})
+    copos_link(AtriumP${degree} PETSC MPI)
+    target_compile_definitions(AtriumP${degree}
+      PRIVATE RODIN_EXAMPLES_ATRIUM_K=${degree})
+    target_link_libraries(Atrium PRIVATE AtriumP${degree})
+  endforeach()
+  foreach(target Atrium AtriumP1 AtriumP2)
+    target_include_directories(${target} PRIVATE atrium/cpu atrium/gpu)
+    if (TARGET Rodin::Kokkos::MPI AND TARGET Rodin::Kokkos::PETSc)
+      target_link_libraries(${target} PUBLIC Rodin::Kokkos::MPI Rodin::Kokkos::PETSc)
+      target_compile_definitions(${target} PRIVATE RODIN_EXAMPLES_ATRIUM_DEVICE)
+    endif()
+  endforeach()
+endif()
+
+# Flow, rheology, thrombosis and wall of the atrium on the device. The checks
+# of its pieces run on the CPU and do not need Kokkos.
+add_subdirectory(atrium/gpu)

@@ -11,7 +11,7 @@
 #include <thread>
 #include <type_traits>
 #include <Rodin/Solid.h>
-#include "../../../../../examples/Heart/CoronaryArtery/GradedYeoh.h"
+#include "../../../../../copos/include/Copos/Solid/GradedYeoh.h"
 
 namespace Rodin::Tests::Unit
 {

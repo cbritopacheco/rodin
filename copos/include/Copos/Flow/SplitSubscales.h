@@ -1,0 +1,582 @@
+/*
+ *          Copyright Carlos BRITO PACHECO 2021 - 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+#ifndef RODIN_EXAMPLES_HEART_SPLITSUBSCALES_H
+#define RODIN_EXAMPLES_HEART_SPLITSUBSCALES_H
+
+/**
+ * @file SplitSubscales.h
+ * @brief Term-by-term orthogonal subscales on a moving mesh, and the Oseen step.
+ *
+ * With @f$a=u^n-w@f$ and @f$w@f$ the mesh velocity the stabilization is
+ *
+ * @f[
+ *   \sum_K\int_K \tau_s\rho^2\Bigl[(\nabla u^{n+1})a-\xi^n
+ *   -\tfrac1{\Delta t}\tilde u^n_K\Bigr]\cdot(\nabla v)a
+ *   +\bigl(\sqrt{\tau_c}\,\nabla\cdot u^{n+1}-\pi^n\bigr)
+ *     \sqrt{\tau_c}\,\nabla\cdot v
+ *   +\bigl(\sqrt{\tau_p}\,\nabla p^{n+1}-\zeta^n\bigr)\cdot
+ *     \sqrt{\tau_p}\,\nabla q\,dx ,
+ * @f]
+ *
+ * where @f$\Pi@f$ is the @f$L^2@f$ projection onto continuous P1 functions and
+ *
+ * @f[
+ *   \xi^n=\Pi[(\nabla u^n)(u^n-w^n)],\quad
+ *   \pi^n=\Pi[\sqrt{\tau_c^n}\,\nabla\cdot u^n],\quad
+ *   \zeta^n=\Pi[\sqrt{\tau_p^n}\,\nabla p^n] .
+ * @f]
+ *
+ * The lagged projections keep the system local. The symmetric weights make the
+ * last two terms telescope: with @f$X=\sqrt\tau\,\nabla\cdot u@f$,
+ * @f$(X^{n+1}-\Pi X^n,X^{n+1})\ge\frac12\|X^{n+1}\|^2-\frac12\|X^n\|^2@f$. The
+ * convective subscale is dynamic,
+ *
+ * @f[
+ *   \tilde u^{n+1}=\tau_s\rho\Bigl[\tfrac1{\Delta t}\tilde u^n
+ *   -(\nabla u^{n+1})a+\xi^n\Bigr],
+ * @f]
+ *
+ * and stored as its mean on each cell. A subscale is orthogonal to the finite
+ * element space, so a projection onto that space would discard it.
+ *
+ * The parameters are constant on a cell, with the viscosity and the speed at
+ * the centroid and @f$h=|K|^{1/d}@f$ for velocities of degree @f$k@f$:
+ *
+ * @f[
+ *   \tau_1=\Bigl(\frac{4k^4\mu}{\rho h^2}+\frac{2k|a|}{h}\Bigr)^{-1},\quad
+ *   \tau_s=\frac{s_s}{\rho/\Delta t+\rho/\tau_1},\quad
+ *   \tau_c=\frac{s_c\rho h^2}{4k^4\tau_1},\quad
+ *   \tau_p=\frac{s_p\tau_1}{\rho} .
+ * @f]
+ */
+
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <functional>
+#include <vector>
+
+#include <petscksp.h>
+
+#include <Rodin/Geometry.h>
+#include <Rodin/PETSc.h>
+#include <Rodin/Variational.h>
+
+#include "PETSc/PDEs/MeshStepGeometry.h"
+#include "Copos/Flow/FlowIntegrator.h"
+
+namespace Rodin::Examples::Heart
+{
+  /// @brief Physical data and multipliers of the stabilization.
+  struct SplitSubscalesParameters
+  {
+    /// @brief Fluid density.
+    Real density = 1;
+
+    /// @brief Time step size.
+    Real timeStep = 1;
+
+    /// @brief Convective multiplier @f$s_s@f$.
+    Real convectionScale = 1;
+
+    /// @brief Divergence multiplier @f$s_c@f$.
+    Real divergenceScale = 1;
+
+    /// @brief Pressure gradient multiplier @f$s_p@f$; zero for inf-sup stable pairs.
+    Real pressureScale = 0;
+
+    /// @brief Viscosity as a function of the squared shear rate @f$2\varepsilon:\varepsilon@f$.
+    std::function<Real(Real)> viscosity;
+  };
+
+  /// @brief Returns the squared shear rate @f$2\varepsilon:\varepsilon@f$.
+  template <class Matrix>
+  Real getSquaredShearRate(const Matrix& gradient, size_t dim)
+  {
+    Real sum = 0;
+    for (std::uint8_t i = 0; i < dim; ++i)
+    {
+      for (std::uint8_t j = 0; j < dim; ++j)
+      {
+        const Real rate = gradient(i, j) + gradient(j, i);
+        sum += Real(0.5) * rate * rate;
+      }
+    }
+    return sum;
+  }
+
+  /**
+   * @brief State of the split subscales.
+   *
+   * Call @ref setTransport after every mesh motion and before the flow is
+   * assembled, and @ref advance once after the last flow solve of the step.
+   *
+   * @tparam Velocity Velocity grid function.
+   * @tparam Pressure Continuous P1 pressure grid function.
+   * @tparam MeshVelocity Continuous P1 mesh velocity grid function.
+   */
+  template <class Velocity, class Pressure, class MeshVelocity>
+  class SplitSubscales
+  {
+    public:
+      /// @brief Finite element space of the vector projections.
+      using VectorFES = typename FormLanguage::Traits<MeshVelocity>::FESType;
+
+      /// @brief Finite element space of the scalar projections.
+      using ScalarFES = typename FormLanguage::Traits<Pressure>::FESType;
+
+      /**
+       * @brief Constructs subscales of a fluid at rest.
+       * @param parameters Physical data and multipliers.
+       * @param scalar Continuous P1 space.
+       * @param vector Vector P1 space on the same mesh.
+       */
+      SplitSubscales(const SplitSubscalesParameters& parameters, const ScalarFES& scalar,
+        const VectorFES& vector)
+        : m_parameters(parameters),
+          m_scalar(scalar),
+          m_vector(vector),
+          m_trial(scalar),
+          m_test(scalar),
+          m_vectorTest(vector),
+          m_projection(m_trial, m_test),
+          m_convection(vector),
+          m_divergence(scalar),
+          m_pressureGradient(vector)
+      {
+        const auto& mesh = scalar.getMesh();
+        const size_t dim = mesh.getSpaceDimension();
+        const size_t size = scalar.getSize();
+        m_components.resize(dim * size);
+        for (Index vertex = 0; vertex < mesh.getVertexCount(); ++vertex)
+        {
+          const Index row = scalar.getGlobalIndex({0, vertex}, 0);
+          for (size_t c = 0; c < dim; ++c)
+            m_components[c * size + row] = vector.getGlobalIndex({0, vertex}, c);
+        }
+        m_convection = Variational::VectorFunction(dim, [dim](const Geometry::Point&) {
+          return Math::SpatialVector<Real>(Math::SpatialVector<Real>::Zero(dim));
+        });
+        m_divergence = 0.0;
+        m_pressureGradient.setData(m_convection.getData());
+        m_cells.resize(mesh.getPolytopeCount(mesh.getDimension()));
+        m_projection = Variational::Integral(m_trial, m_test);
+      }
+
+      /**
+       * @brief Evaluates the parameters on the current mesh.
+       * @param u Lagged velocity @f$u^n@f$.
+       * @param w Mesh velocity.
+       */
+      void setTransport(const Velocity& u, const MeshVelocity& w)
+      {
+        const auto& mesh = m_scalar.get().getMesh();
+        const size_t dim = mesh.getDimension();
+        const auto& data = m_parameters;
+        const auto gradient = Variational::Jacobian(u);
+        for (auto it = mesh.getCell(); it; ++it)
+        {
+          const auto& qf = QF::QuadratureFormula::get(1, it->getGeometry());
+          const Variational::IntegrationPoint center(it->getQuadrature(qf), 0);
+          const auto velocity = u.getValue(center);
+          const auto meshVelocity = w.getValue(center);
+          Real speed = 0;
+          for (std::uint8_t c = 0; c < dim; ++c)
+            speed += std::pow(velocity(c) - meshVelocity(c), 2);
+          speed = std::sqrt(speed);
+          const Real mu =
+            data.viscosity(getSquaredShearRate(gradient.getValue(center), dim));
+          const Real h = std::pow(it->getMeasure(), Real(1) / dim);
+          const Real k = getDegree(u, *it);
+          const Real k4 = k * k * k * k;
+          const Real rate = 4 * k4 * mu / (data.density * h * h) + 2 * k * speed / h;
+          auto& cell = m_cells[it->getIndex()];
+          cell.convection =
+            data.convectionScale / (data.density / data.timeStep + data.density * rate);
+          cell.sqrtDivergence =
+            std::sqrt(data.divergenceScale * data.density * h * h * rate / (4 * k4));
+          cell.sqrtPressure = std::sqrt(data.pressureScale / (data.density * rate));
+        }
+      }
+
+      /**
+       * @brief Advances the subscale and the projections to the new time level.
+       * @param uOld Velocity @f$u^n@f$ used in the transport.
+       * @param u New velocity @f$u^{n+1}@f$.
+       * @param p New pressure.
+       * @param w Mesh velocity of the step.
+       */
+      void advance(
+        const Velocity& uOld, const Velocity& u, const Pressure& p, const MeshVelocity& w)
+      {
+        advanceSubscale(uOld, u, w);
+        setTransport(u, w);
+        project(u, p, w);
+      }
+
+      /// @brief Returns the convective parameter @f$\tau_s@f$ of a cell.
+      Real getConvectionParameter(Index cell) const
+      {
+        return m_cells[cell].convection;
+      }
+
+      /// @brief Returns @f$\sqrt{\tau_c}@f$ of a cell.
+      Real getSqrtDivergenceParameter(Index cell) const
+      {
+        return m_cells[cell].sqrtDivergence;
+      }
+
+      /// @brief Returns @f$\sqrt{\tau_p}@f$ of a cell.
+      Real getSqrtPressureParameter(Index cell) const
+      {
+        return m_cells[cell].sqrtPressure;
+      }
+
+      /// @brief Returns the mean velocity subscale of a cell.
+      const std::array<Real, 3>& getSubscale(Index cell) const
+      {
+        return m_cells[cell].subscale;
+      }
+
+      /// @brief Returns the projected convection @f$\xi^n@f$.
+      const MeshVelocity& getConvection() const
+      {
+        return m_convection;
+      }
+
+      /// @brief Returns the projected divergence @f$\pi^n@f$.
+      const Pressure& getDivergence() const
+      {
+        return m_divergence;
+      }
+
+      /// @brief Returns the projected pressure gradient @f$\zeta^n@f$.
+      const MeshVelocity& getPressureGradient() const
+      {
+        return m_pressureGradient;
+      }
+
+      /// @brief Returns the parameters.
+      const SplitSubscalesParameters& getParameters() const
+      {
+        return m_parameters;
+      }
+
+    private:
+      struct Cell
+      {
+        Real convection = 0;
+        Real sqrtDivergence = 0;
+        Real sqrtPressure = 0;
+        std::array<Real, 3> subscale{};
+      };
+
+      static size_t getDegree(const Velocity& u, const Geometry::Polytope& cell)
+      {
+        const auto degree = u.getOrder(cell);
+        assert(degree);
+        return *degree;
+      }
+
+      void advanceSubscale(const Velocity& uOld, const Velocity& u, const MeshVelocity& w)
+      {
+        const auto& mesh = m_scalar.get().getMesh();
+        const size_t dim = mesh.getDimension();
+        const auto gradient = Variational::Jacobian(u);
+        const Real rho = m_parameters.density;
+        for (auto it = mesh.getCell(); it; ++it)
+        {
+          // The convective acceleration has degree 2k - 1 on an affine cell.
+          const auto& qf =
+            QF::QuadratureFormula::get(2 * getDegree(u, *it) - 1, it->getGeometry());
+          const auto& quadrature = it->getQuadrature(qf);
+          std::array<Real, 3> mean{};
+          Real volume = 0;
+          for (size_t q = 0; q < quadrature.getSize(); ++q)
+          {
+            const Variational::IntegrationPoint ip(quadrature, q);
+            const Real weight = qf.getWeight(q) * quadrature.getPoint(q).getDistortion();
+            const auto velocity = uOld.getValue(ip);
+            const auto meshVelocity = w.getValue(ip);
+            const auto projection = m_convection.getValue(ip);
+            const auto grad = gradient.getValue(ip);
+            volume += weight;
+            for (std::uint8_t c = 0; c < dim; ++c)
+            {
+              Real value = -projection(c);
+              for (std::uint8_t j = 0; j < dim; ++j)
+                value += grad(c, j) * (velocity(j) - meshVelocity(j));
+              mean[c] += weight * value;
+            }
+          }
+          auto& cell = m_cells[it->getIndex()];
+          for (size_t c = 0; c < dim; ++c)
+          {
+            cell.subscale[c] = cell.convection * rho *
+              (cell.subscale[c] / m_parameters.timeStep - mean[c] / volume);
+          }
+        }
+      }
+
+      void project(const Velocity& u, const Pressure& p, const MeshVelocity& w)
+      {
+        const auto& data = m_parameters;
+        if (data.convectionScale == 0 && data.divergenceScale == 0 &&
+          data.pressureScale == 0)
+          return;
+        // One scalar mass matrix serves every component on this mesh.
+        m_projection.assemble();
+        Solver::KSP solver(m_projection);
+        solver.setPrefix("split_subscales_");
+        solver.setType(KSPCG);
+        solver.setTolerances(1e-10, PETSC_DEFAULT, PETSC_DEFAULT, PETSC_DEFAULT);
+        ::PC pc = PETSC_NULLPTR;
+        PetscErrorCode ierr = KSPGetPC(solver.getHandle(), &pc);
+        assert(ierr == PETSC_SUCCESS);
+        ierr = PCSetType(pc, PCJACOBI);
+        assert(ierr == PETSC_SUCCESS);
+        (void)ierr;
+
+        // Exact for affine cells: the degrees are 2k - 1, k - 1 and 0 plus one.
+        const auto getOrder = [&u](const Geometry::Polytope& cell) {
+          return 2 * getDegree(u, cell);
+        };
+        if (data.convectionScale > 0)
+        {
+          Variational::LinearForm<VectorFES, ::Vec> load(m_vectorTest);
+          auto integral = Variational::Integral(
+            Variational::Mult(Variational::Jacobian(u), u - w), m_vectorTest);
+          integral.setOrder(getOrder);
+          load = integral;
+          solveComponents(load, solver, m_convection);
+        }
+        if (data.divergenceScale > 0)
+        {
+          Variational::LinearForm<ScalarFES, ::Vec> load(m_test);
+          const Variational::RealFunction weight([this](const Geometry::Point& x) {
+            return getSqrtDivergenceParameter(x.getPolytope().getIndex());
+          });
+          auto integral = Variational::Integral(weight * Variational::Div(u), m_test);
+          integral.setOrder(getOrder);
+          load = integral;
+          load.assemble();
+          ierr = VecCopy(load.getVector(), m_projection.getLinearSystem().getVector());
+          assert(ierr == PETSC_SUCCESS);
+          solver.solve();
+          m_divergence.setData(m_trial.getSolution().getData());
+        }
+        if (data.pressureScale > 0)
+        {
+          Variational::LinearForm<VectorFES, ::Vec> load(m_vectorTest);
+          const Variational::RealFunction weight([this](const Geometry::Point& x) {
+            return getSqrtPressureParameter(x.getPolytope().getIndex());
+          });
+          auto integral =
+            Variational::Integral(weight * Variational::Grad(p), m_vectorTest);
+          integral.setOrder(getOrder);
+          load = integral;
+          solveComponents(load, solver, m_pressureGradient);
+        }
+      }
+
+      /// @brief Solves one scalar system per component of a vector load.
+      template <class Load, class KSP>
+      void solveComponents(Load& load, KSP& solver, MeshVelocity& result)
+      {
+        load.assemble();
+        const size_t size = m_scalar.get().getSize();
+        ::Vec rhs = m_projection.getLinearSystem().getVector();
+        PetscErrorCode ierr = PETSC_SUCCESS;
+        for (size_t c = 0; c < m_vector.get().getVectorDimension(); ++c)
+        {
+          const Index* component = m_components.data() + c * size;
+          const PetscScalar* source = nullptr;
+          PetscScalar* target = nullptr;
+          ierr = VecGetArrayRead(load.getVector(), &source);
+          assert(ierr == PETSC_SUCCESS);
+          ierr = VecGetArrayWrite(rhs, &target);
+          assert(ierr == PETSC_SUCCESS);
+          for (size_t i = 0; i < size; ++i)
+            target[i] = source[component[i]];
+          ierr = VecRestoreArrayWrite(rhs, &target);
+          assert(ierr == PETSC_SUCCESS);
+          ierr = VecRestoreArrayRead(load.getVector(), &source);
+          assert(ierr == PETSC_SUCCESS);
+          solver.solve();
+          ierr = VecGetArrayRead(m_trial.getSolution().getData(), &source);
+          assert(ierr == PETSC_SUCCESS);
+          ierr = VecGetArray(result.getData(), &target);
+          assert(ierr == PETSC_SUCCESS);
+          for (size_t i = 0; i < size; ++i)
+            target[component[i]] = source[i];
+          ierr = VecRestoreArray(result.getData(), &target);
+          assert(ierr == PETSC_SUCCESS);
+          ierr = VecRestoreArrayRead(m_trial.getSolution().getData(), &source);
+          assert(ierr == PETSC_SUCCESS);
+        }
+        (void)ierr;
+      }
+
+      using ScalarTrial =
+        decltype(PETSc::Variational::TrialFunction(std::declval<const ScalarFES&>()));
+      using ScalarTest = PETSc::Variational::TestFunction<ScalarFES>;
+      using VectorTest = PETSc::Variational::TestFunction<VectorFES>;
+      using Projection = decltype(Variational::Problem(
+        std::declval<ScalarTrial&>(), std::declval<ScalarTest&>()));
+
+      SplitSubscalesParameters m_parameters;
+      std::reference_wrapper<const ScalarFES> m_scalar;
+      std::reference_wrapper<const VectorFES> m_vector;
+      ScalarTrial m_trial;
+      ScalarTest m_test;
+      VectorTest m_vectorTest;
+      Projection m_projection;
+      MeshVelocity m_convection;
+      Pressure m_divergence;
+      MeshVelocity m_pressureGradient;
+      std::vector<Cell> m_cells;
+
+      /// @brief Vector index of each scalar index, one block per component.
+      std::vector<Index> m_components;
+  };
+
+  /**
+   * @brief Galerkin coefficients of one backward Euler step on a moving mesh.
+   *
+   * All terms live on @f$\Omega^{n+1}@f$. The inertia of @f$u^n@f$ is pulled from
+   * @f$\Omega^n@f$ with the volume ratio of the step, so the discrete geometric
+   * conservation law holds exactly.
+   *
+   * @tparam Velocity Velocity field type.
+   * @tparam MeshVelocity Mesh velocity field type.
+   */
+  template <class Velocity, class MeshVelocity>
+  class GalerkinStep
+  {
+    public:
+      /// @brief Dynamic viscosity as a function of the squared shear rate.
+      using Viscosity = std::function<Real(Real)>;
+
+      /**
+       * @brief Binds the borrowed state.
+       * @param u Velocity @f$u^n@f$, carried by the mesh.
+       * @param w Mesh velocity of the step, a P1 field.
+       * @param density Fluid density.
+       * @param timeStep Step size.
+       * @param viscosity Viscosity law.
+       */
+      GalerkinStep(const Velocity& u, const MeshVelocity& w, Real density, Real timeStep,
+        Viscosity viscosity)
+        : m_velocity(u),
+          m_meshVelocity(w),
+          m_density(density),
+          m_timeStep(timeStep),
+          m_viscosity(std::move(viscosity))
+      {}
+
+      /// @brief Returns an order exact for the inertial terms on affine cells.
+      size_t getOrder(const Geometry::Polytope& cell) const
+      {
+        const auto degree = m_velocity.get().getOrder(cell);
+        assert(degree && *degree > 0);
+        return 3 * *degree - 1;
+      }
+
+      /// @brief Evaluates the coefficients at an integration point.
+      template <int D>
+      FlowCoefficients<D> getCoefficients(const Variational::IntegrationPoint& ip) const
+      {
+        const auto u = m_velocity.get().getValue(ip);
+        const auto w = m_meshVelocity.get().getValue(ip);
+        const auto gradU = Variational::Jacobian(m_velocity.get()).getValue(ip);
+        const ALE::MeshStepGeometry step(
+          Variational::Jacobian(m_meshVelocity.get()).getValue(ip), m_timeStep);
+        const auto transport = step.getTransport(w);
+
+        FlowCoefficients<D> k;
+        const Real inertia = m_density * step.getVolumeRatio() / m_timeStep;
+        k.mass = inertia;
+        k.viscosity = m_viscosity(getSquaredShearRate(gradU, D));
+        for (int i = 0; i < D; ++i)
+        {
+          k.mass += Real(0.5) * m_density * gradU(i, i);
+          k.convection(i) = m_density * (u(i) - transport(i));
+          k.streamline(i) = u(i) - w(i);
+          k.source(i) = inertia * u(i);
+        }
+        return k;
+      }
+
+    private:
+      std::reference_wrapper<const Velocity> m_velocity;
+      std::reference_wrapper<const MeshVelocity> m_meshVelocity;
+      Real m_density;
+      Real m_timeStep;
+      Viscosity m_viscosity;
+  };
+
+  /**
+   * @brief Coefficients of one backward Euler Oseen step on a moving mesh.
+   *
+   * The time derivative and the mesh transport use the exact geometric
+   * conservation law of @ref ALE::MeshStepGeometry, so no matrix or vector is
+   * assembled on the old mesh. The convection carries half the divergence of
+   * the lagged velocity.
+   */
+  template <class Velocity, class MeshVelocity, class Subscales>
+  class OseenStep
+  {
+    public:
+      /**
+       * @brief Binds the borrowed state.
+       * @param u Velocity @f$u^n@f$, carried by the mesh.
+       * @param w Mesh velocity of the step, a P1 field.
+       * @param subscales Stabilization with parameters for the current mesh.
+       */
+      OseenStep(const Velocity& u, const MeshVelocity& w, const Subscales& subscales)
+        : m_galerkin(u, w, subscales.getParameters().density,
+            subscales.getParameters().timeStep, subscales.getParameters().viscosity),
+          m_subscales(subscales)
+      {}
+
+      /// @brief Returns an order exact for the inertial terms on affine cells.
+      size_t getOrder(const Geometry::Polytope& cell) const
+      {
+        return m_galerkin.getOrder(cell);
+      }
+
+      /// @brief Evaluates the coefficients at an integration point.
+      template <int D>
+      FlowCoefficients<D> getCoefficients(const Variational::IntegrationPoint& ip) const
+      {
+        const auto& subscales = m_subscales.get();
+        const auto& data = subscales.getParameters();
+        const Index index = ip.getPoint().getPolytope().getIndex();
+        const auto xi = subscales.getConvection().getValue(ip);
+        const auto& subscale = subscales.getSubscale(index);
+        const Real sqrtDivergence = subscales.getSqrtDivergenceParameter(index);
+
+        FlowCoefficients<D> k = m_galerkin.template getCoefficients<D>(ip);
+        k.streamlineWeight =
+          subscales.getConvectionParameter(index) * data.density * data.density;
+        k.divergenceWeight = sqrtDivergence * sqrtDivergence;
+        k.divergenceSource = sqrtDivergence * subscales.getDivergence().getValue(ip);
+        for (int i = 0; i < D; ++i)
+        {
+          k.streamlineSource(i) =
+            k.streamlineWeight * (xi(i) + subscale[i] / data.timeStep);
+        }
+        return k;
+      }
+
+    private:
+      GalerkinStep<Velocity, MeshVelocity> m_galerkin;
+      std::reference_wrapper<const Subscales> m_subscales;
+  };
+}
+
+#endif

@@ -44,7 +44,7 @@ the global Newton — not per-quadrature Schur condensation.
 `CCMLC2014` — 0D reduced ventricular model: a stepper over a reduced
 Holzapfel-like passive-energy law (`HolzapfelReducedLaw`, `PassiveEnergy`
 with reduced invariants and first/second derivatives). Pairs with the
-Solid active law for lumped-parameter studies (examples/Heart,
+Solid active law for lumped-parameter studies (copos/solvers/ventricle,
 examples/Models).
 
 `PoroelasticSphere` — 0D solid-incompressible poroelastic shell with the

@@ -3,3 +3,6 @@
 resources/** filter=lfs diff=lfs merge=lfs -text
 # Stored in full in the history: without this rule they always look modified.
 resources/examples/Heart/CoronaryArtery/LCA_volumen_v22_smooth*.mesh -filter -diff -merge
+# Small inputs of the verification of the viscoelastic arteries, stored in full
+# so that the checks run without Git LFS.
+resources/examples/viscoelastic_fluids/** -filter -diff -merge
