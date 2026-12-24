@@ -20,6 +20,7 @@ executable does not close them.
 | Local physical kernels / Solid | LinearElasticity first/repeated cell kernels, low-order and quadratic fields, affine and quadratic maps | Higher degrees, complex fields, coefficient variation and embedded formulations where applicable |
 | Global assembly / Assembly | Complete operators/loads, sequential binding/kernel/scatter/completion stages, constrained scalar problems | Separate sparsity/setup costs; OpenMP merge, vector/mixed constraints and identification |
 | Backend assembly / PETSc, MPI | Complete local/distributed physical, mass and constrained assembly consumers | Insertion/completion/communication attribution, ownership-sensitive costs and backend scaling |
+| Device kernels / Kokkos | Hyperelastic tangents, residuals and repeated tangent assembly; fixed-system BiCGSTAB | Other device integrals, CG and GMRES, symbolic assembly, distributed meshes; no scheduled runner has a GPU |
 | Linear solvers / Solver | Fixed-system CG and GMRES, diagonal setup/application, selected mixed direct solves | Factorization stages, broader preconditioners, distributed solves and setup/reuse separation |
 | Complete workflows / owning modules | Interpolation/projection and assembly/solve consumer measurements | Matched setup/assembly/solve/postprocessing accounting across the applicable matrix |
 | Supporting modules / Location, IO | Search and mesh-input benchmarks | Outside the assembly-first tranche; broader workflow attribution remains separate |

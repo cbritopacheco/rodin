@@ -8,6 +8,10 @@ add_subdirectory(Assembly)
 add_subdirectory(Solver)
 add_subdirectory(Solid)
 
+if (RODIN_USE_KOKKOS)
+  add_subdirectory(Kokkos)
+endif()
+
 if (RODIN_USE_MPI)
   add_subdirectory(MPI)
 endif()
