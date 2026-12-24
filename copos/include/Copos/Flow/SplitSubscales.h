@@ -43,6 +43,9 @@
  * and stored as its mean on each cell. A subscale is orthogonal to the finite
  * element space, so a projection onto that space would discard it.
  *
+ * On a distributed mesh every process holds the cells of its shard, and the
+ * projections are solved over the degrees of freedom that it owns.
+ *
  * The parameters are constant on a cell, with the viscosity and the speed at
  * the centroid and @f$h=|K|^{1/d}@f$ for velocities of degree @f$k@f$:
  *
@@ -139,7 +142,6 @@ namespace Rodin::Examples::Heart
         const VectorFES& vector)
         : m_parameters(parameters),
           m_scalar(scalar),
-          m_vector(vector),
           m_trial(scalar),
           m_test(scalar),
           m_vectorTest(vector),
@@ -150,20 +152,31 @@ namespace Rodin::Examples::Heart
       {
         const auto& mesh = scalar.getMesh();
         const size_t dim = mesh.getSpaceDimension();
-        const size_t size = scalar.getSize();
-        m_components.resize(dim * size);
-        for (Index vertex = 0; vertex < mesh.getVertexCount(); ++vertex)
+        PetscInt begin = 0, end = 0;
+        const PetscErrorCode ierr =
+          VecGetOwnershipRange(m_divergence.getData(), &begin, &end);
+        assert(ierr == PETSC_SUCCESS);
+        (void)ierr;
+        m_components.assign(dim, std::vector<PetscInt>(end - begin));
+        for (auto vertex = mesh.getVertex(); vertex; ++vertex)
         {
-          const Index row = scalar.getGlobalIndex({0, vertex}, 0);
+          const Index index = vertex->getIndex();
+          const PetscInt row = scalar.getGlobalIndex({0, index}, 0);
+          if (row < begin || row >= end)
+            continue;
           for (size_t c = 0; c < dim; ++c)
-            m_components[c * size + row] = vector.getGlobalIndex({0, vertex}, c);
+            m_components[c][row - begin] = vector.getGlobalIndex({0, index}, c);
         }
         m_convection = Variational::VectorFunction(dim, [dim](const Geometry::Point&) {
           return Math::SpatialVector<Real>(Math::SpatialVector<Real>::Zero(dim));
         });
         m_divergence = 0.0;
         m_pressureGradient.setData(m_convection.getData());
-        m_cells.resize(mesh.getPolytopeCount(mesh.getDimension()));
+        // The polytope count of a distributed mesh is the global one.
+        size_t cells = 0;
+        for (auto cell = mesh.getCell(); cell; ++cell)
+          ++cells;
+        m_cells.resize(cells);
         m_projection = Variational::Integral(m_trial, m_test);
       }
 
@@ -388,36 +401,30 @@ namespace Rodin::Examples::Heart
       void solveComponents(Load& load, KSP& solver, MeshVelocity& result)
       {
         load.assemble();
-        const size_t size = m_scalar.get().getSize();
-        ::Vec rhs = m_projection.getLinearSystem().getVector();
+        const auto& solution = m_trial.getSolution().getData();
+        result.sync();
         PetscErrorCode ierr = PETSC_SUCCESS;
-        for (size_t c = 0; c < m_vector.get().getVectorDimension(); ++c)
+        for (const auto& component : m_components)
         {
-          const Index* component = m_components.data() + c * size;
-          const PetscScalar* source = nullptr;
-          PetscScalar* target = nullptr;
-          ierr = VecGetArrayRead(load.getVector(), &source);
+          ::IS entries = PETSC_NULLPTR;
+          ierr = ISCreateGeneral(PetscObjectComm((PetscObject)solution),
+            static_cast<PetscInt>(component.size()), component.data(), PETSC_USE_POINTER,
+            &entries);
           assert(ierr == PETSC_SUCCESS);
-          ierr = VecGetArrayWrite(rhs, &target);
-          assert(ierr == PETSC_SUCCESS);
-          for (size_t i = 0; i < size; ++i)
-            target[i] = source[component[i]];
-          ierr = VecRestoreArrayWrite(rhs, &target);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecRestoreArrayRead(load.getVector(), &source);
+          ierr = VecISCopy(load.getVector(), entries, SCATTER_REVERSE,
+            m_projection.getLinearSystem().getVector());
           assert(ierr == PETSC_SUCCESS);
           solver.solve();
-          ierr = VecGetArrayRead(m_trial.getSolution().getData(), &source);
+          ierr = VecISCopy(result.getData(), entries, SCATTER_FORWARD, solution);
           assert(ierr == PETSC_SUCCESS);
-          ierr = VecGetArray(result.getData(), &target);
-          assert(ierr == PETSC_SUCCESS);
-          for (size_t i = 0; i < size; ++i)
-            target[component[i]] = source[i];
-          ierr = VecRestoreArray(result.getData(), &target);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecRestoreArrayRead(m_trial.getSolution().getData(), &source);
+          ierr = ISDestroy(&entries);
           assert(ierr == PETSC_SUCCESS);
         }
+        // Only a distributed vector has ghosts; the call ignores the others.
+        ierr = VecGhostUpdateBegin(result.getData(), INSERT_VALUES, SCATTER_FORWARD);
+        assert(ierr == PETSC_SUCCESS);
+        ierr = VecGhostUpdateEnd(result.getData(), INSERT_VALUES, SCATTER_FORWARD);
+        assert(ierr == PETSC_SUCCESS);
         (void)ierr;
       }
 
@@ -430,7 +437,6 @@ namespace Rodin::Examples::Heart
 
       SplitSubscalesParameters m_parameters;
       std::reference_wrapper<const ScalarFES> m_scalar;
-      std::reference_wrapper<const VectorFES> m_vector;
       ScalarTrial m_trial;
       ScalarTest m_test;
       VectorTest m_vectorTest;
@@ -440,8 +446,8 @@ namespace Rodin::Examples::Heart
       MeshVelocity m_pressureGradient;
       std::vector<Cell> m_cells;
 
-      /// @brief Vector index of each scalar index, one block per component.
-      std::vector<Index> m_components;
+      /// @brief Vector index of each owned scalar index, for every component.
+      std::vector<std::vector<PetscInt>> m_components;
   };
 
   /**

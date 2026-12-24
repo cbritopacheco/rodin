@@ -3,19 +3,31 @@
 #
 #   ctest --test-dir <build>/copos -L copos
 
-# copos_benchmark(<name> SUBJECT <subject> [PETSC] [MPI] SOURCES <source>...)
+# copos_benchmark(<name> SUBJECT <subject> [PETSC] [MPI] [PROCESSES <n>...]
+#   SOURCES <source>...)
+#
+# PROCESSES adds one more run for each given number of processes.
 function(copos_benchmark name)
-  cmake_parse_arguments(ARG "PETSC;MPI" "SUBJECT" "SOURCES" ${ARGN})
+  cmake_parse_arguments(ARG "PETSC;MPI" "SUBJECT" "PROCESSES;SOURCES" ${ARGN})
   copos_program(${name} ${ARGN})
   if (TARGET ${name})
     target_link_libraries(${name} PUBLIC GTest::gtest)
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES LABELS "copos;${ARG_SUBJECT}")
+    foreach(np ${ARG_PROCESSES})
+      add_test(NAME ${name}_np${np}
+        COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np}
+          $<TARGET_FILE:${name}>)
+      set_tests_properties(${name}_np${np} PROPERTIES
+        LABELS "copos;${ARG_SUBJECT}")
+    endforeach()
   endif()
 endfunction()
 
 copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
+copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
+  SOURCES fsi/SubscaleRecursionTest.cpp)
 
 # Pointwise kernel of the log-conformation against 60-digit differences of the
 # definitions. It needs Eigen and Boost.Multiprecision only.
