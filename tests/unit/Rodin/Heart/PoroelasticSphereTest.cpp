@@ -1,3 +1,9 @@
+/*
+ *          Copyright Carlos BRITO PACHECO 2021 - 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -680,9 +686,11 @@ TEST(PoroelasticSphereTest, ExampleSetupCompletesThreeCyclesWithPhysicalState)
     minPf = std::min(minPf, s.pf);
     maxPf = std::max(maxPf, s.pf);
     if (step == 0) // Backward Euler start.
+    {
       firstStepBalance =
         std::abs(Vw0 * (s.phi - phiOld) / dt - (s.qArterial - s.qVenous)) /
         std::max<Real>(std::abs(s.qArterial), 1e-12);
+    }
   }
 
   const auto& state = model.getState();
@@ -992,8 +1000,10 @@ TEST(PoroelasticSphereTest, EveryScaledJacobianRowMatchesFiniteDifference)
       const Real scale = analytical.row(i).cwiseAbs().maxCoeff();
       ASSERT_GT(scale, 0.0);
       for (Index j = 0; j < Vars::NumberOfVariables; ++j)
+      {
         EXPECT_NEAR(analytical(i, j) / scale, differences(i, j) / scale, 1e-6)
           << "row " << i << " col " << j;
+      }
     }
   }
 }

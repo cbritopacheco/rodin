@@ -1403,8 +1403,10 @@ TEST(CCMLC2014Test, EveryScaledJacobianRowMatchesFiniteDifference)
       const Real scale = analytical.row(i).cwiseAbs().maxCoeff();
       ASSERT_GT(scale, 0.0);
       for (Index j = 0; j < CCMLC2014Vars::NumberOfVariables; ++j)
+      {
         EXPECT_NEAR(analytical(i, j) / scale, differences(i, j) / scale, 1e-6)
           << "row " << i << " col " << j;
+      }
     }
   }
 }

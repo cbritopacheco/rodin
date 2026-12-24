@@ -32,8 +32,10 @@ namespace Rodin::Examples::Heart::ZeroD
   constexpr Real mmHg = 133.322;
   constexpr Real mLmin = 6.0e7; // m^3/s -> mL/min.
 
-  /// Apparent viscosity mu_ap(nominal wall shear rate) of Carreau-Yasuda tube
-  /// flow (Weissenberg-Rabinowitsch-Mooney-Schofield), as in the 3D drivers.
+  /**
+   * Apparent viscosity mu_ap(nominal wall shear rate) of Carreau-Yasuda tube
+   * flow (Weissenberg-Rabinowitsch-Mooney-Schofield), as in the 3D drivers.
+   */
   struct WRMSTable
   {
     std::vector<Real> logGamma, logMu;
@@ -158,8 +160,10 @@ namespace Rodin::Examples::Heart::ZeroD
     if (name == "physiological")
       return {};
     if (name == "paper")
+    {
       return {{"contractility", 1.0 / 1.9}, {"Rd", 1.0 / 0.47}, {"Rp", 1.0 / 0.47},
         {"Cp", 1.0 / 1.6}, {"Kar", 1.0 / 6.0}};
+    }
     throw std::runtime_error("calibration must be paper or physiological.");
   }
 
