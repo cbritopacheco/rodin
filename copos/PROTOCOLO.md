@@ -49,8 +49,9 @@ De lo barato a lo caro. Un cambio pasa los niveles que toca su término, y todos
 | V5 procesos | ¿1 = 2 = 3 procesos? | diferencia al nivel del solver | desplazamientos globales |
 | V6 dispositivo | ¿CPU = GPU? | misma forma, misma cuadratura, mismas cifras | — |
 
-Todo corre con `ctest --test-dir <build>/copos -L copos`. La tabla de qué prueba cubre cada solver está en
-[benchmarks/README.md](benchmarks/README.md).
+Las pruebas de COPOS corren con `ctest --test-dir <build>/copos -L copos`; las del ventrículo 0D y del fluido-estructura
+monolítico están en `tests/` y corren con las de la biblioteca. Los comandos y la tabla de qué cubre a cada solver están
+en [benchmarks/README.md](benchmarks/README.md).
 
 ### Diferencias finitas, bien hechas
 
@@ -88,7 +89,7 @@ Es la prueba principal de todo esquema estabilizado. Se hace en tres pasos.
 | **solver completo**, presión que se invierte | energía cinética más la que salió ≤ trabajo de la presión | sin amortiguar lo que entra |
 | escalar transportado | $\|c\|$ no crece con $a\cdot n=0$ | sin el término antisimétrico |
 
-La última fila se mide sobre la salida del propio programa con `benchmarks/energy/solver_energy.py`, sin copiar su
+La fila «solver completo» se mide sobre la salida del propio programa con `benchmarks/energy/solver_energy.py`, sin copiar su
 formulación. Es obligatoria para un solver que tenga su propio paso de flujo.
 
 **Lo que la energía no ve.** Medido: usar la subescala de un paso antes o tomar la divergencia de la malla nueva no hace
@@ -156,8 +157,8 @@ acompañado de V3.
   manufacturadas. Sus constantes y términos de reacción están congelados.
 - El término antisimétrico actúa sobre $c-c_{in}$. Dentro del residuo de SUPG da orden 2 aunque $\nabla\cdot a\ne0$, pero la
   norma de $c-c_{in}$ puede crecer; fuera, no crece nunca y el orden 2 pide $\nabla\cdot a\approx0$. Cada solver dice cuál usa.
-- La historia de BDF y su término SUPG se integran con el orden de la masa: con un punto por celda el error crece como
-  $1/\Delta t$.
+- La historia de BDF y su término SUPG se integran con el orden de la masa: con un punto por celda queda un error
+  multiplicado por $1/\Delta t$, que no baja al acortar el paso.
 
 **Paralelo y dispositivo**
 
@@ -231,7 +232,11 @@ sobre ese contenido se informa; no se cambia.
 ## 10. Conexión con Rodin y revisión mensual
 
 COPOS vive en `copos/` y usa la biblioteca `src/Rodin` sin copiarla. Un cambio que sirva a toda la biblioteca se propone
-en `develop`, no aquí. `RODIN_BUILD_COPOS=OFF` deja Rodin como estaba.
+en `develop`, no aquí. Los programas de `examples/Heart` viven ahora en `copos/` y se compilan con los ejemplos;
+`RODIN_BUILD_COPOS=OFF` compila la biblioteca sin ellos. Esta rama también lleva cambios en `src/Rodin` (Heart, HDF5, Kokkos,
+PETSc) que aún hay que proponer a `develop`; se ven con `git diff origin/develop -- src`. Antes de abrir esa propuesta se
+da formato a `copos/` en un commit aparte (`dev/check_format.py --base origin/develop --fix`), sin tocar lo congelado:
+hacerlo antes estorbaría al traer correcciones de las ramas, que tienen el formato antiguo.
 
 Una vez al mes se traen las correcciones de las ramas de cada caso:
 

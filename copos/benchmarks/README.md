@@ -1,10 +1,13 @@
 # Pruebas manufacturadas
 
-Cada prueba dice qué demuestra y lleva un **control**: la formulación equivocada que debe fallar. Los números son medidos.
+Cada prueba dice qué demuestra y lleva un **control**: la formulación equivocada que debe fallar. Las pocas que no lo
+tienen llevan «—» en la tabla. Los números son medidos.
 
 ```sh
-ctest --test-dir build/copos -L copos      # todas
+ctest --test-dir build/copos -L copos      # todas las de copos/
 ctest --test-dir build/copos -L energy     # solo las de energía
+# las de tests/, con -DRODIN_BUILD_UNIT_TESTS=ON -DRODIN_BUILD_MANUFACTURED_TESTS=ON:
+ctest --test-dir build -R 'CCMLC2014|PoroelasticSphere|ReferenceALEFluid'
 ```
 
 Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle`.
@@ -63,12 +66,12 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 
 | prueba | demuestra | control que falla |
 |---|---|---|
-| `BackflowTest` | la amortiguación cancela justo la energía que entra | la fórmula con el signo de la entrada cambiado |
-| `StabilizedFlowTest` | integradores tabulados = formas; balance de energía en malla móvil; recursión de la subescala; presión de orden 1 al acelerar | subescala proyectada; $\tau_p$ sin inercia: orden 0,43 |
+| `BackflowTest` | la amortiguación cancela justo la energía que entra, para cada modo de P1 y P2 | la fórmula con el signo de la entrada cambiado; cuadratura de orden 2K |
+| `StabilizedFlowTest` | integradores tabulados = formas; balance de energía en malla móvil; recursión de la subescala; presión de orden 1 al acelerar | $\tau_p$ sin inercia: orden 0,43 |
 | `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge |
 | `GeneralizedNewtonianTest` | perfil exacto de un fluido que se adelgaza al cortar, orden 2 | exponente 1 % mayor: el error se estanca |
-| `WallRecoveryTest` | esfuerzo de pared y gradiente recuperado exactos en su espacio, P1 y P2 | orden de cuadratura inferido |
-| `OrthogonalProjectionTest` | la norma, también con radio, se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor | sin el radio; con el criterio de divergencia de PETSc |
+| `WallRecoveryTest` | esfuerzo de pared (P1 y P2) y gradiente recuperado (P2) exactos en su espacio | orden de cuadratura inferido |
+| `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor | sin el radio; con el criterio de divergencia de PETSc |
 
 ## Malla móvil y fluido-estructura
 
@@ -76,7 +79,8 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 |---|---|---|
 | `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
-| `AtriumFSI_{membrane,wall,ale}` | membrana, pared y malla móvil de la aurícula en dispositivo | ver cada programa |
+| `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo: un flujo uniforme lo sigue siendo | volúmenes geométricos en lugar de los del paso |
+| `AtriumFSI_{membrane,wall}` | membrana y pared de la aurícula en dispositivo | — |
 
 ## Fluidos viscoelásticos
 
@@ -93,8 +97,8 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 
 | prueba | demuestra | control que falla |
 |---|---|---|
-| `ScalarTransportTest` | orden 2 en espacio (2D y 3D) y 1 en tiempo; norma que no crece; coeficientes comparados por valor | sin término antisimétrico: orden 1 |
-| `ResidenceTimeTest` | la edad exacta de una corriente uniforme se conserva a redondeo | historia integrada con un punto: error como $1/\Delta t$ |
+| `ScalarTransportTest` | orden 2 en espacio (2D y 3D) y 1 en tiempo; norma que no crece; coeficientes comparados por valor | término antisimétrico fuera del residuo de SUPG con $\nabla\cdot a\ne0$: orden 1; sin él: la norma crece |
+| `ResidenceTimeTest` | la edad exacta de una corriente uniforme se conserva a redondeo | historia integrada con un punto: la edad deja de ser exacta |
 
 ## Ventrículo 0D
 
@@ -106,10 +110,15 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 
 ## Qué cubre cada solver
 
+Hay dos clases de prueba. Las que usan una cabecera de `include/Copos` o el propio programa comprueban **el código** del
+solver. `WallRecoveryTest`, `CouplingEnergyTest` y `ScalarTransportTest` arman su propio problema: comprueban **la
+fórmula**, y que el solver la use se ve leyéndolo.
+
 | solver | pruebas | sin cubrir |
 |---|---|---|
-| ventrículo 0D | `CirculationTest`, `ThickSphereTest`, las de `tests/unit` | — |
-| `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest` | orden de su paso de flujo, que es propio |
+| ventrículo 0D | `CirculationTest`, las de `tests/unit` | — |
+| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial); los dos se comparan entre sí | la pared por capas no tiene prueba automática |
+| `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest` | su paso de flujo, que es propio: orden y energía del solver completo |
 | fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest` | la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
@@ -117,3 +126,4 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 | `ArterialLesion3D` | `LogConformationTest`, `ResidenceTimeTest` | su energía: guarda las subescalas en los puntos de cuadratura |
 | `Atrium`, CPU y dispositivo | `BackflowTest`, `WallRecoveryTest`, `solver_energy.py`; los dos caminos coinciden hasta 10⁻¹³ en P1 y P2 | orden de su paso de flujo; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
+| `ProteinTest`, `Pathlines3D` | — | sin prueba propia |
