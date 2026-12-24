@@ -182,7 +182,6 @@ namespace
           psi = 0.5 * (psi + psi.transpose()).eval();
           const Eigen::Matrix3d L = GradientScale * random();
           const MatrixMp P = psi.cast<Mp>(), G = L.cast<Mp>();
-    }
 
           const LogEig e = logEig(psi);
           const LogDerivatives d = logDerivatives(e, psi, L, m);
@@ -227,6 +226,7 @@ namespace
           l(0), l(1), l(2), model(0), model(1), model(2), eN, eJ, eQ, eD, eR,
           ok ? "" : "FAIL");
       }
+    }
     return failures;
   }
 
@@ -290,7 +290,6 @@ namespace
           std::array<Eigen::Matrix2d, 2> dP{random(), random()};
           for (auto& x : dP)
             x = 0.5 * (x + x.transpose()).eval();
-    }
 
           const Eigen::Matrix3d psi = planarTensor(P, t);
           const LogEig e = logEig(psi);
@@ -370,6 +369,7 @@ namespace
           l(0), l(1), l(2), model(0), model(1), model(2), eN, eJ, eQ, eT, eV, control,
           ok ? "" : "FAIL");
       }
+    }
     return failures;
   }
 }
