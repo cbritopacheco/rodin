@@ -1051,8 +1051,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       return VectorFunction(
         size_t(3), [&store, pick](const Point& p) -> Math::SpatialVector<Real> {
           const Eigen::Vector3d v = pick(store.at(p));
-        return Math::SpatialVector<Real>{{ v(0), v(1), v(2) }};
-      });
+          return Math::SpatialVector<Real>{{v(0), v(1), v(2)}};
+        });
     }
   }
 
