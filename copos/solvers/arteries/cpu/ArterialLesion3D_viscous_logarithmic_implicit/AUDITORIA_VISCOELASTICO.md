@@ -89,12 +89,11 @@ Por orden de beneficio esperado:
 1. **Integrador de elemento propio** para la ecuación de ψ y las subescalas. El perfil ya es plano: el coste está en
    evaluar expresiones genéricas función a función.
 2. **Portar las correcciones 1, 2 y 4 a `Heart/Atrium`** (rama `model/Atrium`), que tiene el mismo código.
-3. **D²exp en los drivers planos** `ArterialLesion2D` y `LeftAtrium2D`: su término de div σ no la lleva.
-4. **Medir Newton en S75** (Re 600, fluido R) antes y después de la corrección 1, y **repetir los ensayos** sin ∂_tψ en la subescala, ahora que se ensamblan bien.
-5. **Reducir `LogPoint`** (unos 3 KB por punto; la mitad solo la usa `exp`) y reutilizar la matriz de masa de las
+3. **Medir Newton en S75** (Re 600, fluido R) antes y después de la corrección 1, y **repetir los ensayos** sin ∂_tψ en la subescala, ahora que se ensamblan bien.
+4. **Reducir `LogPoint`** (unos 3 KB por punto; la mitad solo la usa `exp`) y reutilizar la matriz de masa de las
    proyecciones.
-6. **WSS por reacción** (residuo del momento) en lugar del gradiente recuperado, que es O(h) en la pared.
-7. **TAWSS = 0 en las interfaces de partición** (véase `verification/README.md`).
+5. **WSS por reacción** (residuo del momento) en lugar del gradiente recuperado, que es O(h) en la pared.
+6. **TAWSS = 0 en las interfaces de partición** (véase `verification/README.md`).
 
 ### Compilar y ejecutar el protocolo
 
@@ -108,3 +107,53 @@ BASE_EXE=<driver del commit de referencia> \
 
 Si faltan los recursos de Git LFS, añadir `-DRODIN_INSTALL_RESOURCES=OFF`. `BASE_EXE` debe admitir `-al_max_steps`, es
 decir, ser de este commit o posterior.
+
+## 24 dic 2026 — segunda revisión: copias planas, cuadratura y almacenes
+
+Base de comparación: commit `16b288481`. Los pares «antes → ahora» se midieron con los dos ejecutables.
+
+### Fallos corregidos
+
+1. **Los solvers planos y el axisimétrico derivaban el núcleo por diferencias finitas.** Con ε = 0 y autovalores
+   (27, −9,3) la derivada tenía un error relativo de 2,8e3. Los cinco programas comparten ahora las derivadas
+   analíticas, en `Copos/Flow/PlanarLogConformation.h`, con el caso plano como ψ = diag(P, t).
+2. **Faltaba D²exp en div σ** en `ArterialLesion2D`, `LeftAtrium2D` y los dos programas de convergencia. La solución no
+   cambia; Newton sí: 126 → 97 iteraciones en 20 pasos de un canal con Wi = 1, y 196 → 101 con casi toda la viscosidad
+   en el polímero.
+3. **La historia se integraba con menos puntos que su masa.** Pasaba en la edad de la sangre, en el número de agregados
+   de `owens` y en el SUPG de las especies de `LeftAtrium2D`: su coeficiente, escrito como función, no declara grado, y
+   Rodin usaba un solo punto. Un estado estacionario no se conservaba, y el error crecía al reducir Δt. Con edad exacta
+   x/U: 0,063 con 8 pasos y 0,097 con 16; ahora, menos de 1e-11 con cualquiera. **Las edades calculadas antes hay que
+   repetirlas**; el flujo no cambia. La condición de ψ en la salida usa ahora la regla de su par, pero solo actúa si hay
+   reflujo, y el caso medido no lo tiene.
+
+La regla común de cuadratura mueve algo el esfuerzo máximo de los solvers planos: 0,2 % en el canal con Wi = 1 y 1,3 %
+en un canal con esquinas. Con los órdenes antiguos, el núcleo nuevo repite el CSV antiguo cifra a cifra.
+
+### Rendimiento
+
+- **Almacenes por punto del driver 3D:** una tabla por polítopo sustituye a los dos mapas hash. Las búsquedas bajan de
+  438 y 487 muestras del perfil a 102 y 123, sobre unas 10 000: un 3,5 % del tiempo de proceso. Con 2 procesos la
+  diferencia queda dentro de la dispersión. Mismo CSV, byte a byte, en la tubería de verificación y en 9 variantes de
+  formulación y fluido en la malla de control.
+- **Una subescala leída donde no se guardó** valía cero sin aviso; ahora el programa se detiene. Con la regla cambiada a
+  propósito, el driver anterior terminaba con una caída de presión un 7 % distinta.
+- **Axisimétrico:** sin mejora de tiempo medible.
+
+### Añadido a ctest
+
+- `LogConformationTest`: también el caso plano; el control son las diferencias finitas antiguas.
+- `PlanarLogConformationTest`: jacobiano ensamblado contra diferencias del residuo; el control congela Dexp.
+- `ResidenceTimeTest`: conserva la edad estacionaria; el control es la forma anterior.
+- `ViscoelasticChannelTest`: órdenes 2,00 (u), 1,01 (u en H1), 1,98 (p) y 1,56 (σ) en dos mallas. El control
+  `ViscoelasticChannelControl` entra con ψ = 0 y baja a 0,52 en p y 0,55 en σ.
+
+A mano, `test_kolmogorov_viscoelastic` con L = 1, Wi = 2 y n = 16 y 32 converge con orden 2 al flujo exacto (u 1,65e-2 →
+4,1e-3; c 1,74e-2 → 4,4e-3).
+
+### Sin comprobar
+
+- `LeftAtrium2D` con su malla y sus presiones, que están en Git LFS: solo se ejecutó en un canal sintético.
+- `owens` contra una solución exacta. La nueva cuadratura de su historia mueve λ máximo un 2 % y la caída de presión un
+  0,14 % en tres pasos en la malla de control.
+- La condición de ψ en la salida con reflujo.

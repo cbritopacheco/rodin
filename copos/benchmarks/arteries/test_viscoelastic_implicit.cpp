@@ -53,19 +53,33 @@
  * traction (2 eta_s eps(u) + sigma - p I) n on the outlet. The backflow term
  * of the parent is inconsistent with an exact solution and is off by default.
  *
+ * 3. Energy (-vt_study energy). A vortex decays in a closed box: no force acts,
+ *    so the kinetic and elastic energies plus the part that the split terms
+ *    keep from one step to the next must decrease at every step, whether the
+ *    elasticity, the inertia or the relaxation dominates. The exit code is
+ *    nonzero otherwise. The control own_parameters 0 projects the split terms
+ *    with the parameters of the new step instead of their own, and the energy
+ *    grows.
+ *
  * Run (sequential is enough; any number of ranks works):
- *   ./copos/solvers/arteries/cpu/test_viscoelastic_implicit                 # both studies
+ *   ./copos/solvers/arteries/cpu/test_viscoelastic_implicit                 # all the studies
  *   ./copos/solvers/arteries/cpu/test_viscoelastic_implicit -vt_study space -vt_levels 5
  *   ./copos/solvers/arteries/cpu/test_viscoelastic_implicit -vt_study time  -vt_n 16
  *   python3 ../copos/solvers/arteries/cpu/plot_test_viscoelastic.py        # -> PNG
  *
- * Options (prefix -vt_): study space|time|all, levels, n (time-study mesh),
+ * Options (prefix -vt_): study space|time|energy|all, levels, n (time-study mesh),
  * n0 (space-study coarsest mesh, cells across 2H), dt0 (space study),
  * steps0 (time study, steps per period at the coarsest level),
  * lambda, beta, amplitude, wo (time study), conformation_its,
  * conformation_tol, newton_max_step, backflow, vms, and the stabilisation
  * scales vms_scale, graddiv_scale, pressure_scale, stress_div_scale,
  * stress_scale.
+ *
+ * ctest runs the space study on two coarse meshes with order_slack: the exit
+ * code is then nonzero if an observed order falls below the theoretical one, 2
+ * for u in L2 and 1 for u in H1, p and sigma, by more than the slack. The
+ * control sets inlet_stress 0: the fluid enters relaxed, psi = 0, the stress
+ * near the inlet stays wrong at any h, and the check has to fail.
  */
 #include <algorithm>
 #include <array>
@@ -104,6 +118,7 @@
 #endif
 
 #include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Flow/PlanarLogConformation.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -113,9 +128,10 @@ namespace Rodin::Examples::ViscoelasticFluids
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
 
-  // The block below is copied verbatim from
-  // Heart/LeftAtrium2D_viscous_logarithmic_implicit.cpp (its anonymous
-  // namespace), so that the test assembles the same operators.
+  // Voigt operators and the pointwise law of the psi equation.
+  using namespace Copos::Flow;
+  using namespace Copos::Flow::Planar;
+
   namespace
   {
     constexpr int RootRank = 0;
@@ -134,360 +150,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         assert(ierr == PETSC_SUCCESS);
       }
       (void)ierr;
-    }
-
-    // ---- sigma in Voigt order (xx, xy, yy), 2D ---------------------------------
-    // tensor() turns the stored vector into the full symmetric tensor, so every
-    // pairing below is sigma:chi. The rest are the operators of the
-    // constitutive equation; they take trial/test functions and finite element
-    // fields alike, so a term and its projection share one definition.
-
-    /// @brief E0 = e_x e_x, E1 = e_x e_y + e_y e_x, E2 = e_y e_y.
-    MatrixFunction<Math::Matrix<Real>> voigtBasis(size_t k)
-    {
-      Math::Matrix<Real> E = Math::Matrix<Real>::Zero(2, 2);
-      if (k == 0)
-        E(0, 0) = 1;
-      else if (k == 1)
-        E(0, 1) = E(1, 0) = 1;
-      else
-        E(1, 1) = 1;
-      return MatrixFunction(E);
-    }
-
-    /// @brief e_j. VectorFunction keeps a reference, hence the static storage.
-    VectorFunction<Math::Vector<Real>> unit(size_t j)
-    {
-      static const Math::Vector<Real> e[2] = {
-        Math::Vector<Real>::Unit(2, 0), Math::Vector<Real>::Unit(2, 1) };
-      return VectorFunction(e[j]);
-    }
-
-    /// @brief sigma = E0 s_xx + E1 s_xy + E2 s_yy.
-    template <class S>
-    auto tensor(const S& s)
-    {
-      return voigtBasis(0) * Component(s, 0) + voigtBasis(1) * Component(s, 1) +
-        voigtBasis(2) * Component(s, 2);
-    }
-
-    /// @brief The Voigt vector of a symmetric tensor function, for projections.
-    template <class M>
-    auto voigt(const M& m)
-    {
-      return VectorFunction{ Component(m, 0, 0), Component(m, 0, 1), Component(m, 1, 1) };
-    }
-
-    /// @brief (u . grad) sigma.
-    template <class S, class U>
-    auto advection(const S& s, const U& u)
-    {
-      return tensor(Mult(Jacobian(s), u));
-    }
-
-    /// @brief (div sigma)_i = d sigma_ij / d x_j.
-    template <class S>
-    auto divergence(const S& s)
-    {
-      const auto dx = Mult(Jacobian(s), unit(0));
-      const auto dy = Mult(Jacobian(s), unit(1));
-      return unit(0) * (Component(dx, 0) + Component(dy, 1)) +
-        unit(1) * (Component(dx, 1) + Component(dy, 2));
-    }
-
-    // ---- log-conformation ---------------------------------------------------
-
-    /// @brief Eigen-decomposition of a symmetric 2x2 psi (Voigt), with exp,
-    ///        Dexp and Dexp^{-1} by Daleckii-Krein: in the eigenbasis R,
-    ///        R^T Dexp[H] R = F o (R^T H R), F_ij = (e^li - e^lj)/(li - lj),
-    ///        F_ii = e^li, and Dexp^{-1} divides by F instead. F > 0 always, so
-    ///        the inverse needs no special case for equal eigenvalues.
-    struct LogEig
-    {
-        Eigen::Matrix2d R;
-        Eigen::Vector2d l;
-        Eigen::Matrix2d F;
-
-        Eigen::Matrix2d exp() const
-        {
-          return R * l.array().exp().matrix().asDiagonal() * R.transpose();
-        }
-        Eigen::Matrix2d expMinus() const
-        {
-          return R * (-l).array().exp().matrix().asDiagonal() * R.transpose();
-        }
-        Eigen::Matrix2d dexp(const Eigen::Matrix2d& H) const
-        {
-          return R * F.cwiseProduct(R.transpose() * H * R) * R.transpose();
-        }
-        Eigen::Matrix2d dexpInverse(const Eigen::Matrix2d& H) const
-        {
-          return R * (R.transpose() * H * R).cwiseQuotient(F) * R.transpose();
-        }
-    };
-
-    LogEig logEig(const Eigen::Matrix2d& psi)
-    {
-      const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(psi);
-      LogEig out;
-      out.R = eig.eigenvectors();
-      out.l = eig.eigenvalues();
-      const Real e0 = std::exp(out.l(0)), e1 = std::exp(out.l(1)), d = out.l(1) - out.l(0);
-      const Real f = std::abs(d) > 1e-12 ? e0 * std::expm1(d) / d : e0 * (1.0 + 0.5 * d);
-      out.F << e0, f, f, e1;
-      return out;
-    }
-
-    template <class Voigt>
-    Eigen::Matrix2d unpack(const Voigt& v)
-    {
-      Eigen::Matrix2d m;
-      m << v(0), v(1), v(1), v(2);
-      return m;
-    }
-
-    Math::SpatialVector<Real> pack(const Eigen::Matrix2d& m)
-    {
-      return Math::SpatialVector<Real>{{ m(0, 0), m(0, 1), m(1, 1) }};
-    }
-
-    const std::array<Eigen::Matrix2d, 3>& voigtBasisEigen()
-    {
-      static const std::array<Eigen::Matrix2d, 3> B = {
-        (Eigen::Matrix2d() << 1, 0, 0, 0).finished(),
-        (Eigen::Matrix2d() << 0, 1, 1, 0).finished(),
-        (Eigen::Matrix2d() << 0, 0, 0, 1).finished() };
-      return B;
-    }
-
-    /// @brief The constants of the psi equation.
-    struct LogModel
-    {
-        Real lambda = 0.0;
-        Real lambda0 = 0.0;
-        Real epsilon = 0.0;   ///< sPTT
-        Real c = 0.0;         ///< 2 (1 - lambda0/lambda), on eps(u)
-    };
-
-    /// @brief Everything the forms need at one quadrature point, from
-    ///        (psi^k, L^k = grad u^k): exp, Dexp[B_j] (momentum, S1), and the
-    ///        Newton data of the psi equation, N = -Dexp^{-1}[L T + T L^T -
-    ///        c eps] + (f/lambda)(I - exp(-psi)), its FD Jacobian JN_j =
-    ///        dN/dpsi_j, and Q_ab = -Dexp^{-1}[E_ab T + T E_ab^T - c sym(E_ab)],
-    ///        the exact (linear) dependence on L_ab.
-    struct LogPoint
-    {
-        Eigen::Matrix2d exp;
-        std::array<Eigen::Matrix2d, 3> D;
-        Real f = 1.0;
-        Eigen::Matrix2d N;
-        std::array<Eigen::Matrix2d, 3> JN;
-        std::array<std::array<Eigen::Matrix2d, 2>, 2> Q;
-    };
-
-    Eigen::Matrix2d nonlinearMap(
-      const Eigen::Matrix2d& psi, const Eigen::Matrix2d& L, const LogModel& m, Real* fOut = nullptr)
-    {
-      const LogEig e = logEig(psi);
-      const Eigen::Matrix2d T = e.exp();
-      const Eigen::Matrix2d H = L * T + T * L.transpose() - 0.5 * m.c * (L + L.transpose());
-      const Real f = 1.0 + m.epsilon * (m.lambda / m.lambda0) * (T.trace() - 2.0);
-      if (fOut)
-        *fOut = f;
-      return -e.dexpInverse(H) +
-        (f / m.lambda) * (Eigen::Matrix2d::Identity() - e.expMinus());
-    }
-
-    /// @brief A 2x2 tensor field given by a callable, evaluated pointwise.
-    template <class F>
-    class PointwiseTensor final
-      : public MatrixFunctionBase<Real, PointwiseTensor<F>>
-    {
-      public:
-        using Parent = MatrixFunctionBase<Real, PointwiseTensor<F>>;
-
-        explicit PointwiseTensor(F f) : m_f(std::move(f)) {}
-        PointwiseTensor(const PointwiseTensor& other) : Parent(other), m_f(other.m_f) {}
-        PointwiseTensor(PointwiseTensor&& other) : Parent(std::move(other)), m_f(std::move(other.m_f)) {}
-
-        Math::Matrix<Real> getValue(const Point& p) const { return Math::Matrix<Real>(m_f(p)); }
-        size_t getRows() const { return 2; }
-        size_t getColumns() const { return 2; }
-        /// Not a polynomial; quadratic is enough against P1 x P1.
-        Optional<size_t> getOrder(const Geometry::Polytope&) const noexcept { return 2; }
-        PointwiseTensor* copy() const noexcept override { return new PointwiseTensor(*this); }
-
-      private:
-        F m_f;
-    };
-
-    /// @brief The parts of a LogPoint, each computed only when a form asks
-    ///        for it: the forms are assembled one integrator at a time over
-    ///        the whole mesh, so each pass recomputes the point and should pay
-    ///        only for what it reads (the FD Jacobian JN alone costs six
-    ///        eigenproblems).
-    enum LogPart : std::uint8_t
-    {
-      LogExp = 1,  ///< exp(psi)
-      LogD = 2,    ///< Dexp[B_j]
-      LogN = 4,    ///< N, and f
-      LogJN = 8,   ///< dN/dpsi_j
-      LogQ = 16    ///< Q_ab
-    };
-
-    /// @brief logPoint(psi(x), grad u(x)), cached per quadrature point: the
-    ///        form language evaluates a coefficient once per basis function,
-    ///        and without the cache the eigenproblems dominate assembly. Keyed
-    ///        by the psi field, its revision (bumped on every change of the
-    ///        pair), cell and reference coordinates. Only the parts in `need`
-    ///        are guaranteed.
-    template <class GF, class UF>
-    const LogPoint& logPointAt(const GF& psi, const UF& u, const LogModel& m,
-      std::uint64_t revision, const Point& p, std::uint8_t need)
-    {
-      struct Entry
-      {
-        const void* field = nullptr;
-        std::uint64_t revision = 0;
-        Index cell = 0;
-        Real r0 = 0, r1 = 0;
-        std::uint8_t have = 0;
-        bool hasEig = false;
-        bool hasL = false;
-        Eigen::Matrix2d psi;
-        Eigen::Matrix2d L;
-        LogEig eig;
-        LogPoint value;
-      };
-      thread_local std::array<Entry, 16> cache;
-      thread_local size_t next = 0;
-
-      const Index cell = p.getPolytope().getIndex();
-      const auto& rc = p.getReferenceCoordinates();
-      Entry* hit = nullptr;
-      for (auto& e : cache)
-        if (e.field == &psi && e.revision == revision && e.cell == cell &&
-            e.r0 == rc(0) && e.r1 == rc(1))
-        {
-          hit = &e;
-          break;
-        }
-
-      if (!hit)
-      {
-        hit = &cache[next];
-        next = (next + 1) % cache.size();
-        hit->field = &psi;
-        hit->revision = revision;
-        hit->cell = cell;
-        hit->r0 = rc(0);
-        hit->r1 = rc(1);
-        hit->have = 0;
-        hit->hasEig = false;
-        hit->hasL = false;
-        hit->psi = unpack(psi.getValue(p));
-      }
-
-      Entry& e = *hit;
-      const std::uint8_t missing = need & ~e.have;
-      if (!missing)
-        return e.value;
-
-      LogPoint& out = e.value;
-      if ((missing & (LogN | LogJN)) && !e.hasL)
-      {
-        const auto J = Jacobian(u).getValue(p);   // Math::SpatialMatrix, not Eigen
-        e.L << J(0, 0), J(0, 1), J(1, 0), J(1, 1);
-        e.hasL = true;
-      }
-      if ((missing & (LogExp | LogD | LogQ)) && !e.hasEig)
-      {
-        e.eig = logEig(e.psi);
-        e.hasEig = true;
-      }
-      if ((missing & (LogExp | LogQ)) && !(e.have & LogExp))
-      {
-        out.exp = e.eig.exp();
-        e.have |= LogExp;
-      }
-      if (missing & LogD)
-      {
-        const auto& B = voigtBasisEigen();
-        for (size_t j = 0; j < 3; ++j)
-          out.D[j] = e.eig.dexp(B[j]);
-      }
-      if (missing & LogN)
-        out.N = nonlinearMap(e.psi, e.L, m, &out.f);
-      if (missing & LogJN)
-      {
-        // Central differences in the three Voigt directions; the map is smooth
-        // and the eigenproblem is 2x2, so this costs six decompositions.
-        const auto& B = voigtBasisEigen();
-        const Real h = 1.0e-6 * std::max<Real>(1.0, e.psi.cwiseAbs().maxCoeff());
-        for (size_t j = 0; j < 3; ++j)
-          out.JN[j] = (nonlinearMap(e.psi + h * B[j], e.L, m) -
-            nonlinearMap(e.psi - h * B[j], e.L, m)) / (2.0 * h);
-      }
-      if (missing & LogQ)
-      {
-        for (size_t a = 0; a < 2; ++a)
-          for (size_t b = 0; b < 2; ++b)
-          {
-            Eigen::Matrix2d E = Eigen::Matrix2d::Zero();
-            E(a, b) = 1.0;
-            out.Q[a][b] = -e.eig.dexpInverse(E * out.exp + out.exp * E.transpose() -
-              0.5 * m.c * (E + E.transpose()));
-          }
-      }
-      e.have |= need;
-      return out;
-    }
-
-    /// @brief A pointwise matrix drawn from the cached LogPoint by `pick`,
-    ///        which reads only the parts in `need`.
-    template <class GF, class UF, class Pick>
-    auto fromPoint(const GF& psi, const UF& u, const LogModel& m,
-      const std::uint64_t& revision, std::uint8_t need, Pick pick)
-    {
-      return PointwiseTensor([&psi, &u, m, &revision, need, pick](const Point& p) -> Eigen::Matrix2d {
-        return pick(logPointAt(psi, u, m, revision, p, need)); });
-    }
-
-    /// @brief Dexp_{psi(x)}[w] = sum_j w_j Dexp[B_j] for a Voigt w: psi itself
-    ///        or a derivative of it (chain rule); trial, test or field.
-    template <class GF, class UF, class W>
-    auto dexp(const GF& psi, const UF& u, const LogModel& m, const std::uint64_t& revision, const W& w)
-    {
-      const auto D = [&](size_t j) {
-        return fromPoint(psi, u, m, revision, LogD, [j](const LogPoint& q) { return q.D[j]; });
-      };
-      return D(0) * Component(w, 0) + D(1) * Component(w, 1) + D(2) * Component(w, 2);
-    }
-
-    /// @brief JN_{psi(x)}[w] = sum_j w_j dN/dpsi_j.
-    template <class GF, class UF, class W>
-    auto jacobianN(const GF& psi, const UF& u, const LogModel& m, const std::uint64_t& revision, const W& w)
-    {
-      const auto J = [&](size_t j) {
-        return fromPoint(psi, u, m, revision, LogJN, [j](const LogPoint& q) { return q.JN[j]; });
-      };
-      return J(0) * Component(w, 0) + J(1) * Component(w, 1) + J(2) * Component(w, 2);
-    }
-
-    /// @brief -Dexp^{-1}[L(v) T + T L(v)^T - c eps(v)] = sum_ab L_ab(v) Q_ab, for
-    ///        a vector v (trial or field): the exact velocity dependence of the
-    ///        psi equation at psi^k.
-    template <class GF, class UF, class LogM, class V>
-    auto velocityMap(const GF& psi, const UF& u, const LogM& m, const std::uint64_t& revision, const V& v)
-    {
-      const auto Q = [&](size_t a, size_t b) {
-        return fromPoint(psi, u, m, revision, LogQ, [a, b](const LogPoint& q) { return q.Q[a][b]; });
-      };
-      // L_ab = d v_a / d x_b = (J(v) e_b)_a
-      const auto col0 = Mult(Jacobian(v), unit(0));
-      const auto col1 = Mult(Jacobian(v), unit(1));
-      return Q(0, 0) * Component(col0, 0) + Q(1, 0) * Component(col0, 1) +
-        Q(0, 1) * Component(col1, 0) + Q(1, 1) * Component(col1, 1);
     }
 
     /// @brief The projections invert mass matrices: CG + Jacobi, never the
@@ -513,6 +175,38 @@ namespace Rodin::Examples::ViscoelasticFluids
       virtual Eigen::Matrix2d velocityGradient(Real x, Real y, Real t) const = 0;
       virtual Real pressure(Real x, Real y, Real t) const = 0;
       virtual Eigen::Matrix2d stress(Real x, Real y, Real t) const = 0;
+  };
+
+  /**
+   * @brief A vortex in a relaxed fluid that is at rest on the sides of the box
+   *        (0, 1) x (-1/2, 1/2).
+   *
+   * No flow in closed form: only its state at t = 0 is used.
+   */
+  class ClosedVortex final : public ExactSolution
+  {
+    public:
+      Eigen::Vector2d velocity(Real x, Real y, Real) const override
+      {
+        const Real a = std::sin(M_PI * x), b = std::cos(M_PI * y);
+        return {
+          -2.0 * a * a * b * std::sin(M_PI * y), -2.0 * a * std::cos(M_PI * x) * b * b};
+      }
+
+      Eigen::Matrix2d velocityGradient(Real, Real, Real) const override
+      {
+        return Eigen::Matrix2d::Zero();
+      }
+
+      Real pressure(Real, Real, Real) const override
+      {
+        return 0.0;
+      }
+
+      Eigen::Matrix2d stress(Real, Real, Real) const override
+      {
+        return Eigen::Matrix2d::Zero();
+      }
   };
 
   /**
@@ -762,6 +456,17 @@ namespace Rodin::Examples::ViscoelasticFluids
           int conformationIterations = 10;
           Real conformationTolerance = 1.0e-10;
           Real newtonMaxStep = 2.0;
+
+        /// @brief All the sides are walls: a box that receives no energy.
+        bool closedBox = false;
+
+        /// @brief The split terms of step n are projected with the parameters
+        ///        of step n. Off, with those of the new step: the control of the
+        ///        energy study.
+        bool ownParameters = true;
+
+          /// @brief Off, the fluid enters relaxed, psi = 0: no convergence.
+          bool inletStress = true;
       };
 
       /// @brief Squared L2 norms of the errors and of the reference field.
@@ -814,10 +519,25 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief From the exact state at t = 0 to t = T with steps dt.
       bool run(Real dt, Real T)
       {
+        return run(dt, T, [] {});
+      }
+
+      /**
+       * @brief Same, with an observer.
+       * @param dt Time step.
+       * @param T Final time.
+       * @param observe Called on the initial state and after every step.
+       * @return False if a step failed.
+       */
+      template <class Observer>
+      bool run(Real dt, Real T, Observer&& observe)
+      {
         m_dt = dt;
         m_t = 0.0;
         setInitialState();
         setupFlow();
+        updateStabilization();
+        observe();
         m_flowFieldSplitsSet = false;
         const int steps = static_cast<int>(std::lround(T / dt));
         for (int n = 0; n < steps; ++n)
@@ -830,8 +550,71 @@ namespace Rodin::Examples::ViscoelasticFluids
                                << " (max|u| = " << m_speed << ")" << Alert::Raise;
             return false;
           }
+          observe();
         }
         return true;
+      }
+
+      /// @brief The parts of the energy of a state, see getEnergy.
+      struct Energy
+      {
+        Real kinetic; ///< rho/2 |u|^2
+        Real elastic; ///< eta_p/(2 lambda) tr(c - log c - I), c = exp(psi)
+        Real stored; ///< The split terms, which the next step receives.
+
+        /// @return Their sum.
+        Real getTotal() const
+        {
+          return kinetic + elastic + stored;
+        }
+      };
+
+      /**
+       * @brief Returns the energy of the current state.
+       *
+       * The free energy of an Oldroyd-B fluid in a closed box, kinetic plus
+       * elastic, only decreases. The stabilization keeps a third part from one
+       * step to the next, with b the terms that projectSplitTerms projects:
+       *
+       *   dt/2 (alpha1 |grad p|^2 + alpha2 |div u|^2 + alpha3 |eps(u)|^2)
+       *   + dt s/2 (alpha1 s |div exp(psi)|^2 + alphaPsi/2 |(u . grad) psi|^2),
+       *
+       * s = eta_p/lambda. The psi equation is tested with exp(psi) s/2 to cancel
+       * the work of the stress, hence the factors of the last two.
+       */
+      Energy getEnergy()
+      {
+        const auto& ob = m_cfg.oldroydB;
+        const auto& psiSol = m_psi.getSolution();
+        const auto gradU = Jacobian(m_uOld);
+        const auto gradP = Grad(m_p.getSolution());
+        const auto advected = Mult(Jacobian(m_psiOld), m_uOld);
+        const Real s = ob.etaP / lambda0();
+        const LogModel model{
+          ob.lambda, lambda0(), ob.pttEpsilon, 2.0 * (1.0 - lambda0() / ob.lambda)};
+        const LogConformation law(m_psiOld, m_uOld, model, m_psiRevision);
+        const auto divStress = law.divExp(m_psiOld);
+        const Errors sum = integrate([&](const Point& p, Errors& e, Real w) {
+          const Eigen::Matrix2d psi = unpack(psiSol.getValue(p));
+          e.u += w * 0.5 * m_cfg.rho * toEigen(m_uOld.getValue(p)).squaredNorm();
+          e.sigma += w * ob.etaP / (2.0 * ob.lambda) *
+            (planarExp(psi).trace() - psi.trace() - 2.0);
+
+          const auto g = gradU.getValue(p);
+          const Real div = g(0, 0) + g(1, 1);
+          const Real shear = 0.5 * (g(0, 1) + g(1, 0));
+          const Real strain = g(0, 0) * g(0, 0) + g(1, 1) * g(1, 1) + 2.0 * shear * shear;
+          const auto a = advected.getValue(p);
+          const Real transport = a(0) * a(0) + a(1) * a(1) + 2.0 * a(2) * a(2);
+          e.p += w * 0.5 * m_dt *
+            (m_cfg.pressureScale * m_alpha1.getValue(p) *
+                toEigen(gradP.getValue(p)).squaredNorm() +
+              m_alpha2.getValue(p) * div * div + m_alpha3.getValue(p) * strain +
+              m_cfg.stressDivScale * s * s * m_alpha1.getValue(p) *
+                toEigen(divStress.getValue(p)).squaredNorm() +
+              0.5 * s * m_alphaPsi.getValue(p) * transport);
+        });
+        return {sum.u, sum.sigma, sum.p};
       }
 
       Snapshot snapshot()
@@ -860,7 +643,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           gh << Jh(0, 0), Jh(0, 1), Jh(1, 0), Jh(1, 1);
           const Real ph = pSol.getValue(pt);
           const Eigen::Matrix2d sh =
-            s * (logEig(unpack(psiSol.getValue(pt))).exp() - Eigen::Matrix2d::Identity());
+            s * (planarExp(unpack(psiSol.getValue(pt))) - Eigen::Matrix2d::Identity());
 
           const Eigen::Vector2d ue = m_exact->velocity(x(0), x(1), t);
           const Eigen::Matrix2d ge = m_exact->velocityGradient(x(0), x(1), t);
@@ -892,8 +675,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           const Real ph = pSol.getValue(pt);
           const Real pr = ref.p.getValue(pt);
           const Eigen::Matrix2d I = Eigen::Matrix2d::Identity();
-          const Eigen::Matrix2d sh = s * (logEig(unpack(psiSol.getValue(pt))).exp() - I);
-          const Eigen::Matrix2d sr = s * (logEig(unpack(ref.psi.getValue(pt))).exp() - I);
+          const Eigen::Matrix2d sh = s * (planarExp(unpack(psiSol.getValue(pt))) - I);
+          const Eigen::Matrix2d sr = s * (planarExp(unpack(ref.psi.getValue(pt))) - I);
           accumulate(e, w, uh - ur, gh - gr, ph - pr, sh - sr, ur, gr, pr, sr);
         });
       }
@@ -1005,7 +788,9 @@ namespace Rodin::Examples::ViscoelasticFluids
               c += mesh.getVertexCoordinates(v);
             c /= static_cast<Real>(it->getVertices().size());
             Attribute a = Wall;
-            if (c(0) < eps)
+            if (cfg.closedBox)
+              a = Wall;
+            else if (c(0) < eps)
               a = Inlet;
             else if (c(0) > cfg.length - eps)
               a = Outlet;
@@ -1093,7 +878,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real h = cellSize(p);
         const Real speed = std::sqrt(Math::dot(uc, uc));
         const Real gradNorm = Jacobian(m_uOld).getValue(p).norm();
-        const Real f = pttFactor(logEig(unpack(m_psiOld.getValue(p))).exp().trace());
+        const Real f = pttFactor(planarExp(unpack(m_psiOld.getValue(p))).trace());
         return 1.0 / (4.0 * f / (2.0 * ob.etaP) +
           0.25 * (ob.lambda * speed / (2.0 * ob.etaP * h) + ob.lambda * gradNorm / ob.etaP));
       }
@@ -1112,7 +897,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real s = m_cfg.oldroydB.etaP / lambda0();
         const auto field = [](auto f) { return VectorFunction(size_t(3), f); };
         m_sigma.project(field([&](const Point& p) -> Math::SpatialVector<Real> {
-          return pack(s * (logEig(unpack(m_psiIt.getValue(p))).exp() - Eigen::Matrix2d::Identity()));
+          return pack(s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
         }));
       }
 
@@ -1154,6 +939,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           return Math::SpatialVector<Real>{{ u(0), u(1) }};
         });
         VectorFunction inletPsi(size_t(3), [this, l0](const Point& p) -> Math::SpatialVector<Real> {
+          if (!m_cfg.inletStress)
+            return pack(Eigen::Matrix2d::Zero());
           const auto& x = p.getPhysicalCoordinates();
           return pack(logConformation(m_exact->stress(x(0), x(1), m_t), l0, m_cfg.oldroydB.etaP));
         });
@@ -1170,25 +957,12 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto X = tensor(m_chi);
         const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
-        const auto at = [this, model](std::uint8_t need, auto pick) {
-          return fromPoint(m_psiIt, m_uIt, model, m_psiRevision, need, pick); };
-        const auto Dexp = [this, model](const auto& w) {
-          return dexp(m_psiIt, m_uIt, model, m_psiRevision, w); };
-        const auto JN = [this, model](const auto& w) {
-          return jacobianN(m_psiIt, m_uIt, model, m_psiRevision, w); };
-        const auto Gu = [this, model](const auto& v) {
-          return velocityMap(m_psiIt, m_uIt, model, m_psiRevision, v); };
-        const auto divExp = [&](const auto& psi) {
-          return Mult(Dexp(Mult(Jacobian(psi), unit(0))), unit(0)) +
-            Mult(Dexp(Mult(Jacobian(psi), unit(1))), unit(1));
-        };
+        const LogConformation law(m_psiIt, m_uIt, model, m_psiRevision);
 
-        const auto T = Dexp(m_psi);
-        const auto Tn = at(LogExp, [](const LogPoint& q) { return q.exp; });
-        const auto C = Tn - Dexp(m_psiIt);
-        const auto N = at(LogN, [](const LogPoint& q) { return q.N; });
-        const auto known = N - JN(m_psiIt) - Gu(m_uIt) - (1.0 / dt) * tensor(m_psiOld)
-          - advection(m_psiIt, m_uIt);
+        const auto T = law.dexp(m_psi);
+        const auto C = law.exp() - law.dexp(m_psiIt);
+        const auto known = law.N() - law.jacobianN(m_psiIt) - law.velocityMap(m_uIt) -
+          (1.0 / dt) * tensor(m_psiOld) - advection(m_psiIt, m_uIt);
 
         m_flow =
           // ---- Momentum, sigma = s (exp(psi) - I) ----------------------------
@@ -1200,24 +974,29 @@ namespace Rodin::Examples::ViscoelasticFluids
           // ---- Continuity -----------------------------------------------------
           + Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q)
           // ---- Constitutive, psi form, BDF1, Newton ------------------------------
-          + Integral((1.0 / dt) * tensor(m_psi) + JN(m_psi) + advection(m_psi, m_uIt), X)
-          + Integral(advection(m_psiIt, m_u) + Gu(m_u), X)
+          + Integral((1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt), X)
+          + Integral(advection(m_psiIt, m_u) + law.velocityMap(m_u), X)
           + Integral(known, X)
           // ---- S1 ---------------------------------------------------------------
-          + rho * rho * Integral(m_tauK * convU, streamV)
-          - rho * rho * Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get()), streamV)
-          + m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q))
-          - m_cfg.pressureScale * Integral(m_alpha1 * m_piGradP.get(), Grad(m_q))
-          + chiScale * m_cfg.stressDivScale * s * Integral(m_alpha1 * divExp(m_psi), divergence(m_chi))
-          - chiScale * m_cfg.stressDivScale * Integral(m_alpha1 * m_piDivSigma.get(), divergence(m_chi))
+          + rho * rho * Integral(m_tauK * convU, streamV) -
+          rho * rho *
+            Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get()), streamV) +
+          m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q)) -
+          m_cfg.pressureScale * Integral(Sqrt(m_alpha1) * m_piGradP.get(), Grad(m_q)) +
+          chiScale * m_cfg.stressDivScale * s *
+            Integral(m_alpha1 * law.divExpDerivative(m_psi), divergence(m_chi)) -
+          chiScale * m_cfg.stressDivScale * s *
+            Integral(m_alpha1 * law.divExpKnown(), divergence(m_chi)) -
+          chiScale * m_cfg.stressDivScale *
+            Integral(Sqrt(m_alpha1) * m_piDivSigma.get(), divergence(m_chi))
           // ---- S2 ---------------------------------------------------------------
-          + Integral(m_alpha2 * Div(m_u), Div(m_v))
-          - Integral(m_alpha2 * m_piDiv.get(), Div(m_v))
+          + Integral(m_alpha2 * Div(m_u), Div(m_v)) -
+          Integral(Sqrt(m_alpha2) * m_piDiv.get(), Div(m_v))
           // ---- S3 ---------------------------------------------------------------
-          + Integral(m_alpha3 * symU, symV)
-          - Integral(m_alpha3 * tensor(m_piEps.get()), symV)
-          + Integral(m_alphaPsi * advection(m_psi, m_uOld), advection(m_chi, m_uOld))
-          - Integral(m_alphaPsi * tensor(m_piAdvPsi.get()), advection(m_chi, m_uOld))
+          + Integral(m_alpha3 * symU, symV) -
+          Integral(Sqrt(m_alpha3) * tensor(m_piEps.get()), symV) +
+          Integral(m_alphaPsi * advection(m_psi, m_uOld), advection(m_chi, m_uOld)) -
+          Integral(Sqrt(m_alphaPsi) * tensor(m_piAdvPsi.get()), advection(m_chi, m_uOld))
           // ---- Boundary: exact traction on the outlet ------------------------------
           - BoundaryIntegral(Dot(outletTraction, m_v)).over(Outlet)
           + BoundaryIntegral(outletBackflow * Dot(m_u, m_v)).over(Outlet)
@@ -1226,8 +1005,29 @@ namespace Rodin::Examples::ViscoelasticFluids
           + DirichletBC(m_psi, inletPsi).on(Inlet);
       }
 
+      /// @brief Projects the split terms of step n, Pi_h[sqrt(alpha^n) b^n], as the
+      ///        solver does.
+      void projectSplitTerms()
+      {
+        m_piDiv.project(Sqrt(m_alpha2) * Div(m_uOld));
+        m_piGradP.project(Sqrt(m_alpha1) * Grad(m_p.getSolution()));
+        const auto& ob = m_cfg.oldroydB;
+        const Real l0 = lambda0();
+        const Real s = ob.etaP / l0;
+        const LogModel model{ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda)};
+        const LogConformation law(m_psiOld, m_uOld, model, m_psiRevision);
+        const auto twoEpsN = Jacobian(m_uOld) + Transpose(Jacobian(m_uOld));
+        m_piDivSigma.project(Sqrt(m_alpha1) * (s * law.divExp(m_psiOld)));
+        m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEpsN));
+        m_piAdvPsi.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiOld), m_uOld));
+      }
+
       void updateStabilization()
       {
+        // Before the update: the projections of step n take the parameters of step n.
+        if (m_cfg.ownParameters)
+          projectSplitTerms();
+
         const size_t dim = m_mesh.getSpaceDimension();
         const Real rho = m_cfg.rho;
         const Real dt = m_dt;
@@ -1262,19 +1062,8 @@ namespace Rodin::Examples::ViscoelasticFluids
               out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
             return out;
           }));
-        m_piDiv.project(Div(m_uOld));
-        m_piGradP.project(Grad(m_p.getSolution()));
-        const auto& ob = m_cfg.oldroydB;
-        const Real l0 = lambda0();
-        const Real s = ob.etaP / l0;
-        const LogModel model{ ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda) };
-        const auto Dexp = [this, model](const auto& w) {
-          return dexp(m_psiOld, m_uOld, model, m_psiRevision, w); };
-        const auto twoEpsN = Jacobian(m_uOld) + Transpose(Jacobian(m_uOld));
-        m_piDivSigma.project(s * (Mult(Dexp(Mult(Jacobian(m_psiOld), unit(0))), unit(0)) +
-          Mult(Dexp(Mult(Jacobian(m_psiOld), unit(1))), unit(1))));
-        m_piEps.project(voigt(0.5 * twoEpsN));
-        m_piAdvPsi.project(Mult(Jacobian(m_psiOld), m_uOld));
+        if (!m_cfg.ownParameters)
+          projectSplitTerms();
       }
 
       bool solveFlow()
@@ -1368,7 +1157,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       VectorTestFunctionType m_chi;
       VectorGridFunctionType m_psiOld;
       VectorGridFunctionType m_psiIt;
-      std::uint64_t m_psiRevision = 0;
+      Copos::Flow::Planar::LogRevision m_psiRevision;
       VectorGridFunctionType m_sigma;
 
       CellGridFunctionType m_tauK;
@@ -1411,6 +1200,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real beta = -1.0;
       Real amplitude = 0.5;
       Real womersley = std::sqrt(2.0 * M_PI);
+      Real orderSlack = -1.0; ///< space study: >= 0 checks the orders, see checkOrders
       ViscoelasticChannelTest::Config solver;
   };
 
@@ -1429,6 +1219,26 @@ namespace Rodin::Examples::ViscoelasticFluids
     else
       os << std::fixed << std::setprecision(2) << std::setw(5) << v;
     return os.str();
+  }
+
+  /// @brief Orders of equal-order P1 elements: u in L2 and H1, p, sigma in L2.
+  constexpr std::array<Real, 4> TheoreticalOrder{2.0, 1.0, 1.0, 1.0};
+  constexpr std::array<const char*, 4> ErrorName{"u L2", "u H1", "p L2", "sigma L2"};
+
+  /// @brief Whether each observed order reaches the theoretical less `slack`.
+  bool checkOrders(const std::array<Real, 4>& observed, Real slack)
+  {
+    bool ok = true;
+    for (size_t k = 0; k < observed.size(); ++k)
+    {
+      // A NaN has to fail as well.
+      if (observed[k] >= TheoreticalOrder[k] - slack)
+        continue;
+      ok = false;
+      std::cout << "Order of " << ErrorName[k] << " is " << ord(observed[k]) << ", expected "
+                << ord(TheoreticalOrder[k]) << std::endl;
+    }
+    return ok;
   }
 
   /// @brief Pacheco & Castillo, Sec. 5.1.4: h and dt halved together.
@@ -1493,7 +1303,16 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
       std::cout << "Written vt_space.csv" << std::endl;
     }
-    return 0;
+    if (opt.orderSlack < 0.0)
+      return 0;
+    if (rows.size() < 2)
+      throw std::runtime_error("-vt_order_slack needs two levels.");
+    const auto& coarse = rows[rows.size() - 2];
+    const auto& fine = rows.back();
+    std::array<Real, 4> observed;
+    for (size_t k = 0; k < observed.size(); ++k)
+      observed[k] = order(coarse[3 + k], fine[3 + k], coarse[1] / fine[1]);
+    return checkOrders(observed, opt.orderSlack) ? 0 : 1;
   }
 
   /// @brief Exact pulsatile Oldroyd-B channel flow: dt halved on a fixed mesh.
@@ -1586,6 +1405,80 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
     return 0;
   }
+
+  /**
+   * @brief Energy of a vortex that decays in a closed box, in the regimes where
+   *        the elasticity, the inertia or the relaxation dominate.
+   *
+   * No force acts, so the total energy has to decrease at every step. The
+   * logarithm keeps the conformation positive but proves no bound for the
+   * discrete step, hence the measure.
+   *
+   * @return Zero if no case gains energy in any step.
+   */
+  int energyStudy(const Context::MPI& context, const Options& opt, bool root)
+  {
+    struct Case
+    {
+      Real lambda; ///< Relaxation time.
+      Real viscosity; ///< Total viscosity.
+      Real beta; ///< Share of the solvent in it.
+      Real timeStep; ///< Time step.
+    };
+
+    constexpr std::array<Case, 6> Cases{
+      {{0.2, 1.0, 1.0e-3, 0.05}, {0.2, 1.0e-2, 1.0e-3, 0.5}, {2.0, 1.0, 1.0e-3, 0.5},
+        {2.0, 100.0, 0.1, 0.5}, {20.0, 1.0, 1.0e-3, 0.5}, {20.0, 1.0e-2, 0.1, 0.05}}};
+    constexpr int Steps = 15;
+    constexpr size_t Cells = 4;
+    // Newton stops at a relative increment of 1e-10, the projections at 1e-12.
+    constexpr Real RoundOff = 1.0e-7;
+
+    if (root)
+      std::printf(
+        "\n[energy] vortex in a closed box, %zux%zu squares, %d steps; energies over "
+        "the initial total\n  lambda  viscosity   beta     dt   stored(0)  largest "
+        "growth in a step  kinetic+elastic peak  final total\n",
+        Cells, Cells, Steps);
+    int failures = 0;
+    for (const auto& c : Cases)
+    {
+      auto cfg = opt.solver;
+      cfg.closedBox = true;
+      cfg.length = 1.0;
+      cfg.halfHeight = 0.5;
+      cfg.nx = cfg.ny = Cells;
+      cfg.rho = 1.0;
+      cfg.pressurePenalty = 1.0e-9;
+      cfg.oldroydB.etaS = c.beta * c.viscosity;
+      cfg.oldroydB.etaP = (1.0 - c.beta) * c.viscosity;
+      cfg.oldroydB.lambda = c.lambda;
+
+      ViscoelasticChannelTest test(context, cfg, std::make_shared<ClosedVortex>());
+      std::vector<ViscoelasticChannelTest::Energy> energy;
+      const bool finished = test.run(
+        c.timeStep, c.timeStep * Steps, [&] { energy.push_back(test.getEnergy()); });
+      const Real initial = energy.front().getTotal();
+      Real growth = -1.0, peak = 0.0;
+      for (size_t i = 0; i < energy.size(); ++i)
+      {
+        peak = std::max(peak, (energy[i].kinetic + energy[i].elastic) / initial);
+        if (i > 0)
+          growth =
+            std::max(growth, (energy[i].getTotal() - energy[i - 1].getTotal()) / initial);
+      }
+      const bool gained = growth > RoundOff;
+      failures += gained || !finished;
+      if (root)
+        std::printf("%8.3g %10.3g %6.3g %6.3g %11.3f %+24.3e %21.3f %12.3e%s\n", c.lambda,
+          c.viscosity, c.beta, c.timeStep, energy.front().stored / initial, growth, peak,
+          energy.back().getTotal() / initial,
+          !finished  ? "  STEP FAILED"
+            : gained ? "  GAINS ENERGY"
+                     : "");
+    }
+    return failures == 0 ? 0 : 1;
+  }
 }
 
 int main(int argc, char** argv)
@@ -1650,6 +1543,7 @@ int main(int argc, char** argv)
     getInt("-vt_levels", opt.levels);
     getInt("-vt_n0", opt.n0);
     getReal("-vt_dt0", opt.dt0);
+    getReal("-vt_order_slack", opt.orderSlack);
     getInt("-vt_n", opt.n);
     getInt("-vt_steps0", opt.steps0);
     getReal("-vt_lambda", opt.lambda);
@@ -1660,12 +1554,14 @@ int main(int argc, char** argv)
     getReal("-vt_conformation_tol", opt.solver.conformationTolerance);
     getReal("-vt_newton_max_step", opt.solver.newtonMaxStep);
     getReal("-vt_backflow", opt.solver.outletBackflowStabilization);
+    getBool("-vt_inlet_stress", opt.solver.inletStress);
     getBool("-vt_vms", opt.solver.useVMS);
     getReal("-vt_vms_scale", opt.solver.vmsScale);
     getReal("-vt_graddiv_scale", opt.solver.gradDivScale);
     getReal("-vt_pressure_scale", opt.solver.pressureScale);
     getReal("-vt_stress_div_scale", opt.solver.stressDivScale);
     getReal("-vt_stress_scale", opt.solver.stressScale);
+    getBool("-vt_own_parameters", opt.solver.ownParameters);
 
     if (root)
       std::cout << "Log-conformation Oldroyd-B (psi form, Newton, P1/P1/P1, BDF1, split OSS): "
@@ -1675,8 +1571,11 @@ int main(int argc, char** argv)
       status = spaceStudy(context, opt, root);
     if (status == 0 && (opt.study == "time" || opt.study == "all"))
       status = timeStudy(context, opt, root);
-    if (opt.study != "space" && opt.study != "time" && opt.study != "all")
-      throw std::runtime_error("-vt_study must be space, time or all.");
+    if (status == 0 && (opt.study == "energy" || opt.study == "all"))
+      status = energyStudy(context, opt, root);
+    if (opt.study != "space" && opt.study != "time" && opt.study != "energy" &&
+      opt.study != "all")
+      throw std::runtime_error("-vt_study must be space, time, energy or all.");
   }
   catch (const std::exception& e)
   {

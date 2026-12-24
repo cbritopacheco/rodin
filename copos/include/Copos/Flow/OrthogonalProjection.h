@@ -47,6 +47,10 @@ namespace Rodin::Examples::Heart
       {
         setDefault(prefix, "ksp_type", "cg");
         setDefault(prefix, "pc_type", "jacobi");
+        // The solve starts from the last projection. If the new load is 1e4 times
+        // smaller, the default test for divergence stops at once and leaves the
+        // old values. CG on a mass matrix does not diverge: the test is not needed.
+        setDefault(prefix, "ksp_divtol", "1e30");
         m_ksp.setPrefix(prefix);
       }
 
@@ -58,6 +62,28 @@ namespace Rodin::Examples::Heart
       OrthogonalProjection& project(const Expression& f)
       {
         m_problem = Variational::Integral(m_trial, m_test) - Variational::Integral(f, m_test);
+        m_problem.solve(m_ksp);
+        m_projection.setData(m_trial.getSolution().getData());
+        return *this;
+      }
+
+      /**
+       * @brief Pi_h[f] in a weighted product: (w pi, v) = (w f, v) for all v.
+       * @param weight Weight w > 0, such as the radius of an axisymmetric form.
+       * @param f Function to project.
+       * @param order Quadrature order of both sides. If it integrates the left
+       *        one exactly, the projection does not increase the weighted norm.
+       * @return This projection.
+       */
+      template <class Weight, class Expression>
+      OrthogonalProjection& project(
+        const Weight& weight, const Expression& f, size_t order)
+      {
+        auto mass = Variational::Integral(weight * m_trial, m_test);
+        mass.setOrder(order);
+        auto load = Variational::Integral(weight * f, m_test);
+        load.setOrder(order);
+        m_problem = mass - load;
         m_problem.solve(m_ksp);
         m_projection.setData(m_trial.getSolution().getData());
         return *this;

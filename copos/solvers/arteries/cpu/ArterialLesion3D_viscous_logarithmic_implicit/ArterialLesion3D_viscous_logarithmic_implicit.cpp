@@ -60,10 +60,11 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include <boost/mpi/communicator.hpp>
 #include <boost/mpi/environment.hpp>
@@ -85,6 +86,7 @@
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Transport/ResidenceTime.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -93,6 +95,9 @@ namespace Rodin::Examples::ViscoelasticFluids
   using namespace Rodin::Solver;
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
+
+  // The pointwise kernel of the psi equation.
+  using namespace Copos::Flow;
 
   using Heart::CoronaryClock;
   using Heart::KSPInfo;
@@ -532,8 +537,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     /// @details Rodin assembles integrator by integrator over the whole mesh
     ///          so a small recency cache recomputes the log data
     ///          of every point once per integrator that reads them. One store per
-    ///          psi_D field (the iterate psi^k and the step value psi^n),
-    ///          cleared when the revision changes; keyed by the polytope
+    ///          psi_D field (the iterate psi^k and the step value psi^n), whose
+    ///          points expire when the revision changes; keyed by the polytope
     ///          (dimension, index) and the reference coordinates. Every
     ///          integral reading it uses one rule (psiOrder in setupFlow), so
     ///          a cell holds one set of points.
@@ -555,16 +560,59 @@ namespace Rodin::Examples::ViscoelasticFluids
         }
     };
 
-    struct PointKeyHash
+    /**
+     * @brief Values kept at quadrature points, by polytope.
+     *
+     * Every integral that reads a table uses one rule, so a polytope holds a
+     * few points, told apart by their reference coordinates. The assembly
+     * visits the polytopes in the order of the table. A value does not move
+     * when others are added.
+     */
+    template <class Value>
+    class PointTable
     {
-        size_t operator()(const PointKey& k) const noexcept
+      public:
+        /// @brief The value at a point, null if there is none.
+        Value* find(const PointKey& key) const
         {
-          size_t h = std::hash<size_t>()(k.dimension);
-          for (const size_t v : { std::hash<Index>()(k.index), std::hash<Real>()(k.r0),
-                 std::hash<Real>()(k.r1), std::hash<Real>()(k.r2) })
-            h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
-          return h;
+          const auto& polytopes = m_points[key.dimension];
+          if (key.index < polytopes.size())
+          {
+            for (const auto& [k, value] : polytopes[key.index])
+            {
+              if (k == key)
+                return value.get();
+            }
+          }
+          return nullptr;
         }
+
+        /// @brief The value at a point, added if there is none.
+        Value& operator[](const PointKey& key)
+        {
+          if (Value* value = find(key))
+            return *value;
+          auto& polytopes = m_points[key.dimension];
+          if (key.index >= polytopes.size())
+            polytopes.resize(key.index + 1);
+          auto& points = polytopes[key.index];
+          points.emplace_back(key, std::make_unique<Value>());
+          return *points.back().second;
+        }
+
+        bool empty() const
+        {
+          return std::ranges::all_of(m_points, [](const auto& v) { return v.empty(); });
+        }
+
+        void clear()
+        {
+          m_points = {};
+        }
+
+      private:
+        using Points = std::vector<std::pair<PointKey, std::unique_ptr<Value>>>;
+        std::array<std::vector<Points>, 4> m_points;
     };
 
     class LogStore
@@ -575,6 +623,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         {
             LogPoint value;
             std::uint8_t have = 0;
+            std::uint64_t revision = 0;
         };
 
         template <class GF>
@@ -584,12 +633,12 @@ namespace Rodin::Examples::ViscoelasticFluids
           const std::uint64_t revision = *s.revision;
 
           std::lock_guard<std::mutex> lock(m_mutex);
-          if (revision != m_revision)
-          {
-            m_points.clear();
-            m_revision = revision;
-          }
           Entry& e = m_points[key];
+          if (e.revision != revision)
+          {
+            e.have = 0;
+            e.revision = revision;
+          }
           if (!(need & ~e.have))
             return e;
 
@@ -759,14 +808,12 @@ namespace Rodin::Examples::ViscoelasticFluids
         void release()
         {
           std::lock_guard<std::mutex> lock(m_mutex);
-          std::unordered_map<PointKey, Entry, PointKeyHash>().swap(m_points);
-          m_revision = std::numeric_limits<std::uint64_t>::max();
+          m_points.clear();
         }
 
       private:
         std::mutex m_mutex;
-        std::uint64_t m_revision = std::numeric_limits<std::uint64_t>::max();
-        std::unordered_map<PointKey, Entry, PointKeyHash> m_points;
+        PointTable<Entry> m_points;
     };
 
     /// @brief One store per psi_D field, and a counter bumped by every
@@ -805,9 +852,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     const LogPoint& logPointAt(const LogFields<GF>& s, const Point& p, std::uint8_t need)
     {
       // Consecutive evaluations are almost always at the same point: reuse
-      // the last entry without locking. References into an unordered_map
-      // survive insertions, and a store is cleared only when the revision
-      // changes, between assemblies, or by a release, which bumps the epoch.
+      // the last entry without locking. An entry does not move when others are
+      // added, and is freed only by a release, which bumps the epoch.
       struct Last
       {
           const void* field = nullptr;
@@ -1011,7 +1057,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     ///        sigma) of the term-by-term momentum subscale, and the stress
     ///        subscale sig. Written for step n+1 once the step is accepted, then
     ///        committed; keyed like LogStore, so every integral that reads it
-    ///        uses the psi quadrature rule. Missing points read zero (start).
+    ///        uses the psi quadrature rule. Before the first commit the points
+    ///        read zero; after it, a missing point is an error.
     class SubscaleStore
     {
       public:
@@ -1027,8 +1074,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         {
           static const Entry zero{};
           std::lock_guard<std::mutex> lock(m_mutex);
-          const auto it = m_current.find(PointKey::of(p));
-          return it == m_current.end() ? zero : it->second;
+          if (const Entry* e = m_current.find(PointKey::of(p)))
+            return *e;
+          if (!m_current.empty())
+            throw std::runtime_error("A subscale is read at a point where none was stored.");
+          return zero;
         }
 
         void stage(const Point& p, const Entry& e)
@@ -1041,7 +1091,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         void commit()
         {
           std::lock_guard<std::mutex> lock(m_mutex);
-          m_current.swap(m_next);
+          std::swap(m_current, m_next);
           m_next.clear();
         }
 
@@ -1053,8 +1103,8 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       private:
         mutable std::mutex m_mutex;
-        std::unordered_map<PointKey, Entry, PointKeyHash> m_current;
-        std::unordered_map<PointKey, Entry, PointKeyHash> m_next;
+        PointTable<Entry> m_current;
+        PointTable<Entry> m_next;
     };
 
     /// @brief One simulation per process: the store of its subscales.
@@ -2050,15 +2100,22 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     const auto adv = Dot(m_uOld, Grad(m_n));
     const auto advTest = Dot(m_uOld, Grad(m_nTest));
+    // The known part cancels the mass and the reaction once n is steady, so it
+    // takes their rule; a callable declares none and would get one point.
+    const auto withOrder = [](auto integral) {
+      constexpr size_t MassOrder = 2;
+      integral.setOrder(MassOrder);
+      return integral;
+    };
     m_structure =
         Integral(massFn * m_n, m_nTest)
       + Integral(adv, m_nTest)
       + Integral(reactionFn * m_n, m_nTest)
-      - Integral(knownFn, m_nTest)
+      - withOrder(Integral(knownFn, m_nTest))
       + Integral(tauMassFn * m_n, advTest)
       + Integral(tauFn * adv, advTest)
       + Integral(tauReactionFn * m_n, advTest)
-      - Integral(tauKnownFn, advTest)
+      - withOrder(Integral(tauKnownFn, advTest))
       + DirichletBC(m_n, inletN).on(m_cfg.labels.inlet);
   }
 
@@ -2705,12 +2762,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withoutTimeResidual(form +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(chiD, outletKnown)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(chiO, outletKnown)).over(outlet));
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(chiD, outletKnown))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(chiO, outletKnown))).over(outlet));
       else
         withoutTimeResidual(form);
     };
@@ -3107,10 +3164,10 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withReaction(form +
-          wD * BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD)).over(outlet) -
-          wD * BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD)).over(outlet) +
-          wO * BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO)).over(outlet) -
-          wO * BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO)).over(outlet));
+          wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD))).over(outlet) -
+          wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet) +
+          wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO))).over(outlet) -
+          wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
       else
         withReaction(form);
     };
@@ -3474,24 +3531,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       const Real b = 2.0 * std::sqrt(Math::dot(uc, uc)) / cellSize(p);
       return 1.0 / std::sqrt(a * a + b * b);
     };
-    RealFunction massFn = [this](const Point&) { return 1.0 / massStep(); };
-    RealFunction tauFn = [tau](const Point& p) { return tau(p); };
-    RealFunction tauMassFn = [this, tau](const Point& p) { return tau(p) / massStep(); };
-    RealFunction knownFn = [this](const Point& p) { return 1.0 + m_ageHist.getValue(p) / massStep(); };
-    RealFunction tauKnownFn = [this, tau](const Point& p) {
-      return tau(p) * (1.0 + m_ageHist.getValue(p) / massStep()); };
-    const auto adv = Dot(m_uOld, Grad(m_age));
-    const auto advTest = Dot(m_uOld, Grad(m_ageTest));
     const auto inflowOut = Copos::Flow::entering(m_uOld, normal);
+    using namespace Copos::Transport;
     m_ageProblem =
-        Integral(massFn * m_age, m_ageTest)
-      + Integral(adv, m_ageTest)
-      - Integral(knownFn, m_ageTest)
-      + Integral(tauMassFn * m_age, advTest)
-      + Integral(tauFn * adv, advTest)
-      - Integral(tauKnownFn, advTest)
-      + BoundaryIntegral(inflowOut * m_age, m_ageTest).over(m_cfg.labels.outlet)
-      - BoundaryIntegral(inflowOut * m_ageOld, m_ageTest).over(m_cfg.labels.outlet)
+      residenceTime(m_age, m_ageTest, m_uOld, m_ageHist, [this] { return massStep(); }, tau)
+      + withResidenceOrder(BoundaryIntegral(inflowOut * m_age, m_ageTest)).over(m_cfg.labels.outlet)
+      - withResidenceOrder(BoundaryIntegral(inflowOut * m_ageOld, m_ageTest)).over(m_cfg.labels.outlet)
       + DirichletBC(m_age, Zero()).on(m_cfg.labels.inlet);
   }
 
@@ -3744,10 +3789,10 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withSkew(form
-          + wD * BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD)).over(outlet)
-          - wD * BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD)).over(outlet)
-          + wO * BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO)).over(outlet)
-          - wO * BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO)).over(outlet));
+          + wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD))).over(outlet)
+          - wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet)
+          + wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO))).over(outlet)
+          - wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
       else
         withSkew(form);
     };

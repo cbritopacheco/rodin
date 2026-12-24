@@ -31,12 +31,11 @@
  * F_ij), so there is no lambda_1 = lambda_2 special case as in the Fattal-
  * Kupferman decomposition. Newton: the pointwise nonlinear map
  * N(psi; L) = -Dexp^{-1}[...] + (f/lambda)(I - exp(-psi)) is differentiated in
- * psi by central differences (3 Voigt directions, 6 extra 2x2 eigenproblems per
- * quadrature point); its dependence on grad u is linear and kept exact and
- * implicit, and the advection is linearised as u^k.grad psi + u.grad psi^k -
- * u^k.grad psi^k. Momentum sees exp(psi) ~ exp(psi^k) + Dexp[psi - psi^k] as
- * before. The iteration stops on the relative psi increment; a step above
- * newtonMaxStep in max norm is scaled down to it.
+ * psi in closed form (Copos/Flow/LogConformation.h); its dependence on grad u
+ * is linear and kept exact and implicit, and the advection is linearised as
+ * u^k.grad psi + u.grad psi^k - u^k.grad psi^k. Momentum sees exp(psi) ~
+ * exp(psi^k) + Dexp[psi - psi^k] as before. The iteration stops on the relative
+ * psi increment; a step above newtonMaxStep in max norm is scaled down to it.
  *
  * Stabilisation: S1 and S2 as before; the constitutive equation is now the psi
  * equation, which is 2x the sigma equation of the exp form in the linear
@@ -68,6 +67,7 @@
 
 #include "Copos/Species/ThrombosisModel.h"
 #include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Flow/PlanarLogConformation.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -428,8 +428,20 @@ namespace Rodin::Examples::Heart
       ///        the PTT factor f at psi^n on the relaxation term.
       Real alpha3At(const Rodin::Geometry::Point& p) const;
 
-      /// @brief The alphas (P0) and every Pi_h, all at step n.
+      /// @brief The parameters (P0) of the new step and the split terms of step n.
       void updateStabilization();
+
+      /**
+       * @brief Projects the split terms of step n, Pi_h[sqrt(alpha^n) b^n].
+       *
+       * The step adds (sqrt(alpha^{n+1}) b^{n+1} - Pi_h[sqrt(alpha^n) b^n],
+       * sqrt(alpha^{n+1}) b). A projection does not increase a norm, so the
+       * energy dt/2 |sqrt(alpha^n) b^n|^2 that one step stores bounds what the
+       * next one receives. With the weight outside, Pi_h[b^n], or with the
+       * parameters of the new step the energy can grow. SplitSubscales.h
+       * carries the same terms for the Newtonian solvers.
+       */
+      void projectSplitTerms();
 
       /// @brief lambda0 = max(k lambda, lambda0_min).
       Real lambda0() const;
@@ -480,7 +492,8 @@ namespace Rodin::Examples::Heart
       VectorGridFunctionType m_psiIt;
       /// @brief Bumped whenever (u^k, psi^k) or (u^n, psi^n) change; keys the
       ///        cache of the pointwise log-conformation data.
-      std::uint64_t m_psiRevision = 0;
+      Copos::Flow::Planar::LogRevision m_psiRevision;
+
       /// @brief sigma = (eta_p/lambda0)(exp(psi) - I) at the nodes (Voigt), for
       ///        output and the wall traction (updateConformation).
       VectorGridFunctionType m_sigma;

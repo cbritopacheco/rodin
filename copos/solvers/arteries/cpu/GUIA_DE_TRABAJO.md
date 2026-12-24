@@ -78,9 +78,8 @@ Dónde vive el modelo (24 dic 2026):
 |---|---|---|---|
 | `ArterialLesion3D_…` | esta | analítico | — |
 | `Heart/Atrium/Viscoelastic` | `model/Atrium` | dif. finitas | portar las correcciones 1, 2 y 4 de la auditoría |
-| `ArterialLesion2D_…`, `Heart/LeftAtrium2D_…` | `model/viscoelasticFluid` | dif. finitas | D²exp en div σ |
-| `test_kolmogorov_…`, `test_viscoelastic_implicit` | `model/viscoelasticFluid` | dif. finitas | por auditar |
-| `ArterialLesionAxi_…` | `model/viscoelasticFluid` | dif. finitas | por auditar; ya lleva D²exp en div σ |
+| `ArterialLesion2D_…`, `LeftAtrium2D_…`, `ArterialLesionAxi_…` | esta | analítico, `Copos/Flow/PlanarLogConformation.h` | — |
+| `test_kolmogorov_…`, `test_viscoelastic_implicit` | esta | el mismo | — |
 | `Heart/LeftAtrium2D_viscous_logarithmic` (sin `_implicit`) | `model/viscoelasticFluid` | — | por auditar |
 
 Para volver a localizar las copias: `git grep -lE 'logEig|LogEig|log-conformation' origin/<rama> -- examples src`.
@@ -118,6 +117,11 @@ núcleos, `OMPI_MCA_rmaps_base_oversubscribe=1`. Las opciones de compilación es
 - Los valores de Dirichlet no se perturban.
 - Un término nuevo necesita una variante en la etapa 2 si ninguna lo ensambla. Un `if` nuevo, también.
 - Newton puede converger con un jacobiano incompleto: que converja no lo valida.
+
+**Cuadratura.** Un coeficiente escrito como función no declara grado: en una forma lineal Rodin usa entonces un solo
+punto, y en la bilineal los de prueba por test. Dos términos que se cancelan (masa e historia, matriz y parte conocida)
+necesitan el mismo `setOrder`; si no, un estado estacionario no se conserva. Lo comprueban `ResidenceTimeTest` y
+`PlanarLogConformationTest`.
 
 **Un jacobiano correcto no valida el modelo**; solo dice que A es la derivada de F. Si cambia la física, la
 estabilización o la discretización, hay que pasar además:
