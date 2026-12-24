@@ -11,8 +11,8 @@
  * Run (from the build directory, mesh flattened as for LeftAtrium2D):
  *   mpirun -n 4 ./copos/bin/LeftAtrium2D_viscous -la2d_dt 1e-3
  *
- * Options: those of LeftAtrium2D, with -la2d_pspg_scale and
- *          -la2d_pspg_residual replaced by -la2d_pressure_scale,
+ * Options: those of LeftAtrium2D without -la2d_backflow_scale, and with
+ *          -la2d_pspg_scale replaced by -la2d_pressure_scale,
  *          -la2d_stress_div_scale, -la2d_stress_scale; and the Oldroyd-B
  *          constants -la2d_eta_s, -la2d_eta_p, -la2d_lambda.
  */

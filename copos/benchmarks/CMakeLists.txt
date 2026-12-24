@@ -109,6 +109,38 @@ if (TARGET test_viscoelastic_implicit)
     PROPERTIES PASS_REGULAR_EXPRESSION "A TERM GIVES MORE THAN IT KEPT")
 endif()
 
+# The energy of the plane atrium solvers themselves, under a pressure that
+# reverses. In the control the fluid that enters is not damped.
+find_package(Python3 COMPONENTS Interpreter)
+if (Python3_FOUND)
+  execute_process(COMMAND ${Python3_EXECUTABLE} -c "import h5py, numpy"
+    RESULT_VARIABLE COPOS_H5PY_MISSING OUTPUT_QUIET ERROR_QUIET)
+endif()
+if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
+  # copos_solver_energy(<name> <solver> [<option>...])
+  function(copos_solver_energy name solver)
+    if (TARGET ${solver})
+      add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/energy/plane_atrium_energy.py
+        $<TARGET_FILE:${solver}> ${CMAKE_CURRENT_BINARY_DIR}/${name} ${ARGN})
+      set_tests_properties(${name} PROPERTIES LABELS "copos;energy"
+        ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    endif()
+  endfunction()
+  copos_solver_energy(PlaneAtriumEnergy LeftAtrium2D)
+  copos_solver_energy(PlaneAtriumViscousEnergy LeftAtrium2D_viscous)
+  copos_solver_energy(PlaneAtriumLogarithmicEnergy LeftAtrium2D_viscous_logarithmic)
+  copos_solver_energy(PlaneAtriumImplicitEnergy
+    LeftAtrium2D_viscous_logarithmic_implicit)
+  copos_solver_energy(PlaneAtriumEnergyControl LeftAtrium2D -la2d_backflow_scale 0)
+  if (TEST PlaneAtriumEnergyControl)
+    set_tests_properties(PlaneAtriumEnergyControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
+  endif()
+else()
+  message(STATUS "COPOS: no h5py, so the energy of whole solvers is not tested")
+endif()
+
 # These programs are small too.
 foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelControl
     ViscoelasticPressureTest ViscoelasticPressureControl ViscoelasticEnergyTest

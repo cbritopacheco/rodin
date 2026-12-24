@@ -97,7 +97,7 @@ def leaving_energy(facets, normals, u_old, u):
     return total
 
 
-def main():
+def main(arguments=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", help="where the solver wrote its output")
@@ -106,7 +106,7 @@ def main():
                         metavar=("INLET", "OUTLET"), help="columns of the csv")
     parser.add_argument("--tolerance", type=float, default=1e-3,
                         help="allowed excess, relative to the largest work so far")
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
 
     def only(pattern):
         found = sorted(glob.glob(os.path.join(args.directory, pattern)))

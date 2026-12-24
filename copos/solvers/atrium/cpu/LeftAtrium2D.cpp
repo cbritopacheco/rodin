@@ -18,7 +18,8 @@
  *          -la2d_period, -la2d_flow_cycles, -la2d_species_cycles,
  *          -la2d_output_every, -la2d_vms_scale, -la2d_graddiv_scale,
  *          -la2d_pspg_scale, -la2d_vms, -la2d_kinetics, -la2d_th_in,
- *          -la2d_inlet_impedance.
+ *          -la2d_inlet_impedance, -la2d_backflow_scale (0 leaves the entering
+ *          fluid undamped, the control of PlaneAtriumEnergyControl).
  */
 #include <algorithm>
 #include <cassert>
@@ -1289,6 +1290,12 @@ int main(int argc, char** argv)
       PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-la2d_pspg_scale", &real, &got);
       if (got)
         cfg.pspgScale = real;
+
+      got = PETSC_FALSE;
+      PetscOptionsGetReal(
+        PETSC_NULLPTR, PETSC_NULLPTR, "-la2d_backflow_scale", &real, &got);
+      if (got)
+        cfg.inletBackflowStabilization = cfg.outletBackflowStabilization = real;
 
       PetscBool flag = PETSC_FALSE;
       got = PETSC_FALSE;
