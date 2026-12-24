@@ -24,6 +24,11 @@ requires
 
 A new law or a new kernel is added to this test before it is optimized.
 
+The atrial solvers have their own checks: `TestAtriumFSI_ale` compares the wall
+terms with finite differences of the membrane, and `TestAtriumFSI_membrane`,
+`TestAtriumFSI_wall` and `TestAtriumRheology_owens` check the laws without a
+device.
+
 ## 2. Run the tests between two trials
 
 ```sh
@@ -58,10 +63,23 @@ or synchronizations. A gain on a GPU is claimed only from a measurement on
 that GPU, and a change is verified on CUDA, HIP or SYCL only after
 `dev/docker/kokkos/ci-test.sh` has run on that backend.
 
-## 5. Review every two weeks
+## 5. Review every week
 
-Run steps 1 to 3 on the current `master` and on the revision of the previous
-review, compare, and take the next candidate below. Record the configuration
+First scan the remote branches for changes worth taking, before optimizing
+anything already improved elsewhere:
+
+```sh
+git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+git for-each-ref --sort=-committerdate --format='%(committerdate:short) %(refname:short)' refs/remotes/origin
+git log --oneline HEAD..origin/<branch> -- src/Rodin/Kokkos src/Rodin/Heart examples/Kokkos
+git merge-tree --write-tree --name-only HEAD origin/<branch>
+```
+
+A correction of a model that a device solver uses (blood rheology, 0D
+ventricle, wall) counts as much as a faster kernel.
+
+Then run steps 1 to 3 on the current `develop` and on the revision of the
+previous review, compare, and take the next candidate below. Record the configuration
 and the measurements in the pull request or the review report, not in the
 repository.
 
@@ -69,7 +87,9 @@ repository.
 
 - **Fuse the work between two synchronizations.** A reduction returning to the
   host waits for the device. A vector update can carry the preconditioning and
-  the reductions following it (`Solver::CG`, `Solver::BiCGSTAB`).
+  the reductions following it (`Solver::CG`, `Solver::BiCGSTAB`). The
+  conjugate gradient of Chronopoulos and Gear needs one reduction per iteration
+  (`examples/Kokkos/Heart/fsi/mesh.inc`).
 - **Integrate a constant once.** The gradients of a P1 function are constant on
   a simplex, so a hyperelastic integrand takes one point there
   (`getConstitutiveOrder()`).
@@ -92,6 +112,9 @@ Each needs steps 1 to 4 before it is adopted.
 
 - Compute one triangle of the hyperelastic tangents, which are symmetric for a
   single space, and mirror it. Half the contractions, more complex kernels.
+- Store the positions of the entries of a cell in the matrix of the fused atrial
+  assembly (`examples/Kokkos/Heart/rheology/fused.inc`), which searches the
+  columns of each row for every entry. Faster, for more device memory.
 - Tabulate the reference gradients of the H1 bases once per quadrature point.
   Every cell evaluates the same reference basis again, 343 times on a quadratic
   hexahedron.

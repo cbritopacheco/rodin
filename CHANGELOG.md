@@ -23,15 +23,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with one thread per cell instead of one team per cell.
 - Kokkos integrals run by teams keep their quadrature values between passes
   when one group of points holds the whole rule.
+- Kokkos hyperelastic tangents use the static kernels on quadratic simplices
+  too.
+- The BDF2 scheme of the 0D ventricle `CCMLC2014` accounts for the ratio of
+  consecutive time steps.
+- The tolerances of the Newton solver of `CCMLC2014` are dimensionless: each row
+  of the residual is divided by its characteristic magnitude.
+- The stepper of `CCMLC2014` keeps a copy of its input and is not copyable.
+- The mesh motion of the atrial FSI solver merges the reductions of its
+  conjugate gradient: an iteration launches two kernels instead of three and
+  waits once for the device instead of twice, with the same iterates.
 - The Neo-Hookean device law is a `Kokkos::View` like the other laws, and shares
   their integrators.
 
 ### Added
 
+- Kokkos solvers of the left atrium (`examples/Kokkos/Heart`): blood flow and
+  rheology, thrombosis, and the FSI with a passive membrane wall whose only
+  unknown is the displacement.
 - Finite-difference tests of the Kokkos hyperelastic tangents.
 - Benchmarks of the Kokkos hyperelastic integrals and of `BiCGSTAB`.
 - Performance protocol of the Kokkos kernels
   (`doc/agents/kokkos-performance.md`).
+
+### Fixed
+
+- The developed inflow of the viscoelastic atrial solvers accounts for the
+  Phan-Thien-Tanner factor (`ptt` greater than zero).
+- The gradients of Kokkos grid functions no longer vanish in host builds with
+  GCC 13 at `-O3`, in kernels that evaluate them at a point.
 
 ## [0.0.1] - 2024-11-11
 
