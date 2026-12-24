@@ -198,7 +198,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 
 | qué pasó | cómo se vio | lección |
 |---|---|---|
-| Amortiguación de flujo inverso con el signo de la normal cambiado en la entrada, copiada en siete drivers de coronarias | balance de energía del término; la energía cinética llega a 10⁹ | el signo se deduce de la normal, no del nombre de la frontera; una sola función |
+| Amortiguación de flujo inverso con el signo de la normal cambiado en la entrada, copiada en siete drivers de coronarias | balance de energía del término; la energía cinética explota | el signo se deduce de la normal, no del nombre de la frontera; una sola función |
 | El jacobiano «pasaba» siempre | el control también pasaba | dirección apreciable y control obligatorio |
 | Faltaba la segunda derivada de $e^\psi$ en la tangente de la divergencia | el error se estancaba en un bloque | mirar el orden por bloques |
 | Derivada de volumen con la divergencia en la malla nueva | un flujo uniforme dejaba de serlo | la geometría se conserva con el paso completo |
@@ -216,6 +216,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Esfuerzo de pared P2 distinto en CPU y en dispositivo | comparar los dos caminos con P2, no solo con P1 | dos caminos que coinciden en P1 pueden diferir en P2 |
 | Una prueba de transporte aceptaba factores equivocados en los coeficientes | alterar la fórmula y ver que seguía pasando | el orden no ve constantes: comparar también valores |
 | Un orden de la presión salía alto porque el dominio encogía con la malla | dividir el error por el tamaño de la solución | dominio fijo en todo estudio de orden |
+| Un control de energía dejó de explotar al mejorar el esquema | la suite completa tras el merge | si un control deja de fallar, se busca un caso más duro; no se quita |
 | Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
 
 ## 9. Congelado

@@ -391,17 +391,19 @@ namespace
     EXPECT_LT(history.smallestCell, 0.6);
   }
 
-  // The pressure reverses twice, so both sides are inlet and outlet in turn.
+  // The pressure reverses, so both sides are inlet and outlet in turn. With
+  // P1 and an amplitude of one the wrong damping needs more than 300 steps to
+  // blow up, so the amplitude is larger there.
   TEST(Copos_StabilizedFlowEnergy, OpenBoxKeepsLessThanThePressureGives)
   {
-    EXPECT_LE(run<1>({.steps = 110, .pressure = 1}).getLargestExcess(), 0);
+    EXPECT_LE(run<1>({.steps = 60, .pressure = 4}).getLargestExcess(), 0);
     EXPECT_LE(run<2>({.steps = 45, .pressure = 1}).getLargestExcess(), 0);
   }
 
   TEST(Copos_StabilizedFlowEnergy, DampingTheLeavingFluxBlowsUp)
   {
     EXPECT_GT(
-      run<1>({.steps = 110, .pressure = 1, .reversedInlet = true}).getPeak(), BlowUp);
+      run<1>({.steps = 60, .pressure = 4, .reversedInlet = true}).getPeak(), BlowUp);
     EXPECT_GT(
       run<2>({.steps = 45, .pressure = 1, .reversedInlet = true}).getPeak(), BlowUp);
   }
