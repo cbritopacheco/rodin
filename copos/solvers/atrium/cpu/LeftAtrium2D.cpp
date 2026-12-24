@@ -17,8 +17,8 @@
  * Options: -la2d_mesh, -la2d_pv, -la2d_mv, -la2d_mesh_scale, -la2d_dt,
  *          -la2d_period, -la2d_flow_cycles, -la2d_species_cycles,
  *          -la2d_output_every, -la2d_vms_scale, -la2d_graddiv_scale,
- *          -la2d_pspg_scale, -la2d_pspg_residual, -la2d_vms,
- *          -la2d_kinetics, -la2d_th_in, -la2d_inlet_impedance.
+ *          -la2d_pspg_scale, -la2d_vms, -la2d_kinetics, -la2d_th_in,
+ *          -la2d_inlet_impedance.
  */
 #include <algorithm>
 #include <cassert>
@@ -189,18 +189,10 @@ namespace Rodin::Examples::Heart
       m_v(m_vh),
       m_q(m_sh),
       m_uOld(m_vh),
-      m_sTrial(m_sh),
-      m_sTest(m_sh),
+      m_meshVelocity(m_vh),
+      m_subscales(makeSubscalesParameters(m_cfg), m_sh, m_vh),
       m_wTrial(m_vh),
       m_wTest(m_vh),
-      m_tauFn([this](const Point& p) { return vmsTauAt(p); }),
-      m_tauCFn([this](const Point& p) { return tauCAt(p); }),
-      m_sqrtTauCFn([this](const Point& p) { return sqrtTauCAt(p); }),
-      m_tauPFn([this](const Point& p) { return tauPAt(p); }),
-      m_piTilde(m_sh),
-      m_convProjection(m_vh),
-      m_sub(m_vh),
-      m_subOld(m_vh),
       m_th(m_sh),
       m_fg(m_sh),
       m_fn(m_sh),
@@ -229,8 +221,6 @@ namespace Rodin::Examples::Heart
       m_flowKSP(m_flow),
       m_species(m_th, m_fg, m_fn, m_vth, m_vfg, m_vfn),
       m_speciesKSP(m_species),
-      m_scalarProjection(m_sTrial, m_sTest),
-      m_scalarProjectionKSP(m_scalarProjection),
       m_vectorProjection(m_wTrial, m_wTest),
       m_vectorProjectionKSP(m_vectorProjection),
       m_wssTrial(m_vh),
@@ -344,60 +334,22 @@ namespace Rodin::Examples::Heart
     return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
   }
 
-  LeftAtrium2D::Real LeftAtrium2D::viscosityAt(const Point& p) const
+  SplitSubscalesParameters LeftAtrium2D::makeSubscalesParameters(const Config& cfg)
   {
-    const auto& cy = m_cfg.viscosity;
-
-    // Built from the same expression the momentum equation uses, so the two
-    // cannot drift apart.
-    const auto sym = 0.5 * (Jacobian(m_uOld) + Transpose(Jacobian(m_uOld)));
-    const Real shear = std::sqrt(
-      cy.gammaRegularization * cy.gammaRegularization + 2.0 * Dot(sym, sym).getValue(p));
-
-    return cy.muInf +
-      (cy.mu0 - cy.muInf) *
-      std::pow(1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
-  }
-
-  LeftAtrium2D::Real LeftAtrium2D::tau1At(const Point& p) const
-  {
-    const auto uc = m_uOld.getValue(p);
-    const Real h = cellSize(p);
-    const Real nu = viscosityAt(p) / m_cfg.rho;
-    return 1.0 / (4.0 * nu / (h * h) + 2.0 * std::sqrt(Math::dot(uc, uc)) / h);
-  }
-
-  LeftAtrium2D::Real LeftAtrium2D::vmsTauAt(const Point& p) const
-  {
-    // useVMS has to be answered HERE, not only where the projections are
-    // computed. The four VMS integrators are part of the form and are
-    // assembled on every step; skipping the projections merely freezes
-    // Pi[(grad u)u], u' and Pi[sqrt(tau_C) div u] at zero, which turns the
-    // orthogonal-subscale method into a plain (non-orthogonal) SUPG/grad-div
-    // one instead of removing it. Returning tau = 0 is what actually empties
-    // the integrators.
-    if (!m_cfg.useVMS)
-      return 0.0;
-    return m_cfg.vmsScale / (m_cfg.rho / m_cfg.dt + m_cfg.rho / tau1At(p));
-  }
-
-  LeftAtrium2D::Real LeftAtrium2D::sqrtTauCAt(const Point& p) const
-  {
-    if (!m_cfg.useVMS)
-      return 0.0;
-    const Real h = cellSize(p);
-    return std::sqrt(m_cfg.gradDivScale * m_cfg.rho * h * h / (4.0 * tau1At(p)));
-  }
-
-  LeftAtrium2D::Real LeftAtrium2D::tauCAt(const Point& p) const
-  {
-    const Real s = sqrtTauCAt(p);
-    return s * s;
-  }
-
-  LeftAtrium2D::Real LeftAtrium2D::tauPAt(const Point& p) const
-  {
-    return m_cfg.pspgScale * tau1At(p) / m_cfg.rho;
+    SplitSubscalesParameters parameters;
+    parameters.density = cfg.rho;
+    parameters.timeStep = cfg.dt;
+    parameters.convectionScale = cfg.useVMS ? cfg.vmsScale : 0;
+    parameters.divergenceScale = cfg.useVMS ? cfg.gradDivScale : 0;
+    parameters.pressureScale = cfg.pspgScale;
+    parameters.viscosity = [cy = cfg.viscosity](Real squaredShear) {
+      const Real shear =
+        std::sqrt(cy.gammaRegularization * cy.gammaRegularization + squaredShear);
+      return cy.muInf +
+        (cy.mu0 - cy.muInf) *
+        std::pow(1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
+    };
+    return parameters;
   }
 
   void LeftAtrium2D::axpy(Real a, const ::Vec& x, ::Vec& y)
@@ -435,15 +387,12 @@ namespace Rodin::Examples::Heart
     const auto zeroVector = Math::SpatialVector<Real>{{0.0, 0.0}};
 
     m_uOld = zeroVector;
-    m_subOld = zeroVector;
-    m_sub = zeroVector;
-    m_convProjection = zeroVector;
+    m_meshVelocity = zeroVector;
     m_wss = zeroVector;
     m_netShear = zeroVector;
     m_symRec0 = zeroVector;
     m_symRec1 = zeroVector;
 
-    m_piTilde = Real(0);
     m_absShear = Real(0);
     m_shearMagnitude = Real(0);
     m_tawss = Real(0);
@@ -460,7 +409,6 @@ namespace Rodin::Examples::Heart
     m_fgCur = fg0;
     m_fgPrev = fg0;
 
-    configureMassSolver(m_scalarProjectionKSP, "la2d_sproj_");
     configureMassSolver(m_vectorProjectionKSP, "la2d_vproj_");
     configureMassSolver(m_wssKSP, "la2d_wss_");
 
@@ -546,23 +494,7 @@ namespace Rodin::Examples::Heart
   {
     const size_t dim = m_mesh.getSpaceDimension();
     const auto normal = BoundaryNormal(m_mesh);
-    const auto& cy = m_cfg.viscosity;
-    const Real deltaMu = cy.mu0 - cy.muInf;
     const Real rho = m_cfg.rho;
-    const Real dt = m_cfg.dt;
-    const Real pspgR = m_cfg.pspgResidualScale * rho;
-
-    const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
-    const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
-    const auto symLag = 0.5 * (Jacobian(m_uOld) + Transpose(Jacobian(m_uOld)));
-
-    const auto shearLag =
-      Sqrt(cy.gammaRegularization * cy.gammaRegularization + 2.0 * Dot(symLag, symLag));
-    const auto muLag = cy.muInf +
-      deltaMu * Pow(1.0 + Pow(cy.lambda * shearLag, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
-
-    const auto convU = Mult(Jacobian(m_u), m_uOld);
-    const auto temam = Div(m_uOld) * Dot(m_u, m_v);
 
     const auto uNormal = Dot(m_u, normal) * normal;
     const auto uTangential = m_u - uNormal;
@@ -570,7 +502,7 @@ namespace Rodin::Examples::Heart
     // Incoming-kinetic-energy stabilisation, on EVERY pressure boundary and on
     // the same branch, max(-u.n, 0).
     //
-    // Take v = u in the convective pair above. Integrating by parts,
+    // Take v = u in the convective pair of the step. Integrating by parts,
     //
     //   rho (u^n.grad u, u) + (rho/2)((div u^n) u, u) = (rho/2) int_G (u^n.n)|u|^2,
     //
@@ -607,35 +539,13 @@ namespace Rodin::Examples::Heart
     RealFunction pInFn = [this](const Point&) { return m_pIn; };
     RealFunction pOutFn = [this](const Point&) { return m_pOut; };
 
-    m_flow = (rho / dt) * Integral(m_u, m_v) - (rho / dt) * Integral(m_uOld, m_v)
+    // Inertia, convection with its skew-symmetric half, viscosity and the
+    // subscales of the convection and of the divergence.
+    const OseenStep step(m_uOld, m_meshVelocity, m_subscales);
 
-      + rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam)
-
-      + VMSConvectionBilinearIntegrator(m_u, m_v, m_uOld, m_tauFn, rho) -
-      VMSConvectionLinearIntegrator(
-        m_v, m_sub, m_uOld, m_convProjection, m_tauFn, rho, dt)
-
-      + VMSGradDivBilinearIntegrator(m_u, m_v, m_tauCFn) -
-      VMSGradDivLinearIntegrator(m_v, m_piTilde, m_sqrtTauCFn)
-
-      + 2.0 * Integral(muLag * symU, symV) - Integral(m_p, Div(m_v)) +
-      Integral(Div(m_u), m_q) +
+    m_flow = FlowBilinearIntegrator(step, m_u, m_v) - FlowLinearIntegrator(step, m_v) -
+      Integral(m_p, Div(m_v)) + Integral(Div(m_u), m_q) +
       m_cfg.pressurePenalty * Integral(m_p, m_q)
-
-      // PSPG, tau_p grad(q) . R_M, required by the equal-order pair.
-      // Written out term by term:
-      //   grad p          the pressure gradient, always present;
-      //   rho (u - u^n)/dt    the transient part;
-      //   rho (grad u) u^n    the convective part.
-      // tau_p = tau_1/rho, so the last two carry one factor of rho each
-      // and the three have the same units. With pspgResidualScale = 0
-      // only the first survives and the term is the Brezzi-Pitkaranta
-      // penalty of the reference; at 1 the whole group vanishes on the
-      // exact solution, which is what makes the method consistent.
-      + Integral(m_tauPFn * Grad(m_p), Grad(m_q)) +
-      (pspgR / dt) * Integral(m_tauPFn * m_u, Grad(m_q)) -
-      (pspgR / dt) * Integral(m_tauPFn * m_uOld, Grad(m_q)) +
-      pspgR * Integral(m_tauPFn * convU, Grad(m_q))
 
       // sigma.n = -p n on both pressure boundaries. The weak form carries
       // -int_G (sigma n).v, so a prescribed p enters with a PLUS sign.
@@ -653,6 +563,9 @@ namespace Rodin::Examples::Heart
       BoundaryIntegral(outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
 
       + DirichletBC(m_u, Zero(dim)).on(m_wallSet);
+
+    // Required by the equal-order pair.
+    addPressureStabilization(m_flow, m_subscales, m_p, m_q);
   }
 
   LeftAtrium2D::Real LeftAtrium2D::crosswind(const Point& p, Real cur, Real prev,
@@ -824,50 +737,9 @@ namespace Rodin::Examples::Heart
 
   bool LeftAtrium2D::solveFlow()
   {
-    const Real rho = m_cfg.rho;
-    const Real dt = m_cfg.dt;
-
-    const bool trace = isRoot() && m_step < 3;
-    const auto phase = [trace](const char* what) {
-      if (trace)
-      {
-        ThreeDInfo() << what << " ..." << Alert::Raise;
-        std::cout.flush();
-      }
-    };
-
     const auto vmsStart = CoronaryClock::now();
 
-    // Only the two orthogonal-subscale projections remain: Pi[(grad u)u] and
-    // Pi[sqrt(tau_C) div u]. Those ARE L2 projections -- subtracting the
-    // projection of the residual is what the method does. The taus are not:
-    // they are evaluated pointwise by m_tauFn and friends.
-    if (m_cfg.useVMS)
-    {
-      phase("VMS: projecting the convective term");
-      projectVector(Mult(Jacobian(m_uOld), m_uOld), m_convProjection);
-
-      phase("VMS: projecting the dynamic subscale");
-      const size_t dim = m_mesh.getSpaceDimension();
-      projectVector(VectorFunction(dim,
-                      [this, rho, dt, dim](const Point& p) -> Math::SpatialVector<Real> {
-                        const auto conv = Mult(Jacobian(m_uOld), m_uOld).getValue(p);
-                        const auto proj = m_convProjection.getValue(p);
-                        const auto old = m_subOld.getValue(p);
-                        const Real tau = vmsTauAt(p);
-                        Math::SpatialVector<Real> out(dim);
-                        for (Index c = 0; c < static_cast<Index>(dim); ++c)
-                          out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
-                        return out;
-                      }),
-        m_sub);
-
-      // Same sqrt(tau_C) that multiplies div(v) in the linear term and whose
-      // square is the implicit coefficient.
-      phase("VMS: projecting the grad-div residual");
-      project(m_sqrtTauCFn * Div(m_uOld), m_piTilde);
-    }
-
+    m_subscales.setTransport(m_uOld, m_meshVelocity);
     m_timing.vms = secondsSince(vmsStart);
 
     if (isRoot() && m_step < 3)
@@ -906,9 +778,12 @@ namespace Rodin::Examples::Heart
                 << "  iterations = " << iterations << "  (" << m_timing.solve << " s)"
                 << Alert::Raise;
 
+    // The projections and the subscale of the step take its own transport and
+    // parameters, so they are computed before the velocity is replaced.
+    const auto advanceStart = CoronaryClock::now();
+    m_subscales.advance(m_uOld, m_u.getSolution(), m_p.getSolution(), m_meshVelocity);
+    m_timing.vms += secondsSince(advanceStart);
     m_uOld.setData(m_u.getSolution().getData());
-    if (m_cfg.useVMS)
-      m_subOld.setData(m_sub.getData());
 
     // A direct solve always "succeeds": check the physics, not the solver.
     m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
@@ -1414,12 +1289,6 @@ int main(int argc, char** argv)
       PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-la2d_pspg_scale", &real, &got);
       if (got)
         cfg.pspgScale = real;
-
-      got = PETSC_FALSE;
-      PetscOptionsGetReal(
-        PETSC_NULLPTR, PETSC_NULLPTR, "-la2d_pspg_residual", &real, &got);
-      if (got)
-        cfg.pspgResidualScale = real;
 
       PetscBool flag = PETSC_FALSE;
       got = PETSC_FALSE;
