@@ -87,6 +87,9 @@ namespace
     /// @brief Multiplier of the three stabilization terms.
     Real stabilization = 1;
 
+    /// @brief Multiplier of the convective subscale alone.
+    Real convection = 1;
+
     /// @brief Removes the skew-symmetric term when zero.
     Real temam = 1;
 
@@ -230,7 +233,7 @@ namespace
     Heart::SplitSubscalesParameters parameters;
     parameters.density = Density;
     parameters.timeStep = dt;
-    parameters.convectionScale = data.stabilization;
+    parameters.convectionScale = data.convection * data.stabilization;
     parameters.divergenceScale = data.stabilization;
     parameters.pressureScale = K == 1 ? 1 : 0;
     parameters.viscosity = [mu = data.viscosity](Real) { return mu; };
@@ -394,12 +397,15 @@ namespace
 
   // With long steps the grad-div and pressure energies weigh as much as the
   // kinetic one, and the parameters change from step to step. A projection taken
-  // with the next parameters gives back more than the step stored.
+  // with the next parameters gives back more than the step stored. The control
+  // has no convective subscale: the new parameters would change that term too,
+  // and the comparison would not see the projections alone.
   TEST(Copos_StabilizedFlowEnergy, ProjectionKeepsTheParametersOfItsStep)
   {
-    for (const Real timeStep : {1.0, 10.0, 100.0})
+    for (const Real timeStep : {3.0, 10.0, 100.0})
     {
-      Case data{.timeStep = timeStep, .steps = 40};
+      EXPECT_LT(run<1>({.timeStep = timeStep, .steps = 40}).getLargestGrowth(), 0);
+      Case data{.timeStep = timeStep, .steps = 40, .convection = 0};
       const Real growth = run<1>(data).getLargestGrowth();
       data.updateBeforeProjecting = true;
       const Real control = run<1>(data).getLargestGrowth();
