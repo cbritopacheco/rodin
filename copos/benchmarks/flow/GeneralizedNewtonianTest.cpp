@@ -71,7 +71,7 @@ namespace
    *
    * The momentum balance gives the shear stress G (1/2 - y), hence the shear
    * rate s(y). With r = |s(y)| and w the rate at the wall, integration by parts
-   * of du = s dy = r d(mu(r) r) / G gives
+   * of du = s dy = -r d(mu(r) r) / G gives
    *
    *   G u = w^2 mu(w) - r^2 mu(r) - int_r^w mu(s) s ds.
    */
@@ -120,7 +120,8 @@ namespace
   {
     for (Real order : getOrders("velocity", solveChannel({})))
       EXPECT_GT(order, 1.8);
-    EXPECT_LT(getOrders("velocity, control", solveChannel({.exponent = 0.404})).back(), 1);
+    EXPECT_LT(
+      getOrders("velocity, control", solveChannel({.exponent = 0.404})).back(), 0.3);
   }
 }
 
