@@ -18,6 +18,7 @@ endfunction()
 
 copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
+copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
 
 # Whether the energy blows up after many steps.
 copos_benchmark(StabilizedFlowEnergyTest SUBJECT energy PETSC SOURCES

@@ -790,10 +790,18 @@ namespace Rodin::Examples::Heart
       Dot(m_gradRec0, normal), Dot(m_gradRec1, normal), Dot(m_gradRec2, normal));
     const auto wallStress = mu * (normalRows - Dot(normalRows, normal) * normal);
 
+    // The viscosity has no polynomial degree, and without an explicit order the
+    // load is integrated with the degree K of the test function alone. The
+    // recovered rows have degree K too: the product needs 2K, with the
+    // viscosity counted as order 0 as in the viscous term. For K = 2 the
+    // inferred order leaves errors of 17 % on a field the recovery reproduces
+    // exactly (WallRecoveryTest). Same order in AtriumDevice.h.
+    auto traction = BoundaryIntegral(Dot(wallStress, m_wssTest));
+    traction.over(m_cfg.wall).setOrder(2 * K);
+
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
-      reg * Integral(Dot(m_wssTrial, m_wssTest)) -
-      BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_cfg.wall);
+      reg * Integral(Dot(m_wssTrial, m_wssTest)) - traction;
 
     // One at the nodes of the wall and zero elsewhere. Off the wall the
     // recovery only solves reg M x = 0, whose solution alternates in sign from

@@ -1774,10 +1774,16 @@ namespace Rodin::Examples::Heart
 
     const auto wallStressRec = muLocal * gradUnTan;
 
+    // The viscosity has no polynomial degree, and without an explicit order the
+    // load is integrated with the degree of the test function alone. The
+    // recovered gradient and the test function have degree 2: the product needs
+    // order 4, with the viscosity counted as order 0 (WallRecoveryTest).
+    auto traction = BoundaryIntegral(Dot(wallStressRec, m_wssTest));
+    traction.over(m_cfg.wall).setOrder(4);
+
     const Real wssReg = 1.0e-3;
     m_wssProj = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
-      wssReg * Integral(Dot(m_wssTrial, m_wssTest)) -
-      BoundaryIntegral(Dot(wallStressRec, m_wssTest)).over(m_cfg.wall);
+      wssReg * Integral(Dot(m_wssTrial, m_wssTest)) - traction;
     m_wssProj.solve(m_wssKSP);
     m_shearWall.setData(m_wssTrial.getSolution().getData());
 

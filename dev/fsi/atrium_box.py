@@ -7,6 +7,10 @@ them: the four veins (1, 2, 3, 5) are squares on the top face, the mitral plane
 millimetres.
 
   python3 dev/fsi/atrium_box.py OUT.mesh [cells per side, a multiple of 6]
+
+An opening needs a vertex off the wall to let the fluid through. With 6 cells per
+side the veins have none, so P1 velocities need 12, the default. P2 velocities
+have the edges and also work with 6.
 """
 import itertools
 import sys
@@ -15,7 +19,7 @@ SIDE = 40.0
 
 if len(sys.argv) < 2:
     sys.exit(__doc__)
-n = int(sys.argv[2]) if len(sys.argv) > 2 else 6
+n = int(sys.argv[2]) if len(sys.argv) > 2 else 12
 if n % 6:
     sys.exit("The number of cells per side must be a multiple of 6.")
 

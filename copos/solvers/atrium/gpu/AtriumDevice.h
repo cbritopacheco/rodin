@@ -999,10 +999,13 @@ namespace Rodin::Examples::Heart
           Dot(m_gradRec0, normal), Dot(m_gradRec1, normal), Dot(m_gradRec2, normal));
         const auto wallStress = mu * (normalRows - Dot(normalRows, normal) * normal);
 
+        // The order of the host path, see Atrium::setupWallShear.
+        auto traction = BoundaryIntegral(Dot(wallStress, m_wssTest));
+        traction.over(m_cfg.wall).setOrder(2 * K);
+
         const Real reg = 1.0e-3;
         m_wss = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
-          Integral(reg * m_wssTrial, m_wssTest) -
-          BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_cfg.wall);
+          Integral(reg * m_wssTrial, m_wssTest) - traction;
       }
 
       Config m_cfg;
