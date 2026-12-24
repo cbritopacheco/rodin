@@ -1020,7 +1020,14 @@ namespace Rodin::Examples::Heart
         // The kept preconditioner was built with the same mitral resistance:
         // the closed valve adds a Robin term several orders of magnitude
         // larger than the open one, which a kept hierarchy does not know.
-        reused = m_cfg.pcReuse && m_pcBuilt && !m_pcRefresh && m_pcMitralZ == m_mitralZ;
+        // A direct solver keeps nothing: no iteration would correct the
+        // factors of an older matrix.
+        PetscBool direct = PETSC_FALSE;
+        ierr =
+          PetscObjectTypeCompare(reinterpret_cast<PetscObject>(ksp), KSPPREONLY, &direct);
+        assert(ierr == PETSC_SUCCESS);
+        reused = m_cfg.pcReuse && !direct && m_pcBuilt && !m_pcRefresh &&
+          m_pcMitralZ == m_mitralZ;
         ierr = KSPSetReusePreconditioner(ksp, reused ? PETSC_TRUE : PETSC_FALSE);
         assert(ierr == PETSC_SUCCESS);
         // The solve sets the solver from the options again, which reaches
