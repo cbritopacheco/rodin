@@ -15,13 +15,13 @@
 #ifndef RODIN_HEART_CCMLC2014_PHYSICS_WINDKESSEL_H
 #define RODIN_HEART_CCMLC2014_PHYSICS_WINDKESSEL_H
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <numbers>
 #include <utility>
 
 #include "Rodin/Math/RootFinding/NewtonRaphson.h"
-#include "Rodin/Math/RungeKutta/RK4.h"
 
 namespace Rodin::Heart::CCMLC2014::Physics
 {
@@ -45,7 +45,8 @@ namespace Rodin::Heart::CCMLC2014::Physics
       static constexpr Real pressureDropTolerance = 1.0e-12;
       /// @brief Minimum shear-rate bracket.
       static constexpr Real minShearRate = 1.0e-8;
-      /// @brief Number of RK4 substeps for the WRMS flow integral.
+
+    /// @brief Number of Simpson panels for the WRMS flow integral.
       static constexpr int integralSteps = 100;
       /// @brief Maximum bracketing expansions for outlet scalar solves.
       static constexpr int maxBracketIterations = 100;
@@ -75,6 +76,118 @@ namespace Rodin::Heart::CCMLC2014::Physics
 
   namespace Rheology
   {
+    /// @brief Viscosity of a generalized Newtonian fluid at one shear rate.
+    struct ShearViscosity
+    {
+      Real value; ///< @f$ \mu(\dot\gamma) @f$.
+      Real slope; ///< @f$ \dot\gamma \, \mu'(\dot\gamma) @f$.
+    };
+
+    /**
+     * @brief Flow of a generalized Newtonian fluid through a circular tube.
+     *
+     * The wall shear rate @f$ \dot\gamma_w @f$ is the root of
+     * @f$ \dot\gamma \mu(\dot\gamma) = \tau_w = R |\Delta p| / (2 L) @f$. With
+     * it, the Weissenberg-Rabinowitsch-Mooney-Schofield formula gives
+     * @f[
+     *   q = \frac{\pi R^3}{\tau_w^3} \int_0^{\dot\gamma_w}
+     *     \dot\gamma^3 \mu^2 (\mu + \dot\gamma \mu') \, d\dot\gamma,
+     *   \qquad
+     *   \frac{dq}{d|\Delta p|} = \frac{\pi R^3 \dot\gamma_w - 3 q}{|\Delta p|}.
+     * @f]
+     * The integral uses the composite Simpson rule and evaluates the viscosity
+     * once per node.
+     *
+     * @tparam Viscosity Callable from a shear rate to a ShearViscosity.
+     * @param dp Pressure drop.
+     * @param L Tube length, positive.
+     * @param radius Tube radius, positive.
+     * @param mu0 Viscosity at rest, the upper bound of the law.
+     * @param muInf Viscosity at infinite shear rate, its lower bound.
+     * @param viscosity Viscosity law.
+     * @return Pair containing flow and derivative.
+     */
+    template <class Viscosity>
+    std::pair<Real, Real> tubeFlow(
+      Real dp, Real L, Real radius, Real mu0, Real muInf, const Viscosity& viscosity)
+    {
+      const Real sgn = (dp >= 0.0) ? 1.0 : -1.0;
+      const Real adp = std::abs(dp);
+
+      const Real R0 = 8.0 * mu0 * L / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
+
+      if (adp < SolverConfig::pressureDropTolerance)
+        return {dp / R0, 1.0 / R0};
+
+      const Real tauW = radius * adp / (2.0 * L);
+
+      auto tauMinusTauW = [&](Real g) -> std::pair<Real, Real> {
+        const ShearViscosity mu = viscosity(g);
+        return {g * mu.value - tauW, mu.value + mu.slope};
+      };
+
+      Math::RootFinding::NewtonRaphson<Real> rootFinder(
+        SolverConfig::shearAbsoluteTolerance, SolverConfig::shearRelativeTolerance,
+        SolverConfig::shearStepTolerance, SolverConfig::shearMaxIterations);
+
+      Real gHi = std::max<Real>(tauW / muInf, SolverConfig::minShearRate);
+
+      for (int k = 0;
+           k < SolverConfig::maxBracketIterations && tauMinusTauW(gHi).first < 0.0; ++k)
+        gHi *= 2.0;
+
+      if (tauMinusTauW(gHi).first < 0.0)
+      {
+        std::cerr << "Warning: failed to bracket wall shear rate. "
+                  << "Using Poiseuille fallback.\n";
+        return {dp / R0, 1.0 / R0};
+      }
+
+      const auto gammaRoot =
+        rootFinder.solve(tauMinusTauW, 0.5 * gHi, SolverConfig::shearStepTolerance, gHi);
+
+      if (!gammaRoot)
+      {
+        std::cerr << "Warning: failed to solve wall shear rate. "
+                  << "Using Poiseuille fallback.\n";
+        return {dp / R0, 1.0 / R0};
+      }
+
+      const Real gammaW = *gammaRoot;
+
+      auto integrand = [&](Real g) -> Real {
+        const ShearViscosity mu = viscosity(g);
+        return g * g * g * mu.value * mu.value * (mu.value + mu.slope);
+      };
+
+      // The integrand vanishes on the axis, where g = 0.
+      constexpr int intervals = 2 * SolverConfig::integralSteps;
+      const Real h = gammaW / static_cast<Real>(intervals);
+      Real I = integrand(gammaW);
+      for (int i = 1; i < intervals; ++i)
+        I += ((i % 2 == 1) ? 4.0 : 2.0) * integrand(static_cast<Real>(i) * h);
+      I *= h / 3.0;
+
+      if (I <= 0.0 || !std::isfinite(I))
+      {
+        std::cerr << "Warning: invalid WRMS integral. Using Poiseuille fallback.\n";
+        return {dp / R0, 1.0 / R0};
+      }
+
+      const Real piR3 = std::numbers::pi_v<Real> * std::pow(radius, 3.0);
+      const Real qAbs = piR3 * I / std::pow(tauW, 3.0);
+      const Real dqAbs = (piR3 * gammaW - 3.0 * qAbs) / adp;
+
+      if (!std::isfinite(qAbs) || !std::isfinite(dqAbs) || dqAbs <= 0.0)
+      {
+        std::cerr << "Warning: invalid WRMS flow derivative. "
+                  << "Using Poiseuille fallback.\n";
+        return {dp / R0, 1.0 / R0};
+      }
+
+      return {sgn * qAbs, dqAbs};
+    }
+
     /// @brief Linear Newtonian branch-flow law.
     struct Newtonian
     {
@@ -300,126 +413,15 @@ namespace Rodin::Heart::CCMLC2014::Physics
           if (L <= 0.0 || radius <= 0.0)
             return {dp / fallbackResistance, 1.0 / fallbackResistance};
 
-          const Real mu0 = input.mu_0;
-          const Real muInf = input.mu_Inf;
-          const Real lambda = input.lambda;
-
-      // In the Cross law, input.n is the Cross transition exponent.
+        // In the Cross law, input.n is the Cross transition exponent.
           const Real n = input.n;
-          const Real delta = mu0 - muInf;
-
-          const Real sgn = (dp >= 0.0) ? 1.0 : -1.0;
-          const Real adp = std::abs(dp);
-
-          const Real R0 =
-            8.0 * mu0 * L / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
-
-          if (adp < SolverConfig::pressureDropTolerance)
-            return {dp / R0, 1.0 / R0};
-
-          const Real tauW = radius * adp / (2.0 * L);
-
-          auto mu = [&](Real g) -> Real {
-            const Real x = std::pow(lambda * g, n);
-            return muInf + delta / (1.0 + x);
-          };
-
-          auto dmu = [&](Real g) -> Real {
-            if (g <= 0.0)
-              return 0.0;
-
-            const Real x = std::pow(lambda * g, n);
-            return -delta * n * std::pow(lambda, n) * std::pow(g, n - 1.0) /
-              std::pow(1.0 + x, 2.0);
-          };
-
-          auto tauMinusTauW = [&](Real g) -> std::pair<Real, Real> {
-            const Real visc = mu(g);
-            const Real dvisc = dmu(g);
-            return {g * visc - tauW, visc + g * dvisc};
-          };
-
-          Math::RootFinding::NewtonRaphson<Real> rootFinder(
-            SolverConfig::shearAbsoluteTolerance, SolverConfig::shearRelativeTolerance,
-            SolverConfig::shearStepTolerance, SolverConfig::shearMaxIterations);
-
-          Real gHi = std::max<Real>(tauW / muInf, SolverConfig::minShearRate);
-
-          for (int k = 0;
-               k < SolverConfig::maxBracketIterations && tauMinusTauW(gHi).first < 0.0;
-               ++k)
-            gHi *= 2.0;
-
-          if (tauMinusTauW(gHi).first < 0.0)
-          {
-            std::cerr << "Warning: failed to bracket wall shear rate. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          const auto gammaRoot = rootFinder.solve(
-            tauMinusTauW, 0.5 * gHi, SolverConfig::shearStepTolerance, gHi);
-
-          if (!gammaRoot)
-          {
-            std::cerr << "Warning: failed to solve wall shear rate. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          const Real gammaW = *gammaRoot;
-
-          auto integrand = [&](Real g) -> Real {
-            if (g <= 0.0)
-              return 0.0;
-
-            const Real visc = mu(g);
-            const Real dvisc = dmu(g);
-            const Real dtau = visc + g * dvisc;
-
-            return std::pow(g, 3.0) * visc * visc * dtau;
-          };
-
-          Math::RungeKutta::RK4 integrator;
-
-          const int steps = SolverConfig::integralSteps;
-          const Real h = gammaW / static_cast<Real>(steps);
-
-          Real I = 0.0;
-
-          auto rhs = [&](Real g, Real y) -> Real {
-            (void)y;
-            return integrand(g);
-          };
-
-          for (int i = 0; i < steps; ++i)
-          {
-            const Real g = static_cast<Real>(i) * h;
-            integrator.step(I, g, h, I, rhs);
-          }
-
-          if (I <= 0.0 || !std::isfinite(I))
-          {
-            std::cerr << "Warning: invalid WRMS integral. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          const Real qAbs =
-            std::numbers::pi_v<Real> * std::pow(radius, 3.0) * I / std::pow(tauW, 3.0);
-
-          const Real dqAbs =
-            (std::numbers::pi_v<Real> * std::pow(radius, 3.0) * gammaW - 3.0 * qAbs) /
-            adp;
-
-          if (!std::isfinite(qAbs) || !std::isfinite(dqAbs) || dqAbs <= 0.0)
-          {
-            std::cerr << "Warning: invalid WRMS flow derivative. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          return {sgn * qAbs, dqAbs};
+        const Real delta = input.mu_0 - input.mu_Inf;
+        return tubeFlow(
+          dp, L, radius, input.mu_0, input.mu_Inf, [&](Real g) -> ShearViscosity {
+            const Real x = std::pow(input.lambda * g, n);
+            const Real excess = delta / (1.0 + x);
+            return {input.mu_Inf + excess, -n * excess * x / (1.0 + x)};
+          });
         }
     };
 
@@ -443,123 +445,15 @@ namespace Rodin::Heart::CCMLC2014::Physics
           if (L <= 0.0 || radius <= 0.0)
             return {dp / fallbackResistance, 1.0 / fallbackResistance};
 
-          const Real mu0 = input.mu_0;
-          const Real muInf = input.mu_Inf;
-          const Real lambda = input.lambda;
-          const Real n = input.n;
+        const Real n = input.n;
           const Real yasuda = input.yasuda;
-          const Real delta = mu0 - muInf;
-
-          const Real sgn = (dp >= 0.0) ? 1.0 : -1.0;
-          const Real adp = std::abs(dp);
-
-          const Real R0 =
-            8.0 * mu0 * L / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
-
-          if (adp < SolverConfig::pressureDropTolerance)
-            return {dp / R0, 1.0 / R0};
-
-          const Real tauW = radius * adp / (2.0 * L);
-
-          auto mu = [&](Real g) -> Real {
-            return muInf +
-              delta * std::pow(1.0 + std::pow(lambda * g, yasuda), (n - 1.0) / yasuda);
-          };
-
-          auto dmu = [&](Real g) -> Real {
-            const Real base = 1.0 + std::pow(lambda * g, yasuda);
-
-            return delta * (n - 1.0) * std::pow(base, (n - 1.0 - yasuda) / yasuda) *
-              std::pow(lambda, yasuda) * std::pow(g, yasuda - 1.0);
-          };
-
-          auto tauMinusTauW = [&](Real g) -> std::pair<Real, Real> {
-            const Real m = mu(g);
-            const Real dm = dmu(g);
-            return {g * m - tauW, m + g * dm};
-          };
-
-          Math::RootFinding::NewtonRaphson<Real> rootFinder(
-            SolverConfig::shearAbsoluteTolerance, SolverConfig::shearRelativeTolerance,
-            SolverConfig::shearStepTolerance, SolverConfig::shearMaxIterations);
-
-          Real gHi = std::max<Real>(tauW / muInf, SolverConfig::minShearRate);
-
-          for (int k = 0;
-               k < SolverConfig::maxBracketIterations && tauMinusTauW(gHi).first < 0.0;
-               ++k)
-            gHi *= 2.0;
-
-          if (tauMinusTauW(gHi).first < 0.0)
-          {
-            std::cerr << "Warning: failed to bracket wall shear rate. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          const auto gammaRoot = rootFinder.solve(
-            tauMinusTauW, 0.5 * gHi, SolverConfig::shearStepTolerance, gHi);
-
-          if (!gammaRoot)
-          {
-            std::cerr << "Warning: failed to solve wall shear rate. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          const Real gammaW = *gammaRoot;
-
-          auto integrand = [&](Real g) -> Real {
-            if (g <= 0.0)
-              return 0.0;
-
-            const Real m = mu(g);
-            const Real dm = dmu(g);
-            const Real dtau = m + g * dm;
-
-            return std::pow(g, 3.0) * m * m * dtau;
-          };
-
-          Math::RungeKutta::RK4 integrator;
-
-          const int steps = SolverConfig::integralSteps;
-          const Real h = gammaW / static_cast<Real>(steps);
-
-          Real I = 0.0;
-
-          auto rhs = [&](Real g, Real y) -> Real {
-            (void)y;
-            return integrand(g);
-          };
-
-          for (int i = 0; i < steps; ++i)
-          {
-            const Real g = static_cast<Real>(i) * h;
-            integrator.step(I, g, h, I, rhs);
-          }
-
-          if (I <= 0.0 || !std::isfinite(I))
-          {
-            std::cerr << "Warning: invalid WRMS integral. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          const Real qAbs =
-            std::numbers::pi_v<Real> * std::pow(radius, 3.0) * I / std::pow(tauW, 3.0);
-
-          const Real dqAbs =
-            (std::numbers::pi_v<Real> * std::pow(radius, 3.0) * gammaW - 3.0 * qAbs) /
-            adp;
-
-          if (!std::isfinite(qAbs) || !std::isfinite(dqAbs) || dqAbs <= 0.0)
-          {
-            std::cerr << "Warning: invalid WRMS flow derivative. "
-                      << "Using Poiseuille fallback.\n";
-            return {dp / R0, 1.0 / R0};
-          }
-
-          return {sgn * qAbs, dqAbs};
+        const Real delta = input.mu_0 - input.mu_Inf;
+        return tubeFlow(
+          dp, L, radius, input.mu_0, input.mu_Inf, [&](Real g) -> ShearViscosity {
+            const Real x = std::pow(input.lambda * g, yasuda);
+            const Real excess = delta * std::pow(1.0 + x, (n - 1.0) / yasuda);
+            return {input.mu_Inf + excess, (n - 1.0) * excess * x / (1.0 + x)};
+          });
         }
     };
   } // namespace Rheology
