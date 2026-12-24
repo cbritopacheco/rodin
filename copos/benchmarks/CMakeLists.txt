@@ -10,12 +10,18 @@ function(copos_benchmark name)
   if (TARGET ${name})
     target_link_libraries(${name} PUBLIC GTest::gtest)
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES LABELS "copos;${ARG_SUBJECT}")
+    # The problems are small: threads only make them wait for each other.
+    set_tests_properties(${name} PROPERTIES LABELS "copos;${ARG_SUBJECT}"
+      ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
   endif()
 endfunction()
 
 copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
+
+# Whether the energy blows up after many steps.
+copos_benchmark(StabilizedFlowEnergyTest SUBJECT energy PETSC SOURCES
+  energy/StabilizedFlowEnergyTest.cpp)
 
 # Pointwise kernel of the log-conformation against 60-digit differences of the
 # definitions. It needs Eigen and Boost.Multiprecision only.
