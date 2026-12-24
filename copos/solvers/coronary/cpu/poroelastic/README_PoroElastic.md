@@ -32,6 +32,8 @@ T ← T + α (u_f − v_Γ)                      (variational fluid reaction)
 `T` is the traction per reference area and `J_Γ = dS/dS_0`. Both sides use the
 same BDF1 interface rate, so the fixed point has `u_f = v_Γ` and
 `P n_s = −J_Γ σ n_f`. The recovered velocity gradient is only used for WSS.
+At the hand-off `T` is the traction with the load of the prestress pressure
+(`Copos::Flow::setPressureTraction`), so fluid and wall start in equilibrium.
 
 ## Scenarios
 
@@ -92,6 +94,8 @@ defaults the diagnostics agree to 6 digits.
 | `coronary_ale_` | harmonic ALE lift | CG + GAMG, rtol 1e-10 |
 | `coronary_aux_` | contact weight, transmural xi | CG + GAMG |
 | `coronary_mass_` | L2 projections | CG + Jacobi |
+| `split_subscales_` | projections of the subscales | CG + Jacobi, rtol 1e-10 |
+| `pressure_traction_` | traction of the hand-off | CG + Jacobi, rtol 1e-12 |
 
 `-coronary_output_every N` (default 10) sets the XDMF stride (one HDF5 file per
 rank, field and snapshot); the CSV is written every step.

@@ -118,6 +118,7 @@
 #include "Copos/Solid/GradedYeoh.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
 #include "Copos/Flow/MeshTransport.h"
+#include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -1790,9 +1791,7 @@ int main(int argc, char** argv)
       updateSolidRobinData();
     };
 
-    // Hand-off traction of a uniform lumen pressure p on the current wall,
-    // per reference area, with lumped trace masses (preserves the resultant):
-    //   T_i = int_Gamma p n phi_i dS / int_Gamma (1/J_G) phi_i dS.
+    // Boundary averages of the recovered wall fields.
     PETSc::Variational::TestFunction vTrace(uh);
     LinearForm<VelocityFES, ::Vec> traceLoad(vTrace);
     LinearForm<VelocityFES, ::Vec> traceWeight(vTrace);
@@ -1801,19 +1800,6 @@ int main(int argc, char** argv)
       o.setConstant(1.0);
       return o;
     });
-    Real tracePressure = 0.0;
-    auto tracePressureFn = RealFunction([&](const Point&) { return tracePressure; });
-    auto setPressureTraction = [&](Real pressure) {
-      tracePressure = pressure;
-      traceLoad = BoundaryIntegral(tracePressureFn * Dot(vTrace, normalFluid))
-                    .over(BoundaryFluid::FSI);
-      traceLoad.assemble();
-      traceWeight =
-        BoundaryIntegral(inverseStretchFn * onesVec, vTrace).over(BoundaryFluid::FSI);
-      traceWeight.assemble();
-      lumpedRatio(traceLoad, traceWeight, tractionTransfer);
-      tractionTransfer *= interfaceMask;
-    };
 
     // Velocity relative to the mesh, averaged over the step as in the cells.
     const auto transport = uOld - Copos::Flow::meshTransport(meshVelocity, dt);
@@ -2190,7 +2176,8 @@ int main(int argc, char** argv)
       handoffPressure = applied;
       pOld = applied;
       pCur = applied;
-      setPressureTraction(applied);
+      Copos::Flow::setPressureTraction(
+        tractionTransfer, applied, normalFluid, inverseStretchFn, BoundaryFluid::FSI);
       updateSolidRobinData();
     }
 

@@ -78,6 +78,7 @@
 #include "Rodin/Heart/CCMLC2014.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MeshTransport.h"
+#include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -1135,11 +1136,6 @@ int main(int argc, char** argv)
   setPETScDefault("-pc_type", "lu");
   setPETScDefault("-pc_factor_mat_solver_type", "mumps");
 
-  // The trace mass matrix is semidefinite away from the interface.
-  setPETScDefault("-coronary_trace_ksp_type", "cg");
-  setPETScDefault("-coronary_trace_pc_type", "jacobi");
-  setPETScDefault("-coronary_trace_ksp_rtol", "1e-12");
-
   boost::mpi::environment env(argc, argv);
   boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
   Rodin::Context::MPI context(env, world);
@@ -1708,19 +1704,9 @@ int main(int argc, char** argv)
       // Pressurized fluid start.
       pOld = model.getState().par;
       pCur = model.getState().par;
-      // L2 projection of the pressure load onto the trace space, so that the
-      // solid receives exactly the load of the static equilibrium. The system
-      // is singular away from the interface and consistent there.
-      PETSc::Variational::TrialFunction trace(uh);
-      PETSc::Variational::TestFunction traceTest(uh);
-      Problem projectTraction(trace, traceTest);
-      projectTraction = BoundaryIntegral(trace, traceTest).over(BoundaryFluid::FSI) -
-        BoundaryIntegral(p0 * normalFluid, traceTest).over(BoundaryFluid::FSI);
-      projectTraction.assemble();
-      Solver::KSP traceSolver(projectTraction);
-      traceSolver.setPrefix("coronary_trace_");
-      traceSolver.solve();
-      interfaceTraction.setData(trace.getSolution().getData());
+      // The solid receives exactly the load of the static equilibrium.
+      Copos::Flow::setPressureTraction(interfaceTraction, p0, normalFluid,
+        RealFunction(1.0), BoundaryFluid::FSI);
     }
 
     // Interface flux functional q_flux = \int_Gamma (u . n) for the RCR/0D

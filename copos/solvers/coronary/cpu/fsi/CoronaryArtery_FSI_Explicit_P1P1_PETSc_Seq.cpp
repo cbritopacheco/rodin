@@ -84,6 +84,7 @@
 #include "Copos/Flow/Backflow.h"
 // Orthogonal subscales and the moving-mesh Oseen step in one cell integrator.
 #include "Copos/Flow/MeshTransport.h"
+#include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
 // Position-graded Yeoh law (transmural intima/media/adventitia profile).
 #include "Copos/Solid/GradedYeoh.h"
@@ -1461,11 +1462,6 @@ int main(int argc, char** argv)
   setPETScDefault("-pc_type", "lu");
   setPETScDefault("-pc_factor_mat_solver_type", "mumps");
 
-  // The trace mass matrix is semidefinite away from the interface.
-  setPETScDefault("-coronary_trace_ksp_type", "cg");
-  setPETScDefault("-coronary_trace_pc_type", "jacobi");
-  setPETScDefault("-coronary_trace_ksp_rtol", "1e-12");
-
   // Mass-matrix projections (VMS subscales, gradient recovery for the WSS)
   // are SPD: CG + Jacobi, never the global direct solver (Atrium pattern).
   setPETScDefault("-coronary_mass_ksp_type", "cg");
@@ -2527,19 +2523,9 @@ int main(int argc, char** argv)
       pOld = p0;
       pCur = p0;
 
-      // L2 projection of the pressure load onto the trace space, so that the
-      // solid receives exactly the load of the static equilibrium. The system
-      // is singular away from the interface and consistent there.
-      PETSc::Variational::TrialFunction trace(uh);
-      PETSc::Variational::TestFunction traceTest(uh);
-      Problem projectTraction(trace, traceTest);
-      projectTraction = BoundaryIntegral(trace, traceTest).over(BoundaryFluid::FSI) -
-        BoundaryIntegral(p0 * normalFluid, traceTest).over(BoundaryFluid::FSI);
-      projectTraction.assemble();
-      Solver::KSP traceSolver(projectTraction);
-      traceSolver.setPrefix("coronary_trace_");
-      traceSolver.solve();
-      interfaceTraction.setData(trace.getSolution().getData());
+      // The solid receives exactly the load of the static equilibrium.
+      Copos::Flow::setPressureTraction(interfaceTraction, p0, normalFluid,
+        RealFunction(1.0), BoundaryFluid::FSI);
     }
 
     // Interface flux functional q_flux = \int_Gamma (u . n) for the RCR/0D

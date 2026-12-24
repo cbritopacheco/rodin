@@ -42,6 +42,13 @@
  * @f$w@f$. The stretch @f$J@f$ of a face is a callable, which has no known
  * degree. The negative control does not state the order of the forms: the
  * reaction is then integrated with degree two and the load with degree one.
+ *
+ * **Traction of a pressure.** A fluid at rest under a uniform pressure stays at
+ * rest when the wall answers with the traction @f$T@f$ of
+ * @ref setPressureTraction, since
+ * @f$\int_\Gamma\frac1J\,T\cdot v=\int_\Gamma p\,n\cdot v@f$. The negative
+ * control averages @f$p\,n@f$ at the nodes, which spreads the jumps of the normal
+ * over the faces.
  */
 
 #include <cmath>
@@ -56,6 +63,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/MeshTransport.h"
+#include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -132,10 +140,24 @@ namespace
     VectorField w{uh};
     Real timeStep;
 
+    /// @brief Area of each face before the motion.
+    std::vector<Real> referenceArea;
+
     explicit MovingCube(Real dt)
       : timeStep(dt)
     {
       w = wave(0.6, 2.1, 1.7);
+      for (auto face = mesh.getFace(); face; ++face)
+        referenceArea.push_back(face->getMeasure());
+    }
+
+    /// @brief Reference area of a face per unit of current area.
+    auto getInverseStretch() const
+    {
+      return RealFunction([this](const Point& x) {
+        const auto& face = x.getPolytope();
+        return referenceArea[face.getIndex()] / face.getMeasure();
+      });
     }
 
     void move()
@@ -325,14 +347,8 @@ namespace
   TEST(Copos_MovingMesh, RobinPair)
   {
     MovingCube cube(TimeStep);
-    std::vector<Real> area;
-    for (auto face = cube.mesh.getFace(); face; ++face)
-      area.push_back(face->getMeasure());
     cube.move();
-    const RealFunction inverseStretch([&](const Point& x) {
-      const auto& face = x.getPolytope();
-      return area[face.getIndex()] / face.getMeasure();
-    });
+    const auto inverseStretch = cube.getInverseStretch();
     MovingCube::VectorField wall(cube.uh);
     wall = VectorFunction(D, [](const Point& x) {
       return Math::SpatialVector<Real>{
@@ -365,6 +381,46 @@ namespace
     l = load;
     const Real control = getDefect();
     EXPECT_GT(control, 1e-2);
+    record(defect, control);
+  }
+
+  TEST(Copos_MovingMesh, PressureTraction)
+  {
+    constexpr Real Pressure = 1e4;
+    constexpr Attribute Interface = 2;
+    MovingCube cube(TimeStep);
+    cube.move();
+    for (auto face = cube.mesh.getBoundary(); face; ++face)
+      cube.mesh.setAttribute({D - 1, face->getIndex()}, Interface);
+    const auto inverseStretch = cube.getInverseStretch();
+    const auto normal = BoundaryNormal(cube.mesh);
+    MovingCube::VectorField traction(cube.uh);
+
+    PETSc::Variational::TestFunction v(cube.uh);
+    PETSc::Variational::LinearForm load(v), pressureLoad(v), weight(v);
+    load = exact(BoundaryIntegral(inverseStretch * traction, v));
+    pressureLoad = exact(BoundaryIntegral(Pressure * normal, v));
+    weight = exact(BoundaryIntegral(inverseStretch * VectorFunction(1, 1, 1), v));
+    pressureLoad.assemble();
+    weight.assemble();
+    const auto getDefect = [&] {
+      load.assemble();
+      VecAXPY(load.getVector(), -1, pressureLoad.getVector());
+      PetscReal norm = 0, scale = 0;
+      VecNorm(load.getVector(), NORM_INFINITY, &norm);
+      VecNorm(pressureLoad.getVector(), NORM_INFINITY, &scale);
+      return norm / scale;
+    };
+
+    Copos::Flow::setPressureTraction(
+      traction, Pressure, normal, inverseStretch, Interface);
+    const Real defect = getDefect();
+    EXPECT_LT(defect, 1e-10);
+
+    // PETSc sets the quotients of the inner nodes, 0 / 0, to zero.
+    VecPointwiseDivide(traction.getData(), pressureLoad.getVector(), weight.getVector());
+    const Real control = getDefect();
+    EXPECT_GT(control, 0.05);
     record(defect, control);
   }
 }

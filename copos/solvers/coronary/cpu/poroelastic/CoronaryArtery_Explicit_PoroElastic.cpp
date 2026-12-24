@@ -87,6 +87,7 @@
 #include "Copos/Solid/GradedYeoh.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
 #include "Copos/Flow/MeshTransport.h"
+#include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -1664,42 +1665,6 @@ int main(int argc, char** argv)
       releaseAccess(tractionTransfer);
       releaseAccess(robinDataSolid);
     };
-    // Hand-off traction of a uniform lumen pressure p on the current wall,
-    // per reference area, with lumped trace masses (preserves the resultant):
-    //   T_i = sum_f p n_f |f| / 3  /  sum_f |f_0| / 3.
-    auto setPressureTraction = [&](Real pressure) {
-      std::vector<Math::SpatialVector<Real>> force(meshFluid.getVertexCount());
-      std::vector<Real> mass(meshFluid.getVertexCount(), 0.0);
-      for (auto it = meshFluid.getBoundary(); it; ++it)
-      {
-        if (it->getAttribute() != BoundaryFluid::FSI)
-          continue;
-        Math::SpatialPoint rc(2);
-        rc(0) = 1.0 / 3.0;
-        rc(1) = 1.0 / 3.0;
-        const Point pt(*it, rc, centroid(meshFluid, *it));
-        const Math::SpatialVector<Real> n = normalFluid.getValue(pt);
-        const Real area = it->getMeasure();
-        const Real area0 = fluidFaceReferenceMeasure[it->getIndex()];
-        for (const auto& vtx : it->getVertices())
-        {
-          if (force[vtx].size() == 0)
-          {
-            force[vtx].resize(3);
-            force[vtx].setZero();
-          }
-          for (Index c = 0; c < 3; ++c)
-            force[vtx](c) += pressure * n(c) * area / 3.0;
-          mass[vtx] += area0 / 3.0;
-        }
-      }
-      tractionTransfer = zero;
-      for (Index vtx = 0; vtx < static_cast<Index>(mass.size()); ++vtx)
-        if (mass[vtx] > 0.0)
-          for (Index c = 0; c < 3; ++c)
-            tractionTransfer[dfh.getGlobalIndex({0, vtx}, c)] = force[vtx](c) / mass[vtx];
-      releaseAccess(tractionTransfer);
-    };
     auto updateSolidRobinData = [&]() {
       for (const auto& row : interfaceDofs)
         for (const auto& [f, sd] : row)
@@ -2073,7 +2038,8 @@ int main(int argc, char** argv)
       handoffPressure = applied;
       pOld = applied;
       pCur = applied;
-      setPressureTraction(applied);
+      Copos::Flow::setPressureTraction(
+        tractionTransfer, applied, normalFluid, inverseStretchFn, BoundaryFluid::FSI);
       updateSolidRobinData();
     }
 
