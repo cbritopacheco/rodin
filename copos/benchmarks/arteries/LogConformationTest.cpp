@@ -23,6 +23,9 @@
  * L E + E L^T loses exp(l_max - l_min), so without the PTT factor, whose growth
  * hides the loss in a relative error, it must miss the derivative by far.
  *
+ * An error that is not a number fails its row, and the last check proves it with
+ * a derivative that holds one.
+ *
  * It needs Eigen and Boost only:
  *   g++ -std=c++20 -O2 -I/usr/include/eigen3 -Icopos/include \
  *     copos/benchmarks/arteries/LogConformationTest.cpp -o t && ./t
@@ -31,6 +34,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <random>
 
 #include <boost/multiprecision/cpp_bin_float.hpp>
@@ -111,6 +115,15 @@ namespace
       (a.template cast<Mp>() - b).norm() / (scale > 0 ? scale : Mp(1)));
   }
 
+  /**
+   * @brief The larger of two errors, or the one that is not a number, which
+   * std::max(a, b) loses when it is b.
+   */
+  double largest(double a, double b)
+  {
+    return a > b || std::isnan(a) ? a : b;
+  }
+
   /// @brief Error of a scalar whose terms are of size `scale`.
   double error(double a, const Mp& b, double scale)
   {
@@ -133,11 +146,12 @@ namespace
 
   int testTensor();
   int testPlanar();
+  int testNotANumber();
 }
 
 int main()
 {
-  const int failures = testTensor() + testPlanar();
+  const int failures = testTensor() + testPlanar() + testNotANumber();
   std::printf("%s\n",
     failures ? "LogConformation: FAILED" : "LogConformation: all derivatives agree");
   return failures ? 1 : 0;
@@ -145,6 +159,22 @@ int main()
 
 namespace
 {
+  /**
+   * @brief A derivative that is not a number must fail, whatever its place among
+   * the errors of a row.
+   */
+  int testNotANumber()
+  {
+    Eigen::Matrix2d derivative = Eigen::Matrix2d::Identity();
+    derivative(1, 0) = std::numeric_limits<double>::quiet_NaN();
+    const double lost = error<2>(derivative, Eigen::Matrix<Mp, 2, 2>::Identity());
+    const bool ok =
+      !(largest(0.0, lost) < Tolerance) && !(largest(lost, 0.0) < Tolerance);
+    std::printf(
+      "\nA derivative that is not a number %s\n", ok ? "fails" : "passes: FAIL");
+    return ok ? 0 : 1;
+  }
+
   int testTensor()
   {
     using MatrixMp = Eigen::Matrix<Mp, 3, 3>;
@@ -188,7 +218,7 @@ namespace
           const LogEig e = logEig(psi);
           const LogDerivatives d = logDerivatives(e, psi, L, m);
           const LogSecondDerivative d2(e);
-          eN = std::max(eN, error<3>(d.N, Reference<3>(P).map(G, m)));
+          eN = largest(eN, error<3>(d.N, Reference<3>(P).map(G, m)));
 
           const Eigen::Matrix3d H = random();
           const Eigen::Matrix3d A = 0.5 * (H + H.transpose());
@@ -196,9 +226,9 @@ namespace
           {
             const MatrixMp D = h * B[q].cast<Mp>();
             const Reference<3> plus(P + D), minus(P - D);
-            eJ = std::max(
+            eJ = largest(
               eJ, error<3>(d.JN[q], (plus.map(G, m) - minus.map(G, m)) / (2 * h)));
-            eD = std::max(eD,
+            eD = largest(eD,
               error<3>(d2(d2.rotate(B[q]), d2.rotate(A)),
                 (plus.dexp(A.cast<Mp>()) - minus.dexp(A.cast<Mp>())) / (2 * h)));
           }
@@ -210,7 +240,7 @@ namespace
               MatrixMp U = MatrixMp::Zero();
               U(a, b) = 1;
               const Reference<3> r(P);
-              eQ = std::max(
+              eQ = largest(
                 eQ, error<3>(d.Q[a][b], r.map(U, m) - r.map(MatrixMp::Zero(), m)));
               linear += L(a, b) * d.Q[a][b];
             }
@@ -219,8 +249,7 @@ namespace
           // of the Newton system rests on.
           const Eigen::Matrix3d rest =
             logNonlinearMap(e, psi, Eigen::Matrix3d::Zero(), m);
-          eR =
-            std::max(eR, (d.N - rest - linear).norm() / std::max(d.N.norm(), 1.0e-300));
+          eR = largest(eR, (d.N - rest - linear).norm() / std::max(d.N.norm(), 1.0e-300));
         }
         // The relaxation of an eigenvalue l is e^{-l}: its conditioning in l is
         // that of the data, eps |l|, well inside Tolerance.
@@ -314,9 +343,9 @@ namespace
           };
           const Mp T(t);
           const Reference<2> r(p);
-          eN = std::max(eN, error<2>(q.N, r.map(g, m, rest(T))));
-          eN = std::max(eN, error<2>(q.exp, r.function(1)));
-          eJ = std::max(eJ,
+          eN = largest(eN, error<2>(q.N, r.map(g, m, rest(T))));
+          eN = largest(eN, error<2>(q.exp, r.function(1)));
+          eJ = largest(eJ,
             error<2>(
               q.JNT, (r.map(g, m, rest(T + h)) - r.map(g, m, rest(T - h))) / (2 * h)));
 
@@ -325,9 +354,11 @@ namespace
           const auto a = [&](
                            const Mp& s) { return Mp(-(2 * exp(s) - Mp(m.c)) * exp(-s)); };
           const double rate = 1.0 / m.lambda;
-          eT = std::max({eT, error(q.a, a(T), 2.0), error(q.g, hoop(p, T), rate),
-            error(q.da, (a(T + h) - a(T - h)) / (2 * h), 2.0),
-            error(q.gT, (hoop(p, T + h) - hoop(p, T - h)) / (2 * h), rate)});
+          eT = largest(eT, error(q.a, a(T), 2.0));
+          eT = largest(eT, error(q.g, hoop(p, T), rate));
+          eT = largest(eT, error(q.da, (a(T + h) - a(T - h)) / (2 * h), 2.0));
+          eT =
+            largest(eT, error(q.gT, (hoop(p, T + h) - hoop(p, T - h)) / (2 * h), rate));
 
           Eigen::Vector2d Vk = Eigen::Vector2d::Zero();
           for (int j = 0; j < 3; ++j)
@@ -338,9 +369,9 @@ namespace
             const Reference<2> plus(p + h * E), minus(p - h * E);
             const Matrix JN =
               (plus.map(g, m, rest(T)) - minus.map(g, m, rest(T))) / (2 * h);
-            eN = std::max(eN, error<2>(q.D[j], r.dexp(E)));
-            eJ = std::max(eJ, error<2>(q.JN[j], JN));
-            eT = std::max(eT,
+            eN = largest(eN, error<2>(q.D[j], r.dexp(E)));
+            eJ = largest(eJ, error<2>(q.JN[j], JN));
+            eT = largest(eT,
               error(q.gP[j], (hoop(p + h * E, T) - hoop(p - h * E, T)) / (2 * h), rate));
             Eigen::Matrix<Mp, 2, 1> V = Eigen::Matrix<Mp, 2, 1>::Zero();
             for (int k = 0; k < 2; ++k)
@@ -348,12 +379,12 @@ namespace
               V += (plus.dexp(dP[k].cast<Mp>()) - minus.dexp(dP[k].cast<Mp>())).col(k) /
                 (2 * h);
             }
-            eV = std::max(
-              eV, static_cast<double>((q.V[j].cast<Mp>() - V).norm() / V.norm()));
+            eV =
+              largest(eV, static_cast<double>((q.V[j].cast<Mp>() - V).norm() / V.norm()));
             Vk += P(j == 2, j > 0) * q.V[j];
-            control = std::max(control, differenceError(P, t, G, m, j, JN));
+            control = largest(control, differenceError(P, t, G, m, j, JN));
           }
-          eV = std::max(eV, (q.Vk - Vk).norm() / std::max(Vk.norm(), 1.0));
+          eV = largest(eV, (q.Vk - Vk).norm() / std::max(Vk.norm(), 1.0));
           for (int i = 0; i < 2; ++i)
           {
             for (int j = 0; j < 2; ++j)
@@ -361,7 +392,7 @@ namespace
               Matrix U = Matrix::Zero();
               U(i, j) = 1;
               eQ =
-                std::max(eQ, error<2>(q.Q[i][j], r.map(U, m) - r.map(Matrix::Zero(), m)));
+                largest(eQ, error<2>(q.Q[i][j], r.map(U, m) - r.map(Matrix::Zero(), m)));
             }
           }
         }
