@@ -50,8 +50,8 @@ De lo barato a lo caro. Un cambio pasa los niveles que toca su término, y todos
 | V6 dispositivo | ¿CPU = GPU? | misma forma, misma cuadratura, mismas cifras | — |
 
 Las pruebas de COPOS corren con `ctest --test-dir <build>/copos -L copos`; los jacobianos del ventrículo 0D y el
-fluido-estructura monolítico se prueban en `tests/`, con las de la biblioteca. Los comandos y la tabla de qué cubre a cada solver están
-en [benchmarks/README.md](benchmarks/README.md).
+fluido-estructura monolítico se prueban en `tests/`, con las de la biblioteca. Los comandos y la tabla de qué cubre a
+cada solver están en [benchmarks/README.md](benchmarks/README.md).
 
 ### Diferencias finitas, bien hechas
 
@@ -208,7 +208,7 @@ acompañado de V3.
 | el jacobiano pasa con cualquier error | dirección demasiado pequeña | perturbación apreciable y control |
 | `origin/<rama>` parece antigua | referencia local sin actualizar | `git ls-remote` |
 | «terminado, código 0» y no hay resultado | el código es el del último comando | buscar en el registro la línea de éxito |
-| un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁵ veces menor «diverge» en la iteración 0 | partir de cero o `-<prefijo>ksp_divtol 1e30` |
+| un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁵ veces menor «diverge» en la iteración 0 | `Copos::Flow::configureMassSolver`, que pone `ksp_divtol 1e30`, o partir de cero |
 | una prueba pequeña tarda 20 veces más | un hilo por núcleo en cada proceso | `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` |
 
 ## 8. Registro de errores y lecciones
@@ -241,7 +241,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | El modo Newton amortiguaba lo que entra con la velocidad del paso anterior, en tres solvers | balance de energía del programa entero: 31 de 40 pasos la ganaban | un balance por cada opción, no solo por la de fábrica |
 | Una prueba pasaba con un resultado que no era un número | inyectar un NaN | los máximos se toman con `benchmarks/Maximum.h` o `np.max`; `std::max(a, NaN)` devuelve `a` |
 | Cinco pruebas de energía recién escritas no se ejecutaban, sin aviso | leer la lista de `ctest -N`, no solo «100 % passed» | contar las pruebas: una que se omite en silencio no protege |
-| Una corrección llegó a cinco de los doce programas que tenían la misma función copiada | revisión del código ya unido | antes de corregir una copia, reunirlas en `include/Copos` (`MassSolver.h`) |
+| Una corrección llegó a cinco programas y no a los otros ocho, que tenían su propia copia de la función | revisión del código ya unido | antes de corregir una copia, reunirlas en `include/Copos` (`MassSolver.h`) |
 | Un límite de velocidad fijo parecía una explosión del esquema | repetir el caso con los cuatro solvers: paraban todos en el mismo paso | leer por qué se detuvo un programa antes de decir que explotó |
 | Un control dejó de fallar al mejorar el esquema o al declarar un orden | la suite completa tras el merge | un control fija sus órdenes de forma explícita; si deja de fallar se busca un caso más duro, no se quita |
 | Un solver directo resolvía cada paso con los factores del primero y decía haber convergido | comparar LU con el iterativo | mirar la solución, no el mensaje |
