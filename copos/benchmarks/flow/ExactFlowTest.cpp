@@ -15,7 +15,8 @@
  *
  * - Taylor vortices with a variable amplitude and a load, at a cell Reynolds
  *   number above ten, and the three-dimensional flow of Ethier and Steinman:
- *   order two for the velocity and the pressure with dt proportional to h^2.
+ *   with dt proportional to h^2 order two for the velocity, and between 1.8 and
+ *   2.3 for the pressure on these coarse meshes.
  *   Control: with the whole pressure gradient in the stabilization instead of
  *   its part orthogonal to P1, the order of the velocity falls to one.
  * - The pulsatile flow of a plane channel (Womersley), order two in space and
