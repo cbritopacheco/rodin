@@ -113,7 +113,6 @@
 #include <utility>
 #include <vector>
 
-#include <deque>
 #include <functional>
 
 #include <boost/mpi.hpp>
@@ -1387,13 +1386,14 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction dHandoff(dh);
 
     // fluidTraction: recovered traction p n - 2 mu D n (diagnostic only).
-    // tractionTransfer: Robin traction T per reference area (exchanged).
+    // tractionTransfer: traction of the Robin coupling, zero here. It keeps the
+    // outputs of the explicit driver.
     // wallDisplacementFluid: solid displacement on the fluid interface nodes.
-    // robinDataSolid: solid Robin datum T + alpha u_f on the solid nodes.
+    // solidTraction: traction of the fluid per reference area of the solid.
     PETSc::Variational::GridFunction fluidTraction(uh);
     PETSc::Variational::GridFunction tractionTransfer(uh);
     PETSc::Variational::GridFunction wallDisplacementFluid(uh);
-    PETSc::Variational::GridFunction robinDataSolid(dh);
+    PETSc::Variational::GridFunction solidTraction(dh);
 
     PETSc::Variational::TrialFunction l(lh);
     PETSc::Variational::TestFunction t(lh);
@@ -1435,7 +1435,7 @@ int main(int argc, char** argv)
     fluidTraction = zero;
     tractionTransfer = zero;
     wallDisplacementFluid = zero;
-    robinDataSolid = zero;
+    solidTraction = zero;
 
     uOld.setName("FluidVelocity");
     shearWall.setName("shearStress");
@@ -1636,14 +1636,9 @@ int main(int argc, char** argv)
     const Real solidYoungEquiv =
       9.0 * yeohKappa * solidShearEquiv / (3.0 * yeohKappa + solidShearEquiv);
 
-    // Robin parameter alpha = gamma sqrt(rho_s E_eq) unless overridden.
-    // Monolithic Dirichlet-Neumann coupling: no Robin terms on either side.
-    const Real robinAlpha = 0.0;
     if (isRoot)
       Alert::Info() << "Monolithic Newton-GMRES coupling (Dirichlet-Neumann, explicit "
                     << "geometry); E_eq = " << solidYoungEquiv << " Pa" << Alert::Raise;
-    // BDF1 interface rate v_G = (d - d^n)/dt on both sides of the Robin pair.
-    const Real robinRateCoeff = robinAlpha / dt;
 
     const auto& cy = cfg.viscosity;
     const Real gammaReg = cy.gammaRegularization;
@@ -1814,50 +1809,11 @@ int main(int argc, char** argv)
     if (isRoot)
       std::cout << "FSI interface: " << interfacePairs << " vertex pair(s)\n";
 
-    // Mask of the interface DOFs on the fluid side (1 on Gamma, 0 elsewhere).
-    PETSc::Variational::GridFunction interfaceMask(uh);
-    PETSc::Variational::GridFunction interfaceTmp(uh);
-    // Interface fixed-point iterates on the fluid nodes (IQN-ILS loop).
-    PETSc::Variational::GridFunction interfaceTraction(uh);
-    PETSc::Variational::GridFunction robinDataFluid(uh);
-    {
-      PETSc::Variational::GridFunction onesSolid(dh);
-      onesSolid = VectorFunction(dim, [&](const Point&) {
-        Math::SpatialVector<Real> o(dim);
-        o.setConstant(1.0);
-        return o;
-      });
-      scatterField(interfaceScatter, onesSolid, interfaceMask, SCATTER_FORWARD);
-    }
-    interfaceTmp = zero;
-    interfaceTraction = zero;
-    robinDataFluid = zero;
-
     // Solid displacement -> fluid interface nodes (Dirichlet datum of the lift).
     auto transferWallDisplacement = [&]() {
       scatterField(interfaceScatter, dIter, wallDisplacementFluid, SCATTER_FORWARD);
     };
-    // Solid datum g = T + alpha u_f, gathered from the fluid interface nodes.
-    auto updateSolidRobinData = [&]() {
-      interfaceTmp = uCur;
-      interfaceTmp *= robinAlpha;
-      interfaceTmp += tractionTransfer;
-      scatterField(interfaceScatter, interfaceTmp, robinDataSolid, SCATTER_REVERSE);
-    };
-    // Variational fluid reaction T <- T + alpha (u_f - v_G) on the interface
-    // nodes (v_G = ALE mesh velocity there), then the solid datum.
-    auto updateInterfaceTraction = [&]() {
-      interfaceTmp = uCur;
-      interfaceTmp -= meshVelocity;
-      interfaceTmp *= interfaceMask;
-      interfaceTmp *= robinAlpha;
-      tractionTransfer += interfaceTmp;
-      updateSolidRobinData();
-    };
-
-    // Hand-off traction of a uniform lumen pressure p on the current wall,
-    // per reference area, with lumped trace masses (preserves the resultant):
-    //   T_i = int_Gamma p n phi_i dS / int_Gamma (1/J_G) phi_i dS.
+    // Boundary averages of the recovered wall fields.
     PETSc::Variational::TestFunction vTrace(uh);
     LinearForm<VelocityFES, ::Vec> traceLoad(vTrace);
     LinearForm<VelocityFES, ::Vec> traceWeight(vTrace);
@@ -1866,19 +1822,6 @@ int main(int argc, char** argv)
       o.setConstant(1.0);
       return o;
     });
-    Real tracePressure = 0.0;
-    auto tracePressureFn = RealFunction([&](const Point&) { return tracePressure; });
-    auto setPressureTraction = [&](Real pressure) {
-      tracePressure = pressure;
-      traceLoad = BoundaryIntegral(tracePressureFn * Dot(vTrace, normalFluid))
-                    .over(BoundaryFluid::FSI);
-      traceLoad.assemble();
-      traceWeight =
-        BoundaryIntegral(inverseStretchFn * onesVec, vTrace).over(BoundaryFluid::FSI);
-      traceWeight.assemble();
-      lumpedRatio(traceLoad, traceWeight, tractionTransfer);
-      tractionTransfer *= interfaceMask;
-    };
 
     // Velocity relative to the mesh, averaged over the step as in the cells.
     const auto transport = uOld - Copos::Flow::meshTransport(meshVelocity, dt);
@@ -2047,12 +1990,8 @@ int main(int argc, char** argv)
       heartK *
         BoundaryIntegral(disp0DFn * l.getSolution(), Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0])
-      // Robin-Robin (solid side): P n_s + alpha v_G = alpha u_f + T, with the
-      // BDF1 interface rate v_G = (d - d^n)/dt.
-      + robinRateCoeff * BoundaryIntegral(Dot(d, w)).over(BoundarySolid::FSI) +
-      robinRateCoeff * BoundaryIntegral(dState, w).over(BoundarySolid::FSI) -
-      robinRateCoeff * BoundaryIntegral(dOld, w).over(BoundarySolid::FSI) -
-      BoundaryIntegral(robinDataSolid, w).over(BoundarySolid::FSI);
+      // Traction of the fluid on the wall.
+      - BoundaryIntegral(solidTraction, w).over(BoundarySolid::FSI);
 
     solid.assemble();
     Solver::KSP kspSolid(solid);
@@ -2242,14 +2181,11 @@ int main(int argc, char** argv)
       aleDispOld.setData(aleDisp.getData());
       moveMeshWithVertexDisplacement(meshFluid, referenceVertices, uh, aleDisp);
 
-      // Seed the fluid pressure at p0 and the Robin traction with the
-      // follower load of the prestress, so the wall is balanced at hand-off.
+      // The fluid starts at the pressure of the prestress.
       updateInterfaceStretch();
       handoffPressure = applied;
       pOld = applied;
       pCur = applied;
-      setPressureTraction(applied);
-      updateSolidRobinData();
     }
 
     using FluxLinearForm = LinearForm<PressureFES, ::Vec>;
@@ -2279,17 +2215,7 @@ int main(int argc, char** argv)
     //   (4) fluxes, gradient recovery, WSS, outlet compartments with p_f^{n+1},
     //       lagged fluxes for the next 0D step, commit.
     // ==================================================================
-    // IQN-ILS secant columns (residual and output differences of the
-    // interface fixed point), newest first, kept across time steps.
-    struct IQNColumn
-    {
-      std::array<::Vec, 2> V, W;
-      size_t step;
-    };
-    std::deque<IQNColumn> iqnColumns;
-
     // ---------------- Monolithic Newton-GMRES objects -------------------
-    tractionTransfer = zero; // no Robin traction on the fluid side
     const auto vecOf = [](auto& gf) -> ::Vec {
       std::as_const(gf).flush();
       gf.flush();
@@ -2633,7 +2559,7 @@ int main(int argc, char** argv)
             break;
           }
           // S: solid loaded by the fluid reaction.
-          reactionToTraction(fluidState, false, robinDataSolid);
+          reactionToTraction(fluidState, false, solidTraction);
           snes.solve();
           if (!snes.converged())
           {
@@ -2849,11 +2775,6 @@ int main(int argc, char** argv)
     xdmf_solid.close();
     if (isRoot && csv)
       csv.close();
-    for (auto& col : iqnColumns)
-      for (auto* pair : {&col.V, &col.W})
-        for (auto& v : *pair)
-          if (v)
-            VecDestroy(&v);
     for (::Vec* v : {&newtonState, &newtonResidual, &newtonUpdate, &solidWork, &solidZero,
            &solidTangentDisp, &solidFreeMask, &fluidRhs, &fluidState, &fluidTangent})
       VecDestroy(v);
