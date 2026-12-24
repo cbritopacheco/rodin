@@ -13,6 +13,7 @@
  *   residual in every direction, in two and three dimensions.
  * - The discrete kinetic energy balance holds to roundoff for an arbitrary mesh
  *   motion, which requires the geometric conservation law.
+ * - The mesh step factors reproduce old volumes and the volume change rate.
  * - The hydrostatic deflection of a wall does not depend on the time step and
  *   equals that of the solid alone under the same pressure.
  */
@@ -32,6 +33,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "MeshStepGeometry.h"
 #include "ReferenceALEFluid.h"
 
 using namespace Rodin;
@@ -314,6 +316,43 @@ namespace
     EXPECT_NEAR(PetscRealPart(power), expected, 1e-11 * std::abs(expected));
   }
 
+  /**
+   * @brief Checks the geometric identities of one affine mesh step.
+   *
+   * With @f$w(x)=Ax@f$ the divergence of the transport velocity is the trace of
+   * its constant gradient, so its columns are images of the unit vectors.
+   */
+  template <int D>
+  void checkMeshStep()
+  {
+    std::srand(23);
+    const Eigen::Matrix<Real, D, D> A = Eigen::Matrix<Real, D, D>::Random();
+    Math::SpatialMatrix<Real> gradW(D, D);
+    for (int i = 0; i < D; ++i)
+    {
+      for (int j = 0; j < D; ++j)
+        gradW(i, j) = A(i, j);
+    }
+    // A large step makes the defect of the uncorrected mesh velocity visible.
+    constexpr Real dt = 0.3;
+    const ALE::MeshStepGeometry step(gradW, dt);
+    const Eigen::Matrix<Real, D, D> G = Eigen::Matrix<Real, D, D>::Identity() - dt * A;
+    EXPECT_NEAR(step.getVolumeRatio(), G.determinant(), 1e-13);
+
+    Real divergence = 0;
+    for (int j = 0; j < D; ++j)
+      divergence += step.getTransport(A.col(j))(j);
+    EXPECT_NEAR(divergence, (1 - G.determinant()) / dt, 1e-12);
+    EXPECT_GT(std::abs(A.trace() - (1 - G.determinant()) / dt), 1e-3);
+
+    const Eigen::Matrix<Real, D, 1> g = Eigen::Matrix<Real, D, 1>::Random();
+    const auto density = step.getOldGradientDensity(g);
+    const Eigen::Matrix<Real, D, 1> expected =
+      G.determinant() * G.inverse().transpose() * g;
+    for (int i = 0; i < D; ++i)
+      EXPECT_NEAR(density(i), expected(i), 1e-12);
+  }
+
   /// @brief Clamped wall over a channel filled by a fluid at rest.
   struct Wall
   {
@@ -519,6 +558,12 @@ namespace
   {
     checkEnergyBalance<3, 1>();
     checkEnergyBalance<3, 2>();
+  }
+
+  TEST(Rodin_Manufactured_PETSc_ReferenceALEFluid, MeshStepGeometry)
+  {
+    checkMeshStep<2>();
+    checkMeshStep<3>();
   }
 
   TEST(Rodin_Manufactured_PETSc_ReferenceALEFluid, HydrostaticDeflection)
