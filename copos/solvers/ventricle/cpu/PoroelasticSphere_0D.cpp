@@ -284,10 +284,11 @@ namespace
     if (wave)
       shape = opt.has("wave") ? Wave::fromFile(opt.str("wave", "")) : Wave::restingLCA();
 
-    const WRMSTable wrms(scenario.blood());
+    Rodin::Optional<WRMSTable> wrms; // Used by the compartment only.
     Compartment bed;
     if (comp)
     {
+      wrms.emplace(scenario.blood());
       // Bed calibrated once on the healthy budget, whatever the scenario.
       const Real q0 = opt.num("qtarget", 90.0) / mLmin;
       const auto [parCal, pfCal] = healthyBudget(q0, dt, base);
@@ -338,7 +339,7 @@ namespace
       Real qCor = s.qArterial; // Inflow drawn from the aorta.
       if (comp)
       {
-        bed.update(wrms, s.par, pext, dt);
+        bed.update(*wrms, s.par, pext, dt);
         qInLag = bed.Q;
         qTissueLag = bed.qv;
         qCor = bed.Q;
