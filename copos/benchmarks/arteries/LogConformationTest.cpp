@@ -19,8 +19,9 @@
  * the scalar equation of the hoop component t.
  *
  * The control differentiates the definitions in double precision with step
- * 1e-6, as the plane and axisymmetric solvers did. It must exceed the
- * tolerance: at spread eigenvalues L E + E L^T loses exp(l_max - l_min).
+ * 1e-6, as the plane and axisymmetric solvers did. At spread eigenvalues
+ * L E + E L^T loses exp(l_max - l_min), so without the PTT factor, whose growth
+ * hides the loss in a relative error, it must miss the derivative by far.
  *
  * It needs Eigen and Boost only:
  *   g++ -std=c++20 -O2 -I/usr/include/eigen3 -Icopos/include \
@@ -266,8 +267,10 @@ namespace
       Eigen::Vector3d(0.3, -0.2, 0), Eigen::Vector3d(2, 2 + 1e-7, 2),
       Eigen::Vector3d(4, -3, 0), Eigen::Vector3d(10, -6.6, -2),
       Eigen::Vector3d(15, -12, -6), Eigen::Vector3d(27, -9.3, -9)};
-    // Spread from which the differences of the control must fail.
+    // From this spread the differences of the control must have lost all but a
+    // few digits; at rest they keep eight.
     constexpr double Spread = 20.0;
+    constexpr double Loss = 1.0e-3;
 
     int failures = 0;
     std::printf("\n%-22s %-20s %9s %9s %9s %9s %9s %9s\n", "eigenvalues of P; t",
@@ -360,9 +363,9 @@ namespace
             }
           }
         }
-        const bool spread = std::abs(l(0) - l(1)) > Spread;
+        const bool lossy = m.epsilon == 0.0 && std::abs(l(0) - l(1)) > Spread;
         const bool ok = eN < Tolerance && eJ < Tolerance && eQ < Tolerance &&
-          eT < Tolerance && eV < Tolerance && (!spread || control > Tolerance);
+          eT < Tolerance && eV < Tolerance && (!lossy || control > Loss);
         failures += ok ? 0 : 1;
         std::printf(
           "(%5.3g,%5.3g);%5.3g  %5.3g %5.3g %5.3g  %9.1e %9.1e %9.1e %9.1e %9.1e %9.1e %s\n",

@@ -76,3 +76,12 @@ if (TARGET test_viscoelastic_implicit)
   set_tests_properties(ViscoelasticEnergyControl
     PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
 endif()
+
+# These programs are small too.
+foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelControl
+    ViscoelasticEnergyTest ViscoelasticEnergyControl)
+  if (TEST ${name})
+    set_tests_properties(${name} PROPERTIES
+      ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+  endif()
+endforeach()

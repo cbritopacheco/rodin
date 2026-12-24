@@ -127,8 +127,10 @@ Base de comparación: commit `16b288481`. Los pares «antes → ahora» se midie
    repetirlas**; el flujo no cambia. La condición de ψ en la salida usa ahora la regla de su par, pero solo actúa si hay
    reflujo, y el caso medido no lo tiene.
 
-La regla común de cuadratura mueve algo el esfuerzo máximo de los solvers planos: 0,2 % en el canal con Wi = 1 y 1,3 %
-en un canal con esquinas. Con los órdenes antiguos, el núcleo nuevo repite el CSV antiguo cifra a cifra.
+La regla común de cuadratura mueve algo el esfuerzo máximo: 0,2 % en el canal plano con Wi = 1 y 0,02 % en el
+axisimétrico (`H_axi_coarse`, ocho pasos, las mismas iteraciones). En un canal con esquinas la diferencia crece al
+refinar (0,7 %, 1,2 % y 1,6 % en tres mallas): el máximo está en la esquina y no converge con ninguna de las dos reglas
+(0,39, 0,63 y 0,84 Pa). Con los órdenes antiguos, el núcleo nuevo repite el CSV antiguo del canal cifra a cifra.
 
 ### Rendimiento
 

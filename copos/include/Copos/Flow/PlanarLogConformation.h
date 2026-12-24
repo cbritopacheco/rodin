@@ -317,7 +317,8 @@ namespace Copos::Flow::Planar
    *
    * An object refers to the fields, so a form built with it is assembled at
    * their current values. The caller advances `revision` each time one of them
-   * changes, since the coefficients of a state are kept.
+   * changes, since the coefficients of a state are kept. They are told apart by
+   * psi and its revision alone: objects on both share t, u and the model.
    *
    * @tparam Psi In-plane log-conformation, in Voigt order.
    * @tparam Velocity Type of the velocity.
