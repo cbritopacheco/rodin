@@ -59,7 +59,7 @@ de la aurícula en cada `ctest`, si Python tiene `h5py`.
 | solver, desde el reposo | energía usada, como máximo |
 |---|---|
 | los cuatro `LeftAtrium2D*`; presión de ±600 Pa que se invierte, Δt 0,02 s | 89 a 92 % del trabajo |
-| control: `LeftAtrium2D` sin amortiguar lo que entra (`PlaneAtriumEnergyControl`) | más del 100 %, y sigue creciendo |
+| control: `LeftAtrium2D` sin amortiguar lo que entra (`PlaneAtriumEnergyControl`) | 127 %, y explota en el paso 18 |
 | `LeftAtrium2D` con la viscosidad dividida por 100, ±600 y ±2000 Pa (copia instrumentada) | 98 %; el esquema anterior, hasta 165 % |
 | `Atrium` P1, un ciclo con Δt 0,01 s | 13 %; el resto lo gastan las impedancias |
 | `Atrium` P1, sumando cada disipación | 97 %; el balance cierra a 10⁻⁶ |

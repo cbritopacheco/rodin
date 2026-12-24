@@ -238,6 +238,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Amortiguación de entrada integrada con orden 2K, y otra vez en malla móvil tras corregirla | entrada por entrada de la matriz contra el flujo exacto | `entering` y `meshTransport` declaran su orden; una corrección se prueba en cada forma de llamarla |
 | El modo Newton amortiguaba lo que entra con la velocidad del paso anterior, en tres solvers | balance de energía del programa entero: 31 de 40 pasos la ganaban | un balance por cada opción, no solo por la de fábrica |
 | Una prueba pasaba con un resultado que no era un número | inyectar un NaN | los máximos se toman con `benchmarks/Maximum.h` o `np.max`; `std::max(a, NaN)` devuelve `a` |
+| Cinco pruebas de energía recién escritas no se ejecutaban, sin aviso | leer la lista de `ctest -N`, no solo «100 % passed» | contar las pruebas: una que se omite en silencio no protege |
 | Un control dejó de fallar al mejorar el esquema o al declarar un orden | la suite completa tras el merge | un control fija sus órdenes de forma explícita; si deja de fallar se busca un caso más duro, no se quita |
 | Un solver directo resolvía cada paso con los factores del primero y decía haber convergido | comparar LU con el iterativo | mirar la solución, no el mensaje |
 | Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
