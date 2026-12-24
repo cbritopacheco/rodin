@@ -196,6 +196,50 @@ namespace Rodin::Tests::Unit
       DirichletBC(pp, RealFunction(1)).on(2);
     expectSameSystem(sstokes, pstokes);
 
+#ifdef RODIN_PETSC_KOKKOS_MATRIX_VIEW
+    // A nested operator takes the same entries in one block per pair of
+    // fields, on the first assembly as on the next ones.
+    Problem nstokes(pu, pp, pv, pq);
+    nstokes = Integral(Jacobian(pu), Jacobian(pv)) - Integral(pp, Div(pv)) +
+      Integral(Div(pu), pq) + Integral(eps * pp, pq) - Integral(f, pv) - Integral(s, pq) +
+      DirichletBC(pu, VectorFunction{0, 0}).on(1) +
+      DirichletBC(pp, RealFunction(1)).on(2);
+    EXPECT_EQ(
+      MatSetType(nstokes.getLinearSystem().getOperator(), MATNEST), PETSC_SUCCESS);
+    // The blocks keep their nonzeros and values across storage policy changes.
+    PetscObjectState nonzeros = 0;
+    for (size_t pass = 0; pass < 8; ++pass)
+    {
+      // Park, release, enable both options, then return to the resident pattern.
+      nstokes.getAssembly().setPattern(Assembly::Pattern::Parked, pass < 3 || pass == 5);
+      nstokes.getAssembly().setPattern(
+        Assembly::Pattern::Transient, pass >= 3 && pass <= 5);
+      // Sorted by many row ranges, the pattern stays the same.
+      nstokes.getAssembly().setSortBudget(pass == 4 ? 4096 : 0);
+      nstokes.assemble();
+      ::Mat nested = nstokes.getLinearSystem().getOperator();
+      ASSERT_TRUE(hasType(nested, MATNEST));
+      PetscInt blockRows = 0, blockCols = 0;
+      EXPECT_EQ(MatNestGetSize(nested, &blockRows, &blockCols), PETSC_SUCCESS);
+      EXPECT_EQ(blockRows, 2);
+      EXPECT_EQ(blockCols, 2);
+      ::Mat velocity = PETSC_NULLPTR;
+      EXPECT_EQ(MatNestGetSubMat(nested, 0, 0, &velocity), PETSC_SUCCESS);
+      PetscObjectState state = 0;
+      EXPECT_EQ(MatGetNonzeroState(velocity, &state), PETSC_SUCCESS);
+      if (pass == 0)
+        nonzeros = state;
+      EXPECT_EQ(state, nonzeros);
+      ::Mat merged = PETSC_NULLPTR;
+      EXPECT_EQ(
+        MatConvert(nested, MATSEQAIJ, MAT_INITIAL_MATRIX, &merged), PETSC_SUCCESS);
+      expectSameOperator(sstokes.getLinearSystem().getOperator(), toSparse(merged));
+      expectSameVector(sstokes.getLinearSystem().getVector(),
+        toVector(nstokes.getLinearSystem().getVector()));
+      EXPECT_EQ(MatDestroy(&merged), PETSC_SUCCESS);
+    }
+#endif
+
     // The block diagonal terms share the full entries of the divergence term.
     Problem sgrad(su, sv);
     sgrad = Integral(su, sv) + Integral(Jacobian(su), Jacobian(sv)) +
@@ -906,7 +950,6 @@ namespace Rodin::Tests::Unit
     using Assembler = Assembly::Internal::COOAssembly<TestBackend>;
     using Segment = Assembly::Internal::COOSegment;
     using Memory = typename Assembler::MemorySpace;
-    using Indices = ::Kokkos::View<Index*, Memory>;
     using Order = ::Kokkos::View<Position*, Memory>;
     const TestExecutionSpace execution;
     constexpr size_t count = 768;
@@ -951,13 +994,13 @@ namespace Rodin::Tests::Unit
     {
       SCOPED_TRACE(bucket);
       const Order order("test COO order", count);
-      Assembler::sortPattern(
+      Assembler::Pattern::sort(
         execution, columns, segments, offsets, rows, cols, order, bucket);
       const auto hostOrder =
         ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace{}, order);
       for (size_t i = 0; i < count; ++i)
         ASSERT_EQ(hostOrder(i), expected[i]) << "entry " << i;
-      const Indices starts = Assembler::distinctStarts(execution, rows, cols, order);
+      const auto starts = Assembler::getDistinctStarts(execution, rows, cols, order);
       const auto values = Kokkos::Internal::upload<PetscScalar>(
         execution, count, "test values", [](PetscScalar* out) {
           // Equal coordinates repeat every 23 * 11 entries. Their values

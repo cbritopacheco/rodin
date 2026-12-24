@@ -34,6 +34,10 @@
 #include "Rodin/Variational/Dot.h"
 #include "Rodin/Variational/UnaryMinus.h"
 #include "Rodin/Variational/Transpose.h"
+#include "Rodin/Variational/Sqrt.h"
+#include "Rodin/Variational/Pow.h"
+#include "Rodin/Variational/Max.h"
+#include "Rodin/Variational/Division.h"
 #include "Rodin/Variational/BoundaryNormal.h"
 #include "Rodin/Variational/Zero.h"
 #include "Rodin/Variational/P1/Div.h"
@@ -41,6 +45,7 @@
 #include "Rodin/Variational/P1/Jacobian.h"
 #include "Rodin/Variational/P1/ShapeFunction.h"
 
+#include "Rodin/Kokkos/Math/Common.h"
 #include "Rodin/Kokkos/Geometry/View.h"
 
 #include "Rodin/Kokkos/Variational/P1.h"
@@ -115,8 +120,7 @@ namespace Rodin::Kokkos::Variational
   KOKKOS_INLINE_FUNCTION Geometry::Vector mult(Real s, const Geometry::Vector& v)
   {
     Geometry::Vector result(v.size());
-    for (Index i = 0; i < v.size(); ++i)
-      result(i) = s * v(i);
+    Math::forEachIndex(v.size(), [&](Index i) { result(i) = s * v(i); });
     return result;
   }
 
@@ -140,11 +144,9 @@ namespace Rodin::Kokkos::Variational
   KOKKOS_INLINE_FUNCTION Geometry::Matrix mult(Real s, const Geometry::Matrix& m)
   {
     Geometry::Matrix result(m.rows(), m.cols());
-    for (Index i = 0; i < m.rows(); ++i)
-    {
-      for (Index j = 0; j < m.cols(); ++j)
-        result(i, j) = s * m(i, j);
-    }
+    Math::forEachIndex(m.rows(), [&](Index i) {
+      Math::forEachIndex(m.cols(), [&](Index j) { result(i, j) = s * m(i, j); });
+    });
     return result;
   }
 
@@ -170,11 +172,9 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(m.cols() == v.size());
     Geometry::Vector result(m.rows());
-    for (Index i = 0; i < m.rows(); ++i)
-    {
-      for (Index j = 0; j < m.cols(); ++j)
-        result(i) += m(i, j) * v(j);
-    }
+    Math::forEachIndex(m.rows(), [&](Index i) {
+      Math::forEachIndex(m.cols(), [&](Index j) { result(i) += m(i, j) * v(j); });
+    });
     return result;
   }
 
@@ -189,14 +189,11 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.cols() == b.rows());
     Geometry::Matrix result(a.rows(), b.cols());
-    for (Index i = 0; i < a.rows(); ++i)
-    {
-      for (Index j = 0; j < b.cols(); ++j)
-      {
-        for (Index k = 0; k < a.cols(); ++k)
-          result(i, j) += a(i, k) * b(k, j);
-      }
-    }
+    Math::forEachIndex(a.rows(), [&](Index i) {
+      Math::forEachIndex(b.cols(), [&](Index j) {
+        Math::forEachIndex(a.cols(), [&](Index k) { result(i, j) += a(i, k) * b(k, j); });
+      });
+    });
     return result;
   }
 
@@ -222,8 +219,7 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.size() == b.size());
     Geometry::Vector result(a.size());
-    for (Index i = 0; i < a.size(); ++i)
-      result(i) = a(i) + b(i);
+    Math::forEachIndex(a.size(), [&](Index i) { result(i) = a(i) + b(i); });
     return result;
   }
 
@@ -238,11 +234,9 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.rows() == b.rows() && a.cols() == b.cols());
     Geometry::Matrix result(a.rows(), a.cols());
-    for (Index i = 0; i < a.rows(); ++i)
-    {
-      for (Index j = 0; j < a.cols(); ++j)
-        result(i, j) = a(i, j) + b(i, j);
-    }
+    Math::forEachIndex(a.rows(), [&](Index i) {
+      Math::forEachIndex(a.cols(), [&](Index j) { result(i, j) = a(i, j) + b(i, j); });
+    });
     return result;
   }
 
@@ -254,11 +248,9 @@ namespace Rodin::Kokkos::Variational
   KOKKOS_INLINE_FUNCTION Geometry::Matrix transpose(const Geometry::Matrix& m)
   {
     Geometry::Matrix result(m.cols(), m.rows());
-    for (Index i = 0; i < m.rows(); ++i)
-    {
-      for (Index j = 0; j < m.cols(); ++j)
-        result(j, i) = m(i, j);
-    }
+    Math::forEachIndex(m.rows(), [&](Index i) {
+      Math::forEachIndex(m.cols(), [&](Index j) { result(j, i) = m(i, j); });
+    });
     return result;
   }
 
@@ -283,8 +275,7 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.size() == b.size());
     Real result = 0;
-    for (Index i = 0; i < a.size(); ++i)
-      result += a(i) * b(i);
+    Math::forEachIndex(a.size(), [&](Index i) { result += a(i) * b(i); });
     return result;
   }
 
@@ -298,11 +289,9 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.rows() == b.rows() && a.cols() == b.cols());
     Real result = 0;
-    for (Index i = 0; i < a.rows(); ++i)
-    {
-      for (Index j = 0; j < a.cols(); ++j)
-        result += a(i, j) * b(i, j);
-    }
+    Math::forEachIndex(a.rows(), [&](Index i) {
+      Math::forEachIndex(a.cols(), [&](Index j) { result += a(i, j) * b(i, j); });
+    });
     return result;
   }
 
@@ -318,7 +307,11 @@ namespace Rodin::Kokkos::Variational
     KOKKOS_INLINE_FUNCTION operator Geometry::Vector() const
     {
       Geometry::Vector result(size);
-      result(component) = value;
+      // Compared rather than indexed, see Math::forEachIndex().
+      Math::forEachIndex(size, [&](Index i) {
+        if (i == component)
+          result(i) = value;
+      });
       return result;
     }
 
@@ -345,8 +338,11 @@ namespace Rodin::Kokkos::Variational
     KOKKOS_INLINE_FUNCTION operator Geometry::Matrix() const
     {
       Geometry::Matrix result(rows, values.size());
-      for (Index c = 0; c < values.size(); ++c)
-        result(row, c) = values(c);
+      // Compared rather than indexed, see Math::forEachIndex().
+      Math::forEachIndex(rows, [&](Index r) {
+        if (r == row)
+          Math::forEachIndex(values.size(), [&](Index c) { result(r, c) = values(c); });
+      });
       return result;
     }
 
@@ -427,8 +423,8 @@ namespace Rodin::Kokkos::Variational
   {
     KOKKOS_ASSERT(a.rows() == b.rows && a.cols() == b.values.size());
     Real result = 0;
-    for (Index c = 0; c < b.values.size(); ++c)
-      result += a(b.row, c) * b.values(c);
+    Math::forEachIndex(
+      b.values.size(), [&](Index c) { result += a(b.row, c) * b.values(c); });
     return result;
   }
 
@@ -543,6 +539,13 @@ namespace Rodin::Kokkos::Variational
    * | `View<Mult<FunctionBase<L>, FunctionBase<R>>>` | Product of functions. |
    * | `View<Dot<FunctionBase<L>, FunctionBase<R>>>` | Dot product of functions. |
    * | `View<UnaryMinus<FunctionBase<N>>>` | Negated function. |
+   * | `View<Transpose<FunctionBase<N>>>` | Transpose of a matrix function. |
+   * | `View<Sqrt<FunctionBase<N>>>` | Square root of a real function. |
+   * | `View<Pow<FunctionBase<B>, Number>>` | Power of a real function. |
+   * | `View<Division<FunctionBase<L>, FunctionBase<R>>>` | Quotient by a real function. |
+   * | `View<Max<FunctionBase<L>, FunctionBase<R>>>` | Maximum of real functions. |
+   * | `View<Max<FunctionBase<N>, Real>>` | Maximum of a real function and a constant. |
+   * | `View<Max<Real, FunctionBase<N>>>` | Maximum of a constant and a real function. |
    * | `View<RealFunction<Integer>>` | Integer constant. |
    * | `View<VectorFunctionBase<Scalar, Derived>>` | Forwards to the derived function. |
    * | `View<MatrixFunctionBase<Scalar, Derived>>` | Forwards to the derived function. |

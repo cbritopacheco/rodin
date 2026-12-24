@@ -347,10 +347,7 @@ namespace Rodin::Solid
               using Shape = decltype(shape);
               constexpr Index Vertices =
                 Kokkos::Geometry::StaticBasis<Shape::Value>::Count;
-              constexpr Index Capacity =
-                Kokkos::Variational::IntegrationPointView::Capacity;
-              if constexpr (TrialDOFsType::getCapacity(Vertices) <= Capacity &&
-                TestDOFsType::getCapacity(Vertices) <= Capacity)
+              if constexpr (getLocalSize<Vertices>() <= LocalCapacity)
               {
                 integratePolytopes<Vertices, Shape>(mesh, m_polytopes,
                   trialfes.getDOFsView(), testfes.getDOFsView(),
@@ -448,7 +445,8 @@ namespace Rodin::Solid
         const Kernel kernel{mesh.getView(), polytopes.getQuadrature(),
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trialDOFs, testDOFs, vdim,
-          state, law, values, offset, sign, accumulate, rows.extent(0) > 0, rows, cols};
+          state, law, values, offset, sign, accumulate,
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols};
         ::Kokkos::parallel_for("Rodin hyperelastic law tangent integration",
           QuadratureType::policy(execution, polytopes.getPolytopeCount()), kernel);
       }
@@ -513,8 +511,8 @@ namespace Rodin::Solid
         const Kernel kernel{mesh.getView(), polytopes.getQuadrature(),
           polytopes.getAttributes(), polytopes.getOffsets(), polytopes.getSpacing(),
           polytopes.getRegion(), polytopes.getDimension(), trialDOFs, testDOFs, vdim,
-          state, law, values, offset, sign, accumulate, rows.extent(0) > 0, rows, cols,
-          level};
+          state, law, values, offset, sign, accumulate,
+          rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols, level};
         Policy policy(execution, polytopes.getPolytopeCount(), ::Kokkos::AUTO);
         policy.set_scratch_size(level, ::Kokkos::PerTeam(scratch));
         // One slot per thread, the fewest passes over the quadrature.
@@ -814,8 +812,10 @@ namespace Rodin::Solid
                 values(e) = v;
               if (index)
               {
-                rows(e) = row;
-                cols(e) = trialIndices[tr / d] + (tr % d) * trialDOFs.getStride();
+                if (rows.extent(0))
+                  rows(e) = row;
+                if (cols.extent(0))
+                  cols(e) = trialIndices[tr / d] + (tr % d) * trialDOFs.getStride();
               }
             }
           }
@@ -1209,8 +1209,10 @@ namespace Rodin::Solid
                     values(e) = v;
                   if (index)
                   {
-                    rows(e) = testIndices[b] + t * testDOFs.getStride();
-                    cols(e) = trialIndices[a] + s * trialDOFs.getStride();
+                    if (rows.extent(0))
+                      rows(e) = testIndices[b] + t * testDOFs.getStride();
+                    if (cols.extent(0))
+                      cols(e) = trialIndices[a] + s * trialDOFs.getStride();
                   }
                 }
               }
@@ -1400,8 +1402,10 @@ namespace Rodin::Solid
                 values(e) = v;
               if (index)
               {
-                rows(e) = row;
-                cols(e) = trialIndices[tr / d] + (tr % d) * trialDOFs.getStride();
+                if (rows.extent(0))
+                  rows(e) = row;
+                if (cols.extent(0))
+                  cols(e) = trialIndices[tr / d] + (tr % d) * trialDOFs.getStride();
               }
             }
           }
@@ -1803,8 +1807,10 @@ namespace Rodin::Solid
                     values(e) = v;
                   if (index)
                   {
-                    rows(e) = testIndices[b] + t * testDOFs.getStride();
-                    cols(e) = trialIndices[a] + s * trialDOFs.getStride();
+                    if (rows.extent(0))
+                      rows(e) = testIndices[b] + t * testDOFs.getStride();
+                    if (cols.extent(0))
+                      cols(e) = trialIndices[a] + s * trialDOFs.getStride();
                   }
                 }
               }
@@ -2042,15 +2048,10 @@ namespace Rodin::Solid
               using Shape = decltype(shape);
               constexpr Index Vertices =
                 Kokkos::Geometry::StaticBasis<Shape::Value>::Count;
-              if constexpr (DOFsType::getCapacity(Vertices) <=
-                Kokkos::Variational::IntegrationPointView::Capacity)
-              {
-                integratePolytopes<Vertices, Shape>(mesh, m_polytopes, fes.getDOFsView(),
-                  fes.getVectorDimension(), state, law, values, offset, sign, accumulate,
-                  indices);
-                return true;
-              }
-              return false;
+              integratePolytopes<Vertices, Shape>(mesh, m_polytopes, fes.getDOFsView(),
+                fes.getVectorDimension(), state, law, values, offset, sign, accumulate,
+                indices);
+              return true;
             }))
           return;
         const Index vertices = quadrature.getMaximumVertexCount();

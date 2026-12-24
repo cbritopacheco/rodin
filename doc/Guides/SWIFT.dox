@@ -2,15 +2,15 @@
   @page guides-swift Fitting a mesh interface with SWIFT
   @brief Define an implicit circle, mark a mesh interface and fit it with a P1 displacement.
 
-  This tutorial constructs a triangular mesh of the unit square, marks an
-  internal polygonal interface and moves that interface towards a circle.
-  A vector-valued @f$P_1@f$ displacement moves the vertices while retaining
-  the mesh connectivity. The complete program is available in
-  @ref Adaptation/SWIFT/InterfaceFitting.cpp "InterfaceFitting.cpp".
-
-  SWIFT fits selected mesh facets to the zero set of a supplied function.
-  Its fitting force is distributed through the surrounding mesh, with
-  deformation-quality checks during step acceptance. The
+  A circle cuts through the triangles of a unit-square mesh. To approximate
+  the circle with mesh edges while preserving connectivity, we first select
+  the edges separating the two cell regions. These edges form the classified
+  interface. The circle specifies where this interface should lie but does
+  not prescribe a displacement for the surrounding vertices. SWIFT computes
+  a vector-valued @f$P_1@f$ displacement that distributes the fitting motion
+  through the mesh and checks deformation quality before accepting an update.
+  The complete program is available in
+  @ref Adaptation/SWIFT/InterfaceFitting.cpp "InterfaceFitting.cpp". The
   @ref Rodin::Adaptation::SWIFT "SWIFT namespace reference" explains the
   mathematical construction and solver parameters.
 
@@ -167,9 +167,11 @@
   SWIFT also supports @f$P_2@f$ displacement. The quadratic reconstruction
   example uses the same circle and background resolution, evaluates the
   solved field at every quadratic geometry node and retains the resulting
-  curved transformations. The figure below shows that computed result.
+  curved transformations. In the checked run the maximum sampled radial
+  error was about @f$3.83\times10^{-5}@f$; the mesh met both the geometric
+  target and the sampled quality budget.
 
-  @image html SWIFTP2Tutorial-moved.png "Quadratic fit of the same circle. The checked run reached its geometric target with a sampled radial error of about 0.0000383 and satisfied the sampled quality budget." width=720px
+  @image html SWIFTP2Tutorial-moved.png "Quadratic mesh fitted to the same circle." width=720px
 
   Higher-order geometry requires updating its edge and cell geometry nodes
   along with its vertices. The complete implementation is in

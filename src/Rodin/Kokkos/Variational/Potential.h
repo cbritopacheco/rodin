@@ -569,7 +569,7 @@ namespace Rodin::Kokkos::Variational
             test.offsets, trial.cells, trial.offsets, trial.count, trial.total, uniform,
             spacing, nodes, weights, centroids, centroidWeights, nodes.extent(0),
             trialDOFs, trialVDim, testDOFs, testVDim, values, offset, sign, accumulate,
-            rows.extent(0) > 0, rows, cols});
+            rows.extent(0) > 0 || cols.extent(0) > 0, rows, cols});
       }
 
       /**
@@ -754,10 +754,16 @@ namespace Rodin::Kokkos::Variational
               values(e) = sign * v;
             if (index)
             {
-              rows(e) =
-                testIndices[l / testVDim] + (l % testVDim) * testDOFs.getStride();
-              cols(e) =
-                trialIndices[m / trialVDim] + (m % trialVDim) * trialDOFs.getStride();
+              if (rows.extent(0))
+              {
+                rows(e) =
+                  testIndices[l / testVDim] + (l % testVDim) * testDOFs.getStride();
+              }
+              if (cols.extent(0))
+              {
+                cols(e) =
+                  trialIndices[m / trialVDim] + (m % trialVDim) * trialDOFs.getStride();
+              }
             }
           };
           if (te == tr &&

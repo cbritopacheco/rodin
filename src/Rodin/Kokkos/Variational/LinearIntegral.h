@@ -258,13 +258,28 @@ namespace Rodin::Kokkos::Variational
               using Shape = decltype(shape);
               constexpr Index N =
                 Rodin::Kokkos::Geometry::StaticBasis<Shape::Value>::Count;
-              if constexpr (DOFsType::getCapacity(N) <= IntegrationPointView::Capacity)
+              // The capacity of the space is not bounded by the P1 basis
+              // cached by the point, so that P2 on tetrahedra takes these
+              // kernels too. Spaces binding their capacity on every polytope
+              // of the geometry, such as H1 on simplices, have a static bound
+              // too.
+              using GeometryDOFs = typename DOFsType::DOFsType;
+              constexpr bool exactCount = requires {
+                typename std::enable_if_t<GeometryDOFs::getCount(Shape::Value) ==
+                  GeometryDOFs::getCapacity(N)>;
+              };
+              if constexpr (!p1 && exactCount)
               {
-                integratePolytopes<N, p1, Shape>(fes.getMesh(), m_polytopes, test, dofs,
-                  vdim, values, offset, sign, accumulate, indices);
-                return true;
+                if (vdim == VectorCapacity)
+                {
+                  integratePolytopes<N, true, Shape>(fes.getMesh(), m_polytopes, test,
+                    dofs, vdim, values, offset, sign, accumulate, indices);
+                  return true;
+                }
               }
-              return false;
+              integratePolytopes<N, p1, Shape>(fes.getMesh(), m_polytopes, test, dofs,
+                vdim, values, offset, sign, accumulate, indices);
+              return true;
             }))
           return;
         if constexpr (p1)
@@ -290,8 +305,9 @@ namespace Rodin::Kokkos::Variational
       /**
        * @brief Integrates the polytopes of at most Vertices vertices.
        *
-       * When Exact, the space is P1, every polytope has Vertices vertices and
-       * the vector dimension is maximal, so the local loop has a static bound.
+       * When Exact, every polytope has Vertices vertices, the space binds its
+       * capacity on it (P1, or H1 on a single geometry) and the vector
+       * dimension is maximal, so the local loop has a static bound.
        * Shape is the geometry tag of the integration points.
        *
        * @param mesh Resident mesh.
@@ -316,9 +332,11 @@ namespace Rodin::Kokkos::Variational
         const PolytopeKernel<Vertices, Exact, Shape, Test> kernel{mesh.getView(),
           polytopes.getQuadrature(), polytopes.getAttributes(), polytopes.getOffsets(),
           polytopes.getSpacing(), polytopes.getRegion(), polytopes.getDimension(), test,
-          dofs, vdim, values, offset, sign, accumulate, indices.extent(0) > 0, indices};
+          dofs, vdim, values, offset, sign, accumulate, indices.extent(0) > 0, indices,
+          polytopes.getSelected()};
         ::Kokkos::parallel_for("Rodin linear form integration",
-          QuadratureType::policy(execution, polytopes.getPolytopeCount()), kernel);
+          QuadratureType::getIntegrationPolicy(execution, polytopes.getLaunchCount()),
+          kernel);
       }
 
       /**
@@ -422,12 +440,16 @@ namespace Rodin::Kokkos::Variational
         /// @brief Entry indices, test degrees of freedom.
         ::Kokkos::View<Index*, MemorySpace> indices;
 
+        /// @brief Integrated polytopes by launch index, empty for the identity.
+        ::Kokkos::View<Index*, MemorySpace> selected;
+
         /**
          * @brief Integrates a polytope if it is selected.
-         * @param p Polytope index.
+         * @param i Launch index.
          */
-        KOKKOS_INLINE_FUNCTION void operator()(Index p) const
+        KOKKOS_INLINE_FUNCTION void operator()(Index i) const
         {
+          const Index p = selected.extent(0) > 0 ? selected(i) : i;
           const auto polytope = view.getPolytope(dimension, p);
           if (!Rodin::Kokkos::Geometry::isIntegrated(
                 view, region, polytope, attributes))
