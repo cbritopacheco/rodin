@@ -26,6 +26,7 @@ endfunction()
 
 copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
+copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
 copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
   SOURCES fsi/SubscaleRecursionTest.cpp)
 

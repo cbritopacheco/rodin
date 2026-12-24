@@ -66,6 +66,7 @@
 // Entering flux at the open boundaries.
 #include "Copos/Flow/Backflow.h"
 // Orthogonal subscales and the moving-mesh Oseen step in one cell integrator.
+#include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -1839,13 +1840,14 @@ int main(int argc, char** argv)
       return value;
     });
 
-    const auto transportLag = uOld - meshVelocity;
+    // Velocity relative to the mesh, averaged over the step as in the cells.
+    const auto transport = uOld - Copos::Flow::meshTransport(meshVelocity, dt);
     const auto duNormal = Dot(u, normalFluid) * normalFluid;
 
     const auto duTangential = u - duNormal;
 
-    const auto outletBeta = Copos::Flow::entering(transportLag, normalFluid);
-    const auto inletBeta = Copos::Flow::entering(transportLag, normalFluid);
+    const auto outletBeta = Copos::Flow::entering(transport, normalFluid);
+    const auto inletBeta = Copos::Flow::entering(transport, normalFluid);
     const auto outletBackflow =
       0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * outletBeta;
     const auto inletBackflow =
@@ -1871,19 +1873,9 @@ int main(int argc, char** argv)
 
     // Robin and convective stabilization coefficient on the interface,
     //   alpha - (rho / 2) (u^n - w) . n,
-    // with the transport velocity of the exact geometric conservation law, so
-    // that it cancels the boundary flux of the convective term.
-    const RealFunction interfaceCoefficient([&](const Point& x) {
-      const auto gradient = Jacobian(meshVelocity).getValue(x);
-      const Examples::ALE::MeshStepGeometry step(gradient, dt);
-      const auto transport = step.getTransport(meshVelocity.getValue(x));
-      const auto velocity = uOld.getValue(x);
-      const auto normal = normalFluid.getValue(x);
-      Real flux = 0;
-      for (Index i = 0; i < static_cast<Index>(dim); ++i)
-        flux += (velocity(i) - transport(i)) * normal(i);
-      return robinAlpha - 0.5 * cfg.fluidDensity * flux;
-    });
+    // which cancels the boundary flux of the convective term.
+    const auto interfaceCoefficient =
+      robinAlpha - 0.5 * cfg.fluidDensity * Dot(transport, normalFluid);
 
     // Per-outlet implicit local resistance Z = scale * R_lag * A, where
     //   R_lag = LAGGED RCR proximal resistance slope (dp_out/dQ at the previous
