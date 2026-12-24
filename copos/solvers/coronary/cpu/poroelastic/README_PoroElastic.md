@@ -1,5 +1,7 @@
 # Coronary FSI coupled to the reduced poroelastic ventricle
 
+The [ventricular layer benchmark](wall-layers/README.md) includes the Figure 7 comparison, prescribed pressure histories and build commands.
+
 `CoronaryArtery_Explicit_PoroElastic` couples the coronary ALE FSI to
 `Rodin::Heart::PoroelasticSphereT` (Ruz et al., *A multiscale formulation for
 non-Newtonian coronary FSI coupled to reduced myocardial poromechanics*).
