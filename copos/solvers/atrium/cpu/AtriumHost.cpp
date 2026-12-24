@@ -791,7 +791,7 @@ namespace Rodin::Examples::Heart
   {}
 
   template <size_t K>
-  ::KSP Atrium<K>::deviceSolve()
+  ::KSP Atrium<K>::deviceSolve(PetscInt)
   {
     return nullptr;
   }
@@ -914,10 +914,22 @@ namespace Rodin::Examples::Heart
             PETSC_NULLPTR, "-fieldsplit_velocity_pc_type", velocityPC().c_str());
           assert(ierr == PETSC_SUCCESS);
         }
+        // The preconditioner of the open valve gets a bounded attempt, because
+        // that of the closed valve can replace it. The option -ksp_max_it has
+        // priority over both bounds.
+        const bool replaceable = velocityPC() != m_cfg.velocityPCClosed;
+        const PetscInt bound = replaceable ? 200 : Rodin::Solver::KSP::DEFAULT_MAXIT;
         if (m_cfg.device)
-          deviceSolve();
+        {
+          deviceSolve(bound);
+        }
         else
+        {
+          using KSPType = Rodin::Solver::KSP;
+          m_flowKSP.setTolerances(
+            KSPType::DEFAULT_RTOL, KSPType::DEFAULT_ABSTOL, KSPType::DEFAULT_DTOL, bound);
           m_flow.solve(m_flowKSP);
+        }
         ierr = KSPGetConvergedReason(ksp, &reason);
         assert(ierr == PETSC_SUCCESS);
         ierr = KSPGetIterationNumber(ksp, &iterations);
@@ -929,7 +941,21 @@ namespace Rodin::Examples::Heart
           m_pcMitralZ = m_mitralZ;
           if (pass == 0)
             m_pcFreshIterations = iterations;
-          break;
+          if (reason > 0 || !replaceable)
+            break;
+          // The point smoothers of the multigrid fail when convection dominates
+          // the velocity block, as with P2 once the flow crosses more than a
+          // cell per step. The change is kept for the rest of the run.
+          if (isRoot())
+          {
+            KSPInfo() << "Did NOT converge with velocity " << velocityPC() << " after "
+                      << iterations << " iterations, continuing with "
+                      << m_cfg.velocityPCClosed << Alert::Raise;
+          }
+          m_cfg.velocityPCOpen = m_cfg.velocityPCClosed;
+          m_linearIterations += static_cast<int>(iterations);
+          m_pcRefresh = true;
+          continue;
         }
         if (reason > 0)
           break;

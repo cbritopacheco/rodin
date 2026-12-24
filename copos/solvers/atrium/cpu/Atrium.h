@@ -303,7 +303,9 @@ namespace Rodin::Examples::Heart
          * command line choice when empty.
          *
          * The preconditioner type follows the valve when it is rebuilt,
-         * which a valve change always does.
+         * which a valve change always does. If the solver does not converge
+         * with that of the open valve, that of the closed valve replaces it for
+         * the rest of the run.
          */
         std::string velocityPCOpen;
 
@@ -514,8 +516,9 @@ namespace Rodin::Examples::Heart
       void deviceAssemble();
 
       /// @brief Solves on the device and copies the solution to the host.
+      /// @param maxIterations Bound of the iterations.
       /// @return Solver of the device flow system.
-      ::KSP deviceSolve();
+      ::KSP deviceSolve(PetscInt maxIterations);
       ::KSP deviceKSP();
 
       /// @brief Advances the subscales of a step solved on the device.

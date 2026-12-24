@@ -502,9 +502,15 @@ namespace Rodin::Examples::Heart
         }
       }
 
-      /// @brief Solves the assembled flow system.
-      void solve()
+      /**
+       * @brief Solves the assembled flow system.
+       * @param[in] maxIterations Bound of the iterations.
+       */
+      void solve(PetscInt maxIterations)
       {
+        m_flowKSP.setTolerances(Rodin::PETSc::Solver::KSP::DEFAULT_RTOL,
+          Rodin::PETSc::Solver::KSP::DEFAULT_ABSTOL,
+          Rodin::PETSc::Solver::KSP::DEFAULT_DTOL, maxIterations);
         m_flow.solve(m_flowKSP);
         // The wall shear recovery and the fluxes read the solution on the
         // cells and faces next to the other ranks, so its ghosts are refreshed.
