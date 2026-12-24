@@ -198,9 +198,13 @@ namespace
     });
     EXPECT_LT(kept, Rounding);
 
+    // The orders that both integrals take if the coefficient declares none.
     const Real onePoint = residual(stream, [&](const auto& a, const auto& b) {
-      return BoundaryIntegral(speed * a, b).over(Outlet) -
-        BoundaryIntegral(speed * stream.steady, b).over(Outlet);
+      auto unknown = BoundaryIntegral(speed * a, b);
+      unknown.over(Outlet).setOrder(2);
+      auto known = BoundaryIntegral(speed * stream.steady, b);
+      known.over(Outlet).setOrder(1);
+      return unknown - known;
     });
     EXPECT_GT(onePoint, 1e-4);
   }
