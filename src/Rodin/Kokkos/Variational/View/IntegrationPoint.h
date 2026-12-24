@@ -167,6 +167,18 @@ namespace Rodin::Kokkos::Variational
         return m_distortion;
       }
 
+      /**
+       * @brief Returns the dimension of the physical gradients.
+       * @return Spatial dimension of the mesh.
+       *
+       * Read from the mesh, not from the size of a stored gradient: GCC 13
+       * at -O3 loses that size when it inlines the evaluation of the basis.
+       */
+      KOKKOS_INLINE_FUNCTION Index getSpaceDimension() const
+      {
+        return m_point.getPolytope().mesh.getSpaceDimension();
+      }
+
       /// @brief Returns the number of local basis functions. @return Vertex count.
       KOKKOS_INLINE_FUNCTION Index getCount() const
       {

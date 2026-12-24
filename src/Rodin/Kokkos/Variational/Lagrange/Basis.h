@@ -555,7 +555,7 @@ namespace Rodin::Kokkos::Variational::Lagrange
       {
         const Index rdim = ip.getPoint().getReferenceCoordinates().size();
         // The P1 basis reproduces the reference coordinates.
-        const Index sdim = ip.getGradient(0).size();
+        const Index sdim = ip.getSpaceDimension();
         Geometry::Vector result(sdim);
         for (Index a = 0;
           a < Math::getUpperBound(ip.getCount(), std::remove_cvref_t<Point>::Capacity);

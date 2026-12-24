@@ -483,7 +483,7 @@ namespace Rodin::Kokkos::Variational
         const IntegrationPointView& ip) const
       {
         const auto dofs = m_dofs.bind(ip.getPoint().getPolytope());
-        const Index sdim = ip.getGradient(0).size();
+        const Index sdim = ip.getSpaceDimension();
         Geometry::Matrix result(m_dofs.getVectorDimension(), sdim);
         forEachDOF(dofs.size(), [&](Index q) {
           if constexpr (ElementType::Componentwise)
@@ -516,7 +516,7 @@ namespace Rodin::Kokkos::Variational
       KOKKOS_INLINE_FUNCTION Real getCellDivergence(const IntegrationPointView& ip) const
       {
         const auto dofs = m_dofs.bind(ip.getPoint().getPolytope());
-        KOKKOS_ASSERT(m_dofs.getVectorDimension() == ip.getGradient(0).size());
+        KOKKOS_ASSERT(m_dofs.getVectorDimension() == ip.getSpaceDimension());
         Real result = 0;
         if constexpr (ElementType::Componentwise)
         {

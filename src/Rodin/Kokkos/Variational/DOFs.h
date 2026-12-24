@@ -180,7 +180,7 @@ namespace Rodin::Kokkos::Variational
     KOKKOS_INLINE_FUNCTION Geometry::Vector getGradient(
       const Point& ip, [[maybe_unused]] Index q) const
     {
-      return Geometry::Vector(ip.getGradient(0).size());
+      return Geometry::Vector(ip.getSpaceDimension());
     }
   };
 }
