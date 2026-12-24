@@ -594,12 +594,12 @@ namespace Rodin::Examples::Heart
       // Dynamic orthogonal subscale u'^{n+1} = tau rho (Pi - (grad u^{n+1}) u^n)
       // + tau rho / dt u'^n: the residual part is implicit through the bilinear
       // integrator minus the projection, so the linear integrator only carries
-      // the history tau rho / dt u'^n of the previous step. Passing m_sub
-      // (already tau rho (Pi - conv) + tau rho / dt u'^n) would count the
-      // orthogonal residual twice. Same form in AtriumDevice.h.
+      // the history tau rho / dt u'^n. That is m_sub, which the step evaluates
+      // at its start with the velocity u^n; m_subOld is u'^{n-1}, the memory
+      // from which m_sub was computed. Same form in AtriumDevice.h.
       + VMSConvectionBilinearIntegrator(m_u, m_v, m_uOld, m_tauFn, rho) -
       VMSConvectionLinearIntegrator(
-        m_v, m_subOld, m_uOld, m_convProjection, m_tauFn, rho, dt)
+        m_v, m_sub, m_uOld, m_convProjection, m_tauFn, rho, dt)
 
       + VMSGradDivBilinearIntegrator(m_u, m_v, m_tauCFn) -
       VMSGradDivLinearIntegrator(m_v, m_piTilde, m_sqrtTauCFn)

@@ -919,7 +919,7 @@ namespace Rodin::Examples::Heart
           (rho * rho) * vmsTau() * Jacobian(m_u) * m_uOld, Jacobian(m_v) * m_uOld);
         vmsBilinear.setOrder(4 * K - 2);
         auto vmsLinear =
-          Integral((rho * rho) * vmsTau() * (m_convProjection + (1.0 / dt) * m_subOld),
+          Integral((rho * rho) * vmsTau() * (m_convProjection + (1.0 / dt) * m_sub),
             Jacobian(m_v) * m_uOld);
         vmsLinear.setOrder(3 * K - 1);
         auto gradDivBilinear = Integral(sqrtC * sqrtC * Div(m_u), Div(m_v));
