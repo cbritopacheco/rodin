@@ -52,9 +52,10 @@ namespace Rodin::Examples::Heart
    * @brief Study scenario. Factors multiply the healthy reference values.
    *
    * - healthy:          reference.
-   * - aortic_stenosis:  valvular flow restriction, aortic conductance x0.2.
+   * - aortic_stenosis:  valvular flow restriction, aortic conductance x0.05.
    * - hyperviscosity:   blood viscosity x1.6 (both plateaus) in the 3D flow,
-   *                     outlet compartments, pore drainage and Windkessel.
+   *                     outlet compartments, lumped supply, pore drainage and
+   *                     Windkessel.
    * - lvh:              concentric hypertrophy: wall thickness x1.35, passive
    *                     stiffness x2.5, vascular compliance x0.6, permeability x0.5.
    */
@@ -179,8 +180,9 @@ namespace Rodin::Examples::Heart
    * @brief Reduced poroelastic LV input for a scenario.
    *
    * @param scenario Study scenario.
-   * @param gammaAr Lumped myocardial supply conductance (0 when the supply
-   *   comes entirely from a resolved coronary tree).
+   * @param gammaAr Lumped myocardial supply conductance at the healthy blood
+   *   viscosity (0 when the supply comes entirely from a resolved coronary
+   *   tree). The scenario viscosity divides it, as in the other branches.
    */
   inline PoroelasticLV::Input makePoroelasticLVInput(const Scenario& scenario, Real gammaAr)
   {
@@ -220,7 +222,7 @@ namespace Rodin::Examples::Heart
     in.storageSaturationGuard = 0.95;
 
     // Hydraulics: K, alpha_pm, G_ven,0 = 7e-10 m^3/(Pa s) x nu(300 1/s).
-    in.gammaAr = gammaAr;
+    in.gammaAr = gammaAr / scenario.bloodViscosity;
     in.permeability = 1.0e-11 * scenario.permeability;
     in.poreShearFactor = std::sqrt(2.0);
     in.venousConductance = 2.67e-12;

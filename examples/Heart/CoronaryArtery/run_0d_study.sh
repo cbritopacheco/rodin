@@ -19,10 +19,11 @@
 #   OUT     output directory  (default: $RODIN/results/poroelastic_0d for the
 #           paper calibration, ..._0d_<calibration> otherwise)
 # Environment:
-#   CALIBRATION  healthy baseline: paper (default; parameters of the FSI runs,
-#           EF 23 %) or physiological (SV 70 mL, EF 60 %, 120/80 mmHg). The
-#           valve stenosis grades are set per calibration to mean gradients of
-#           about 20, 40 and 60 mmHg.
+#   CALIBRATION  healthy baseline: paper (default; previous parameters of the
+#           FSI runs, EF 23 %) or physiological (current parameters of the FSI
+#           drivers, SV 70 mL, EF 60 %, 120/80 mmHg). The valve stenosis grades
+#           are set per calibration to mean gradients of about 20, 40 and
+#           60 mmHg.
 #   BUILD   build directory            (default: $RODIN/build)
 #   CYCLES  cardiac cycles per case    (default: 20; the last one is analysed)
 #   QFIT    healthy mean inflow, mL/min (default: 70.57)

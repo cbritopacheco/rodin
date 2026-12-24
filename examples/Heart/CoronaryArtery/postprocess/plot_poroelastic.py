@@ -122,7 +122,7 @@ QUANTITIES = {
     "gamma": (lambda c: c["lv_shear_rate"], r"Pore shear rate $\dot\gamma$ [s$^{-1}$]"),
     "nu": (lambda c: 1e3 * c["lv_nu_eff"], r"Pore viscosity $\nu_{CY}$ [mPa$\,$s]"),
     "qin": (q_in, r"LCA inflow $Q_{in}$ [mL/min]"),
-    "pout": (p_out_mean, r"Mean outlet pressure [mmHg]"),
+    "pout": (p_out_mean, r"Mean outlet compartment pressure $p_c$ [mmHg]"),
     "ptm": (lambda c: c["ptm_mean"] / st.PA_PER_MMHG,
             r"Transmural pressure $p_{tm}$ [mmHg]"),
     "phia": (lambda c: c["phi_a_mean"], r"Arteriolar viscosity ratio $\varphi_a$ [-]"),

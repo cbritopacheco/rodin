@@ -31,17 +31,19 @@
  * Usage: PoroelasticSphere_0D [scenario] [cycles] [csv] [key=value ...]
  *   scenario: healthy (default), aortic_stenosis, hyperviscosity, lvh.
  *   calibration=paper (default) | physiological
- *     Healthy baseline. "paper" is the parameter set of the FSI runs (stroke
- *     volume 27 mL, ejection fraction 23 %). "physiological" rescales the
- *     contractility, the systemic branches and the aortic valve so that the
- *     healthy beat ejects 70 mL (EF 60 %) at 120/80 mmHg with a valve gradient
- *     of 4 mmHg. The factors below multiply the chosen baseline, and the
- *     coronary bed is calibrated on its healthy budget.
+ *     Healthy baseline. "physiological" is the parameter set of
+ *     PoroelasticLV.h, used by the FSI drivers: the healthy beat ejects 70 mL
+ *     (EF 60 %) at 120/80 mmHg with a valve gradient of 4 mmHg. "paper" is the
+ *     previous set of the FSI runs (stroke volume 27 mL, EF 23 %), which
+ *     differs in the contractility, the systemic branches and the aortic valve.
+ *     The factors below multiply the chosen baseline, and the coronary bed is
+ *     calibrated on its healthy budget.
  *   Factors on the scenario values:
  *     Kar, viscosity, h0, stiffness, C0, K          (Scenario fields)
  *     contractility (sigma0 and k0), Rd, Rp, Cp, Cd, Gven,
  *     preload (atrial pressure)
- *   Absolute values: psv [Pa], gammaAr [m^3/(Pa s)], dt [s]
+ *   Absolute values: psv [Pa], gammaAr [m^3/(Pa s)] at the healthy viscosity,
+ *     dt [s]
  *   supply=wave:        qmean [mL/min] (default 90), wave=<csv t[s],Q[any unit]>
  *   supply=compartment: load=poro|prop, alpha (0.508), rscale (1),
  *                       qtarget [mL/min] (90), fit=<mean inflow, mL/min>

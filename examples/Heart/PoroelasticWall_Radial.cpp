@@ -309,12 +309,6 @@ namespace
       }
   };
 
-  struct Bed
-  {
-      Compartment c;
-      const WRMSTable* wrms = nullptr;
-  };
-
   Real bdf(Real a, Real b, Real c, Real dt, bool second)
   {
     return second ? (1.5 * a - 2.0 * b + 0.5 * c) / dt : (a - b) / dt;

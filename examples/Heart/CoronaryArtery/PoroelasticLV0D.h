@@ -148,7 +148,7 @@ namespace Rodin::Examples::Heart::ZeroD
   using Factors = std::map<std::string, Real>;
 
   /// Baseline factors of the healthy reference (see the file header).
-  Factors calibration(const std::string& name)
+  inline Factors calibration(const std::string& name)
   {
     // The defaults of PoroelasticLV.h are the physiological set (also used by
     // the 3D drivers); "paper" restores the previous set (EF ~23 %).
@@ -161,7 +161,7 @@ namespace Rodin::Examples::Heart::ZeroD
   }
 
   /// Model input of a scenario with multiplicative factors (missing keys = 1).
-  Model::Input makeInput(Scenario scenario, Real gammaAr, const Factors& f)
+  inline Model::Input makeInput(Scenario scenario, Real gammaAr, const Factors& f)
   {
     auto k = [&](const char* key) {
       const auto it = f.find(key);

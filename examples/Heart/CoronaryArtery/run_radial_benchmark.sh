@@ -21,8 +21,8 @@
 #                strictly positive local porosity; with the physiological
 #                ejection fraction the endocardial layers empty during ejection
 #                and the radial wall does not reach a periodic state (the run
-#                reports converged=0), so the benchmark uses the operating
-#                point of the 3D runs.
+#                reports converged=0), so the benchmark uses the previous
+#                operating point of the 3D runs (paper).
 #   BUILD        build directory          (default: $RODIN/build)
 #   KSEV         valve conductance factor of the severe stenosis
 #                (default: 0.05, mean gradient about 60 mmHg in both calibrations)
