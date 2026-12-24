@@ -74,6 +74,14 @@ multiplicadas por cero; y plegar el esfuerzo de la subescala en una matriz por p
 - **Sin contrastar:** las expresiones exactas de α₁, α₂ y α₃ de los artículos de Moreno, Castillo y Codina. Los PDF no
   eran accesibles desde el entorno; se verificó su consistencia, no su igualdad con el texto.
 
+### Añadido al protocolo
+
+- **`verification/check_sources.sh`:** código sin usar (hoy, ninguno) y un driver con los `assert` de Rodin activos.
+- **Etapa 4:** mismos resultados con 1, 2 y 3 procesos, y un paso de cada variante con `assert`. El driver original
+  aborta en `Sum.h` también con las opciones por defecto: la suma mal formada estaba siempre, multiplicada por cero.
+  El actual pasa en las 13 variantes.
+- **Forma de trabajar:** en `../GUIA_DE_TRABAJO.md`.
+
 ### Próximas mejoras
 
 Por orden de beneficio esperado:
