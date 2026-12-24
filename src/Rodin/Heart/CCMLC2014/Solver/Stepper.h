@@ -84,7 +84,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
           /**
            * @brief Constructs the problem adapter from model inputs.
-           * @param in Model input parameters.
+           * @param in Model input parameters (must outlive the problem).
            */
           explicit Problem(const Input& in)
             : m_dynamicSystem(in)
@@ -107,6 +107,11 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
           /**
            * @brief Assembles the dense linear system for one step.
+           *
+           * The rows are divided by
+           * Numerics::DynamicSystem::evaluateResidualScales, so the Newton
+           * residual norm and its tolerances are dimensionless.
+           *
            * @returns Reference to this object after the operation.
            */
           Problem& assemble() override
@@ -125,6 +130,10 @@ namespace Rodin::Heart::CCMLC2014::Solver
             m_dynamicSystem.evaluateResidual(evalData, rightHandSide);
             rightHandSide = -rightHandSide;
             m_dynamicSystem.evaluateJacobian(evalData, operatorMatrix, m_dt);
+
+            m_dynamicSystem.evaluateResidualScales(m_dt, m_scales);
+            rightHandSide.array() /= m_scales.array();
+            operatorMatrix.array().colwise() /= m_scales.array();
             return *this;
           }
 
@@ -180,6 +189,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
           Numerics::DynamicSystem<PassiveLaw, Input> m_dynamicSystem;
           DenseVector* m_xCurrent = nullptr;
           DenseLinearSystem m_system;
+          DenseVector m_scales;
 
           History m_history;
           Scalar m_time = 0.0;
@@ -188,17 +198,26 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
       /**
        * @brief Constructs a stepper from model input parameters.
-       * @param input Model input parameters.
+       * @param input Model input parameters (copied).
        */
       explicit StepperT(const Input& input)
-        : m_input(input), m_problem(input), m_solver(m_problem), m_newton(m_solver)
+        : m_input(input),
+          m_problem(m_input),
+          m_solver(m_problem),
+          m_newton(m_solver)
       {
         m_x = packUnknowns(m_state);
       }
 
+      /// @brief Not copyable: the problem and solvers refer to their owner.
+      StepperT(const StepperT&) = delete;
+
+      /// @brief Not copyable: the problem and solvers refer to their owner.
+      StepperT& operator=(const StepperT&) = delete;
+
       /**
        * @brief Sets the Newton absolute residual tolerance.
-       * @param atol Absolute tolerance.
+       * @param atol Absolute tolerance (dimensionless, see Problem::assemble).
        * @return Reference to this stepper.
        */
       StepperT& setAbsoluteTolerance(const Scalar atol)

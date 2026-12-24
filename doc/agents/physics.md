@@ -47,6 +47,12 @@ with reduced invariants and first/second derivatives). Pairs with the
 Solid active law for lumped-parameter studies (examples/Heart,
 examples/Models).
 
+Its time derivatives (`Numerics/TimeIntegration.h`, BE or variable-step BDF2),
+active rates (`Physics/ActiveRates.h`) and residual row scales
+(`Numerics/ResidualScales.h`) are separate headers, which the
+`PoroelasticSphere` model of the ventricular branches shares. The scales make
+the tolerances of the stepper dimensionless.
+
 ## Level-set toolkit
 
 - **Distance/** — distance/redistancing models behind a common `Base`:

@@ -183,7 +183,7 @@ namespace Rodin::Heart::CCMLC2014::Model
   {
     bool converged = false;     ///< Whether the nonlinear solve converged.
     size_t iterations = 0;      ///< Number of nonlinear iterations used.
-    Scalar finalResidual = 0.0; ///< Final residual norm.
+    Scalar finalResidual = 0.0; ///< Final norm of the scaled (dimensionless) residual.
     Scalar finalStepNorm = 0.0; ///< Final step norm.
     /**
      * @brief Termination reason of the nonlinear solve.
