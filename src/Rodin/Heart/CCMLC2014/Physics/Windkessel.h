@@ -421,25 +421,25 @@ namespace Rodin::Heart::CCMLC2014::Physics
     /// @brief Cross non-Newtonian branch-flow law.
     struct Cross
     {
-    /**
-     * @brief Evaluates flow and derivative with respect to pressure drop.
-     * @tparam Input Model input type.
-     * @param dp Pressure drop.
-     * @param L Branch length.
-     * @param radius Branch radius.
-     * @param fallbackResistance Linear fallback resistance.
-     * @param input Model input parameters.
-     * @return Pair containing flow and derivative.
-     */
-        template <typename Input>
-        static std::pair<Real, Real> flowLaw(
-          Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
-        {
-          if (L <= 0.0 || radius <= 0.0)
-            return {dp / fallbackResistance, 1.0 / fallbackResistance};
+      /**
+       * @brief Evaluates flow and derivative with respect to pressure drop.
+       * @tparam Input Model input type.
+       * @param dp Pressure drop.
+       * @param L Branch length.
+       * @param radius Branch radius.
+       * @param fallbackResistance Linear fallback resistance.
+       * @param input Model input parameters.
+       * @return Pair containing flow and derivative.
+       */
+      template <typename Input>
+      static std::pair<Real, Real> flowLaw(
+        Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
+      {
+        if (L <= 0.0 || radius <= 0.0)
+          return {dp / fallbackResistance, 1.0 / fallbackResistance};
 
         // In the Cross law, input.n is the Cross transition exponent.
-          const Real n = input.n;
+        const Real n = input.n;
         const Real delta = input.mu_0 - input.mu_Inf;
         return tubeFlow(
           dp, L, radius, input.mu_0, input.mu_Inf, [&](Real g) -> ShearViscosity {
@@ -447,31 +447,31 @@ namespace Rodin::Heart::CCMLC2014::Physics
             const Real excess = delta / (1.0 + x);
             return {input.mu_Inf + excess, -n * excess * x / (1.0 + x)};
           });
-        }
+      }
     };
 
     /// @brief Carreau-Yasuda non-Newtonian branch-flow law.
     struct CarreauYasuda
     {
-    /**
-     * @brief Evaluates flow and derivative with respect to pressure drop.
-     * @tparam Input Model input type.
-     * @param dp Pressure drop.
-     * @param L Branch length.
-     * @param radius Branch radius.
-     * @param fallbackResistance Linear fallback resistance.
-     * @param input Model input parameters.
-     * @return Pair containing flow and derivative.
-     */
-        template <typename Input>
-        static std::pair<Real, Real> flowLaw(
-          Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
-        {
-          if (L <= 0.0 || radius <= 0.0)
-            return {dp / fallbackResistance, 1.0 / fallbackResistance};
+      /**
+       * @brief Evaluates flow and derivative with respect to pressure drop.
+       * @tparam Input Model input type.
+       * @param dp Pressure drop.
+       * @param L Branch length.
+       * @param radius Branch radius.
+       * @param fallbackResistance Linear fallback resistance.
+       * @param input Model input parameters.
+       * @return Pair containing flow and derivative.
+       */
+      template <typename Input>
+      static std::pair<Real, Real> flowLaw(
+        Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
+      {
+        if (L <= 0.0 || radius <= 0.0)
+          return {dp / fallbackResistance, 1.0 / fallbackResistance};
 
         const Real n = input.n;
-          const Real yasuda = input.yasuda;
+        const Real yasuda = input.yasuda;
         const Real delta = input.mu_0 - input.mu_Inf;
         return tubeFlow(
           dp, L, radius, input.mu_0, input.mu_Inf, [&](Real g) -> ShearViscosity {
@@ -479,7 +479,7 @@ namespace Rodin::Heart::CCMLC2014::Physics
             const Real excess = delta * std::pow(1.0 + x, (n - 1.0) / yasuda);
             return {input.mu_Inf + excess, (n - 1.0) * excess * x / (1.0 + x)};
           });
-        }
+      }
     };
   } // namespace Rheology
 
