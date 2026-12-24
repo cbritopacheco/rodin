@@ -723,6 +723,14 @@ namespace Rodin::Examples::Heart
     const auto pFg = Dot(m_uOld, Grad(m_vfg));
     const auto pFn = Dot(m_uOld, Grad(m_vfn));
 
+    // The SUPG history cancels the SUPG mass once a species is steady, so it
+    // takes its rule; tau, a callable, declares none and would give one point.
+    const auto withOrder = [](auto integral) {
+      constexpr size_t MassOrder = 2;
+      integral.setOrder(MassOrder);
+      return integral;
+    };
+
     m_species = (1.0 / dt) * Integral(m_th, m_vth) -
       (1.0 / dt) * Integral(m_thCur, m_vth) + Dth * Integral(Grad(m_th), Grad(m_vth)) +
       Integral(Dot(m_uOld, Grad(m_th)), m_vth)
@@ -743,16 +751,16 @@ namespace Rodin::Examples::Heart
 
       // SUPG. Only fibrinogen has a sink proportional to its own unknown.
       + (1.0 / dt) * Integral(tauThFn * m_th, pTh) -
-      (1.0 / dt) * Integral(tauThFn * m_thCur, pTh) +
+      (1.0 / dt) * withOrder(Integral(tauThFn * m_thCur, pTh)) +
       Integral(tauThFn * Dot(m_uOld, Grad(m_th)), pTh)
 
       + (1.0 / dt) * Integral(tauFgFn * m_fg, pFg) -
-      (1.0 / dt) * Integral(tauFgFn * m_fgCur, pFg) +
+      (1.0 / dt) * withOrder(Integral(tauFgFn * m_fgCur, pFg)) +
       Integral(tauFgFn * Dot(m_uOld, Grad(m_fg)), pFg) +
       keff * Integral(tauFgFn * m_thCur * m_fg, pFg)
 
       + (1.0 / dt) * Integral(tauFnFn * m_fn, pFn) -
-      (1.0 / dt) * Integral(tauFnFn * m_fnCur, pFn) +
+      (1.0 / dt) * withOrder(Integral(tauFnFn * m_fnCur, pFn)) +
       Integral(tauFnFn * Dot(m_uOld, Grad(m_fn)), pFn) -
       keff * Integral(tauFnFn * m_thCur * m_fg, pFn)
 
@@ -801,10 +809,17 @@ namespace Rodin::Examples::Heart
     // different normals, so tau_w has two nodal values and the projection is
     // what averages them by facet measure. Everything downstream of this --
     // |tau_w|, TAWSS, OSI, the activation weight -- is nodal.
+    //
+    // The viscosity and the vector of components declare no polynomial degree,
+    // and the load would be integrated with the degree of the test function, one
+    // point per edge. The recovered rows are linear too: the product needs order
+    // two, with the viscosity counted as constant. Same order in Atrium.
+    auto load = BoundaryIntegral(Dot(wallStress, m_wssTest));
+    load.over(m_wallSet).setOrder(2);
+
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_wallSet) +
-      reg * Integral(Dot(m_wssTrial, m_wssTest)) -
-      BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_wallSet);
+      reg * Integral(Dot(m_wssTrial, m_wssTest)) - load;
   }
 
   bool LeftAtrium2D::solveFlow()
@@ -929,8 +944,8 @@ namespace Rodin::Examples::Heart
 
     // Keep only the wall. tau_w is an L2 projection, not a nodal quantity, and
     // the operator is (M_wall + reg M_vol). ON the wall the boundary mass
-    // dominates by reg*h ~ 5e-7, so the recovered traction there is exact --
-    // that part is sound. OFF the wall the only equation a node has is
+    // dominates by reg*h ~ 5e-7, so a traction linear on each edge is recovered
+    // up to that factor. OFF the wall the only equation a node has is
     // reg M x = 0, and for a consistent P1 mass matrix that forces
     // x_i = -(1/M_ii) sum_j M_ij x_j with every M_ij > 0: the tail ALTERNATES
     // IN SIGN from node to node, decaying by about a quarter per layer. A
