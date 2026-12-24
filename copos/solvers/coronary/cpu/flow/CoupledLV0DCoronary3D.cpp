@@ -1228,7 +1228,7 @@ namespace Rodin::Examples::Heart
     return rep.converged;
   }
 
-  bool CoupledLV0DCoronary3D::solve3D()
+  bool CoupledLV0DCoronary3D::solve3D(bool repeated)
   {
     const auto setup3DStart = CoronaryClock::now();
 
@@ -1618,7 +1618,7 @@ namespace Rodin::Examples::Heart
       m_flow = body;
     }
 
-    m_stepTiming.setup3DForm = secondsSince(setup3DStart);
+    m_stepTiming.setup3DForm += secondsSince(setup3DStart);
 
     const bool isNewtonFlow = m_cfg.flowMode == FlowMode::Newton;
     const bool needsInitialSystem = !m_flowFieldSplitsSet;
@@ -1629,11 +1629,13 @@ namespace Rodin::Examples::Heart
         ThreeDInfo() << "Initializing flow system ..." << Alert::Raise;
     }
 
-    if (!isNewtonFlow || needsInitialSystem)
+    // The assembly also gives SNES its first iterate. Newton keeps the one of the
+    // last step, but after a rejected attempt it is not the state of the solver.
+    if (!isNewtonFlow || needsInitialSystem || repeated)
     {
       const auto assemble3DStart = CoronaryClock::now();
       m_flow.assemble();
-      m_stepTiming.assemble3D = secondsSince(assemble3DStart);
+      m_stepTiming.assemble3D += secondsSince(assemble3DStart);
     }
 
     if (needsInitialSystem)
@@ -1655,7 +1657,7 @@ namespace Rodin::Examples::Heart
       m_flowSolver.solve();
     else
       m_flow.solve(m_flowKSP);
-    m_stepTiming.solve3D = secondsSince(solve3DStart);
+    m_stepTiming.solve3D += secondsSince(solve3DStart);
 
     if (isNewtonFlow)
     {
@@ -2067,7 +2069,7 @@ namespace Rodin::Examples::Heart
           return 1;
         }
 
-        if (solve3D())
+        if (solve3D(level > 0))
           break;
 
         m_model.restore(savedState, savedHistory, savedUnknowns, savedReport);

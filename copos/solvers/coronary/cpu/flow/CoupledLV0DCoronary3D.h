@@ -827,7 +827,13 @@ namespace Rodin::Examples::Heart
       bool isRoot() const;
 
       bool advance0D();
-      bool solve3D();
+
+      /**
+       * @brief Solves the three-dimensional flow over the current time step.
+       * @param[in] repeated Whether the last attempt at this step was rejected.
+       * @return Whether the solve converged.
+       */
+      bool solve3D(bool repeated);
       void computeFluxes();
       void computeWallShear();
       void updateHistory();
