@@ -1192,10 +1192,11 @@ namespace
     } const blood{cy.mu0, cy.muInf, cy.lambda, cy.n, cy.yasuda};
 
     auto flowLaw = [&](Real dp, Real L, Real radius) -> std::pair<Real, Real> {
-      // A branch without a length would be closed.
-      constexpr Real NoLength = std::numeric_limits<Real>::infinity();
+      // Poiseuille resistance at rest, for a tube without length or radius.
+      const Real atRest =
+        8.0 * cy.mu0 * L / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
       return Heart::CCMLC2014::Physics::Rheology::CarreauYasuda::flowLaw(
-        dp, L, radius, NoLength, blood);
+        dp, L, radius, atRest, blood);
     };
 
     auto solvePressureDropForFlow = [&](Real targetQ, Real L, Real radius,
