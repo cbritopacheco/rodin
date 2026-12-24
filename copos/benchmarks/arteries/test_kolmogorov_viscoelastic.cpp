@@ -113,6 +113,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/SubscaleFunction.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -355,14 +356,31 @@ namespace Rodin::Examples::ViscoelasticFluids
           m_sPairs(std::make_shared<Pairs>(makeDOFPairs(m_sh))),
           m_tPairs(std::make_shared<Pairs>(makeDOFPairs(m_tauh))),
           m_pinnedPressure(globalVertexDOF(m_sh, m_cfg.n / 2, m_cfg.n / 2)),
-          m_u(m_vh), m_p(m_sh), m_v(m_vh), m_q(m_sh),
-          m_uOld(m_vh), m_uIt(m_vh), m_uPrev(m_vh),
-          m_psi(m_tauh), m_chi(m_tauh), m_psiOld(m_tauh), m_psiIt(m_tauh),
-          m_trace(m_sh), m_vorticity(m_sh),
-          m_tauK(m_ch), m_alpha1(m_ch), m_alpha2(m_ch), m_alpha3(m_ch), m_alphaPsi(m_ch),
-          m_piConv(m_vh, m_vPairs), m_sub(m_vh, m_vPairs), m_subOld(m_vh),
-          m_piDiv(m_sh, m_sPairs), m_piGradP(m_vh, m_vPairs),
-          m_piDivSigma(m_vh, m_vPairs), m_piEps(m_tauh, m_tPairs), m_piAdvPsi(m_tauh, m_tPairs),
+          m_u(m_vh),
+          m_p(m_sh),
+          m_v(m_vh),
+          m_q(m_sh),
+          m_uOld(m_vh),
+          m_uIt(m_vh),
+          m_uPrev(m_vh),
+          m_psi(m_tauh),
+          m_chi(m_tauh),
+          m_psiOld(m_tauh),
+          m_psiIt(m_tauh),
+          m_trace(m_sh),
+          m_vorticity(m_sh),
+          m_tauK(m_ch),
+          m_alpha1(m_ch),
+          m_alpha2(m_ch),
+          m_alpha3(m_ch),
+          m_alphaPsi(m_ch),
+          m_piConv(m_vh, m_vPairs),
+          m_subscale(m_mesh),
+          m_piDiv(m_sh, m_sPairs),
+          m_piGradP(m_vh, m_vPairs),
+          m_piDivSigma(m_vh, m_vPairs),
+          m_piEps(m_tauh, m_tPairs),
+          m_piAdvPsi(m_tauh, m_tPairs),
           m_flow(m_u, m_p, m_psi, m_v, m_q, m_chi),
           m_flowKSP(m_flow),
           m_xdmf(context.getCommunicator(), "kf_" + cfg.name)
@@ -391,6 +409,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         setInitialState();
         setupFlow();
+        // The first step receives the terms of the initial state.
+        updateParameters();
+        m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
+        projectSplitTerms();
 
         m_trace.setName("trace");
         m_vorticity.setName("vorticity");
@@ -667,8 +689,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_psiIt.setData(m_psiOld.getData());
         m_psi.getSolution().setData(m_psiOld.getData());
         ++m_psiRevision;
-        m_subOld = Math::SpatialVector<Real>{{0.0, 0.0}};
-        m_sub.get() = Math::SpatialVector<Real>{{0.0, 0.0}};
       }
 
       // ---- The parent's operators, unchanged ----------------------------------
@@ -728,6 +748,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         });
 
         const auto streamV = Mult(Jacobian(m_v), m_uOld);
+        const SubscaleFunction subscale(m_subscale, dim);
         const auto X = tensor(m_chi);
         const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
@@ -757,7 +778,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           // ---- S1 ---------------------------------------------------------------
           + rho * rho * Integral(m_tauK * convU, streamV) -
           rho * rho *
-            Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get()), streamV) +
+            Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * subscale), streamV) +
           m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q)) -
           m_cfg.pressureScale * Integral(Sqrt(m_alpha1) * m_piGradP.get(), Grad(m_q)) +
           chiScale * m_cfg.stressDivScale * s *
@@ -781,27 +802,41 @@ namespace Rodin::Examples::ViscoelasticFluids
           + PinnedDOF<ScalarTrialFunctionType>(m_p, m_pinnedPressure);
       }
 
-      /// @brief Projects the split terms of step n, Pi_h[sqrt(alpha^n) b^n], as the
-      ///        solver does.
+      /**
+       * @brief Hands the subscales of the step just solved to the next one, before
+       * u^n is overwritten, as the solver does.
+       */
+      void advanceSubscales()
+      {
+        const size_t D = m_mesh.getDimension();
+        m_subscale.advance(
+          m_mesh, Mult(Jacobian(m_uIt), m_uOld) - m_piConv.get(),
+          [&](Index cell) { return m_tauK[m_ch.getGlobalIndex({D, cell}, 0)]; },
+          m_cfg.dt);
+        m_piConv.project(Mult(Jacobian(m_uIt), m_uIt));
+        projectSplitTerms();
+      }
+
+      /**
+       * @brief Projects the split terms, Pi_h[sqrt(alpha) b], of the step just
+       * solved: its solution is (u^k, psi^k), its convecting velocity u^n.
+       */
       void projectSplitTerms()
       {
-        m_piDiv.project(Sqrt(m_alpha2) * Div(m_uOld));
+        m_piDiv.project(Sqrt(m_alpha2) * Div(m_uIt));
         m_piGradP.project(Sqrt(m_alpha1) * Grad(m_p.getSolution()));
         const Real s = m_etaP / m_lambda;
         const LogModel model{m_lambda, m_lambda, 0.0, 0.0};
-        const LogConformation law(m_psiOld, m_uOld, model, m_psiRevision);
-        const auto twoEpsN = Jacobian(m_uOld) + Transpose(Jacobian(m_uOld));
-        m_piDivSigma.project(Sqrt(m_alpha1) * (s * law.divExp(m_psiOld)));
-        m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEpsN));
-        m_piAdvPsi.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiOld), m_uOld));
+        const LogConformation law(m_psiIt, m_uIt, model, m_psiRevision);
+        const auto twoEps = Jacobian(m_uIt) + Transpose(Jacobian(m_uIt));
+        m_piDivSigma.project(Sqrt(m_alpha1) * (s * law.divExp(m_psiIt)));
+        m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEps));
+        m_piAdvPsi.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiIt), m_uOld));
       }
 
-      void updateStabilization()
+      /// @brief Evaluates the parameters at u^n, the convecting velocity of the step.
+      void updateParameters()
       {
-        // Before the update: the projections of step n take the parameters of step n.
-        projectSplitTerms();
-
-        const size_t dim = m_mesh.getSpaceDimension();
         const Real rho = 1.0;
         const Real dt = m_cfg.dt;
         const Real vms = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
@@ -821,24 +856,11 @@ namespace Rodin::Examples::ViscoelasticFluids
           m_alphaPsi.project(RealFunction([this, k, s](const Point& p) {
             return 2.0 * k * k * s * m_cfg.stressScale * alpha3At(p); }));
         }
-
-        m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
-        m_sub.project(VectorFunction(dim,
-          [this, rho, dt, dim](const Point& p) -> Math::SpatialVector<Real> {
-            const auto conv = Mult(Jacobian(m_uOld), m_uOld).getValue(p);
-            const auto proj = m_piConv.get().getValue(p);
-            const auto old = m_subOld.getValue(p);
-            const Real tau = m_tauK.getValue(p);
-            Math::SpatialVector<Real> out(dim);
-            for (Index c = 0; c < static_cast<Index>(dim); ++c)
-              out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
-            return out;
-          }));
       }
 
       bool solveFlow()
       {
-        updateStabilization();
+        updateParameters();
 
         ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
         PetscErrorCode ierr = PETSC_SUCCESS;
@@ -893,16 +915,16 @@ namespace Rodin::Examples::ViscoelasticFluids
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
+        advanceSubscales();
         m_uOld.setData(m_uIt.getData());
         m_u.getSolution().setData(m_uIt.getData());
         m_psiOld.setData(m_psiIt.getData());
         m_psi.getSolution().setData(m_psiIt.getData());
         ++m_psiRevision;
-        if (m_cfg.useVMS)
-          m_subOld.setData(m_sub.get().getData());
 
         const Real speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-        return reason > 0 && std::isfinite(speed) && speed < 100.0 * m_cfg.U0;
+        // The extrema of a vector ignore a NaN, the norm of the increment does not.
+        return reason > 0 && std::isfinite(m_psiIncrement) && speed < 100.0 * m_cfg.U0;
       }
 
       // ---- Diagnostics -----------------------------------------------------------
@@ -1050,8 +1072,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       CellGridFunctionType m_tauK, m_alpha1, m_alpha2, m_alpha3, m_alphaPsi;
       PeriodicProjection<VectorFESType> m_piConv;
-      PeriodicProjection<VectorFESType> m_sub;
-      VectorGridFunctionType m_subOld;
+      ConvectiveSubscale m_subscale;
       PeriodicProjection<ScalarFESType> m_piDiv;
       PeriodicProjection<VectorFESType> m_piGradP;
       PeriodicProjection<VectorFESType> m_piDivSigma;

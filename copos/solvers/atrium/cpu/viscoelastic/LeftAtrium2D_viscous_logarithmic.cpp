@@ -419,8 +419,7 @@ namespace Rodin::Examples::Heart
       m_alpha2(m_ch),
       m_alpha3(m_ch),
       m_piConv(m_vh, "la2d_proj_"),
-      m_sub(m_vh, "la2d_proj_"),
-      m_subOld(m_vh),
+      m_subscale(m_mesh),
       m_piDiv(m_sh, "la2d_proj_"),
       m_piGradP(m_vh, "la2d_proj_"),
       m_piDivSigma(m_vh, "la2d_proj_"),
@@ -666,12 +665,7 @@ namespace Rodin::Examples::Heart
 
     m_uOld = zeroVector;
     m_uIt = zeroVector;
-    m_subOld = zeroVector;
-    // The fluid starts at rest: the split terms have stored nothing yet.
-    m_alpha1 = Real(0);
-    m_alpha2 = Real(0);
-    m_alpha3 = Real(0);
-    m_sub.get() = zeroVector;
+    // The fluid starts at rest: the subscales and the projections stay at zero.
     m_psiOld = zeroTensor;
     m_psiIt = zeroTensor;
     ++m_psiRevision;
@@ -816,6 +810,7 @@ namespace Rodin::Examples::Heart
     RealFunction pOutFn = [this](const Point&) { return m_pOut; };
 
     const auto streamV = Mult(Jacobian(m_v), m_uOld);  // (grad v) u^n
+    const Copos::Flow::SubscaleFunction subscale(m_subscale, dim);
     const auto X = tensor(m_chi);
     const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
     const auto Dexp = [this](const auto& w) { return dexp(m_psiIt, m_psiRevision, w); };
@@ -868,8 +863,7 @@ namespace Rodin::Examples::Heart
 
       // ---- S1, momentum (Eqs. 52, 74) -------------------------------------
       + rho * rho * Integral(m_tauK * convU, streamV) -
-      rho * rho *
-        Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get()), streamV) +
+      rho * rho * Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * subscale), streamV) +
       m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q)) -
       m_cfg.pressureScale * Integral(Sqrt(m_alpha1) * m_piGradP.get(), Grad(m_q)) +
       m_cfg.stressDivScale * s * Integral(m_alpha1 * divExp(m_psi), divergence(m_chi)) -
@@ -1062,31 +1056,41 @@ namespace Rodin::Examples::Heart
       BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_wallSet);
   }
 
+  void LeftAtrium2DViscousLog::advanceSubscales()
+  {
+    const Real rho = m_cfg.rho;
+    const size_t D = m_mesh.getDimension();
+    const auto& u = m_u.getSolution();
+    m_subscale.advance(
+      m_mesh, Mult(Jacobian(u), m_uOld) - m_piConv.get(),
+      [&](Index cell) { return rho * m_tauK[m_ch.getGlobalIndex({D, cell}, 0)]; },
+      m_cfg.dt);
+    m_piConv.project(Mult(Jacobian(u), u));
+    projectSplitTerms();
+  }
+
   void LeftAtrium2DViscousLog::projectSplitTerms()
   {
-    m_piDiv.project(Sqrt(m_alpha2) * Div(m_uOld));
+    const auto& u = m_u.getSolution();
+    m_piDiv.project(Sqrt(m_alpha2) * Div(u));
     m_piGradP.project(Sqrt(m_alpha1) * Grad(m_p.getSolution()));
-    // sigma^n = s (exp(psi^n) - I), with the operators of setupFlow().
+    m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * (Jacobian(u) + Transpose(Jacobian(u)))));
+    // sigma^{n+1} = s (exp(psi^{n+1}) - I), with the operators of setupFlow().
     const Real s = m_cfg.oldroydB.etaP / lambda0();
-    const auto Dexp = [this](const auto& w) { return dexp(m_psiOld, m_psiRevision, w); };
+    const auto Dexp = [this](const auto& w) { return dexp(m_psiIt, m_psiRevision, w); };
     const auto twoEpsN = Jacobian(m_uOld) + Transpose(Jacobian(m_uOld));
     m_piDivSigma.project(Sqrt(m_alpha1) *
       (s *
-        (Mult(Dexp(Mult(Jacobian(m_psiOld), unit(0))), unit(0)) +
-          Mult(Dexp(Mult(Jacobian(m_psiOld), unit(1))), unit(1)))));
-    m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEpsN));
+        (Mult(Dexp(Mult(Jacobian(m_psiIt), unit(0))), unit(0)) +
+          Mult(Dexp(Mult(Jacobian(m_psiIt), unit(1))), unit(1)))));
     m_piAdvSigma.project(
-      Sqrt(m_alpha3) * voigt(s * Dexp(Mult(Jacobian(m_psiOld), m_uOld))));
+      Sqrt(m_alpha3) * voigt(s * Dexp(Mult(Jacobian(m_psiIt), m_uOld))));
     m_piStretch.project(Sqrt(m_alpha3) *
-      voigt(s * (stretch(expOf(m_psiOld, m_psiRevision), m_uOld) - twoEpsN)));
+      voigt(s * (stretch(expOf(m_psiIt, m_psiRevision), m_uOld) - twoEpsN)));
   }
 
-  void LeftAtrium2DViscousLog::updateStabilization()
+  void LeftAtrium2DViscousLog::updateParameters()
   {
-    // Before the update: the projections of step n take the parameters of step n.
-    projectSplitTerms();
-
-    const size_t dim = m_mesh.getSpaceDimension();
     const Real rho = m_cfg.rho;
     const Real dt = m_cfg.dt;
     const Real vms = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
@@ -1098,24 +1102,10 @@ namespace Rodin::Examples::Heart
     m_alpha1.project(RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
     m_alpha2.project(RealFunction([this, rho, gradDiv](const Point& p) {
       const Real h = cellSize(p);
-      return gradDiv * rho * h * h / (4.0 * tau1At(p)); }));
-    m_alpha3.project(RealFunction([this](const Point& p) {
-      return m_cfg.stressScale * alpha3At(p); }));
-
-    // Pi_h of every split term, from (u^n, p^n, sigma^n) (Sec. 7.1).
-    m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
-    m_sub.project(VectorFunction(dim,
-      [this, rho, dt, dim](const Point& p) -> Math::SpatialVector<Real> {
-        // u' = tau_K rho (u'^n/dt - ((grad u^n) u^n - Pi))
-        const auto conv = Mult(Jacobian(m_uOld), m_uOld).getValue(p);
-        const auto proj = m_piConv.get().getValue(p);
-        const auto old = m_subOld.getValue(p);
-        const Real tau = m_tauK.getValue(p);
-        Math::SpatialVector<Real> out(dim);
-        for (Index c = 0; c < static_cast<Index>(dim); ++c)
-          out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
-        return out;
-      }));
+      return gradDiv * rho * h * h / (4.0 * tau1At(p));
+    }));
+    m_alpha3.project(
+      RealFunction([this](const Point& p) { return m_cfg.stressScale * alpha3At(p); }));
   }
 
   bool LeftAtrium2DViscousLog::solveFlow()
@@ -1131,8 +1121,8 @@ namespace Rodin::Examples::Heart
 
     const auto vmsStart = CoronaryClock::now();
 
-    phase("VMS: updating the stabilisation (alphas and projections)");
-    updateStabilization();
+    phase("VMS: updating the parameters of the stabilisation");
+    updateParameters();
 
     m_timing.vms = secondsSince(vmsStart);
 
@@ -1219,12 +1209,14 @@ namespace Rodin::Examples::Heart
       Alert::Warning() << "[log] Picard stopped after " << m_conformationIts
                        << " iterations with max|dpsi| = " << m_psiIncrement << Alert::Raise;
 
+    const auto subscaleStart = CoronaryClock::now();
+    advanceSubscales();
+    m_timing.vms += secondsSince(subscaleStart);
+
     m_uOld.setData(m_u.getSolution().getData());
     m_psiOld.setData(m_psiIt.getData());
     ++m_psiRevision;
     updateConformation();
-    if (m_cfg.useVMS)
-      m_subOld.setData(m_sub.get().getData());
 
     // A direct solve always "succeeds": check the physics, not the solver.
     m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));

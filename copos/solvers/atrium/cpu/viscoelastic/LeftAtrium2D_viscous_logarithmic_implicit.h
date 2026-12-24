@@ -68,6 +68,7 @@
 #include "Copos/Species/ThrombosisModel.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/SubscaleFunction.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -428,18 +429,27 @@ namespace Rodin::Examples::Heart
       ///        the PTT factor f at psi^n on the relaxation term.
       Real alpha3At(const Rodin::Geometry::Point& p) const;
 
-      /// @brief The parameters (P0) of the new step and the split terms of step n.
-      void updateStabilization();
+      /// @brief The parameters (P0) of the new step, at its convecting velocity u^n.
+      void updateParameters();
 
       /**
-       * @brief Projects the split terms of step n, Pi_h[sqrt(alpha^n) b^n].
+       * @brief Hands the subscales of the step just solved to the next one.
+       *
+       * It runs before u^n is overwritten, because every term keeps the convecting
+       * velocity and the parameters of its step. The convective subscale is stored
+       * per cell, see ConvectiveSubscale.h.
+       */
+      void advanceSubscales();
+
+      /**
+       * @brief Projects the split terms of the step just solved, Pi_h[sqrt(alpha) b].
        *
        * The step adds (sqrt(alpha^{n+1}) b^{n+1} - Pi_h[sqrt(alpha^n) b^n],
        * sqrt(alpha^{n+1}) b). A projection does not increase a norm, so the
        * energy dt/2 |sqrt(alpha^n) b^n|^2 that one step stores bounds what the
        * next one receives. With the weight outside, Pi_h[b^n], or with the
-       * parameters of the new step the energy can grow. SplitSubscales.h
-       * carries the same terms for the Newtonian solvers.
+       * parameters or the convecting velocity of the new step the energy can grow.
+       * SplitSubscales.h carries the same terms for the Newtonian solvers.
        */
       void projectSplitTerms();
 
@@ -502,20 +512,20 @@ namespace Rodin::Examples::Heart
       VectorTrialFunctionType m_wTrial;
       VectorTestFunctionType m_wTest;
 
-      // ---- VMS, split OSS (updateStabilization) ----------------------------
+      // ---- VMS, split OSS (updateParameters, advanceSubscales) -------------
       CellGridFunctionType m_tauK;    ///< dynamic convective tau_K
       CellGridFunctionType m_alpha1;  ///< tau_1/rho
       CellGridFunctionType m_alpha2;  ///< rho h^2/(4 tau_1)
       CellGridFunctionType m_alpha3;
       CellGridFunctionType m_alphaPsi; ///< 2 k^2 s alpha3, the psi advection weight
-      OrthogonalProjection<VectorFESType> m_piConv;     ///< Pi[(grad u^n) u^n]
-      OrthogonalProjection<VectorFESType> m_sub;        ///< dynamic subscale u'
-      VectorGridFunctionType m_subOld;
-      OrthogonalProjection<ScalarFESType> m_piDiv;      ///< Pi[div u^n]
-      OrthogonalProjection<VectorFESType> m_piGradP;    ///< Pi[grad p^n]
-      OrthogonalProjection<VectorFESType> m_piDivSigma; ///< Pi[div sigma^n]
-      OrthogonalProjection<VectorFESType> m_piEps;      ///< Pi[eps(u^n)], Voigt
-      OrthogonalProjection<VectorFESType> m_piAdvPsi;   ///< Pi[(u^n.grad) psi^n], Voigt
+      OrthogonalProjection<VectorFESType> m_piConv; ///< Pi[(grad u^n) u^n]
+      Copos::Flow::ConvectiveSubscale m_subscale; ///< dynamic subscale u'^n
+      // Projections of the split terms of step n, times the root of their parameters.
+      OrthogonalProjection<ScalarFESType> m_piDiv; ///< div u^n
+      OrthogonalProjection<VectorFESType> m_piGradP; ///< grad p^n
+      OrthogonalProjection<VectorFESType> m_piDivSigma; ///< div sigma^n
+      OrthogonalProjection<VectorFESType> m_piEps; ///< eps(u^n), Voigt
+      OrthogonalProjection<VectorFESType> m_piAdvPsi; ///< (u^{n-1}.grad) psi^n, Voigt
 
       // ---- Species ---------------------------------------------------------
       ScalarTrialFunctionType m_th;
