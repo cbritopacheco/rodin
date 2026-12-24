@@ -2051,111 +2051,102 @@ namespace Rodin::Examples::Heart
     {
       const Real t_current = m_model.getState().t;
       const Real remaining = finalTime - t_current;
-      const Real physicalDt = std::min(nextDt, remaining);
-      Real solverDt = physicalDt;
+      Real dt = std::min(nextDt, remaining);
       int level = 0;
 
       const auto savedRCR = m_wk;
       const StepData savedStepData = m_stepData;
       const VecSnapshot savedU(m_u.getSolution().getData());
       const VecSnapshot savedP(m_p.getSolution().getData());
+      const auto savedState = m_model.getState();
+      const auto savedHistory = m_model.getHistory();
+      const auto savedUnknowns = m_model.getUnknowns();
+      const auto savedReport = m_model.getReport();
 
-      m_cfg.dt = physicalDt;
       m_stepTiming = StepTiming{};
       const auto stepStart = CoronaryClock::now();
 
       if (isRoot())
       {
         Alert::Info() << "━━━ Step " << (acceptedStep + 1) << "  t = " << t_current
-                      << " s" << " / " << finalTime << " s" << "  (dt = " << physicalDt
-                      << " s)" << " ━━━" << Alert::Raise;
+                      << " s" << " / " << finalTime << " s" << "  (dt = " << dt << " s)"
+                      << " ━━━" << Alert::Raise;
       }
 
-      const auto advance0DStart = CoronaryClock::now();
-      const bool advanced0D = advance0D();
-      m_stepTiming.advance0D = secondsSince(advance0DStart);
-
-      if (!advanced0D)
+      // A step that the 3D flow rejects is repeated as a whole. The ventricle, the
+      // outlets and the clock advance by the same dt as the momentum equation.
+      while (true)
       {
-        Alert::Exception() << "0D solver failed to converge at step "
-                           << (acceptedStep + 1) << ", t = " << m_model.getState().t
-                           << Alert::Raise;
-        return 1;
-      }
+        m_cfg.dt = dt;
 
-      const auto advancedState = m_model.getState();
-      const auto advancedHistory = m_model.getHistory();
-      const auto advancedUnknowns = m_model.getUnknowns();
-      const auto advancedReport = m_model.getReport();
+        const auto advance0DStart = CoronaryClock::now();
+        const bool advanced0D = advance0D();
+        m_stepTiming.advance0D += secondsSince(advance0DStart);
 
-      bool accepted = false;
-
-      while (!accepted)
-      {
-        m_cfg.dt = solverDt;
-
-        if (!solve3D())
+        if (!advanced0D)
         {
-          m_model.restore(
-            advancedState, advancedHistory, advancedUnknowns, advancedReport);
-          m_wk = savedRCR;
-          m_stepData = savedStepData;
-          savedU.restore(m_u.getSolution().getData());
-          savedP.restore(m_p.getSolution().getData());
-
-          if (level >= maxLevels)
-          {
-            Alert::Exception() << "3D flow solver failed to converge at step "
-                               << (acceptedStep + 1) << " after " << (level + 1)
-                               << " attempt(s). Minimum solver dt = " << solverDt << " s."
-                               << Alert::Raise;
-            return 1;
-          }
-
-          solverDt *= factor;
-          ++level;
-
-          if (isRoot())
-          {
-            Alert::Info() << "[3D] Retrying step " << (acceptedStep + 1)
-                          << " with reduced solver dt = " << solverDt
-                          << " s  (adapt level = " << level << " / " << maxLevels << ")"
-                          << Alert::Raise;
-          }
-
-          continue;
+          Alert::Exception() << "0D solver failed to converge at step "
+                             << (acceptedStep + 1) << ", t = " << m_model.getState().t
+                             << Alert::Raise;
+          return 1;
         }
 
-        const auto fluxesStart = CoronaryClock::now();
-        computeFluxes();
-        m_stepTiming.fluxes = secondsSince(fluxesStart);
+        if (solve3D())
+          break;
 
-        const auto outletRCRStart = CoronaryClock::now();
-        m_cfg.dt = physicalDt;
-        for (const Attribute tag : m_cfg.outlets)
-          updateOutlet0D(
-            m_cfg, m_wrms, m_model, m_wk[tag], m_stepData.qOut.at(tag), m_cfg.dt);
-        m_stepTiming.outletRCR = secondsSince(outletRCRStart);
+        m_model.restore(savedState, savedHistory, savedUnknowns, savedReport);
+        m_wk = savedRCR;
+        m_stepData = savedStepData;
+        savedU.restore(m_u.getSolution().getData());
+        savedP.restore(m_p.getSolution().getData());
 
-        const auto csvStart = CoronaryClock::now();
-        writeCSVRow();
-        m_stepTiming.csv = secondsSince(csvStart);
+        if (level >= maxLevels)
+        {
+          Alert::Exception() << "3D flow solver failed to converge at step "
+                             << (acceptedStep + 1) << " after " << (level + 1)
+                             << " attempt(s). Minimum dt = " << dt << " s."
+                             << Alert::Raise;
+          return 1;
+        }
 
-        const auto historyStart = CoronaryClock::now();
-        updateHistory();
-        m_stepTiming.history = secondsSince(historyStart);
+        dt *= factor;
+        ++level;
 
-        const auto outputStart = CoronaryClock::now();
-        writeOutputs();
-        m_stepTiming.output = secondsSince(outputStart);
-
-        m_stepTiming.total = secondsSince(stepStart);
-        printStepTiming(acceptedStep + 1);
-
-        accepted = true;
-        ++acceptedStep;
-        nextDt = std::min(baseDt, solverDt / factor);
+        if (isRoot())
+        {
+          Alert::Info() << "[3D] Retrying step " << (acceptedStep + 1)
+                        << " with dt = " << dt << " s  (adapt level = " << level << " / "
+                        << maxLevels << ")" << Alert::Raise;
+        }
       }
+
+      const auto fluxesStart = CoronaryClock::now();
+      computeFluxes();
+      m_stepTiming.fluxes = secondsSince(fluxesStart);
+
+      const auto outletRCRStart = CoronaryClock::now();
+      for (const Attribute tag : m_cfg.outlets)
+        updateOutlet0D(
+          m_cfg, m_wrms, m_model, m_wk[tag], m_stepData.qOut.at(tag), m_cfg.dt);
+      m_stepTiming.outletRCR = secondsSince(outletRCRStart);
+
+      const auto csvStart = CoronaryClock::now();
+      writeCSVRow();
+      m_stepTiming.csv = secondsSince(csvStart);
+
+      const auto historyStart = CoronaryClock::now();
+      updateHistory();
+      m_stepTiming.history = secondsSince(historyStart);
+
+      const auto outputStart = CoronaryClock::now();
+      writeOutputs();
+      m_stepTiming.output = secondsSince(outputStart);
+
+      m_stepTiming.total = secondsSince(stepStart);
+      printStepTiming(acceptedStep + 1);
+
+      ++acceptedStep;
+      nextDt = std::min(baseDt, dt / factor);
     }
 
     m_cfg.dt = baseDt;

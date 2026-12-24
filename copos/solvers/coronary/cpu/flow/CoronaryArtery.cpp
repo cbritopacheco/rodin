@@ -50,10 +50,10 @@
  * `-pc_factor_mat_solver_type mumps`, `-mat_mumps_icntl_20 0` and
  * `-mat_mumps_icntl_21 0`.
  *
- * The 3D solve uses local time-step adaptivity: on a failed KSP/SNES solve
- * the 3D state is restored and retried with a reduced dt, and the step grows
- * back to the nominal value once solves are accepted again. Failures of the
- * 0D Newton are not retried by this mechanism.
+ * The time step adapts: when the PETSc KSP/SNES solve of the 3D flow fails, the
+ * whole step (3D, ventricle, outlets and clock) is repeated with half of `dt`,
+ * down to 8 reductions, and `dt` grows back to its nominal value once steps are
+ * accepted again. Failures of the 0D Newton are not retried.
  *
  * The mesh is `LCA_volumen_v22_smooth.mesh` (left coronary tree, left main
  * ostium plus four distal outlets, coordinates in millimetres). The simulation
@@ -70,11 +70,6 @@
  * The arteriolar resistance is assembled implicitly on the outlet boundary,
  * so the 3D-0D coupling is unconditionally stable in `dt`. See the `RCR`
  * documentation in `CoronaryArtery/CoupledLV0DCoronary3D.h`.
- * The 3D solve has local time-step adaptivity enabled by default: if the
- * PETSc KSP/SNES solve fails, the 3D flow state is restored and retried with
- * solver `dt *= 0.5`, down to 8 reductions. After accepted reduced solves,
- * the next step grows by `1 / 0.5` until the original `dt` is recovered. 0D
- * Newton failures are not retried by this mechanism.
  * The default Carreau-Yasuda blood model is
  * `(mu0, muInf, lambda, n, yasuda, gammaReg) =
  * (0.346, 0.0053, 17.41, 0.22, 0.69, 1e-3)`.
