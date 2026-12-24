@@ -1767,9 +1767,8 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(Dot(u, normalFluid) * normalFluid, v))
           .over(BoundaryFluid::Inlet) +
       cfg.inletTangentialDamping *
-        BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet)
-      + interfaceReaction - interfaceLoad +
-      DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
+        BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet) +
+      interfaceReaction - interfaceLoad + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
 
     // Harmonic ALE lift on the reference configuration, element-size stiffened.
     PETSc::Variational::TrialFunction dMove(uh);

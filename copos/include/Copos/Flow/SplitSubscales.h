@@ -384,6 +384,8 @@ namespace Rodin::Examples::Heart
           load.assemble();
           ierr = VecCopy(load.getVector(), m_projection.getLinearSystem().getVector());
           assert(ierr == PETSC_SUCCESS);
+          ierr = VecZeroEntries(m_projection.getLinearSystem().getSolution());
+          assert(ierr == PETSC_SUCCESS);
           solver.solve();
           m_divergence.setData(m_trial.getSolution().getData());
         }
@@ -418,6 +420,10 @@ namespace Rodin::Examples::Heart
           assert(ierr == PETSC_SUCCESS);
           ierr = VecISCopy(load.getVector(), entries, SCATTER_REVERSE,
             m_projection.getLinearSystem().getVector());
+          assert(ierr == PETSC_SUCCESS);
+          // The solution of another component is no starting guess: where this
+          // load is far smaller, KSP stops with KSP_DIVERGED_DTOL and keeps it.
+          ierr = VecZeroEntries(m_projection.getLinearSystem().getSolution());
           assert(ierr == PETSC_SUCCESS);
           solver.solve();
           ierr = VecISCopy(result.getData(), entries, SCATTER_FORWARD, solution);

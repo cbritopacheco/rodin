@@ -1870,8 +1870,8 @@ int main(int argc, char** argv)
 
     // Interface convective stabilization -(rho/2)((u^n - w).n)(u.v), which
     // balances the convective flux of the wall. It is cubic.
-    auto interfaceConvection = BoundaryIntegral(
-      0.5 * cfg.fluidDensity * Dot(transport, normalFluid) * Dot(u, v));
+    auto interfaceConvection =
+      BoundaryIntegral(0.5 * cfg.fluidDensity * Dot(transport, normalFluid) * Dot(u, v));
     interfaceConvection.over(BoundaryFluid::FSI).setOrder(3);
 
     // Inertia, convection, viscosity and velocity stabilization live in one pair
@@ -1909,8 +1909,8 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(Dot(u, normalFluid) * normalFluid, v))
           .over(BoundaryFluid::Inlet) +
       cfg.inletTangentialDamping *
-        BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet)
-      - interfaceConvection + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
+        BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet) -
+      interfaceConvection + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
 
     // Harmonic ALE lift on the reference configuration, element-size stiffened.
     PETSc::Variational::TrialFunction dMove(uh);

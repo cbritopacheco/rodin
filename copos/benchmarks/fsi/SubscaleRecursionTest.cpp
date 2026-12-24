@@ -209,9 +209,9 @@ namespace
       flow.advance();
 
     const Real error = getMaximum(flow.mesh, [&](const Polytope& cell) {
-      const Real decay = std::pow(
-        subscales.getConvectionParameter(cell.getIndex()) * Density / TimeStep,
-        Steps - 1);
+      const Real decay =
+        std::pow(subscales.getConvectionParameter(cell.getIndex()) * Density / TimeStep,
+          Steps - 1);
       Real value = 0;
       for (size_t c = 0; c < D; ++c)
       {

@@ -243,14 +243,13 @@ namespace
   /**
    * @brief The pressure stays affine when the steady channel advances.
    *
-   * Disabled: it fails on the present SplitSubscales. The projections of the
-   * components share one solution vector as the starting guess of the solver.
-   * Where the residual of that guess is above 1e4 times the load, PETSc stops at
-   * once with KSP_DIVERGED_DTOL and the component takes the values of the
-   * previous one: the error jumps from 1e-6 to 4e-3 in the second step. The
-   * test passes with -split_subscales_ksp_divtol 1e30.
+   * The projections of the components share one solution vector. If a component
+   * starts from the solution of the previous one and its load is 1e4 times
+   * smaller, PETSc stops at once with KSP_DIVERGED_DTOL and the component keeps
+   * the values of the previous one: the error then jumps from 1e-6 to 4e-3 in
+   * the second step.
    */
-  TEST(Copos_ExactFlow, DISABLED_SteadyPressureStaysAffine)
+  TEST(Copos_ExactFlow, SteadyPressureStaysAffine)
   {
     constexpr size_t n = 32;
     const auto exact = makeParabola(1);

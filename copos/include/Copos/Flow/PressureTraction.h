@@ -42,9 +42,8 @@ namespace Copos::Flow
    * @param[in] interface Attribute of the interface.
    */
   template <class Traction, class Normal, class InverseStretch>
-  void setPressureTraction(Traction& traction, Rodin::Real pressure,
-    const Normal& normal, const InverseStretch& inverseStretch,
-    Rodin::Geometry::Attribute interface)
+  void setPressureTraction(Traction& traction, Rodin::Real pressure, const Normal& normal,
+    const InverseStretch& inverseStretch, Rodin::Geometry::Attribute interface)
   {
     using namespace Rodin;
     const auto& space = traction.getFiniteElementSpace();

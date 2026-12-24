@@ -260,8 +260,7 @@ namespace
     PETSc::Variational::LinearForm l(v);
     a = (Density / timeStep) * exact(Integral(u, v)) +
       Density * exact(Integral(Mult(Jacobian(u), uniform - cube.w), v)) +
-      0.5 * Density *
-        exact(Integral((Div(uniform) - 2.0 * Div(cube.w)) * Dot(u, v)));
+      0.5 * Density * exact(Integral((Div(uniform) - 2.0 * Div(cube.w)) * Dot(u, v)));
     l = (Density / timeStep) * exact(Integral(uniform, v));
     l.assemble();
     cube.move();

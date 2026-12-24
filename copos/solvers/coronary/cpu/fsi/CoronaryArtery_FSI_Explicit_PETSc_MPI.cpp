@@ -1582,8 +1582,8 @@ int main(int argc, char** argv)
       pOld = model.getState().par;
       pCur = model.getState().par;
       // The solid receives exactly the load of the static equilibrium.
-      Copos::Flow::setPressureTraction(interfaceTraction, p0, normalFluid,
-        RealFunction(1.0), BoundaryFluid::FSI);
+      Copos::Flow::setPressureTraction(
+        interfaceTraction, p0, normalFluid, RealFunction(1.0), BoundaryFluid::FSI);
     }
 
     // Interface flux functional q_flux = \int_Gamma (u . n) for the RCR/0D

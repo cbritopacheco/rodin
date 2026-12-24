@@ -466,9 +466,8 @@ namespace
     const auto normal = BoundaryNormal(f.mesh);
     Real amplitude = 0;
     const RealFunction traction([&](const Point& x) { return amplitude * (1 - x(0)); });
-    const RealFunction wall([](const Point& x) {
-      return std::min(x(1), 1 - x(1)) < 1e-10 ? 1e6 : 0.0;
-    });
+    const RealFunction wall(
+      [](const Point& x) { return std::min(x(1), 1 - x(1)) < 1e-10 ? 1e6 : 0.0; });
     // 1 / tau = density / timeStep + (the same of the steady equations)
     const RealFunction ratio([&](const Point& x) {
       const Real tau = subscales.getConvectionParameter(x.getPolytope().getIndex());
@@ -490,8 +489,8 @@ namespace
     flow = Heart::FlowBilinearIntegrator(step, u, v) -
       Heart::FlowLinearIntegrator(step, v) - Integral(p, Div(v)) + Integral(Div(u), q) +
       Integral(ratio * weight * weight * Grad(p), Grad(q)) -
-      Integral(ratio * weight * subscales.getPressureGradient(), Grad(q)) +
-      wallReaction + load;
+      Integral(ratio * weight * subscales.getPressureGradient(), Grad(q)) + wallReaction +
+      load;
 
     Real error = 0;
     for (int n = 1; n <= steps; ++n)
