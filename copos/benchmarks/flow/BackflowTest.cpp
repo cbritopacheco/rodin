@@ -227,6 +227,53 @@ namespace
     }
   }
 
+  // A Newton step convects with its own unknown and damps with it. While no flux
+  // changes its sign the damping is quadratic, so that central differences are
+  // exact. The control keeps the entering speed fixed, as a lagged one.
+  TEST(Copos_Backflow, TangentIsTheDerivativeOfTheDamping)
+  {
+    constexpr size_t K = 2;
+    const MeshType mesh = Box::makeMesh();
+    const H1 vh(std::integral_constant<size_t, K>{}, mesh, 3);
+    GridFunction velocity(vh);
+    velocity = VectorFunction{[](const Point& p) { return 1 + p.y() * p.z(); },
+      [](const Point& p) { return 0.2 * p.x() - 1; }, 0.3};
+    GridFunction direction(vh);
+    direction = VectorFunction{[](const Point& p) { return std::sin(3 * p.x() + p.y()); },
+      [](const Point& p) { return std::cos(2 * p.y() * p.z()); },
+      [](const Point& p) { return p.x() - p.z(); }};
+    const BoundaryNormal n(mesh);
+    TrialFunction du(vh);
+    TestFunction v(vh);
+
+    constexpr Real Step = 0.01;
+    const auto getDamping = [&](Real factor) {
+      GridFunction u(vh);
+      u = velocity;
+      u.getData() += factor * Step * direction.getData();
+      LinearForm damping(v);
+      damping = BoundaryIntegral(Copos::Flow::entering(u, n) * Dot(u, v));
+      damping.assemble();
+      return Math::Vector<Real>(damping.getVector());
+    };
+    const Math::Vector<Real> exact = (getDamping(1) - getDamping(-1)) / (2 * Step);
+
+    const auto getDefect = [&](auto&& integral) {
+      integral.setOrder(3 * K);
+      BilinearForm tangent(du, v);
+      tangent = integral;
+      tangent.assemble();
+      const Math::Vector<Real> image = tangent.getOperator() * direction.getData();
+      return Copos::Benchmarks::getLargest(image - exact) /
+        Copos::Benchmarks::getLargest(exact);
+    };
+    EXPECT_LT(
+      getDefect(BoundaryIntegral(Dot(Copos::Flow::enteringTangent(velocity, du, n), v))),
+      Rounding);
+    EXPECT_GT(
+      getDefect(BoundaryIntegral(Copos::Flow::entering(velocity, n) * Dot(du, v))), 0.1);
+  }
+
   TEST(Copos_Backflow, OppositeSignAtTheInletFails)
   {
     Box box;

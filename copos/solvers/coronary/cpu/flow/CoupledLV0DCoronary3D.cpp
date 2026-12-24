@@ -1358,20 +1358,17 @@ namespace Rodin::Examples::Heart
     {
       // The residual convects with the new velocity, so the damping that cancels
       // its boundary flux needs that velocity too: with the lagged one an inflow
-      // that accelerates brings in energy. The derivative of the entering speed
-      // is -du.n where the fluid enters. It declares no degree: 3 K, as the rest.
+      // that accelerates brings in energy. The tangent declares no degree: 3 K,
+      // as the residual.
       constexpr size_t FluxOrder = 6;
       const auto entering = Copos::Flow::entering(uState, normal);
-      const RealFunction slope([&uState, normal](const Point& x) {
-        return Math::dot(uState.getValue(x), normal.getValue(x)) < 0 ? -1.0 : 0.0;
-      });
-      const auto speedChange = Dot(Dot(m_u, normal) * uState, m_v);
+      const auto enteringTangent = Copos::Flow::enteringTangent(uState, m_u, normal);
       const Real inletFactor = 0.5 * m_cfg.inletBackflowStabilization * m_cfg.rho;
       const Real outletFactor = 0.5 * m_cfg.outletBackflowStabilization * m_cfg.rho;
-      auto inletSlope = BoundaryIntegral(inletFactor * slope * speedChange);
-      auto outletSlope = BoundaryIntegral(outletFactor * slope * speedChange);
-      inletSlope.over(m_cfg.inlet).setOrder(FluxOrder);
-      outletSlope.over(outletSet).setOrder(FluxOrder);
+      auto inletTangent = BoundaryIntegral(Dot(enteringTangent, m_v));
+      auto outletTangent = BoundaryIntegral(Dot(enteringTangent, m_v));
+      inletTangent.over(m_cfg.inlet).setOrder(FluxOrder);
+      outletTangent.over(outletSet).setOrder(FluxOrder);
 
       // The viscosity declares no degree. The residual takes the order of its
       // tangent, 2 K; the inferred one is K and spoils the convergence of Newton.
@@ -1449,10 +1446,8 @@ namespace Rodin::Examples::Heart
          *
          * The tangent has the damping of du and the change of the speed.
          */
-        + inletFactor * BoundaryIntegral(entering * Dot(m_u, m_v)).over(m_cfg.inlet) +
-        outletFactor * BoundaryIntegral(entering * Dot(m_u, m_v)).over(outletSet) +
-        inletSlope +
-        outletSlope
+        + inletFactor * inletTangent +
+        outletFactor * outletTangent
 
         /*
          * =========================
