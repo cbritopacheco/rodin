@@ -212,6 +212,12 @@ int main(int argc, char** argv)
 
       PetscBool flag = PETSC_FALSE;
       got = PETSC_FALSE;
+      PetscOptionsGetReal(
+        PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_species_temam", &real, &got);
+      if (got)
+        cfg.speciesTemamScale = real;
+
+      got = PETSC_FALSE;
       PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, "-atrium_vms", &flag, &got);
       if (got)
         cfg.useVMS = (flag == PETSC_TRUE);

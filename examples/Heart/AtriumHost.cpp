@@ -121,6 +121,7 @@ namespace Rodin::Examples::Heart
       m_thPrev(m_sh),
       m_fgPrev(m_sh),
       m_fnPrev(m_sh),
+      m_wallNodes(m_vh),
       m_wss(m_vh),
       m_gradRec0(m_vh),
       m_gradRec1(m_vh),
@@ -567,8 +568,13 @@ namespace Rodin::Examples::Heart
     const auto uNormal = Dot(m_u, normal) * normal;
     const auto uTangential = m_u - uNormal;
 
+    // The incoming kinetic energy is max(-u.n, 0) on every pressure boundary,
+    // inlets included. With the outward normal, v = u in the convective pair
+    // leaves (rho/2) int_G (u^n.n)|u|^2 on the left: where fluid enters this
+    // is a cubic, unbounded energy source, which this term cancels.
+    // max(+u.n, 0) would add to the branch that is already dissipative.
     const auto inletBackflow =
-      0.5 * rho * m_cfg.inletBackflowStabilization * Max(Dot(m_uOld, normal), 0.0);
+      0.5 * rho * m_cfg.inletBackflowStabilization * Max(-Dot(m_uOld, normal), 0.0);
     const auto outletBackflow =
       0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uOld, normal), 0.0);
 
@@ -658,6 +664,7 @@ namespace Rodin::Examples::Heart
     const Real Dfg = m_cfg.thrombosis.diffusivityFibrinogen;
     const Real Dfn = m_cfg.thrombosis.diffusivityFibrin;
     const Real keff = m_cfg.thrombosis.reactionRate;
+    const Real temam = 0.5 * m_cfg.speciesTemamScale;
     const Real scale = m_cfg.thrombosis.stabilizationScale;
     const Real dt = m_cfg.dt;
     const Real fg0 =
@@ -706,16 +713,23 @@ namespace Rodin::Examples::Heart
     const auto pFg = Dot(m_uOld, Grad(m_vfg));
     const auto pFn = Dot(m_uOld, Grad(m_vfn));
 
+    // Temam correction of the transport, one per species. It is a discrete
+    // correction and not part of the strong residual, so it stays out of the
+    // SUPG and crosswind residuals below, exactly as the momentum equation
+    // keeps its own Temam term out of the VMS residual.
+    const auto divU = Div(m_uOld);
+
     m_species = (1.0 / dt) * Integral(m_th, m_vth) -
       (1.0 / dt) * Integral(m_thCur, m_vth) + Dth * Integral(Grad(m_th), Grad(m_vth)) +
-      Integral(Dot(m_uOld, Grad(m_th)), m_vth)
+      Integral(Dot(m_uOld, Grad(m_th)), m_vth) + temam * Integral(divU * m_th, m_vth)
 
       + (1.0 / dt) * Integral(m_fg, m_vfg) - (1.0 / dt) * Integral(m_fgCur, m_vfg) +
       Dfg * Integral(Grad(m_fg), Grad(m_vfg)) + Integral(Dot(m_uOld, Grad(m_fg)), m_vfg) +
-      keff * Integral(m_thCur * m_fg, m_vfg)
+      temam * Integral(divU * m_fg, m_vfg) + keff * Integral(m_thCur * m_fg, m_vfg)
 
       + (1.0 / dt) * Integral(m_fn, m_vfn) - (1.0 / dt) * Integral(m_fnCur, m_vfn) +
-      Dfn * Integral(Grad(m_fn), Grad(m_vfn)) + Integral(Dot(m_uOld, Grad(m_fn)), m_vfn) -
+      Dfn * Integral(Grad(m_fn), Grad(m_vfn)) + Integral(Dot(m_uOld, Grad(m_fn)), m_vfn) +
+      temam * Integral(divU * m_fn, m_vfn) -
       keff * Integral(m_thCur * m_fg, m_vfn)
 
       // Endothelial thrombin flux: a surface flux, armed by the cycle indices.
@@ -779,6 +793,22 @@ namespace Rodin::Examples::Heart
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
       reg * Integral(Dot(m_wssTrial, m_wssTest)) -
       BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_cfg.wall);
+
+    // One at the nodes of the wall and zero elsewhere. Off the wall the
+    // recovery only solves reg M x = 0, whose solution alternates in sign from
+    // node to node, so the stress and the cycle indices are kept on the wall.
+    m_wallNodes = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
+    m_wallNodes.project(Region::Boundary, VectorFunction{Real(1), Real(1), Real(1)},
+      [this](const Polytope& facet) { return isWall(facet); });
+    if (m_cfg.device)
+      deviceSetWallNodes();
+  }
+
+  template <size_t K>
+  bool Atrium<K>::isWall(const Geometry::Polytope& facet) const
+  {
+    const auto a = m_mesh.getAttribute(facet.getDimension(), facet.getIndex());
+    return a && *a == m_cfg.wall;
   }
 
   template <size_t K>
@@ -829,6 +859,10 @@ namespace Rodin::Examples::Heart
 
   template <size_t K>
   void Atrium<K>::deviceEnd()
+  {}
+
+  template <size_t K>
+  void Atrium<K>::deviceSetWallNodes()
   {}
 
   template <size_t K>
@@ -1119,7 +1153,14 @@ namespace Rodin::Examples::Heart
 
     m_wssProjection.assemble();
     m_wssProjection.solve(m_wssKSP);
-    m_wss.setData(m_wssTrial.getSolution().getData());
+    PetscErrorCode ierr = VecPointwiseMult(
+      m_wss.getData(), m_wssTrial.getSolution().getData(), m_wallNodes.getData());
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecGhostUpdateBegin(m_wss.getData(), INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecGhostUpdateEnd(m_wss.getData(), INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
 
     // Cycle accumulators. Two are needed and they are not interchangeable: the
     // vector integral measures how much net direction survives, the scalar one
@@ -1144,6 +1185,12 @@ namespace Rodin::Examples::Heart
     if (elapsed <= 0.0)
       return;
 
+    // The three indices live on the wall only: the accumulators vanish at the
+    // other nodes, where TAWSS = 0 saturates the activation and OSI is 0/0.
+    const auto onWall = [this](const Polytope& facet) { return isWall(facet); };
+    m_osi = Real(0);
+    m_activation = Real(0);
+
     // TAWSS = (1/T) int |tau_w| dt. An exact scaling of the accumulator: no
     // projection, no interpolation, no way to change its sign.
     PetscErrorCode ierr = VecCopy(m_absShear.getData(), m_tawss.getData());
@@ -1159,14 +1206,15 @@ namespace Rodin::Examples::Heart
     // OSI = (1/2)[1 - |int tau_w dt| / int |tau_w| dt]. Both accumulators are
     // built from the same nodal values, so the triangle inequality holds node
     // by node and OSI lands in [0, 1/2] on its own; the clamp is insurance.
-    m_osi.project(RealFunction([this](const Point& p) -> Real {
+    m_osi.project(Region::Boundary, RealFunction([this](const Point& p) -> Real {
       const Real abs = m_absShear.getValue(p);
       if (abs <= 0.0)
         return 0.0;
       const auto net = m_netShear.getValue(p);
       const Real mag = std::sqrt(Math::dot(net, net));
       return std::clamp<Real>(0.5 * (1.0 - mag / abs), 0.0, 0.5);
-    }));
+    }),
+      onWall);
 
     // Smooth, bounded activation: a logistic in the measured shear threshold
     // times the oscillatory index mapped onto [0,1]. Clamped to [0,1] so the
@@ -1174,11 +1222,13 @@ namespace Rodin::Examples::Heart
     // activation is what drives thrombin, and with it fibrin, negative.
     const Real tauA = m_cfg.thrombosis.activationShearStress;
     const Real width = std::max<Real>(m_cfg.thrombosis.activationShearWidth, 1e-12);
-    m_activation.project(RealFunction([this, tauA, width](const Point& p) -> Real {
-      const Real low = 1.0 / (1.0 + std::exp((m_tawss.getValue(p) - tauA) / width));
-      const Real osi = std::clamp<Real>(2.0 * m_osi.getValue(p), 0.0, 1.0);
-      return std::clamp<Real>(low * osi, 0.0, 1.0);
-    }));
+    m_activation.project(Region::Boundary,
+      RealFunction([this, tauA, width](const Point& p) -> Real {
+        const Real low = 1.0 / (1.0 + std::exp((m_tawss.getValue(p) - tauA) / width));
+        const Real osi = std::clamp<Real>(2.0 * m_osi.getValue(p), 0.0, 1.0);
+        return std::clamp<Real>(low * osi, 0.0, 1.0);
+      }),
+      onWall);
 
     // The ghost entries must be zeroed too, or the next accumulation reads a
     // stale halo.

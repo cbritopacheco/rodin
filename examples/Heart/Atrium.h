@@ -316,6 +316,22 @@ namespace Rodin::Examples::Heart
           ThrombosisParameters thrombosis;
           /// @brief Codina crosswind constant. 0 disables it.
           Real crosswindC = 0.7;
+
+        /// @brief Scale of the Temam correction of the species transport.
+        /// @details The species are advected in non-conservative form. With
+        ///          the equal-order pair div(u) is only weakly zero, so
+        ///          d/dt int c = -int_G c (u.n) + int c div(u): the residual
+        ///          divergence acts as a distributed source and the molar
+        ///          balance between fibrinogen and fibrin drifts. Adding
+        ///          (1/2) (div u) c v restores the skew symmetry of the
+        ///          advection operator, since with v = c
+        ///
+        ///            int (u.grad c) c + (1/2) int (div u) c^2
+        ///              = (1/2) int div(u c^2) = (1/2) int_G (u.n) c^2,
+        ///
+        ///          leaving only the boundary flux. 1 is the standard value,
+        ///          0 recovers the plain non-conservative form.
+        Real speciesTemamScale = 1.0;
           bool solveKinetics = true;
 
           /// @brief Divergence guard on max|u| (m/s).
@@ -499,6 +515,9 @@ namespace Rodin::Examples::Heart
       /// @brief Closes a step solved on the device.
       void deviceEnd();
 
+      /// @brief Hands the nodes of the wall to the device.
+      void deviceSetWallNodes();
+
       /// @brief Recovers the wall shear stress on the device.
       void deviceWallShear();
 
@@ -515,6 +534,11 @@ namespace Rodin::Examples::Heart
       void closeCycle(Real elapsed);
       void computeFluxes();
       Real boundaryArea(Attribute tag);
+
+      /// @brief Tells whether a boundary facet lies on the wall.
+      /// @param facet Facet of the mesh.
+      /// @return True when the attribute of the facet is that of the wall.
+      bool isWall(const Rodin::Geometry::Polytope& facet) const;
 
       /// @brief h_K, the local element size.
       static Real cellSize(const Rodin::Geometry::Point& p);
@@ -604,6 +628,7 @@ namespace Rodin::Examples::Heart
       ScalarGridFunctionType m_fnPrev;
 
       // ---- Wall shear indices ----------------------------------------------
+      VectorGridFunctionType m_wallNodes;
       VectorGridFunctionType m_wss;
       VectorGridFunctionType m_gradRec0;
       VectorGridFunctionType m_gradRec1;

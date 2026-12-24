@@ -65,6 +65,9 @@ Hierarchical: read top-down, stop at the depth your task needs.
   For test registration or lane changes, also read the actionable
   [CI extension guide](../../dev/ci-testing.md) and
   [shared-build and coverage architecture](../../.github/workflows/README.md).
+- [model-audit.md](model-audit.md) — how to audit a reduced or coupled model:
+  sources, search across branches, finite differences, balances, parameter
+  sweeps, coupling checks, performance; record of the 0D ventricle audit.
 
 ## Level 4 — foundations (theory ↔ code)
 

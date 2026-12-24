@@ -277,6 +277,7 @@ namespace Rodin::Examples::Heart
           m_gradRec0(m_vh),
           m_gradRec1(m_vh),
           m_gradRec2(m_vh),
+          m_wallNodes(m_vh),
           m_netShear(m_vh),
           m_absShear(m_sh),
           m_shearMagnitude(m_sh),
@@ -322,6 +323,7 @@ namespace Rodin::Examples::Heart
         fill(m_gradRec0, 0);
         fill(m_gradRec1, 0);
         fill(m_gradRec2, 0);
+        fill(m_wallNodes, 1);
         fill(m_netShear, 0);
         fill(m_absShear, 0);
         fill(m_shearMagnitude, 0);
@@ -342,6 +344,15 @@ namespace Rodin::Examples::Heart
       AtriumDeviceFlow(const AtriumDeviceFlow&) = delete;
 
       AtriumDeviceFlow& operator=(const AtriumDeviceFlow&) = delete;
+
+      /**
+       * @brief Sets the nodes where the wall shear stress is kept.
+       * @param[in] nodes Host coefficients, one on the wall and zero elsewhere.
+       */
+      void setWallNodes(::Vec nodes)
+      {
+        copy(nodes, m_wallNodes);
+      }
 
       /**
        * @brief Sets the velocity of the previous step.
@@ -495,6 +506,9 @@ namespace Rodin::Examples::Heart
         m_wss.assemble();
         m_wss.solve(m_wssKSP);
         auto& wss = m_wssTrial.getSolution();
+        [[maybe_unused]] const PetscErrorCode ierr =
+          VecPointwiseMult(wss.getData(), wss.getData(), m_wallNodes.getData());
+        assert(ierr == PETSC_SUCCESS);
         refresh(wss);
 
         // Nodal interpolation of |tau_w|, not an L2 projection, as on the
@@ -883,8 +897,9 @@ namespace Rodin::Examples::Heart
         const auto uNormal = Dot(normal, m_u) * normal;
         const auto sqrtC = sqrtTauC();
 
+        // max(-u.n, 0) on every pressure boundary, inlets included, as on the host.
         const auto inletBackflow =
-          (0.5 * rho * m_cfg.inletBackflowStabilization) * Max(Dot(m_uOld, normal), 0.0);
+          (0.5 * rho * m_cfg.inletBackflowStabilization) * Max(-Dot(m_uOld, normal), 0.0);
         const auto outletBackflow = (0.5 * rho * m_cfg.outletBackflowStabilization) *
           Max(-Dot(m_uOld, normal), 0.0);
 
@@ -1022,6 +1037,7 @@ namespace Rodin::Examples::Heart
       VectorGridFunctionType m_gradRec0;
       VectorGridFunctionType m_gradRec1;
       VectorGridFunctionType m_gradRec2;
+      VectorGridFunctionType m_wallNodes;
       VectorGridFunctionType m_netShear;
       ScalarGridFunctionType m_absShear;
       ScalarGridFunctionType m_shearMagnitude;

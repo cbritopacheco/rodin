@@ -43,6 +43,12 @@ namespace Rodin::Examples::Heart
   }
 
   template <size_t K>
+  void Atrium<K>::deviceSetWallNodes()
+  {
+    m_device->setWallNodes(m_wallNodes.getData());
+  }
+
+  template <size_t K>
   void Atrium<K>::deviceFluxes()
   {
     Real pOutlet = 0.0;
@@ -66,6 +72,7 @@ namespace Rodin::Examples::Heart
   }
 
   template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceWallShear();
+  template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceSetWallNodes();
   template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceFluxes();
   template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::devicePullWallShear();
   template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::devicePullCycle();

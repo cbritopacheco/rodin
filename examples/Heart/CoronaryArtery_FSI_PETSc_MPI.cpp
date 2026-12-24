@@ -466,7 +466,9 @@ namespace
     const Real cap = bc.C / dt;
     const auto& s = model.getState();
 
-    bc.pc = (cap * bc.pc + Q + s.pv / bc.Rd) / (cap + 1.0 / bc.Rd);
+    // The distal reservoir follows the ventricular pressure.
+    bc.pd = s.pv;
+    bc.pc = (cap * bc.pc + Q + bc.pd / bc.Rd) / (cap + 1.0 / bc.Rd);
     bc.qd = (bc.pc - bc.pd) / bc.Rd;
     bc.pout = bc.pc + bc.Rp * Q;
   }
