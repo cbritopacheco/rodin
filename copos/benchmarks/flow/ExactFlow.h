@@ -171,12 +171,6 @@ namespace Copos::Benchmarks
       PETSc::Variational::TestFunction v(vh), q(ph);
       const ScaledInertia terms{
         Heart::OseenStep(u, rest, subscales), exact.density / dt, scheme.inertia};
-      const RealFunction sqrtTau([this](const Point& x) {
-        return subscales.getSqrtPressureParameter(x.getPolytope().getIndex());
-      });
-      const RealFunction projected([this, &sqrtTau](const Point& x) {
-        return scheme.pressureProjection ? sqrtTau.getValue(x) : 0;
-      });
       const BoundaryNormal normal(mesh);
       auto load =
         Integral(VectorFunction(size_t(D),
@@ -194,9 +188,16 @@ namespace Copos::Benchmarks
       Problem flow(du, dp, v, q);
       flow = Heart::FlowBilinearIntegrator(terms, du, v) -
         Heart::FlowLinearIntegrator(terms, v) - Integral(dp, Div(v)) +
-        Integral(Div(du), q) + Integral(sqrtTau * sqrtTau * Grad(dp), Grad(q)) -
-        Integral(projected * subscales.getPressureGradient(), Grad(q)) - load -
-        traction + DirichletBC(du, getVelocity(next)).on(walls);
+        Integral(Div(du), q) - load - traction +
+        DirichletBC(du, getVelocity(next)).on(walls);
+      Heart::addPressureStabilization(flow, subscales, dp, q);
+      if (!scheme.pressureProjection)
+      {
+        const RealFunction weight([this](const Point& x) {
+          return subscales.getSqrtPressureParameter(x.getPolytope().getIndex());
+        });
+        flow += Integral(weight * subscales.getPressureGradient(), Grad(q));
+      }
       Solver::KSP(flow).solve();
 
       subscales.advance(u, du.getSolution(), dp.getSolution(), rest);

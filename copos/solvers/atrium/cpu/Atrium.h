@@ -19,8 +19,9 @@
  *             wall-shear indices.
  *
  * Velocity of degree one or two and pressure of degree one, stabilised with
- * VMS (convection, grad-div) and PSPG; one Oseen solve or Newton passes on the
- * convective term at each step.
+ * split orthogonal subscales of the convection, the divergence and, for degree
+ * one, the pressure gradient (SplitSubscales.h); one Oseen solve or Newton
+ * passes on the convective term at each step.
  * Runs under MPI; the mesh is partitioned on the root rank and scaled by
  * Config::meshScale.
  */
@@ -43,7 +44,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Species/ThrombosisModel.h"
-#include "Copos/Flow/VMSConvectionIntegrator.h"
+#include "Copos/Flow/SplitSubscales.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -209,26 +210,34 @@ namespace Rodin::Examples::Heart
           ///        on its own. 1 is the standard value, 0 removes the term.
           Real vmsScale = 1.0;
           Real gradDivScale = 1.0;
-          Real pspgScale = 1.0;
 
-          /// @brief Enable the VMS convection and grad-div stabilisation.
-          /// @details Disabling it leaves tau = tau_C = 0, so the custom
-          ///          integrators contribute nothing; PSPG is kept, since the
-          ///          equal-order pair is not stable without it. Diagnostic
-          ///          switch: these are the only terms in this example that no
-          ///          other MPI example in the tree exercises.
+        /**
+         * @brief Scale of the orthogonal pressure gradient term.
+         *
+         * When empty, one for a velocity of degree one, whose pair is not
+         * stable without it, and zero for degree two, whose pair is.
+         */
+        Rodin::Optional<Real> pspgScale;
+
+        /**
+         * @brief Enables the convective and grad-div subscales.
+         *
+         * Without them both parameters are zero. The pressure gradient term
+         * does not depend on this switch.
+         */
           bool useVMS = true;
 
         /**
          * @brief Solves the convective term by Newton passes at each step.
          *
-         * Each pass linearises rho (u . grad) u about the previous iterate,
-         * the first one being the velocity of the previous step. The
-         * viscosity, the stabilisation parameters, the projections, the
-         * Temam term and the backflow terms are evaluated at the velocity of
-         * the previous step in every pass, so that the convective term is
-         * the sole nonlinearity of a step. Disabled, one pass is solved with
-         * the convecting velocity of the previous step (Oseen).
+         * Each pass linearises rho (u . grad) u and its Temam term about the
+         * previous iterate, the first one being the velocity of the previous
+         * step, and takes the entering speed of the backflow terms from that
+         * iterate. The three need the same convecting velocity: only then the
+         * convection gives no energy to the fluid. The viscosity, the
+         * stabilisation parameters and the projections are evaluated at the
+         * velocity of the previous step in every pass. Disabled, one pass is
+         * solved with the convecting velocity of the previous step (Oseen).
          */
         bool newton = false;
 
@@ -295,7 +304,9 @@ namespace Rodin::Examples::Heart
          * command line choice when empty.
          *
          * The preconditioner type follows the valve when it is rebuilt,
-         * which a valve change always does.
+         * which a valve change always does. If the solver does not converge
+         * with that of the open valve, that of the closed valve replaces it for
+         * the rest of the run.
          */
         std::string velocityPCOpen;
 
@@ -317,20 +328,24 @@ namespace Rodin::Examples::Heart
           /// @brief Codina crosswind constant. 0 disables it.
           Real crosswindC = 0.7;
 
-        /// @brief Scale of the Temam correction of the species transport.
-        /// @details The species are advected in non-conservative form. With
-        ///          the equal-order pair div(u) is only weakly zero, so
-        ///          d/dt int c = -int_G c (u.n) + int c div(u): the residual
-        ///          divergence acts as a distributed source and the molar
-        ///          balance between fibrinogen and fibrin drifts. Adding
-        ///          (1/2) (div u) c v restores the skew symmetry of the
-        ///          advection operator, since with v = c
-        ///
-        ///            int (u.grad c) c + (1/2) int (div u) c^2
-        ///              = (1/2) int div(u c^2) = (1/2) int_G (u.n) c^2,
-        ///
-        ///          leaving only the boundary flux. 1 is the standard value,
-        ///          0 recovers the plain non-conservative form.
+        /**
+         * @brief Scale of the Temam correction of the species transport.
+         *
+         * The species are advected in non-conservative form. With the
+         * equal-order pair div(u) is only weakly zero, so
+         * d/dt int c = -int_G c (u.n) + int c div(u): the residual divergence
+         * acts as a distributed source and the molar balance between
+         * fibrinogen and fibrin drifts. Adding (1/2) (div u) e v, with
+         * e = c - c_in the difference to the inlet value, restores the skew
+         * symmetry of the advection operator, since with v = e
+         *
+         *   int (u.grad e) e + (1/2) int (div u) e^2
+         *     = (1/2) int div(u e^2) = (1/2) int_G (u.n) e^2,
+         *
+         * leaving only the boundary flux. The field c = c_in stays a solution,
+         * which (1/2) (div u) c v does not allow. 1 is the standard value,
+         * 0 recovers the plain non-conservative form.
+         */
         Real speciesTemamScale = 1.0;
           bool solveKinetics = true;
 
@@ -340,6 +355,17 @@ namespace Rodin::Examples::Heart
           Activation activation;
           AtrialPressure atrialPressure;
           LVModel lv;
+
+        /**
+         * @brief Gets the scale of the pressure gradient term.
+         * @tparam K Degree of the velocity.
+         * @return The scale given, else the default of the degree.
+         */
+        template <size_t K>
+        Real getPressureScale() const
+        {
+          return pspgScale.value_or(K == 1 ? 1 : 0);
+        }
       };
 
       /// @brief Wall-clock cost of each phase of one step.
@@ -362,8 +388,8 @@ namespace Rodin::Examples::Heart
    * degree one.
    *
    * The pair is the stabilised equal-order one for @f$ K = 1 @f$ and the
-   * Taylor-Hood one for @f$ K = 2 @f$. The species, the stabilisation
-   * projections of scalar range and the wall-shear indices stay of degree one.
+   * Taylor-Hood one for @f$ K = 2 @f$. The species, the projections of the
+   * stabilisation and the wall-shear indices stay of degree one.
    *
    * @tparam K Degree of the velocity space.
    */
@@ -378,10 +404,16 @@ namespace Rodin::Examples::Heart
         Rodin::Variational::H1<K, Rodin::Math::SpatialVector<Real>, MeshType>;
       using ScalarFESType = Rodin::Variational::H1<1, Real, MeshType>;
 
+      /// @brief Vector space of the projections of the stabilisation.
+      using ProjectionFESType =
+        Rodin::Variational::H1<1, Rodin::Math::SpatialVector<Real>, MeshType>;
+
       using VectorGridFunctionType =
         Rodin::PETSc::Variational::GridFunction<VectorFESType>;
       using ScalarGridFunctionType =
         Rodin::PETSc::Variational::GridFunction<ScalarFESType>;
+      using ProjectionGridFunctionType =
+        Rodin::PETSc::Variational::GridFunction<ProjectionFESType>;
 
       using VectorTrialFunctionType =
         Rodin::PETSc::Variational::TrialFunction<VectorGridFunctionType, VectorFESType>;
@@ -405,21 +437,11 @@ namespace Rodin::Examples::Heart
       using VectorProblemType = Rodin::Variational::Problem<LinearSystemType,
         VectorTrialFunctionType, VectorTestFunctionType>;
 
-      using ScalarProblemType = Rodin::Variational::Problem<LinearSystemType,
-        ScalarTrialFunctionType, ScalarTestFunctionType>;
-
       using FluxFormType = Rodin::Variational::LinearForm<ScalarFESType, ::Vec>;
 
-      /// @brief A scalar coefficient evaluated pointwise.
-      /// @details The stabilisation parameters are element-local quantities and
-      ///          are evaluated where they are used, never L2-projected onto a
-      ///          continuous field: the projection of a positive function that
-      ///          varies by a decade between neighbouring cells overshoots, and
-      ///          a tau that comes out negative at a node turns a
-      ///          positive-semidefinite stabilisation into an indefinite one.
-      ///          It is also five mass solves per step cheaper.
-      using ScalarCoefficientType = Rodin::Variational::RealFunction<
-        std::function<Real(const Rodin::Geometry::Point&)>>;
+      /// @brief Stabilization of the flow on the host, with its memory.
+      using SubscalesType = SplitSubscales<VectorGridFunctionType, ScalarGridFunctionType,
+        ProjectionGridFunctionType>;
 
       Atrium(const Rodin::Context::MPI& context, const Config& cfg);
       ~Atrium();
@@ -442,6 +464,7 @@ namespace Rodin::Examples::Heart
     private:
       static MeshType makeMesh(const Rodin::Context::MPI& context, const Config& cfg);
       static Model::Input makeInput(const Config& cfg);
+      static SplitSubscalesParameters makeSubscalesParameters(const Config& cfg);
       static Real activationWave(const Activation& cfg, Real t);
       static Real atrialWave(const AtrialPressure& cfg, Real t);
 
@@ -451,16 +474,6 @@ namespace Rodin::Examples::Heart
       void setupFlow();
       void setupSpecies();
       void setupWallShear();
-
-      /// @brief L2 projection of a scalar expression, reusing one mass matrix.
-      template <class Expression>
-      void project(const Expression& expr, ScalarGridFunctionType& out)
-      {
-        m_scalarProjection = Rodin::Variational::Integral(m_sTrial, m_sTest) -
-          Rodin::Variational::Integral(expr, m_sTest);
-        m_scalarProjection.solve(m_scalarProjectionKSP);
-        out.setData(m_sTrial.getSolution().getData());
-      }
 
       /**
        * @brief L2 projection of a vector expression, reusing one mass matrix.
@@ -501,18 +514,19 @@ namespace Rodin::Examples::Heart
       /// @brief Builds the device flow, with its spaces, fields and forms.
       void deviceCreate();
 
-      /// @brief Hands the state of a pass to the device and projects.
+      /// @brief Hands the state of a pass to the device.
       void deviceBegin(int pass);
 
       /// @brief Assembles the flow system on the device.
       void deviceAssemble();
 
       /// @brief Solves on the device and copies the solution to the host.
+      /// @param maxIterations Bound of the iterations.
       /// @return Solver of the device flow system.
-      ::KSP deviceSolve();
+      ::KSP deviceSolve(PetscInt maxIterations);
       ::KSP deviceKSP();
 
-      /// @brief Closes a step solved on the device.
+      /// @brief Advances the subscales of a step solved on the device.
       void deviceEnd();
 
       /// @brief Hands the nodes of the wall to the device.
@@ -543,26 +557,6 @@ namespace Rodin::Examples::Heart
       /// @brief h_K, the local element size.
       static Real cellSize(const Rodin::Geometry::Point& p);
 
-      /// @brief Local Carreau-Yasuda viscosity at the lagged velocity.
-      /// @details The stabilisation parameters must be built from the
-      ///          viscosity the momentum equation actually sees. Sizing them
-      ///          with the zero-shear plateau mu0 instead makes tau_1 too small
-      ///          and tau_C = rho h^2 / (4 tau_1) too large by the same factor
-      ///          -- on blood that is more than a decade -- and tau_C weighs an
-      ///          explicitly lagged grad-div source.
-      Real viscosityAt(const Rodin::Geometry::Point& p) const;
-
-      /// @brief Codina tau_1, c1 = 4, c2 = 2, k = 1 (P1), on the local viscosity.
-      Real tau1At(const Rodin::Geometry::Point& p) const;
-      /// @brief Convective VMS parameter.
-      Real vmsTauAt(const Rodin::Geometry::Point& p) const;
-      /// @brief Square root of the grad-div parameter.
-      Real sqrtTauCAt(const Rodin::Geometry::Point& p) const;
-      /// @brief Grad-div parameter, the exact square of the above.
-      Real tauCAt(const Rodin::Geometry::Point& p) const;
-      /// @brief PSPG parameter.
-      Real tauPAt(const Rodin::Geometry::Point& p) const;
-
       /// @brief Codina crosswind coefficient of one species.
       Real crosswind(const Rodin::Geometry::Point& p, Real cur, Real prev,
         const Rodin::Math::SpatialVector<Real>& gradient, Real diffusivity,
@@ -580,6 +574,7 @@ namespace Rodin::Examples::Heart
 
       VectorFESType m_vh;
       ScalarFESType m_sh;
+      ProjectionFESType m_wh;
 
       // ---- Flow ------------------------------------------------------------
       VectorTrialFunctionType m_u;
@@ -595,23 +590,14 @@ namespace Rodin::Examples::Heart
        */
       VectorGridFunctionType m_uLin;
 
-      // ---- Reusable mass projections ---------------------------------------
-      ScalarTrialFunctionType m_sTrial;
-      ScalarTestFunctionType m_sTest;
+      /// @brief Velocity of the mesh, which does not move.
+      ProjectionGridFunctionType m_meshVelocity;
+
+      SubscalesType m_subscales;
+
+      // ---- Reusable mass projection ----------------------------------------
       VectorTrialFunctionType m_wTrial;
       VectorTestFunctionType m_wTest;
-
-      // ---- VMS -------------------------------------------------------------
-      // The taus are pointwise coefficients; only the two orthogonal-subscale
-      // projections are genuine L2 projections.
-      ScalarCoefficientType m_tauFn;
-      ScalarCoefficientType m_tauCFn;
-      ScalarCoefficientType m_sqrtTauCFn;
-      ScalarCoefficientType m_tauPFn;
-      ScalarGridFunctionType m_piTilde;
-      VectorGridFunctionType m_convProjection;
-      VectorGridFunctionType m_sub;
-      VectorGridFunctionType m_subOld;
 
       // ---- Species ---------------------------------------------------------
       ScalarTrialFunctionType m_th;
@@ -650,8 +636,6 @@ namespace Rodin::Examples::Heart
       Rodin::Solver::KSP m_flowKSP;
       SpeciesProblemType m_species;
       Rodin::Solver::KSP m_speciesKSP;
-      ScalarProblemType m_scalarProjection;
-      Rodin::Solver::KSP m_scalarProjectionKSP;
       VectorProblemType m_vectorProjection;
       Rodin::Solver::KSP m_vectorProjectionKSP;
       VectorTrialFunctionType m_wssTrial;

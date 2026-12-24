@@ -6,7 +6,7 @@
  */
 /**
  * @file AtriumDeviceProject.cpp
- * @brief Subscale projections of the device flow of Atrium<K>.
+ * @brief State of a step of the device flow of Atrium<K>.
  *
  * Compiled once per velocity degree, which RODIN_EXAMPLES_ATRIUM_K sets
  * (copos/solvers/CMakeLists.txt): the device compiler then works on
@@ -35,15 +35,12 @@ namespace Rodin::Examples::Heart
       m_device->setOpenings(m_pIn, m_pOut, m_mitralZ);
     }
     m_device->setIterate(m_uLin.getData());
-    if (m_cfg.useVMS && pass == 0)
-      m_device->project();
   }
 
   template <size_t K>
   void Atrium<K>::deviceEnd()
   {
-    if (m_cfg.useVMS)
-      m_device->advance();
+    m_device->advance();
   }
 
   template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceBegin(int);

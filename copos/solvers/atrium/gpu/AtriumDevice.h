@@ -7,17 +7,19 @@
 #ifndef EXAMPLES_HEART_ATRIUMDEVICE_H
 #define EXAMPLES_HEART_ATRIUMDEVICE_H
 
+#include <array>
 #include <type_traits>
 #include <utility>
 
 #include <Rodin/Kokkos/MPI.h>
 #include <Rodin/PETSc/Kokkos.h>
+#include <Rodin/QF.h>
 
 #include "Atrium.h"
 
 #include "Copos/Flow/Backflow.h"
 
-namespace Rodin::Kokkos
+namespace Rodin::Kokkos::Variational
 {
   /// @brief Speed at which a fluid enters: the device evaluates its maximum.
   template <class NormalFlux>
@@ -111,6 +113,72 @@ namespace Rodin::Examples::Heart
   };
 
   /**
+   * @brief Advances the velocity subscale of every cell by one step.
+   *
+   * The recursion of Copos::Flow::ConvectiveSubscale,
+   * @f[
+   *   u'^{n+1} = \tau_s\,\rho\,\Bigl(\frac{u'^n}{\Delta t} - \bar r\Bigr),
+   * @f]
+   * with @f$\bar r@f$ the mean of the residual over the cell.
+   *
+   * @tparam Residual Device view of the residual, a vector function.
+   * @tparam MemorySpace Kokkos memory space of the values.
+   */
+  template <class Residual, class MemorySpace>
+  struct AtriumSubscaleAdvance
+  {
+    /// @brief Device mesh.
+    Rodin::Kokkos::View<Rodin::Geometry::MeshBase> mesh;
+
+    /// @brief Device view of the residual.
+    Residual residual;
+
+    /// @brief Reference coordinates of the quadrature, one row per point.
+    ::Kokkos::View<const Rodin::Real**, MemorySpace> points;
+
+    /// @brief Weights of the quadrature.
+    ::Kokkos::View<const Rodin::Real*, MemorySpace> weights;
+
+    /// @brief Parameter @f$\tau_s@f$ of every cell, that of the step.
+    ::Kokkos::View<const Rodin::Real*, MemorySpace> parameter;
+
+    /// @brief Components of the subscale of every cell.
+    ::Kokkos::Array<::Kokkos::View<Rodin::Real*, MemorySpace>, 3> subscale;
+
+    /// @brief Fluid density.
+    Rodin::Real density;
+
+    /// @brief Time step.
+    Rodin::Real dt;
+
+    /// @param i Cell. Advances its subscale.
+    KOKKOS_INLINE_FUNCTION void operator()(const Rodin::Index i) const
+    {
+      constexpr Rodin::Index Dimension = 3;
+      const auto cell = mesh.getPolytope(Dimension, i);
+      Rodin::Real mean[Dimension] = {};
+      Rodin::Real volume = 0;
+      for (size_t q = 0; q < weights.extent(0); ++q)
+      {
+        Rodin::Kokkos::Geometry::Vector reference(Dimension);
+        for (Rodin::Index s = 0; s < Dimension; ++s)
+          reference(s) = points(q, s);
+        const auto point = cell.getPoint(reference);
+        const auto value = residual.getValue(point);
+        const Rodin::Real weight = weights(q) * point.getDistortion();
+        volume += weight;
+        for (Rodin::Index c = 0; c < Dimension; ++c)
+          mean[c] += weight * value(c);
+      }
+      for (Rodin::Index c = 0; c < Dimension; ++c)
+      {
+        subscale[c](i) =
+          density * parameter(i) * (subscale[c](i) / dt - mean[c] / volume);
+      }
+    }
+  };
+
+  /**
    * @brief Nodal magnitude of a vector field with interleaved components.
    *
    * The device H1 vector spaces number the degree of freedom of component c
@@ -156,11 +224,11 @@ namespace Rodin::Examples::Heart
    * @brief Flow step of the atrium assembled and solved on a Kokkos device.
    *
    * This is the coupled velocity and pressure problem of Atrium, with the
-   * same terms and the same coefficients, written with expressions the
-   * device evaluates: the stabilisation parameters, which the host computes
-   * in callbacks, are functions of the previous velocity here, and the
-   * orthogonal-subscale terms are integrals of such functions. The quadrature
-   * of those terms is the one the device chooses for each integrand.
+   * same terms, coefficients and quadrature orders, written with expressions
+   * the device evaluates. The host takes the stabilisation from
+   * SplitSubscales. Here its parameters and the velocity subscale are arrays
+   * with one value per cell, computed by kernels with the same formulas, and
+   * the projections are three scalar fields per vector.
    *
    * The wall shear stress recovery, its cycle accumulators and the fluxes
    * through the openings of the step are computed here too, with the host
@@ -281,10 +349,12 @@ namespace Rodin::Examples::Heart
           m_sTest(m_sh),
           m_wTrial(m_vh),
           m_wTest(m_vh),
-          m_piTilde(m_sh),
-          m_convProjection(m_vh),
-          m_sub(m_vh),
-          m_subOld(m_vh),
+          m_projectionLoad(m_sTest),
+          m_divergence(m_sh),
+          m_convection{ScalarGridFunctionType(m_sh), ScalarGridFunctionType(m_sh),
+            ScalarGridFunctionType(m_sh)},
+          m_pressureGradient{ScalarGridFunctionType(m_sh), ScalarGridFunctionType(m_sh),
+            ScalarGridFunctionType(m_sh)},
           m_pIn(m_sh),
           m_pOut(m_sh),
           m_mitralZ(m_sh),
@@ -314,11 +384,10 @@ namespace Rodin::Examples::Heart
         // default solver reach both paths.
         m_u.setName("velocity");
         m_p.setName("pressure");
-        m_scalarProjectionKSP.setPrefix("atrium_sproj_");
         m_vectorProjectionKSP.setPrefix("atrium_vproj_");
         m_wssKSP.setPrefix("atrium_wss_");
-        // The projections and the wall shear keep their problems, whose
-        // bodies only are assigned again.
+        // The recovery of the gradient and the wall shear keep their problems,
+        // whose bodies only are assigned again.
         const bool transient = m_cfg.transientPattern >= 1;
         m_scalarProjection.getAssembly().setPattern(
           Assembly::Pattern::Transient, transient);
@@ -332,10 +401,12 @@ namespace Rodin::Examples::Heart
         m_flow.getAssembly().setSortBudget(budget);
         fill(m_uOld, 0);
         fill(m_uLin, 0);
-        fill(m_subOld, 0);
-        fill(m_sub, 0);
-        fill(m_convProjection, 0);
-        fill(m_piTilde, 0);
+        fill(m_divergence, 0);
+        for (size_t c = 0; c < 3; ++c)
+        {
+          fill(m_convection[c], 0);
+          fill(m_pressureGradient[c], 0);
+        }
         fill(m_gradRec0, 0);
         fill(m_gradRec1, 0);
         fill(m_gradRec2, 0);
@@ -346,13 +417,7 @@ namespace Rodin::Examples::Heart
         fill(m_one, 1);
         if constexpr (K > 1)
           setupShearNodes();
-        if constexpr (K == 1)
-        {
-          m_cellViscosity =
-            CellValues(::Kokkos::view_alloc(std::string("Atrium cell viscosity")),
-              m_mesh.getLocal().getPolytopeCount(m_mesh.getLocal().getDimension()));
-          updateViscosity();
-        }
+        setupSubscales();
         setup();
         setupWallShear();
       }
@@ -377,7 +442,7 @@ namespace Rodin::Examples::Heart
       void setPrevious(::Vec velocity)
       {
         copy(velocity, m_uOld);
-        updateViscosity();
+        updateParameters();
       }
 
       /**
@@ -400,41 +465,6 @@ namespace Rodin::Examples::Heart
         fill(m_pIn, pIn);
         fill(m_pOut, pOut);
         fill(m_mitralZ, mitralZ);
-      }
-
-      /// @brief Computes the orthogonal-subscale projections of the step.
-      void project()
-      {
-        using namespace Rodin::Variational;
-        const Real rho = m_cfg.rho;
-        const Real dt = m_cfg.dt;
-        const auto conv = Jacobian(m_uOld) * m_uOld;
-
-        m_vectorProjection = Integral(m_wTrial, m_wTest) - Integral(conv, m_wTest);
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        copy(m_wTrial.getSolution().getData(), m_convProjection);
-
-        // The right-hand side carries the memory term rho tau / dt u'_old, a
-        // degree K field against degree K test functions, so it is integrated
-        // exactly at order 2K. Below that the quadrature over-weights it (the
-        // largest eigenvalue of M^-1 M_Q is 4.19 for P2 at order 2) and the
-        // memory factor rho tau / dt < 1 is amplified instead of damped.
-        auto subscale = Integral(
-          rho * vmsTau() * ((1.0 / dt) * m_subOld - conv + m_convProjection), m_wTest);
-        subscale.setOrder(2 * K);
-        // The solver starts from the previous subscale rather than from the
-        // convective projection left in the shared trial function.
-        [[maybe_unused]] PetscErrorCode ierr =
-          VecCopy(m_sub.getData(), m_wTrial.getSolution().getData());
-        assert(ierr == PETSC_SUCCESS);
-        m_vectorProjection = Integral(m_wTrial, m_wTest) - subscale;
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        copy(m_wTrial.getSolution().getData(), m_sub);
-
-        m_scalarProjection =
-          Integral(m_sTrial, m_sTest) - Integral(sqrtTauC() * Div(m_uOld), m_sTest);
-        m_scalarProjection.solve(m_scalarProjectionKSP);
-        copy(m_sTrial.getSolution().getData(), m_piTilde);
       }
 
       /// @brief Assembles the flow system.
@@ -472,9 +502,15 @@ namespace Rodin::Examples::Heart
         }
       }
 
-      /// @brief Solves the assembled flow system.
-      void solve()
+      /**
+       * @brief Solves the assembled flow system.
+       * @param[in] maxIterations Bound of the iterations.
+       */
+      void solve(PetscInt maxIterations)
       {
+        m_flowKSP.setTolerances(Rodin::PETSc::Solver::KSP::DEFAULT_RTOL,
+          Rodin::PETSc::Solver::KSP::DEFAULT_ABSTOL,
+          Rodin::PETSc::Solver::KSP::DEFAULT_DTOL, maxIterations);
         m_flow.solve(m_flowKSP);
         // The wall shear recovery and the fluxes read the solution on the
         // cells and faces next to the other ranks, so its ghosts are refreshed.
@@ -482,10 +518,39 @@ namespace Rodin::Examples::Heart
         refresh(m_p.getSolution());
       }
 
-      /// @brief Keeps the subscale of the step for the next one.
+      /**
+       * @brief Advances the subscale and the projections to the new time level.
+       *
+       * Once per step, after the flow solve and before setPrevious(): both
+       * take the convecting velocity and the parameters of the step just
+       * solved, as SplitSubscales::advance() does.
+       */
       void advance()
       {
-        copy(m_sub.getData(), m_subOld);
+        using namespace Rodin::Variational;
+        advanceSubscale();
+
+        const auto& u = m_u.getSolution();
+        const auto direction = [](size_t c) {
+          return VectorFunction{Real(c == 0), Real(c == 1), Real(c == 2)};
+        };
+        // Every order is that of the integrand on an affine cell.
+        if (m_convectionScale > 0)
+        {
+          for (size_t c = 0; c < 3; ++c)
+            project(Dot(Jacobian(u) * u, direction(c)), 2 * K, m_convection[c]);
+        }
+        if (m_divergenceScale > 0)
+          project(cellFunction(m_sqrtDivergence) * Div(u), K, m_divergence);
+        if (m_pressureScale > 0)
+        {
+          const auto gradient = Grad(m_p.getSolution());
+          for (size_t c = 0; c < 3; ++c)
+          {
+            project(cellFunction(m_sqrtPressure) * Dot(gradient, direction(c)), 1,
+              m_pressureGradient[c]);
+          }
+        }
       }
 
       /**
@@ -812,40 +877,176 @@ namespace Rodin::Examples::Heart
        *
        * With P1 velocities the Jacobian of the previous velocity, hence the
        * viscosity, is constant on each cell, so it is read from the values
-       * updateViscosity() computes once per step instead of being evaluated
+       * updateParameters() computes once per step instead of being evaluated
        * again at every quadrature point of every form.
        */
       auto viscosity() const
       {
         if constexpr (K == 1)
-        {
-          return Rodin::Variational::RealFunction(
-            AtriumCellValue<MemorySpace>{m_cellViscosity});
-        }
+          return cellFunction(m_cellViscosity);
         else
-        {
           return pointViscosity();
-        }
       }
 
-      /// @brief Evaluates the viscosity of every cell at the previous velocity.
-      void updateViscosity()
+      /// @return Function that reads the values stored per cell.
+      static auto cellFunction(const CellValues& values)
       {
+        return Rodin::Variational::RealFunction(AtriumCellValue<MemorySpace>{values});
+      }
+
+      /**
+       * @brief Vector function of three scalar fields.
+       *
+       * A field given as a component would be copied. The factor makes it an
+       * expression, which refers to the field and reads its later values.
+       */
+      static auto vectorOf(const std::array<ScalarGridFunctionType, 3>& fields)
+      {
+        return Rodin::Variational::VectorFunction(
+          Real(1) * fields[0], Real(1) * fields[1], Real(1) * fields[2]);
+      }
+
+      /// @brief Returns the number of cells of the local mesh, ghosts included.
+      size_t getCellCount() const
+      {
+        const auto& local = m_mesh.getLocal();
+        return local.getPolytopeCount(local.getDimension());
+      }
+
+      /// @brief Evaluates a function at the barycenter of every cell.
+      template <class Derived>
+      void evaluateCells(const Rodin::Variational::FunctionBase<Derived>& function,
+        const CellValues& values)
+      {
+        const auto& local = m_mesh.getLocal();
+        const auto& execution = local.getContext().getExecutionSpace();
+        const auto value = lowerFunction(function);
+        const Rodin::Index dimension = local.getDimension();
+        ::Kokkos::parallel_for("Atrium cell values",
+          ::Kokkos::RangePolicy<typename MeshType::ExecutionSpace,
+            ::Kokkos::IndexType<Rodin::Index>>(execution, 0, getCellCount()),
+          AtriumCellEvaluation<std::decay_t<decltype(value)>, MemorySpace>{
+            local.getView(), value, values, dimension});
+        execution.fence("Atrium cell values");
+      }
+
+      /**
+       * @brief Evaluates the parameters of every cell at the previous velocity.
+       *
+       * The formulas of SplitSubscales::setTransport(), at the barycenter.
+       */
+      void updateParameters()
+      {
+        using namespace Rodin::Variational;
+        const Real rho = m_cfg.rho;
+        constexpr Real K4 = K * K * K * K;
+        const auto h = cellSize();
         if constexpr (K == 1)
+          evaluateCells(pointViscosity(), m_cellViscosity);
+        // The inverse of the time scale tau_1.
+        const auto rate = (4 * K4 / rho) * viscosity() / (h * h) +
+          Real(2 * K) * Sqrt(Dot(m_uOld, m_uOld)) / h;
+        const auto response = 1.0 / (rho / m_cfg.dt + rho * rate);
+        evaluateCells(m_convectionScale * response, m_convectionParameter);
+        evaluateCells(
+          Sqrt((m_divergenceScale * rho / (4 * K4)) * (h * h) * rate), m_sqrtDivergence);
+        if (m_pressureScale > 0)
+          evaluateCells(Sqrt(m_pressureScale * response), m_sqrtPressure);
+      }
+
+      /// @brief Allocates the state of the subscales and sets the fluid at rest.
+      void setupSubscales()
+      {
+        const auto allocate = [this](const char* name) {
+          return CellValues(::Kokkos::view_alloc(std::string(name)), getCellCount());
+        };
+        if constexpr (K == 1)
+          m_cellViscosity = allocate("Atrium cell viscosity");
+        m_convectionParameter = allocate("Atrium convective parameter");
+        m_sqrtDivergence = allocate("Atrium grad-div parameter");
+        if (m_pressureScale > 0)
+          m_sqrtPressure = allocate("Atrium pressure parameter");
+        for (auto& component : m_subscale)
+          component = allocate("Atrium velocity subscale");
+
+        // The rule of ConvectiveSubscale, which takes the order of the residual.
+        const auto& qf = Rodin::QF::QuadratureFormula::get(
+          2 * K - 1, Rodin::Geometry::Polytope::Type::Tetrahedron);
+        m_subscalePoints = ::Kokkos::View<Real**, MemorySpace>(
+          ::Kokkos::view_alloc(std::string("Atrium subscale points")), qf.getSize(), 3);
+        m_subscaleWeights = CellValues(
+          ::Kokkos::view_alloc(std::string("Atrium subscale weights")), qf.getSize());
+        const auto points = ::Kokkos::create_mirror_view(m_subscalePoints);
+        const auto weights = ::Kokkos::create_mirror_view(m_subscaleWeights);
+        for (size_t q = 0; q < qf.getSize(); ++q)
         {
-          const auto& local = m_mesh.getLocal();
-          const auto& execution = local.getContext().getExecutionSpace();
-          const auto mu = pointViscosity();
-          const auto value = lowerFunction(mu);
-          const Rodin::Index dimension = local.getDimension();
-          ::Kokkos::parallel_for("Atrium cell viscosity",
-            ::Kokkos::RangePolicy<typename MeshType::ExecutionSpace,
-              ::Kokkos::IndexType<Rodin::Index>>(
-              execution, 0, local.getPolytopeCount(dimension)),
-            AtriumCellEvaluation<std::decay_t<decltype(value)>, MemorySpace>{
-              local.getView(), value, m_cellViscosity, dimension});
-          execution.fence("Atrium cell viscosity");
+          weights(q) = qf.getWeight(q);
+          for (size_t s = 0; s < 3; ++s)
+            points(q, s) = qf.getPoint(q)(s);
         }
+        ::Kokkos::deep_copy(m_subscalePoints, points);
+        ::Kokkos::deep_copy(m_subscaleWeights, weights);
+
+        // The solver and the mass matrix of SplitSubscales. The mesh does not
+        // move, so the matrix is assembled once.
+        m_scalarProjectionKSP.setPrefix("split_subscales_");
+        m_scalarProjectionKSP.setType(KSPCG);
+        m_scalarProjectionKSP.setTolerances(
+          1e-10, PETSC_DEFAULT, PETSC_DEFAULT, PETSC_DEFAULT);
+        ::PC pc = PETSC_NULLPTR;
+        [[maybe_unused]] PetscErrorCode ierr =
+          KSPGetPC(m_scalarProjectionKSP.getHandle(), &pc);
+        assert(ierr == PETSC_SUCCESS);
+        ierr = PCSetType(pc, PCJACOBI);
+        assert(ierr == PETSC_SUCCESS);
+        m_scalarProjection = Rodin::Variational::Integral(m_sTrial, m_sTest);
+        m_scalarProjection.assemble();
+
+        updateParameters();
+      }
+
+      /// @brief Advances the velocity subscale of every cell.
+      void advanceSubscale()
+      {
+        using namespace Rodin::Variational;
+        const auto& local = m_mesh.getLocal();
+        const auto& execution = local.getContext().getExecutionSpace();
+        const auto residual =
+          Jacobian(m_u.getSolution()) * m_uOld - vectorOf(m_convection);
+        const auto value = lowerFunction(residual);
+        ::Kokkos::parallel_for("Atrium velocity subscale",
+          ::Kokkos::RangePolicy<typename MeshType::ExecutionSpace,
+            ::Kokkos::IndexType<Rodin::Index>>(execution, 0, getCellCount()),
+          AtriumSubscaleAdvance<std::decay_t<decltype(value)>, MemorySpace>{
+            local.getView(), value, m_subscalePoints, m_subscaleWeights,
+            m_convectionParameter, {m_subscale[0], m_subscale[1], m_subscale[2]},
+            m_cfg.rho, m_cfg.dt});
+        execution.fence("Atrium velocity subscale");
+      }
+
+      /**
+       * @brief Projects a scalar function onto the space of the pressure.
+       * @param[in] expression Projected function.
+       * @param[in] order Quadrature order of the load.
+       * @param[out] out Projection.
+       */
+      template <class Expression>
+      void project(
+        const Expression& expression, size_t order, ScalarGridFunctionType& out)
+      {
+        auto load = Rodin::Variational::Integral(expression, m_sTest);
+        load.setOrder(order);
+        m_projectionLoad = load;
+        m_projectionLoad.assemble();
+        auto& system = m_scalarProjection.getLinearSystem();
+        [[maybe_unused]] PetscErrorCode ierr =
+          VecCopy(m_projectionLoad.getVector(), system.getVector());
+        assert(ierr == PETSC_SUCCESS);
+        // The solution of another load is no starting guess, see SplitSubscales.
+        ierr = VecZeroEntries(system.getSolution());
+        assert(ierr == PETSC_SUCCESS);
+        m_scalarProjection.solve(m_scalarProjectionKSP);
+        copy(m_sTrial.getSolution().getData(), out);
       }
 
       /// @return Device view of a function, as the device integrals lower it.
@@ -869,36 +1070,6 @@ namespace Rodin::Examples::Heart
           Pow(1.0 + Pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
       }
 
-      /// @brief Momentum time scale of the cell at the previous velocity.
-      auto tau1() const
-      {
-        using namespace Rodin::Variational;
-        const auto h = cellSize();
-        return 1.0 /
-          ((4.0 / m_cfg.rho) * viscosity() / (h * h) +
-            2.0 * Sqrt(Dot(m_uOld, m_uOld)) / h);
-      }
-
-      /// @brief Parameter of the convective stabilisation.
-      auto vmsTau() const
-      {
-        return m_cfg.vmsScale / (m_cfg.rho / m_cfg.dt + m_cfg.rho / tau1());
-      }
-
-      /// @brief Square root of the grad-div parameter.
-      auto sqrtTauC() const
-      {
-        using namespace Rodin::Variational;
-        const auto h = cellSize();
-        return Sqrt((0.25 * m_cfg.gradDivScale * m_cfg.rho) * (h * h) / tau1());
-      }
-
-      /// @brief Parameter of the pressure stabilisation.
-      auto tauP() const
-      {
-        return (m_cfg.pspgScale / m_cfg.rho) * tau1();
-      }
-
       /// @brief Assigns the flow problem, which is then only reassembled.
       void setup()
       {
@@ -911,57 +1082,50 @@ namespace Rodin::Examples::Heart
         const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
         const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
         const auto uNormal = Dot(normal, m_u) * normal;
-        const auto sqrtC = sqrtTauC();
+        const auto tau = cellFunction(m_convectionParameter);
+        const auto sqrtC = cellFunction(m_sqrtDivergence);
+        const VectorFunction subscale(cellFunction(m_subscale[0]),
+          cellFunction(m_subscale[1]), cellFunction(m_subscale[2]));
 
         // max(-u.n, 0) on every pressure boundary, inlets included, as on the host.
-        const auto inletBackflow =
-          (0.5 * rho * m_cfg.inletBackflowStabilization) * Copos::Flow::entering(m_uOld, normal);
+        const auto inletBackflow = (0.5 * rho * m_cfg.inletBackflowStabilization) *
+          Copos::Flow::entering(m_uLin, normal);
         const auto outletBackflow = (0.5 * rho * m_cfg.outletBackflowStabilization) *
-          Copos::Flow::entering(m_uOld, normal);
+          Copos::Flow::entering(m_uLin, normal);
 
-        // The coefficients tau and mu are not polynomial, so the quadrature
-        // order of the terms carrying them is a policy, and the device
-        // inference differs from the host one. Each order below is the one
-        // the host path uses, so that both paths assemble the same system:
-        // the VMS integrators of VMSConvectionIntegrator.h use 4K - 2, 3K - 1,
-        // 2K - 2 and K with tau counted as order 0, the plain host Integral
-        // falls back to k_trial + k_test - 2 for a pair of derivatives
-        // (PSPG, with a P1 pressure: 0) and to k_trial + k_test otherwise
-        // (viscous: 2K). Inferred orders left the two P1 paths 1e-4 apart in
-        // max|u| after 20 steps.
-        auto vmsBilinear = Integral(
-          (rho * rho) * vmsTau() * Jacobian(m_u) * m_uOld, Jacobian(m_v) * m_uOld);
-        vmsBilinear.setOrder(4 * K - 2);
-        auto vmsLinear =
-          Integral((rho * rho) * vmsTau() * (m_convProjection + (1.0 / dt) * m_sub),
+        // The coefficients read from an array or raised to a power declare no
+        // order. The host path assembles these terms with the order of
+        // OseenStep; both paths must assemble the same system.
+        constexpr size_t Order = 3 * K - 1;
+        auto streamline =
+          Integral((rho * rho) * tau * Jacobian(m_u) * m_uOld, Jacobian(m_v) * m_uOld);
+        streamline.setOrder(Order);
+        auto streamlineLoad =
+          Integral((rho * rho) * tau * (vectorOf(m_convection) + (1.0 / dt) * subscale),
             Jacobian(m_v) * m_uOld);
-        vmsLinear.setOrder(3 * K - 1);
-        auto gradDivBilinear = Integral(sqrtC * sqrtC * Div(m_u), Div(m_v));
-        gradDivBilinear.setOrder(2 * K - 2);
-        auto gradDivLinear = Integral(sqrtC * m_piTilde, Div(m_v));
-        gradDivLinear.setOrder(K);
+        streamlineLoad.setOrder(Order);
+        auto gradDiv = Integral(sqrtC * sqrtC * Div(m_u), Div(m_v));
+        gradDiv.setOrder(Order);
+        auto gradDivLoad = Integral(sqrtC * m_divergence, Div(m_v));
+        gradDivLoad.setOrder(Order);
         auto viscous = Integral(2.0 * viscosity() * symU, symV);
-        viscous.setOrder(2 * K);
-        auto pspg = Integral(tauP() * Grad(m_p), Grad(m_q));
-        pspg.setOrder(0);
+        viscous.setOrder(Order);
 
         const auto oseen = Integral((rho / dt) * m_u, m_v) -
           Integral((rho / dt) * m_uOld, m_v)
 
           + Integral(rho * Jacobian(m_u) * m_uLin, m_v) +
-          Integral((0.5 * rho) * Div(m_uOld) * m_u, m_v)
+          Integral((0.5 * rho) * Div(m_uLin) * m_u, m_v)
 
-          // Dynamic orthogonal subscale, same form as the host path: the
-          // residual (grad u) u^n - Pi is implicit, the linear part only
-          // carries the history tau rho / dt u'^n of the previous step.
-          + vmsBilinear - vmsLinear
+          // Dynamic orthogonal subscale: the unresolved convection
+          // (grad u) u^n - xi^n is implicit, the load carries its projection
+          // and the memory u'^n / dt of the previous step.
+          + streamline - streamlineLoad
 
-          + gradDivBilinear - gradDivLinear
+          + gradDiv - gradDivLoad
 
           + viscous - Integral(m_p, Div(m_v)) + Integral(Div(m_u), m_q) +
           Integral(m_cfg.pressurePenalty * m_p, m_q)
-
-          + pspg
 
           + BoundaryIntegral(m_pIn * normal, m_v).over(m_inlets) +
           BoundaryIntegral(m_pOut * normal, m_v).over(m_cfg.outlet)
@@ -977,14 +1141,42 @@ namespace Rodin::Examples::Heart
 
           + DirichletBC(m_u, zero).on(m_cfg.wall);
 
+        m_flow = oseen;
+
         if (m_cfg.newton)
         {
-          m_flow = oseen + Integral(rho * Jacobian(m_uLin) * m_u, m_v) -
-            Integral(rho * Jacobian(m_uLin) * m_uLin, m_v);
+          m_flow += Integral(rho * Jacobian(m_uLin) * m_u, m_v);
+          m_flow -= Integral(rho * Jacobian(m_uLin) * m_uLin, m_v);
+          m_flow += Integral((0.5 * rho) * Div(m_u), Dot(m_uLin, m_v));
+          m_flow -= Integral((0.5 * rho) * Div(m_uLin) * m_uLin, m_v);
+
+          const auto flux = Dot(m_uLin, normal);
+          const auto enters = Max(-flux, 0.0) / Sqrt(flux * flux + 1e-30);
+          const auto addBackflow = [&](Real scale, const auto& tags) {
+            const Real factor = 0.5 * rho * scale;
+            auto derivative =
+              BoundaryIntegral(factor * enters * Dot(normal, m_u), Dot(m_uLin, m_v));
+            auto value = BoundaryIntegral(
+              factor * Copos::Flow::entering(m_uLin, normal) * m_uLin, m_v);
+            derivative.over(tags).setOrder(3 * K);
+            value.over(tags).setOrder(3 * K);
+            m_flow -= derivative;
+            m_flow -= value;
+          };
+          addBackflow(m_cfg.inletBackflowStabilization, m_inlets);
+          addBackflow(m_cfg.outletBackflowStabilization, m_cfg.outlet);
         }
-        else
+
+        // Same term as addPressureStabilization(), for the equal-order pair.
+        if (m_pressureScale > 0)
         {
-          m_flow = oseen;
+          const auto sqrtP = cellFunction(m_sqrtPressure);
+          auto gradient = Integral(sqrtP * sqrtP * Grad(m_p), Grad(m_q));
+          gradient.setOrder(0);
+          auto projection = Integral(sqrtP * vectorOf(m_pressureGradient), Grad(m_q));
+          projection.setOrder(1);
+          m_flow += gradient;
+          m_flow -= projection;
         }
       }
 
@@ -1023,6 +1215,12 @@ namespace Rodin::Examples::Heart
       }
 
       Config m_cfg;
+
+      /// @brief Multipliers of the subscales, see SplitSubscalesParameters.
+      const Real m_convectionScale = m_cfg.useVMS ? m_cfg.vmsScale : 0;
+      const Real m_divergenceScale = m_cfg.useVMS ? m_cfg.gradDivScale : 0;
+      const Real m_pressureScale = m_cfg.template getPressureScale<K>();
+
       Rodin::FlatSet<AtriumBase::Attribute> m_inlets;
       MeshType m_mesh;
       VectorFESType m_vh;
@@ -1040,10 +1238,11 @@ namespace Rodin::Examples::Heart
       VectorTrialFunctionType m_wTrial;
       VectorTestFunctionType m_wTest;
 
-      ScalarGridFunctionType m_piTilde;
-      VectorGridFunctionType m_convProjection;
-      VectorGridFunctionType m_sub;
-      VectorGridFunctionType m_subOld;
+      // Projections of the convection, sqrt(tau_c) div u and sqrt(tau_p) grad p.
+      FluxFormType m_projectionLoad;
+      ScalarGridFunctionType m_divergence;
+      std::array<ScalarGridFunctionType, 3> m_convection;
+      std::array<ScalarGridFunctionType, 3> m_pressureGradient;
 
       // Scalars of the openings, constant fields the assembled form reads.
       ScalarGridFunctionType m_pIn;
@@ -1079,6 +1278,22 @@ namespace Rodin::Examples::Heart
 
       /// @brief Viscosity of every cell at the previous velocity, P1 only.
       CellValues m_cellViscosity;
+
+      /// @brief Parameter tau_s of every cell.
+      CellValues m_convectionParameter;
+
+      /// @brief Square root of the grad-div parameter of every cell.
+      CellValues m_sqrtDivergence;
+
+      /// @brief Square root of the pressure parameter of every cell, if any.
+      CellValues m_sqrtPressure;
+
+      /// @brief Components of the velocity subscale of every cell.
+      std::array<CellValues, 3> m_subscale;
+
+      /// @brief Quadrature of the mean residual of a cell.
+      ::Kokkos::View<Real**, MemorySpace> m_subscalePoints;
+      CellValues m_subscaleWeights;
 
       /// @brief Velocity node at the vertex of each owned P1 coefficient, K > 1 only.
       ::Kokkos::View<Rodin::Index*, MemorySpace> m_shearNodes;

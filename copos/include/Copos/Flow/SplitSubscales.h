@@ -565,6 +565,40 @@ namespace Rodin::Examples::Heart
       GalerkinStep<Velocity, MeshVelocity> m_galerkin;
       std::reference_wrapper<const Subscales> m_subscales;
   };
+
+  /**
+   * @brief Adds the orthogonal pressure gradient term to a flow problem.
+   *
+   * @f[
+   *   \sum_K\int_K\bigl(\sqrt{\tau_p}\,\nabla p^{n+1}-\zeta^n\bigr)\cdot
+   *     \sqrt{\tau_p}\,\nabla q\,dx
+   * @f]
+   *
+   * Velocity and pressure of degree one need it. An inf-sup stable pair does
+   * not: leave it out there instead of assembling it with a zero multiplier.
+   *
+   * @param[in,out] problem Flow problem with its other terms.
+   * @param[in] subscales Stabilization; the problem keeps a reference to it.
+   * @param[in] p Trial pressure of degree one.
+   * @param[in] q Test pressure of degree one.
+   */
+  template <class Problem, class Subscales, class Trial, class Test>
+  void addPressureStabilization(
+    Problem& problem, const Subscales& subscales, const Trial& p, const Test& q)
+  {
+    using namespace Variational;
+    const RealFunction weight([&subscales](const Geometry::Point& x) {
+      return subscales.getSqrtPressureParameter(x.getPolytope().getIndex());
+    });
+    // The weight is constant on a cell but declares no degree. The gradients
+    // have degree zero and the projection degree one.
+    auto gradient = Integral(weight * weight * Grad(p), Grad(q));
+    gradient.setOrder(0);
+    auto projection = Integral(weight * subscales.getPressureGradient(), Grad(q));
+    projection.setOrder(1);
+    problem += gradient;
+    problem -= projection;
+  }
 }
 
 #endif

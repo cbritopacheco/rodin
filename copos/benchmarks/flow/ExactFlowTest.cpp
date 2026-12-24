@@ -22,7 +22,8 @@
  * - The pulsatile flow of a plane channel (Womersley), order two in space and
  *   one in time. Control: half of the inertia, which does not converge.
  * - The steady parabola, whose discrete flow rate is that of its interpolant up
- *   to one percent of the error.
+ *   to one percent of the error, and whose affine pressure is exact. Control:
+ *   the whole pressure gradient in the stabilization.
  *
  * These orders do not see the skew term of the convection, the dynamic part of
  * the subscale nor the projection of the divergence: without them the errors
@@ -243,6 +244,11 @@ namespace
   /**
    * @brief The pressure stays affine when the steady channel advances.
    *
+   * The pressure term is addPressureStabilization, the one of the atrium with
+   * degree one. The projection of a constant gradient is the gradient, so the
+   * term vanishes at each step. Control: without the projection it pulls the
+   * gradient towards zero.
+   *
    * The projections of the components share one solution vector. If a component
    * starts from the solution of the previous one and its load is 1e4 times
    * smaller, PETSc stops at once with KSP_DIVERGED_DTOL and the component keeps
@@ -260,6 +266,12 @@ namespace
       std::cout << "steady pressure: error " << flow.getPressureError() << std::endl;
       EXPECT_LT(flow.getPressureError(), 1e-5);
     }
+
+    FixedMeshFlow<2> control(exact, makeUnitBox<2>(n), 2, {.pressureProjection = false});
+    for (int i = 0; i < 6; ++i)
+      advanceChannel(control, 1);
+    std::cout << "steady pressure: control " << control.getPressureError() << std::endl;
+    EXPECT_GT(control.getPressureError(), 1e-3);
   }
 
   /// @brief The solution of Ethier and Steinman with a = pi/4 and d = pi/2.

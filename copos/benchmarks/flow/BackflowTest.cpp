@@ -140,6 +140,35 @@ namespace
     EXPECT_NEAR(box.convection(), flux, Rounding * std::abs(flux));
   }
 
+  // A Newton step convects with its own velocity. The other half of the
+  // convection and the damping need that velocity too. The control takes them
+  // from a previous step at rest: fluid that enters fast and slows down then
+  // gives energy to the box.
+  TEST(Copos_Backflow, NewtonNeedsOneVelocityInTheThreeTerms)
+  {
+    Box box;
+    const BoundaryNormal n(box.mesh);
+    box.c = VectorFunction{[](const Point& p) { return 1.0 - 0.5 * p.x(); },
+      [](const Point& p) { return 0.25 * p.y(); },
+      [](const Point& p) { return 0.25 * p.z(); }};
+    box.u = box.c;
+    GridFunction rest(box.vh);
+    rest = VectorFunction{0.0, 0.0, 0.0};
+
+    const auto getPower = [&](const auto& other) {
+      TrialFunction w(box.vh);
+      TestFunction v(box.vh);
+      BilinearForm a(w, v);
+      a = exact(Integral(Density * Mult(Jacobian(w), box.c), v)) +
+        exact(Integral(0.5 * Density * Div(other) * w, v));
+      return box.power(a) + 0.5 * Density * box.boundary(Copos::Flow::entering(other, n));
+    };
+    const Real leaving = 0.5 * Density * box.boundary(Max(Dot(box.c, n), 0.0));
+    EXPECT_GT(leaving, 0);
+    EXPECT_NEAR(getPower(box.c), leaving, Rounding * leaving);
+    EXPECT_LT(getPower(rest), -0.5 * leaving);
+  }
+
   TEST(Copos_Backflow, EnteringPartBoundsTheEnergy)
   {
     Box box;

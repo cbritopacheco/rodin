@@ -92,24 +92,17 @@ namespace Rodin::Examples::Heart
       m_inletSet(m_cfg.inlets.begin(), m_cfg.inlets.end()),
       m_vh(std::integral_constant<size_t, K>{}, m_mesh, m_mesh.getSpaceDimension()),
       m_sh(std::integral_constant<size_t, 1>{}, m_mesh),
+      m_wh(std::integral_constant<size_t, 1>{}, m_mesh, m_mesh.getSpaceDimension()),
       m_u(m_vh),
       m_p(m_sh),
       m_v(m_vh),
       m_q(m_sh),
       m_uOld(m_vh),
       m_uLin(m_vh),
-      m_sTrial(m_sh),
-      m_sTest(m_sh),
+      m_meshVelocity(m_wh),
+      m_subscales(makeSubscalesParameters(m_cfg), m_sh, m_wh),
       m_wTrial(m_vh),
       m_wTest(m_vh),
-      m_tauFn([this](const Point& p) { return vmsTauAt(p); }),
-      m_tauCFn([this](const Point& p) { return tauCAt(p); }),
-      m_sqrtTauCFn([this](const Point& p) { return sqrtTauCAt(p); }),
-      m_tauPFn([this](const Point& p) { return tauPAt(p); }),
-      m_piTilde(m_sh),
-      m_convProjection(m_vh),
-      m_sub(m_vh),
-      m_subOld(m_vh),
       m_th(m_sh),
       m_fg(m_sh),
       m_fn(m_sh),
@@ -140,8 +133,6 @@ namespace Rodin::Examples::Heart
       m_flowKSP(m_flow),
       m_species(m_th, m_fg, m_fn, m_vth, m_vfg, m_vfn),
       m_speciesKSP(m_species),
-      m_scalarProjection(m_sTrial, m_sTest),
-      m_scalarProjectionKSP(m_scalarProjection),
       m_vectorProjection(m_wTrial, m_wTest),
       m_vectorProjectionKSP(m_vectorProjection),
       m_wssTrial(m_vh),
@@ -366,54 +357,22 @@ namespace Rodin::Examples::Heart
   }
 
   template <size_t K>
-  Real Atrium<K>::viscosityAt(const Point& p) const
+  SplitSubscalesParameters Atrium<K>::makeSubscalesParameters(const Config& cfg)
   {
-    const auto& cy = m_cfg.viscosity;
-
-    // Built from the same expression the momentum equation uses, so the two
-    // cannot drift apart.
-    const auto sym = 0.5 * (Jacobian(m_uOld) + Transpose(Jacobian(m_uOld)));
-    const Real shear = std::sqrt(
-      cy.gammaRegularization * cy.gammaRegularization + 2.0 * Dot(sym, sym).getValue(p));
-
-    return cy.muInf +
-      (cy.mu0 - cy.muInf) *
-      std::pow(1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
-  }
-
-  template <size_t K>
-  Real Atrium<K>::tau1At(const Point& p) const
-  {
-    const auto uc = m_uOld.getValue(p);
-    const Real h = cellSize(p);
-    const Real nu = viscosityAt(p) / m_cfg.rho;
-    return 1.0 / (4.0 * nu / (h * h) + 2.0 * std::sqrt(Math::dot(uc, uc)) / h);
-  }
-
-  template <size_t K>
-  Real Atrium<K>::vmsTauAt(const Point& p) const
-  {
-    return m_cfg.vmsScale / (m_cfg.rho / m_cfg.dt + m_cfg.rho / tau1At(p));
-  }
-
-  template <size_t K>
-  Real Atrium<K>::sqrtTauCAt(const Point& p) const
-  {
-    const Real h = cellSize(p);
-    return std::sqrt(m_cfg.gradDivScale * m_cfg.rho * h * h / (4.0 * tau1At(p)));
-  }
-
-  template <size_t K>
-  Real Atrium<K>::tauCAt(const Point& p) const
-  {
-    const Real s = sqrtTauCAt(p);
-    return s * s;
-  }
-
-  template <size_t K>
-  Real Atrium<K>::tauPAt(const Point& p) const
-  {
-    return m_cfg.pspgScale * tau1At(p) / m_cfg.rho;
+    SplitSubscalesParameters parameters;
+    parameters.density = cfg.rho;
+    parameters.timeStep = cfg.dt;
+    parameters.convectionScale = cfg.useVMS ? cfg.vmsScale : 0;
+    parameters.divergenceScale = cfg.useVMS ? cfg.gradDivScale : 0;
+    parameters.pressureScale = cfg.template getPressureScale<K>();
+    parameters.viscosity = [cy = cfg.viscosity](Real squaredShear) {
+      const Real shear =
+        std::sqrt(cy.gammaRegularization * cy.gammaRegularization + squaredShear);
+      return cy.muInf +
+        (cy.mu0 - cy.muInf) *
+        std::pow(1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
+    };
+    return parameters;
   }
 
   template <size_t K>
@@ -472,16 +431,13 @@ namespace Rodin::Examples::Heart
 
     m_uOld = zeroVector;
     m_uLin = zeroVector;
-    m_subOld = zeroVector;
-    m_sub = zeroVector;
-    m_convProjection = zeroVector;
+    m_meshVelocity = zeroVector;
     m_wss = zeroVector;
     m_netShear = zeroVector;
     m_gradRec0 = zeroVector;
     m_gradRec1 = zeroVector;
     m_gradRec2 = zeroVector;
 
-    m_piTilde = Real(0);
     m_absShear = Real(0);
     m_shearMagnitude = Real(0);
     m_tawss = Real(0);
@@ -498,9 +454,15 @@ namespace Rodin::Examples::Heart
     m_fgCur = fg0;
     m_fgPrev = fg0;
 
-    configureMassSolver(m_scalarProjectionKSP, "atrium_sproj_");
     configureMassSolver(m_vectorProjectionKSP, "atrium_vproj_");
     configureMassSolver(m_wssKSP, "atrium_wss_");
+
+    // The options without a prefix are those of the flow, whose field split
+    // does not know the three species.
+    setPrefixedDefault("atrium_species_", "ksp_type", "gmres");
+    setPrefixedDefault("atrium_species_", "ksp_rtol", "1e-10");
+    setPrefixedDefault("atrium_species_", "pc_type", "bjacobi");
+    m_speciesKSP.setPrefix("atrium_species_");
 
     m_u.setName("velocity");
     m_p.setName("pressure");
@@ -549,22 +511,7 @@ namespace Rodin::Examples::Heart
   {
     const size_t dim = m_mesh.getSpaceDimension();
     const auto normal = BoundaryNormal(m_mesh);
-    const auto& cy = m_cfg.viscosity;
-    const Real deltaMu = cy.mu0 - cy.muInf;
     const Real rho = m_cfg.rho;
-    const Real dt = m_cfg.dt;
-
-    const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
-    const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
-    const auto symLag = 0.5 * (Jacobian(m_uOld) + Transpose(Jacobian(m_uOld)));
-
-    const auto shearLag =
-      Sqrt(cy.gammaRegularization * cy.gammaRegularization + 2.0 * Dot(symLag, symLag));
-    const auto muLag = cy.muInf +
-      deltaMu * Pow(1.0 + Pow(cy.lambda * shearLag, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
-
-    const auto convU = Mult(Jacobian(m_u), m_uLin);
-    const auto temam = Div(m_uOld) * Dot(m_u, m_v);
 
     const auto uNormal = Dot(m_u, normal) * normal;
     const auto uTangential = m_u - uNormal;
@@ -573,11 +520,12 @@ namespace Rodin::Examples::Heart
     // inlets included. With the outward normal, v = u in the convective pair
     // leaves (rho/2) int_G (u^n.n)|u|^2 on the left: where fluid enters this
     // is a cubic, unbounded energy source, which this term cancels.
-    // max(+u.n, 0) would add to the branch that is already dissipative.
-    const auto inletBackflow =
-      0.5 * rho * m_cfg.inletBackflowStabilization * Copos::Flow::entering(m_uOld, normal);
-    const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uOld, normal);
+    // max(+u.n, 0) would add to the branch that is already dissipative. The
+    // cancellation needs the velocity that convects: u^n, or the iterate.
+    const auto inletBackflow = 0.5 * rho * m_cfg.inletBackflowStabilization *
+      Copos::Flow::entering(m_uLin, normal);
+    const auto outletBackflow = 0.5 * rho * m_cfg.outletBackflowStabilization *
+      Copos::Flow::entering(m_uLin, normal);
 
     // Time-dependent scalars enter through these, so the form is assigned once
     // and only reassembled.
@@ -585,35 +533,14 @@ namespace Rodin::Examples::Heart
     RealFunction pOutFn = [this](const Point&) { return m_pOut; };
     RealFunction mitralFn = [this](const Point&) { return m_mitralZ; };
 
-    const auto oseen = (rho / dt) * Integral(m_u, m_v) -
-      (rho / dt) * Integral(m_uOld, m_v)
+    // Inertia, convection with its skew-symmetric half, viscosity and the
+    // subscales of the convection and of the divergence, with order 3K - 1.
+    // AtriumDevice.h writes the same terms with the same orders.
+    const OseenStep step(m_uOld, m_meshVelocity, m_subscales);
 
-      + rho * Integral(Dot(convU, m_v)) +
-      0.5 * rho * Integral(temam)
-
-      // Dynamic orthogonal subscale u'^{n+1} = tau rho (Pi - (grad u^{n+1}) u^n)
-      // + tau rho / dt u'^n: the residual part is implicit through the bilinear
-      // integrator minus the projection, so the linear integrator only carries
-      // the history tau rho / dt u'^n. That is m_sub, which the step evaluates
-      // at its start with the velocity u^n; m_subOld is u'^{n-1}, the memory
-      // from which m_sub was computed. Same form in AtriumDevice.h.
-      + VMSConvectionBilinearIntegrator(m_u, m_v, m_uOld, m_tauFn, rho) -
-      VMSConvectionLinearIntegrator(
-        m_v, m_sub, m_uOld, m_convProjection, m_tauFn, rho, dt)
-
-      + VMSGradDivBilinearIntegrator(m_u, m_v, m_tauCFn) -
-      VMSGradDivLinearIntegrator(m_v, m_piTilde, m_sqrtTauCFn)
-
-      + 2.0 * Integral(muLag * symU, symV) - Integral(m_p, Div(m_v)) +
-      Integral(Div(m_u), m_q) +
+    m_flow = FlowBilinearIntegrator(step, m_u, m_v) - FlowLinearIntegrator(step, m_v) -
+      Integral(m_p, Div(m_v)) + Integral(Div(m_u), m_q) +
       m_cfg.pressurePenalty * Integral(m_p, m_q)
-
-      // PSPG. Required by the equal-order pair.
-      // The quadrature orders of this term and of the viscous one are inferred
-      // as the taus and the viscosity report no degree: k_p + k_q - 2 = 0 for
-      // this pair of gradients, 2K for the viscous term. AtriumDevice.h sets
-      // the same orders explicitly so that both paths assemble the same system.
-      + Integral(m_tauPFn * Grad(m_p), Grad(m_q))
 
       + BoundaryIntegral(pInFn * Dot(m_v, normal)).over(m_inletSet) +
       BoundaryIntegral(pOutFn * Dot(m_v, normal)).over(m_cfg.outlet)
@@ -631,17 +558,42 @@ namespace Rodin::Examples::Heart
 
       + DirichletBC(m_u, Zero(dim)).on(m_cfg.wall);
 
-    // Newton linearisation of rho (u . grad) u about the iterate u^k, of which
-    // the Oseen form holds rho (u^k . grad) u: the remaining terms are
-    // rho (u . grad) u^k on the left and rho (u^k . grad) u^k on the right.
+    // The equal-order pair needs it, the Taylor-Hood one does not.
+    if (m_cfg.template getPressureScale<K>() > 0)
+      addPressureStabilization(m_flow, m_subscales, m_p, m_q);
+
+    // Newton linearisation of rho ((u . grad) u + (div u) u / 2) about the
+    // iterate u^k. The step holds both terms with the convecting velocity u^n,
+    // which is moved to u^k; the rest is the derivative with respect to the
+    // convecting velocity on the left and its value at u^k on the right. The two
+    // terms leave a flux through the boundary only if they share that velocity.
     if (m_cfg.newton)
     {
-      m_flow = oseen + rho * Integral(Dot(Mult(Jacobian(m_uLin), m_u), m_v)) -
-        rho * Integral(Dot(Mult(Jacobian(m_uLin), m_uLin), m_v));
-    }
-    else
-    {
-      m_flow = oseen;
+      const auto divergence = Div(m_uLin) - Div(m_uOld);
+      m_flow += rho * Integral(Dot(Mult(Jacobian(m_u), m_uLin - m_uOld), m_v));
+      m_flow += rho * Integral(Dot(Mult(Jacobian(m_uLin), m_u), m_v));
+      m_flow -= rho * Integral(Dot(Mult(Jacobian(m_uLin), m_uLin), m_v));
+      m_flow += 0.5 * rho * Integral(divergence * Dot(m_u, m_v));
+      m_flow += 0.5 * rho * Integral(Div(m_u), Dot(m_uLin, m_v));
+      m_flow -= 0.5 * rho * Integral(Div(m_uLin) * Dot(m_uLin, m_v));
+
+      // Same for the backflow terms. The derivative of max(-u . n, 0) is
+      // -(u . n) where the iterate enters and zero elsewhere.
+      const auto flux = Dot(m_uLin, normal);
+      const auto enters = Max(-flux, 0.0) / Sqrt(flux * flux + 1e-30);
+      const auto addBackflow = [&](Real scale, const auto& tags) {
+        const Real factor = 0.5 * rho * scale;
+        auto derivative =
+          BoundaryIntegral(factor * enters * Dot(m_u, normal), Dot(m_uLin, m_v));
+        auto value = BoundaryIntegral(
+          factor * Copos::Flow::entering(m_uLin, normal) * Dot(m_uLin, m_v));
+        derivative.over(tags).setOrder(3 * K);
+        value.over(tags).setOrder(3 * K);
+        m_flow -= derivative;
+        m_flow -= value;
+      };
+      addBackflow(m_cfg.inletBackflowStabilization, m_inletSet);
+      addBackflow(m_cfg.outletBackflowStabilization, m_cfg.outlet);
     }
   }
 
@@ -717,8 +669,19 @@ namespace Rodin::Examples::Heart
     // Temam correction of the transport, one per species. It is a discrete
     // correction and not part of the strong residual, so it stays out of the
     // SUPG and crosswind residuals below, exactly as the momentum equation
-    // keeps its own Temam term out of the VMS residual.
+    // keeps its own Temam term out of the VMS residual. It acts on the
+    // difference to the inlet value: the discrete divergence is not zero, and
+    // the correction of the whole field would not keep a field equal to that
+    // value. Only fibrinogen enters with a value other than zero.
     const auto divU = Div(m_uOld);
+
+    // The SUPG history cancels the SUPG mass once a species is steady, so it
+    // takes its rule; tau, a callable, declares none and would give one point.
+    const auto withOrder = [](auto integral) {
+      constexpr size_t MassOrder = 2;
+      integral.setOrder(MassOrder);
+      return integral;
+    };
 
     m_species = (1.0 / dt) * Integral(m_th, m_vth) -
       (1.0 / dt) * Integral(m_thCur, m_vth) + Dth * Integral(Grad(m_th), Grad(m_vth)) +
@@ -726,7 +689,8 @@ namespace Rodin::Examples::Heart
 
       + (1.0 / dt) * Integral(m_fg, m_vfg) - (1.0 / dt) * Integral(m_fgCur, m_vfg) +
       Dfg * Integral(Grad(m_fg), Grad(m_vfg)) + Integral(Dot(m_uOld, Grad(m_fg)), m_vfg) +
-      temam * Integral(divU * m_fg, m_vfg) + keff * Integral(m_thCur * m_fg, m_vfg)
+      temam * Integral(divU * m_fg, m_vfg) - temam * fg0 * Integral(divU, m_vfg) +
+      keff * Integral(m_thCur * m_fg, m_vfg)
 
       + (1.0 / dt) * Integral(m_fn, m_vfn) - (1.0 / dt) * Integral(m_fnCur, m_vfn) +
       Dfn * Integral(Grad(m_fn), Grad(m_vfn)) + Integral(Dot(m_uOld, Grad(m_fn)), m_vfn) +
@@ -739,16 +703,16 @@ namespace Rodin::Examples::Heart
 
       // SUPG. Only fibrinogen has a sink proportional to its own unknown.
       + (1.0 / dt) * Integral(tauThFn * m_th, pTh) -
-      (1.0 / dt) * Integral(tauThFn * m_thCur, pTh) +
+      (1.0 / dt) * withOrder(Integral(tauThFn * m_thCur, pTh)) +
       Integral(tauThFn * Dot(m_uOld, Grad(m_th)), pTh)
 
       + (1.0 / dt) * Integral(tauFgFn * m_fg, pFg) -
-      (1.0 / dt) * Integral(tauFgFn * m_fgCur, pFg) +
+      (1.0 / dt) * withOrder(Integral(tauFgFn * m_fgCur, pFg)) +
       Integral(tauFgFn * Dot(m_uOld, Grad(m_fg)), pFg) +
       keff * Integral(tauFgFn * m_thCur * m_fg, pFg)
 
       + (1.0 / dt) * Integral(tauFnFn * m_fn, pFn) -
-      (1.0 / dt) * Integral(tauFnFn * m_fnCur, pFn) +
+      (1.0 / dt) * withOrder(Integral(tauFnFn * m_fnCur, pFn)) +
       Integral(tauFnFn * Dot(m_uOld, Grad(m_fn)), pFn) -
       keff * Integral(tauFnFn * m_thCur * m_fg, pFn)
 
@@ -855,7 +819,7 @@ namespace Rodin::Examples::Heart
   {}
 
   template <size_t K>
-  ::KSP Atrium<K>::deviceSolve()
+  ::KSP Atrium<K>::deviceSolve(PetscInt)
   {
     return nullptr;
   }
@@ -894,21 +858,6 @@ namespace Rodin::Examples::Heart
   template <size_t K>
   bool Atrium<K>::solveFlow()
   {
-    const Real rho = m_cfg.rho;
-    const Real dt = m_cfg.dt;
-
-    // The first steps are traced projection by projection: each of these
-    // assembles a mass matrix over the whole mesh, so on a fine mesh they are
-    // where the time goes, and a stall must be visible where it happens.
-    const bool trace = isRoot() && m_step < 3;
-    const auto phase = [trace](const char* what) {
-      if (trace)
-      {
-        ThreeDInfo() << what << " ..." << Alert::Raise;
-        std::cout.flush();
-      }
-    };
-
     // One pass solves the Oseen step; under Newton the passes are repeated,
     // each from the previous iterate, until the relative update is small.
     const int passes = m_cfg.newton ? m_cfg.newtonMaxIterations : 1;
@@ -922,50 +871,13 @@ namespace Rodin::Examples::Heart
     {
       const auto vmsStart = CoronaryClock::now();
 
-      // The projections are those of the previous step, so that they are
-      // computed by the first pass only and the Newton passes solve a problem
-      // whose sole nonlinearity is the convective term.
-      // Only the two orthogonal-subscale projections remain: Pi[(grad u)u] and
-      // Pi[sqrt(tau_C) div u]. Those ARE L2 projections -- subtracting the
-      // projection of the residual is what the method does. The taus are not:
-      // they are evaluated pointwise by m_tauFn and friends.
+      // The parameters and the projections are those of the previous step in
+      // every pass, so that the Newton passes solve a problem whose sole
+      // nonlinearity is the convective term.
       if (m_cfg.device)
-      {
-        phase("VMS: projecting on the device");
         deviceBegin(pass);
-      }
-      // The host projections only feed the host form.
-      if (m_cfg.useVMS && pass == 0 && !m_cfg.device)
-      {
-        phase("VMS: projecting the convective term");
-        projectVector(Mult(Jacobian(m_uOld), m_uOld), m_convProjection);
-
-        phase("VMS: projecting the dynamic subscale");
-        const size_t dim = m_mesh.getSpaceDimension();
-        projectVector(
-          VectorFunction(dim,
-            [this, rho, dt, dim](const Point& p) -> Math::SpatialVector<Real> {
-              const auto conv = Mult(Jacobian(m_uOld), m_uOld).getValue(p);
-              const auto proj = m_convProjection.getValue(p);
-              const auto old = m_subOld.getValue(p);
-              const Real tau = vmsTauAt(p);
-              Math::SpatialVector<Real> out(dim);
-              for (Index c = 0; c < static_cast<Index>(dim); ++c)
-                out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
-              return out;
-            }),
-          // Exact at order 2K for the memory term u'_old / dt (see the device
-          // projection), and started from the previous subscale.
-          m_sub, 2 * K, &m_sub);
-
-        // Same sqrt(tau_C) that multiplies div(v) in the linear term and whose
-        // square is the implicit coefficient. Lagging one of the two by a step,
-        // as the reference does, leaves the explicit half larger than the
-        // implicit one on the step where the viscosity drops.
-        phase("VMS: projecting the grad-div residual");
-        project(m_sqrtTauCFn * Div(m_uOld), m_piTilde);
-      }
-
+      else if (pass == 0)
+        m_subscales.setTransport(m_uOld, m_meshVelocity);
       m_timing.vms += secondsSince(vmsStart);
 
       if (isRoot())
@@ -1012,7 +924,14 @@ namespace Rodin::Examples::Heart
         // The kept preconditioner was built with the same mitral resistance:
         // the closed valve adds a Robin term several orders of magnitude
         // larger than the open one, which a kept hierarchy does not know.
-        reused = m_cfg.pcReuse && m_pcBuilt && !m_pcRefresh && m_pcMitralZ == m_mitralZ;
+        // A direct solver keeps nothing: no iteration would correct the
+        // factors of an older matrix.
+        PetscBool direct = PETSC_FALSE;
+        ierr =
+          PetscObjectTypeCompare(reinterpret_cast<PetscObject>(ksp), KSPPREONLY, &direct);
+        assert(ierr == PETSC_SUCCESS);
+        reused = m_cfg.pcReuse && !direct && m_pcBuilt && !m_pcRefresh &&
+          m_pcMitralZ == m_mitralZ;
         ierr = KSPSetReusePreconditioner(ksp, reused ? PETSC_TRUE : PETSC_FALSE);
         assert(ierr == PETSC_SUCCESS);
         // The solve sets the solver from the options again, which reaches
@@ -1023,10 +942,22 @@ namespace Rodin::Examples::Heart
             PETSC_NULLPTR, "-fieldsplit_velocity_pc_type", velocityPC().c_str());
           assert(ierr == PETSC_SUCCESS);
         }
+        // The preconditioner of the open valve gets a bounded attempt, because
+        // that of the closed valve can replace it. The option -ksp_max_it has
+        // priority over both bounds.
+        const bool replaceable = velocityPC() != m_cfg.velocityPCClosed;
+        const PetscInt bound = replaceable ? 200 : Rodin::Solver::KSP::DEFAULT_MAXIT;
         if (m_cfg.device)
-          deviceSolve();
+        {
+          deviceSolve(bound);
+        }
         else
+        {
+          using KSPType = Rodin::Solver::KSP;
+          m_flowKSP.setTolerances(
+            KSPType::DEFAULT_RTOL, KSPType::DEFAULT_ABSTOL, KSPType::DEFAULT_DTOL, bound);
           m_flow.solve(m_flowKSP);
+        }
         ierr = KSPGetConvergedReason(ksp, &reason);
         assert(ierr == PETSC_SUCCESS);
         ierr = KSPGetIterationNumber(ksp, &iterations);
@@ -1038,7 +969,21 @@ namespace Rodin::Examples::Heart
           m_pcMitralZ = m_mitralZ;
           if (pass == 0)
             m_pcFreshIterations = iterations;
-          break;
+          if (reason > 0 || !replaceable)
+            break;
+          // The point smoothers of the multigrid fail when convection dominates
+          // the velocity block, as with P2 once the flow crosses more than a
+          // cell per step. The change is kept for the rest of the run.
+          if (isRoot())
+          {
+            KSPInfo() << "Did NOT converge with velocity " << velocityPC() << " after "
+                      << iterations << " iterations, continuing with "
+                      << m_cfg.velocityPCClosed << Alert::Raise;
+          }
+          m_cfg.velocityPCOpen = m_cfg.velocityPCClosed;
+          m_linearIterations += static_cast<int>(iterations);
+          m_pcRefresh = true;
+          continue;
         }
         if (reason > 0)
           break;
@@ -1109,11 +1054,15 @@ namespace Rodin::Examples::Heart
       }
     }
 
-    m_uOld.setData(m_u.getSolution().getData());
+    // The projections and the subscale of the step take its own transport and
+    // parameters, so they are computed before the velocity is replaced.
+    const auto advanceStart = CoronaryClock::now();
     if (m_cfg.device)
       deviceEnd();
-    else if (m_cfg.useVMS)
-      m_subOld.setData(m_sub.getData());
+    else
+      m_subscales.advance(m_uOld, m_u.getSolution(), m_p.getSolution(), m_meshVelocity);
+    m_timing.vms += secondsSince(advanceStart);
+    m_uOld.setData(m_u.getSolution().getData());
 
     // A direct solve always "succeeds": check the physics, not the solver.
     m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
