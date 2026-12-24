@@ -16,6 +16,8 @@ endfunction()
 
 copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
+copos_benchmark(OrthogonalProjectionTest SUBJECT flow PETSC SOURCES
+  flow/OrthogonalProjectionTest.cpp)
 copos_benchmark(ResidenceTimeTest SUBJECT transport
   SOURCES transport/ResidenceTimeTest.cpp)
 

@@ -47,7 +47,7 @@ namespace Rodin::Examples::Heart
       {
         setDefault(prefix, "ksp_type", "cg");
         setDefault(prefix, "pc_type", "jacobi");
-        // The solve starts from the last projection. If the new load is 1e5 times
+        // The solve starts from the last projection. If the new load is 1e4 times
         // smaller, the default test for divergence stops at once and leaves the
         // old values. CG on a mass matrix does not diverge: the test is not needed.
         setDefault(prefix, "ksp_divtol", "1e30");
