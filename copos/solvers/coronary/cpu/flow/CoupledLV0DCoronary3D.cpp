@@ -807,6 +807,10 @@ namespace Rodin::Examples::Heart
                                        const std::string& prefix) {
       setPrefixedDefault(prefix, "ksp_type", "cg");
       setPrefixedDefault(prefix, "pc_type", "jacobi");
+      // A solve starts from the solution of the last load. If the new load is far
+      // smaller, the test for divergence stops at once and leaves the old values.
+      // CG on a mass matrix does not diverge: the test is not needed.
+      setPrefixedDefault(prefix, "ksp_divtol", "1e30");
       ksp.setPrefix(prefix);
     };
 

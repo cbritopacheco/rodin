@@ -1017,6 +1017,9 @@ int main(int argc, char** argv)
   // The mass matrix of the recovered gradient is SPD.
   setPETScDefault("-coronary_mass_ksp_type", "cg");
   setPETScDefault("-coronary_mass_pc_type", "jacobi");
+  // One unknown serves several loads, and a solve starts from the last solution.
+  // The test for divergence would keep it when the new load is far smaller.
+  setPETScDefault("-coronary_mass_ksp_divtol", "1e30");
 
   const bool isRoot = true;
 

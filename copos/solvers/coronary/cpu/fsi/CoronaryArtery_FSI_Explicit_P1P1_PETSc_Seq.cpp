@@ -1466,6 +1466,9 @@ int main(int argc, char** argv)
   // are SPD: CG + Jacobi, never the global direct solver (Atrium pattern).
   setPETScDefault("-coronary_mass_ksp_type", "cg");
   setPETScDefault("-coronary_mass_pc_type", "jacobi");
+  // One unknown serves several loads, and a solve starts from the last solution.
+  // The test for divergence would keep it when the new load is far smaller.
+  setPETScDefault("-coronary_mass_ksp_divtol", "1e30");
 
   // Sequential build: no boost::mpi environment / communicator / context.
   // PETSc runs in serial (PETSC_COMM_SELF) and isRoot is trivially true.
