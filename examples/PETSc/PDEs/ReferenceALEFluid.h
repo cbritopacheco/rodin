@@ -41,15 +41,22 @@
  * The factor one half multiplies @f$\operatorname{div}u@f$ only. Applying it to
  * @f$\operatorname{div}(u-w)@f$ in this nonconservative form would add the
  * spurious reaction @f$-\frac{\rho}{2}(\operatorname{div}w)u@f$.
+ *
+ * # Rheology
+ *
+ * The viscosity may depend on the squared shear rate
+ * @f$\dot\gamma^2=2\varepsilon:\varepsilon@f$ with
+ * @f$2\varepsilon=\nabla uF^{-1}+F^{-T}\nabla u^T@f$. The tangents differentiate
+ * it with respect to the velocity and the displacement.
  */
 
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <functional>
-#include <memory>
+#include <tuple>
 #include <type_traits>
-#include <vector>
+#include <utility>
 
 #include <Eigen/Core>
 
@@ -59,6 +66,8 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
+#include "TabulatedBasis.h"
+
 namespace Rodin::Examples::ALE
 {
   /// @brief Unknown to which a trial function is a Newton correction.
@@ -67,6 +76,42 @@ namespace Rodin::Examples::ALE
     Velocity,
     Pressure,
     Displacement
+  };
+
+  /// @brief Dynamic viscosity as a function of the squared shear rate.
+  class ViscosityLaw
+  {
+    public:
+      /// @brief Viscosity and its derivative with respect to the squared shear rate.
+      struct Value
+      {
+        Real viscosity; ///< @f$\mu@f$
+        Real derivative; ///< @f$d\mu/d\dot\gamma^2@f$
+      };
+
+      /// @brief Evaluator of a law that depends on the shear rate.
+      using Function = std::function<Value(Real)>;
+
+      /// @brief Newtonian fluid.
+      ViscosityLaw(Real viscosity)
+        : m_constant(viscosity)
+      {}
+
+      /// @brief Generalized Newtonian fluid.
+      ViscosityLaw(Function function)
+        : m_constant(0),
+          m_function(std::move(function))
+      {}
+
+      /// @brief Evaluates the law at a squared shear rate.
+      Value operator()(Real squaredShear) const
+      {
+        return m_function ? m_function(squaredShear) : Value{m_constant, 0};
+      }
+
+    private:
+      Real m_constant;
+      Function m_function;
   };
 
   /**
@@ -84,7 +129,7 @@ namespace Rodin::Examples::ALE
     std::reference_wrapper<const Displacement> displacement; ///< @f$d^{n+1}@f$.
     std::reference_wrapper<const Displacement> displacementOld; ///< @f$d^n@f$.
     Real density;                                               ///< Fluid density.
-    Real viscosity; ///< Dynamic viscosity.
+    ViscosityLaw viscosity; ///< Dynamic viscosity.
     Real timeStep;  ///< Time step size.
   };
 
@@ -131,13 +176,12 @@ namespace Rodin::Examples::ALE
       /**
        * @brief Evaluates the geometric quantities of one quadrature point.
        * @param rho Fluid density.
-       * @param mu Dynamic viscosity.
+       * @param law Dynamic viscosity.
        * @param dt Time step size.
        * @param in Fields at the point.
        */
-      ReferenceFluidKernel(Real rho, Real mu, Real dt, const Input& in)
+      ReferenceFluidKernel(Real rho, const ViscosityLaw& law, Real dt, const Input& in)
         : m_rho(rho),
-          m_mu(mu),
           m_dt(dt),
           m_in(in)
       {
@@ -153,6 +197,11 @@ namespace Rodin::Examples::ALE
         m_transport = m_C.transpose() * in.u - m_CBar.transpose() * m_w;
         m_divU = m_C.cwiseProduct(in.gradU).sum();
         m_strain = strain(in.gradU, m_C);
+        m_squaredShear = m_strain.squaredNorm() / (2 * m_J * m_J);
+        const auto value = law(m_squaredShear);
+        m_mu = value.viscosity;
+        m_dmu = value.derivative;
+        m_viscousStress = m_strain * m_C / m_J;
       }
 
       /**
@@ -164,7 +213,7 @@ namespace Rodin::Examples::ALE
         Density out;
         out.source = (m_rho * m_JOld / m_dt) * (m_in.u - m_in.uOld) +
           m_rho * m_in.gradU * m_transport + Real(0.5) * m_rho * m_divU * m_in.u;
-        out.stress = (m_mu / m_J) * m_strain * m_C - m_in.p * m_C;
+        out.stress = m_mu * m_viscousStress - m_in.p * m_C;
         out.mass = m_divU;
         return out;
       }
@@ -182,7 +231,9 @@ namespace Rodin::Examples::ALE
         out.source = (m_rho * m_JOld / m_dt + Real(0.5) * m_rho * m_divU) * du +
           m_rho * (gradDu * m_transport + m_in.gradU * (m_C.transpose() * du)) +
           Real(0.5) * m_rho * divDu * m_in.u;
-        out.stress = (m_mu / m_J) * strain(gradDu, m_C) * m_C;
+        const Matrix dStrain = strain(gradDu, m_C);
+        const Real dShear = m_strain.cwiseProduct(dStrain).sum() / (m_J * m_J);
+        out.stress = (m_mu / m_J) * dStrain * m_C + (m_dmu * dShear) * m_viscousStress;
         out.mass = divDu;
         return out;
       }
@@ -220,9 +271,11 @@ namespace Rodin::Examples::ALE
           m_CBar.transpose() * dd / m_dt;
         Density out;
         out.source = m_rho * m_in.gradU * dTransport + Real(0.5) * m_rho * dDivU * m_in.u;
-        out.stress = (m_mu / m_J) *
-            (strain(m_in.gradU, dC) * m_C + m_strain * dC - (dJ / m_J) * m_strain * m_C) -
-          m_in.p * dC;
+        const Matrix dStrain = strain(m_in.gradU, dC);
+        const Real dShear = m_strain.cwiseProduct(dStrain).sum() / (m_J * m_J) -
+          2 * m_squaredShear * dJ / m_J;
+        out.stress = (m_mu / m_J) * (dStrain * m_C + m_strain * dC) +
+          (m_dmu * dShear - m_mu * dJ / m_J) * m_viscousStress - m_in.p * dC;
         out.mass = dDivU;
         return out;
       }
@@ -276,6 +329,7 @@ namespace Rodin::Examples::ALE
 
       Real m_rho;
       Real m_mu;
+      Real m_dmu;
       Real m_dt;
       Input m_in;
       Matrix m_F;
@@ -283,47 +337,99 @@ namespace Rodin::Examples::ALE
       Matrix m_C;
       Matrix m_CBar;
       Matrix m_strain;
+      Matrix m_viscousStress;
       Vector m_w;
       Vector m_transport;
       Real m_J;
       Real m_JOld;
       Real m_divU;
+      Real m_squaredShear;
   };
 
   /**
-   * @brief Evaluates the state at an integration point.
+   * @brief Linearization point restricted to one cell.
+   *
+   * Fields of one space share the tabulated basis.
    * @tparam D Spatial dimension.
-   * @param state Linearization point.
-   * @param ip Integration point on the reference mesh.
-   * @returns Kernel bound to the point.
    */
-  template <int D, class State>
-  ReferenceFluidKernel<D> makeReferenceFluidKernel(
-    const State& state, const Variational::IntegrationPoint& ip)
+  template <int D>
+  class ReferenceFluidCell
   {
-    typename ReferenceFluidKernel<D>::Input in;
-    const auto gradU = Variational::Jacobian(state.velocity.get()).getValue(ip);
-    const auto gradD = Variational::Jacobian(state.displacement.get()).getValue(ip);
-    const auto gradDOld = Variational::Jacobian(state.displacementOld.get()).getValue(ip);
-    const auto u = state.velocity.get().getValue(ip);
-    const auto uOld = state.velocityOld.get().getValue(ip);
-    const auto d = state.displacement.get().getValue(ip);
-    const auto dOld = state.displacementOld.get().getValue(ip);
-    for (int i = 0; i < D; ++i)
-    {
-      in.u(i) = u(i);
-      in.uOld(i) = uOld(i);
-      in.increment(i) = d(i) - dOld(i);
-      for (int j = 0; j < D; ++j)
+    public:
+      /// @brief Reads the state on a cell.
+      template <class State>
+      void setPolytope(const State& state, const Geometry::Polytope& polytope,
+        const QF::QuadratureFormula& qf)
       {
-        in.gradU(i, j) = gradU(i, j);
-        in.gradD(i, j) = gradD(i, j);
-        in.gradDOld(i, j) = gradDOld(i, j);
+        read(state.velocity.get(), polytope, qf, m_velocityBasis, m_velocity);
+        read(state.velocityOld.get(), polytope, qf, m_velocityBasis, m_velocityOld);
+        read(state.pressure.get(), polytope, qf, m_pressureBasis, m_pressure);
+        read(state.displacement.get(), polytope, qf, m_displacementBasis, m_displacement);
+        read(state.displacementOld.get(), polytope, qf, m_displacementBasis,
+          m_displacementOld);
       }
-    }
-    in.p = state.pressure.get().getValue(ip);
-    return {state.density, state.viscosity, state.timeStep, in};
-  }
+
+      /**
+       * @brief Evaluates the state at a sample.
+       * @param state Linearization point.
+       * @param q Sample index.
+       * @param inverse Inverse Jacobian of the reference cell map.
+       * @returns Kernel bound to the sample.
+       */
+      template <class State, class Inverse>
+      ReferenceFluidKernel<D> getKernel(
+        const State& state, size_t q, const Inverse& inverse)
+      {
+        m_velocityBasis.setPoint(q, inverse);
+        m_displacementBasis.setPoint(q, inverse);
+        const auto& phi = m_velocityBasis.getValues();
+        const auto& psi = m_displacementBasis.getValues();
+        const auto& grad = m_velocityBasis.getGradients();
+        const auto& gradPsi = m_displacementBasis.getGradients();
+        typename ReferenceFluidKernel<D>::Input in;
+        in.gradU.noalias() = m_velocity.transpose() * grad;
+        in.gradD.noalias() = m_displacement.transpose() * gradPsi;
+        in.gradDOld.noalias() = m_displacementOld.transpose() * gradPsi;
+        in.u.noalias() = m_velocity.transpose() * phi;
+        in.uOld.noalias() = m_velocityOld.transpose() * phi;
+        in.increment.noalias() = (m_displacement - m_displacementOld).transpose() * psi;
+        in.p = m_pressure.col(0).dot(m_pressureBasis.getValues(q));
+        return {state.density, state.viscosity, state.timeStep, in};
+      }
+
+    private:
+      /// @brief One row per scalar basis function, one column per component.
+      template <int N>
+      using Coefficients = Eigen::Matrix<Real, Eigen::Dynamic, N>;
+
+      template <int N, class GridFunction>
+      static void read(const GridFunction& field, const Geometry::Polytope& polytope,
+        const QF::QuadratureFormula& qf, TabulatedBasis& basis,
+        Coefficients<N>& coefficients)
+      {
+        const size_t dim = polytope.getDimension();
+        const Index index = polytope.getIndex();
+        const auto& space = field.getFiniteElementSpace();
+        const auto& fe = space.getFiniteElement(dim, index);
+        basis.setFormula(fe, qf);
+        const Index count = fe.getCount() / N;
+        coefficients.resize(count, N);
+        for (Index a = 0; a < count; ++a)
+        {
+          for (Index c = 0; c < N; ++c)
+            coefficients(a, c) = field[space.getGlobalIndex({dim, index}, a * N + c)];
+        }
+      }
+
+      TabulatedBasis m_velocityBasis;
+      TabulatedBasis m_pressureBasis;
+      TabulatedBasis m_displacementBasis;
+      Coefficients<D> m_velocity;
+      Coefficients<D> m_velocityOld;
+      Coefficients<1> m_pressure;
+      Coefficients<D> m_displacement;
+      Coefficients<D> m_displacementOld;
+  };
 
   /**
    * @brief Selects a rule exact for the inertial and pressure terms.
@@ -435,56 +541,41 @@ namespace Rodin::Examples::ALE
       {
         const auto& qf = getReferenceFluidFormula(m_state, polytope);
         const auto& quadrature = polytope.getQuadrature(qf);
-        const auto& test = m_test.get();
-        const size_t nte =
-          test.getFiniteElementSpace()
-            .getFiniteElement(polytope.getDimension(), polytope.getIndex())
-            .getCount();
-        m_vector.setZero(nte);
+        const auto& fe = m_test.get().getFiniteElementSpace().getFiniteElement(
+          polytope.getDimension(), polytope.getIndex());
+        constexpr int components = IsMass ? 1 : D;
+        const Eigen::Index count = fe.getCount() / components;
+        m_basis.setFormula(fe, qf);
+        auto& cell = std::get<ReferenceFluidCell<D>>(m_cells);
+        cell.setPolytope(m_state, polytope, qf);
 
-        const std::unique_ptr<Test> value(new Test(test));
-        value->setPolytope(polytope);
-        auto gradient = [&]() {
-          if constexpr (IsMass)
-            return 0;
-          else
-            return Variational::Jacobian(test);
-        }();
-        if constexpr (!IsMass)
-          gradient.setPolytope(polytope);
-
+        // Row a holds the entries of the test functions phi_a e_c.
+        Eigen::Matrix<Real, Eigen::Dynamic, components> rows;
+        rows.setZero(count, components);
         for (size_t q = 0; q < quadrature.getSize(); ++q)
         {
-          const Variational::IntegrationPoint ip(quadrature, q);
-          const Real weight = qf.getWeight(q) * quadrature.getPoint(q).getDistortion();
-          const auto density = makeReferenceFluidKernel<D>(m_state, ip).getResidual();
-          value->setIntegrationPoint(ip);
-          if constexpr (!IsMass)
-            gradient.setIntegrationPoint(ip);
-          for (size_t te = 0; te < nte; ++te)
+          const auto& point = quadrature.getPoint(q);
+          const Real weight = qf.getWeight(q) * point.getDistortion();
+          const auto& inverse = point.getJacobianInverse();
+          const auto density = cell.getKernel(m_state, q, inverse).getResidual();
+          m_basis.setPoint(q, inverse);
+          if constexpr (IsMass)
+            rows.noalias() += (weight * density.mass) * m_basis.getValues();
+          else
           {
-            const auto phi = value->getBasis(te);
-            if constexpr (IsMass)
-              m_vector(te) += weight * density.mass * phi;
-            else
-            {
-              const auto grad = gradient.getBasis(te);
-              Real sum = 0;
-              for (int i = 0; i < D; ++i)
-              {
-                sum += density.source(i) * phi(i);
-                for (int j = 0; j < D; ++j)
-                  sum += density.stress(i, j) * grad(i, j);
-              }
-              m_vector(te) += weight * sum;
-            }
+            rows.noalias() += (weight * m_basis.getValues()) * density.source.transpose();
+            rows.noalias() +=
+              weight * m_basis.getGradients() * density.stress.transpose();
           }
         }
+        m_vector = rows.template reshaped<Eigen::RowMajor>();
       }
 
       State m_state;
       std::reference_wrapper<const Test> m_test;
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
+      std::tuple<ReferenceFluidCell<2>, ReferenceFluidCell<3>> m_cells;
+      TabulatedBasis m_basis;
       Eigen::Matrix<Real, Eigen::Dynamic, 1> m_vector;
   };
 
@@ -582,104 +673,75 @@ namespace Rodin::Examples::ALE
         using Kernel = ReferenceFluidKernel<D>;
         const auto& qf = getReferenceFluidFormula(m_state, polytope);
         const auto& quadrature = polytope.getQuadrature(qf);
-        const auto& trial = m_trial.get();
-        const auto& test = m_test.get();
-        const size_t ntr =
-          trial.getFiniteElementSpace()
-            .getFiniteElement(polytope.getDimension(), polytope.getIndex())
-            .getCount();
-        const size_t nte =
-          test.getFiniteElementSpace()
-            .getFiniteElement(polytope.getDimension(), polytope.getIndex())
-            .getCount();
-        m_matrix.setZero(nte, ntr);
+        const auto& trialElement = m_trial.get().getFiniteElementSpace().getFiniteElement(
+          polytope.getDimension(), polytope.getIndex());
+        const auto& testElement = m_test.get().getFiniteElementSpace().getFiniteElement(
+          polytope.getDimension(), polytope.getIndex());
+        constexpr int trialComponents = IsPressure ? 1 : D;
+        constexpr int testComponents = IsMass ? 1 : D;
+        const Eigen::Index ntr = trialElement.getCount();
+        const Eigen::Index count = testElement.getCount() / testComponents;
+        m_trialBasis.setFormula(trialElement, qf);
+        m_testBasis.setFormula(testElement, qf);
+        auto& cell = std::get<ReferenceFluidCell<D>>(m_cells);
+        cell.setPolytope(m_state, polytope, qf);
 
-        // A copied trial leaf is a light reference that carries its own binding.
-        const auto trialValue = makeCopy(trial);
-        const std::unique_ptr<Test> testValue(new Test(test));
-        trialValue->setPolytope(polytope);
-        testValue->setPolytope(polytope);
-        auto trialGradient = makeGradient<IsPressure>(trial, polytope);
-        auto testGradient = makeGradient<IsMass>(test, polytope);
-
-        std::vector<typename Kernel::Density> columns(ntr);
+        // Column tr * testComponents + c holds the entries of the trial function
+        // tr against the test functions phi_a e_c.
+        m_columns.setZero(count, ntr * testComponents);
+        m_sources.resize(1, ntr * testComponents);
+        m_stresses.resize(D, ntr * testComponents);
         for (size_t q = 0; q < quadrature.getSize(); ++q)
         {
-          const Variational::IntegrationPoint ip(quadrature, q);
-          const Real weight = qf.getWeight(q) * quadrature.getPoint(q).getDistortion();
-          const auto kernel = makeReferenceFluidKernel<D>(m_state, ip);
-          trialValue->setIntegrationPoint(ip);
-          testValue->setIntegrationPoint(ip);
-          if constexpr (!IsPressure)
-            trialGradient.setIntegrationPoint(ip);
-          if constexpr (!IsMass)
-            testGradient.setIntegrationPoint(ip);
+          const auto& point = quadrature.getPoint(q);
+          const Real weight = qf.getWeight(q) * point.getDistortion();
+          const auto& inverse = point.getJacobianInverse();
+          const auto kernel = cell.getKernel(m_state, q, inverse);
+          m_trialBasis.setPoint(q, inverse);
+          m_testBasis.setPoint(q, inverse);
 
-          for (size_t tr = 0; tr < ntr; ++tr)
+          for (Eigen::Index tr = 0; tr < ntr; ++tr)
           {
-            const auto phi = trialValue->getBasis(tr);
+            const Real phi = m_trialBasis.getValues()(tr / trialComponents);
+            typename Kernel::Density density;
             if constexpr (IsPressure)
-              columns[tr] = kernel.getPressureTangent(phi);
+              density = kernel.getPressureTangent(phi);
             else
             {
-              const auto grad = trialGradient.getBasis(tr);
-              typename Kernel::Vector value;
-              typename Kernel::Matrix derivative;
-              for (int i = 0; i < D; ++i)
-              {
-                value(i) = phi(i);
-                for (int j = 0; j < D; ++j)
-                  derivative(i, j) = grad(i, j);
-              }
-              columns[tr] = m_field == Field::Velocity
+              typename Kernel::Vector value = Kernel::Vector::Zero();
+              typename Kernel::Matrix derivative = Kernel::Matrix::Zero();
+              value(tr % D) = phi;
+              derivative.row(tr % D) = m_trialBasis.getGradients().row(tr / D);
+              density = m_field == Field::Velocity
                 ? kernel.getVelocityTangent(value, derivative)
                 : kernel.getDisplacementTangent(value, derivative);
             }
-          }
-
-          for (size_t te = 0; te < nte; ++te)
-          {
-            const auto phi = testValue->getBasis(te);
             if constexpr (IsMass)
-            {
-              for (size_t tr = 0; tr < ntr; ++tr)
-                m_matrix(te, tr) += weight * columns[tr].mass * phi;
-            }
+              m_sources(tr) = weight * density.mass;
             else
             {
-              const auto grad = testGradient.getBasis(te);
-              for (size_t tr = 0; tr < ntr; ++tr)
-              {
-                Real sum = 0;
-                for (int i = 0; i < D; ++i)
-                {
-                  sum += columns[tr].source(i) * phi(i);
-                  for (int j = 0; j < D; ++j)
-                    sum += columns[tr].stress(i, j) * grad(i, j);
-                }
-                m_matrix(te, tr) += weight * sum;
-              }
+              m_sources.template segment<D>(tr * D) = weight * density.source;
+              m_stresses.template middleCols<D>(tr * D) =
+                weight * density.stress.transpose();
             }
           }
+
+          m_columns.noalias() += m_testBasis.getValues() * m_sources;
+          if constexpr (!IsMass)
+            m_columns.noalias() += m_testBasis.getGradients() * m_stresses;
         }
-      }
 
-      static auto makeCopy(const Trial& trial)
-      {
-        using Copy = std::remove_pointer_t<decltype(trial.copy())>;
-        return std::unique_ptr<Copy>(trial.copy());
-      }
-
-      template <bool IsScalar, class Shape>
-      static auto makeGradient(const Shape& shape, const Geometry::Polytope& polytope)
-      {
-        if constexpr (IsScalar)
-          return 0;
-        else
+        m_matrix.resize(count * testComponents, ntr);
+        for (Eigen::Index a = 0; a < count; ++a)
         {
-          auto gradient = Variational::Jacobian(shape);
-          gradient.setPolytope(polytope);
-          return gradient;
+          for (Eigen::Index c = 0; c < testComponents; ++c)
+          {
+            for (Eigen::Index tr = 0; tr < ntr; ++tr)
+            {
+              m_matrix(a * testComponents + c, tr) =
+                m_columns(a, tr * testComponents + c);
+            }
+          }
         }
       }
 
@@ -688,6 +750,12 @@ namespace Rodin::Examples::ALE
       std::reference_wrapper<const Trial> m_trial;
       std::reference_wrapper<const Test> m_test;
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
+      std::tuple<ReferenceFluidCell<2>, ReferenceFluidCell<3>> m_cells;
+      TabulatedBasis m_trialBasis;
+      TabulatedBasis m_testBasis;
+      Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> m_columns;
+      Eigen::Matrix<Real, 1, Eigen::Dynamic> m_sources;
+      Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> m_stresses;
       Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> m_matrix;
   };
 }

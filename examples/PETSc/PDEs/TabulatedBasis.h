@@ -4,12 +4,12 @@
  *       (See accompanying file LICENSE or copy at
  *          https://www.boost.org/LICENSE_1_0.txt)
  */
-#ifndef RODIN_EXAMPLES_HEART_TABULATEDVELOCITY_H
-#define RODIN_EXAMPLES_HEART_TABULATEDVELOCITY_H
+#ifndef RODIN_EXAMPLES_PETSC_PDES_TABULATEDBASIS_H
+#define RODIN_EXAMPLES_PETSC_PDES_TABULATEDBASIS_H
 
 /**
- * @file TabulatedVelocity.h
- * @brief Tabulated scalar basis of a vector velocity element.
+ * @file TabulatedBasis.h
+ * @brief Tabulated scalar basis of a scalar or vector H1 element.
  *
  * A vector element replicates one scalar basis per component, so its local
  * degree of freedom @f$\alpha d+c@f$ is @f$\varphi_\alpha e_c@f$. Integrators
@@ -28,7 +28,7 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational/H1/H1Element.h>
 
-namespace Rodin::Examples::Heart
+namespace Rodin::Examples
 {
   /// @brief Scalar element replicated by a vector element.
   template <class Element>
@@ -42,8 +42,16 @@ namespace Rodin::Examples::Heart
     using Type = Variational::H1Element<K, Scalar>;
   };
 
+  /// @brief Specialization for the scalar H1 family, its own component.
+  template <size_t K>
+  struct ScalarComponent<Variational::H1Element<K, Real>>
+  {
+    /// @brief Scalar element type.
+    using Type = Variational::H1Element<K, Real>;
+  };
+
   /// @brief Values and physical gradients of the scalar basis on one formula.
-  class TabulatedVelocity
+  class TabulatedBasis
   {
     public:
       /// @brief One value per scalar basis function.
@@ -57,7 +65,7 @@ namespace Rodin::Examples::Heart
        *
        * Formulas are persistent and belong to one geometry, so the address
        * identifies the table for a fixed element family.
-       * @param fe Vector velocity element.
+       * @param fe Scalar or vector element.
        * @param qf Persistent quadrature formula.
        */
       template <class Element>
@@ -96,10 +104,11 @@ namespace Rodin::Examples::Heart
       {
         const auto& reference = m_references[q];
         m_point = q;
-        m_gradients.setZero(reference.rows(), reference.cols());
-        for (Eigen::Index r = 0; r < reference.cols(); ++r)
+        m_gradients.resize(reference.rows(), reference.cols());
+        for (Eigen::Index j = 0; j < reference.cols(); ++j)
         {
-          for (Eigen::Index j = 0; j < reference.cols(); ++j)
+          m_gradients.col(j) = reference.col(0) * inverse(0, j);
+          for (Eigen::Index r = 1; r < reference.cols(); ++r)
             m_gradients.col(j) += reference.col(r) * inverse(r, j);
         }
       }
@@ -114,6 +123,12 @@ namespace Rodin::Examples::Heart
       const Values& getValues() const
       {
         return m_values[m_point];
+      }
+
+      /// @brief Returns the basis values at any sample.
+      const Values& getValues(size_t q) const
+      {
+        return m_values[q];
       }
 
       /// @brief Returns the physical gradients at the current sample.

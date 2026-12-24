@@ -43,7 +43,7 @@
 #include <Rodin/QF/QuadratureFormula.h>
 #include <Rodin/Variational.h>
 
-#include "TabulatedVelocity.h"
+#include "../../PETSc/PDEs/TabulatedBasis.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -198,8 +198,8 @@ namespace Rodin::Examples::Heart
       Model m_model;
       std::reference_wrapper<const FESType> m_space;
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
-      TabulatedVelocity m_basis;
-      TabulatedVelocity::Values m_trial;
+      TabulatedBasis m_basis;
+      TabulatedBasis::Values m_trial;
       Matrix m_component;
       std::array<Matrix, 9> m_mixed;
       Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> m_matrix;
@@ -305,7 +305,7 @@ namespace Rodin::Examples::Heart
       Model m_model;
       std::reference_wrapper<const FESType> m_space;
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
-      TabulatedVelocity m_basis;
+      TabulatedBasis m_basis;
       Eigen::Matrix<Real, Eigen::Dynamic, 1> m_vector;
   };
 }

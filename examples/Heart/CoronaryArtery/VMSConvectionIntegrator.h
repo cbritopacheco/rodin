@@ -90,7 +90,7 @@
 #include <Rodin/Variational/H1/H1Element.h>
 #include <Rodin/Variational/IntegrationPoint.h>
 
-#include "TabulatedVelocity.h"
+#include "../../PETSc/PDEs/TabulatedBasis.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -339,10 +339,10 @@ namespace Rodin::Examples::Heart
       const Geometry::Polytope* m_polytope;
       ScalarType m_rho;
 
-      TabulatedVelocity m_trial;
-      TabulatedVelocity m_test;
-      TabulatedVelocity::Values m_trialDerivative;
-      TabulatedVelocity::Values m_testDerivative;
+      TabulatedBasis m_trial;
+      TabulatedBasis m_test;
+      TabulatedBasis::Values m_trialDerivative;
+      TabulatedBasis::Values m_testDerivative;
       Eigen::Matrix<ScalarType, Eigen::Dynamic, Eigen::Dynamic> m_block;
       Eigen::Matrix<ScalarType, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> m_mat;
   };
@@ -538,10 +538,10 @@ namespace Rodin::Examples::Heart
 
       const Geometry::Polytope* m_polytope;
 
-      TabulatedVelocity m_trial;
-      TabulatedVelocity m_test;
-      TabulatedVelocity::Values m_trialDivergence;
-      TabulatedVelocity::Values m_testDivergence;
+      TabulatedBasis m_trial;
+      TabulatedBasis m_test;
+      TabulatedBasis::Values m_trialDivergence;
+      TabulatedBasis::Values m_testDivergence;
       Eigen::Matrix<ScalarType, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> m_mat;
   };
 
@@ -705,7 +705,7 @@ namespace Rodin::Examples::Heart
 
       const Geometry::Polytope* m_polytope;
 
-      TabulatedVelocity m_test;
+      TabulatedBasis m_test;
       Math::Vector<ScalarType> m_vec;
   };
 
@@ -961,8 +961,8 @@ namespace Rodin::Examples::Heart
       ScalarType m_rho;
       ScalarType m_dt;
 
-      TabulatedVelocity m_test;
-      TabulatedVelocity::Values m_testDerivative;
+      TabulatedBasis m_test;
+      TabulatedBasis::Values m_testDerivative;
       Math::Vector<ScalarType> m_vec;
   };
 }

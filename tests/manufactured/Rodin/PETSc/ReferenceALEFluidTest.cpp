@@ -53,8 +53,21 @@ namespace
   /// @brief Relative bound for central differences of smooth residuals.
   constexpr Real DifferenceTolerance = 1e-7;
 
+  /// @brief Carreau--Yasuda law with exponents that make every term active.
+  ALE::ViscosityLaw::Value getShearThinningViscosity(Real squaredShear)
+  {
+    constexpr Real infinite = 0.03;
+    constexpr Real drop = 0.4;
+    constexpr Real relaxation = 1.7;
+    constexpr Real yasuda = 1.25;
+    constexpr Real power = (0.22 - 1) / yasuda;
+    const Real x = std::pow(relaxation * relaxation * squaredShear, yasuda / 2);
+    return {infinite + drop * std::pow(1 + x, power),
+      drop * power * std::pow(1 + x, power - 1) * x * yasuda / (2 * squaredShear)};
+  }
+
   template <int D>
-  void checkPointwiseTangent()
+  void checkPointwiseTangent(const ALE::ViscosityLaw& law)
   {
     using Kernel = ALE::ReferenceFluidKernel<D>;
     using Vector = typename Kernel::Vector;
@@ -80,8 +93,8 @@ namespace
       auto minus = in;
       perturb(plus, h);
       perturb(minus, -h);
-      const auto a = Kernel(Density, Viscosity, TimeStep, plus).getResidual();
-      const auto b = Kernel(Density, Viscosity, TimeStep, minus).getResidual();
+      const auto a = Kernel(Density, law, TimeStep, plus).getResidual();
+      const auto b = Kernel(Density, law, TimeStep, minus).getResidual();
       const Vector source = (a.source - b.source) / (2 * h);
       const Matrix stress = (a.stress - b.stress) / (2 * h);
       const Real mass = (a.mass - b.mass) / (2 * h);
@@ -92,7 +105,7 @@ namespace
       EXPECT_NEAR(mass, exact.mass, DifferenceTolerance * (1 + std::abs(exact.mass)));
     };
 
-    const Kernel kernel(Density, Viscosity, TimeStep, in);
+    const Kernel kernel(Density, law, TimeStep, in);
     check(
       [&](auto& x, Real s) {
         x.u += s * value;
@@ -525,12 +538,14 @@ namespace
 
   TEST(Rodin_Manufactured_PETSc_ReferenceALEFluid, PointwiseTangent2D)
   {
-    checkPointwiseTangent<2>();
+    checkPointwiseTangent<2>(Viscosity);
+    checkPointwiseTangent<2>(ALE::ViscosityLaw(getShearThinningViscosity));
   }
 
   TEST(Rodin_Manufactured_PETSc_ReferenceALEFluid, PointwiseTangent3D)
   {
-    checkPointwiseTangent<3>();
+    checkPointwiseTangent<3>(Viscosity);
+    checkPointwiseTangent<3>(ALE::ViscosityLaw(getShearThinningViscosity));
   }
 
   TEST(Rodin_Manufactured_PETSc_ReferenceALEFluid, AssembledTangentP2P1P1Triangle)
