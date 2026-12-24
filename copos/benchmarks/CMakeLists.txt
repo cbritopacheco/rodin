@@ -30,6 +30,8 @@ copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
 copos_benchmark(OrthogonalProjectionTest SUBJECT flow PETSC SOURCES
   flow/OrthogonalProjectionTest.cpp)
+copos_benchmark(ConvectiveSubscaleTest SUBJECT flow SOURCES
+  flow/ConvectiveSubscaleTest.cpp)
 copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
