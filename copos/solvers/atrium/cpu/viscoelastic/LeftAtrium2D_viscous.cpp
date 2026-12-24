@@ -39,6 +39,7 @@
 
 #include "LeftAtrium2D_viscous.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
@@ -52,23 +53,9 @@ namespace Rodin::Examples::Heart
 
   namespace
   {
-    constexpr int RootRank = 0;
+    using Copos::Flow::configureMassSolver;
 
-    void setPrefixedDefault(
-      const std::string& prefix, const char* suffix, const char* value)
-    {
-      const std::string name = "-" + prefix + suffix;
-      PetscBool set = PETSC_FALSE;
-      PetscErrorCode ierr =
-        PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set);
-      assert(ierr == PETSC_SUCCESS);
-      if (!set)
-      {
-        ierr = PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value);
-        assert(ierr == PETSC_SUCCESS);
-      }
-      (void)ierr;
-    }
+    constexpr int RootRank = 0;
 
     // ---- sigma in Voigt order (xx, xy, yy), 2D ---------------------------------
     // tensor() turns the stored vector into the full symmetric tensor, so every
@@ -142,15 +129,6 @@ namespace Rodin::Examples::Heart
       const auto dy = Mult(Jacobian(s), unit(1));
       return unit(0) * (Component(dx, 0) + Component(dy, 1)) +
         unit(1) * (Component(dx, 1) + Component(dy, 2));
-    }
-
-    /// @brief The projections invert mass matrices: CG + Jacobi, never the
-    ///        global direct solver used by the coupled flow system.
-    void configureMassSolver(Rodin::Solver::KSP& ksp, const std::string& prefix)
-    {
-      setPrefixedDefault(prefix, "ksp_type", "cg");
-      setPrefixedDefault(prefix, "pc_type", "jacobi");
-      ksp.setPrefix(prefix);
     }
   }
 

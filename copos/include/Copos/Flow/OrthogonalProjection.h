@@ -27,6 +27,8 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Flow/MassSolver.h"
+
 namespace Rodin::Examples::Heart
 {
   template <class FES>
@@ -45,13 +47,7 @@ namespace Rodin::Examples::Heart
         : m_trial(fes), m_test(fes), m_problem(m_trial, m_test), m_ksp(m_problem),
           m_projection(fes)
       {
-        setDefault(prefix, "ksp_type", "cg");
-        setDefault(prefix, "pc_type", "jacobi");
-        // The solve starts from the last projection. If the new load is 1e4 times
-        // smaller, the default test for divergence stops at once and leaves the
-        // old values. CG on a mass matrix does not diverge: the test is not needed.
-        setDefault(prefix, "ksp_divtol", "1e30");
-        m_ksp.setPrefix(prefix);
+        Copos::Flow::configureMassSolver(m_ksp, prefix);
       }
 
       OrthogonalProjection(const OrthogonalProjection&) = delete;
@@ -117,21 +113,6 @@ namespace Rodin::Examples::Heart
       GridFunctionType& get() { return m_projection; }
 
     private:
-      static void setDefault(const std::string& prefix, const char* key, const char* value)
-      {
-        const std::string name = "-" + prefix + key;
-        PetscBool set = PETSC_FALSE;
-        PetscErrorCode ierr =
-          PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set);
-        assert(ierr == PETSC_SUCCESS);
-        if (!set)
-        {
-          ierr = PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value);
-          assert(ierr == PETSC_SUCCESS);
-        }
-        (void)ierr;
-      }
-
       TrialFunctionType m_trial;
       TestFunctionType m_test;
       ProblemType m_problem;

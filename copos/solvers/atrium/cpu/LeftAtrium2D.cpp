@@ -44,6 +44,7 @@
 
 #include "LeftAtrium2D.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
@@ -57,32 +58,9 @@ namespace Rodin::Examples::Heart
 
   namespace
   {
+    using Copos::Flow::configureMassSolver;
+
     constexpr int RootRank = 0;
-
-    void setPrefixedDefault(
-      const std::string& prefix, const char* suffix, const char* value)
-    {
-      const std::string name = "-" + prefix + suffix;
-      PetscBool set = PETSC_FALSE;
-      PetscErrorCode ierr =
-        PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set);
-      assert(ierr == PETSC_SUCCESS);
-      if (!set)
-      {
-        ierr = PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value);
-        assert(ierr == PETSC_SUCCESS);
-      }
-      (void)ierr;
-    }
-
-    /// @brief The projections invert mass matrices: CG + Jacobi, never the
-    ///        global direct solver used by the coupled flow system.
-    void configureMassSolver(Rodin::Solver::KSP& ksp, const std::string& prefix)
-    {
-      setPrefixedDefault(prefix, "ksp_type", "cg");
-      setPrefixedDefault(prefix, "pc_type", "jacobi");
-      ksp.setPrefix(prefix);
-    }
   }
 
   // ==========================================================================

@@ -18,6 +18,7 @@
 #include "Atrium.h"
 
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/MassSolver.h"
 
 namespace Rodin::Kokkos::Variational
 {
@@ -384,8 +385,8 @@ namespace Rodin::Examples::Heart
         // default solver reach both paths.
         m_u.setName("velocity");
         m_p.setName("pressure");
-        m_vectorProjectionKSP.setPrefix("atrium_vproj_");
-        m_wssKSP.setPrefix("atrium_wss_");
+        Copos::Flow::configureMassSolver(m_vectorProjectionKSP, "atrium_vproj_");
+        Copos::Flow::configureMassSolver(m_wssKSP, "atrium_wss_");
         // The recovery of the gradient and the wall shear keep their problems,
         // whose bodies only are assigned again.
         const bool transient = m_cfg.transientPattern >= 1;
@@ -1150,8 +1151,7 @@ namespace Rodin::Examples::Heart
           m_flow += Integral((0.5 * rho) * Div(m_u), Dot(m_uLin, m_v));
           m_flow -= Integral((0.5 * rho) * Div(m_uLin) * m_uLin, m_v);
 
-          const auto flux = Dot(m_uLin, normal);
-          const auto enters = Max(-flux, 0.0) / Sqrt(flux * flux + 1e-30);
+          const auto enters = Copos::Flow::enters(m_uLin, normal);
           const auto addBackflow = [&](Real scale, const auto& tags) {
             const Real factor = 0.5 * rho * scale;
             auto derivative =

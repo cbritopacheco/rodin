@@ -146,6 +146,28 @@ namespace Copos::Flow
   }
 
   /**
+   * @brief Builds the indicator of the points where a fluid enters: one where
+   *        @f$u\cdot n<0@f$ and zero elsewhere.
+   *
+   * It is an expression and not a callable, so a device can evaluate it.
+   *
+   * @tparam Velocity Type of the velocity.
+   * @tparam Normal Type of the normal.
+   * @param[in] u Velocity.
+   * @param[in] n Outward unit normal.
+   * @return The indicator as a function on the boundary.
+   */
+  template <class Velocity, class Normal>
+  auto enters(const Velocity& u, const Normal& n)
+  {
+    using namespace Rodin::Variational;
+    // Square of a speed far below rounding, so that a fluid at rest gives zero.
+    constexpr Rodin::Real Tiny = 1e-30;
+    const auto flux = Dot(u, n);
+    return Max(-flux, 0.0) / Sqrt(flux * flux + Tiny);
+  }
+
+  /**
    * @brief Derivative of the damped velocity @f$\max(-u\cdot n,0)\,u@f$.
    *
    * A Newton step convects with its own unknown @f$u@f$, so the damping has to
@@ -169,11 +191,7 @@ namespace Copos::Flow
   auto enteringTangent(const Velocity& u, const Increment& du, const Normal& n)
   {
     using namespace Rodin::Variational;
-    const auto flux = Dot(u, n);
-    const RealFunction enters([flux](const Rodin::Geometry::Point& x) {
-      return flux.getValue(x) < 0 ? 1.0 : 0.0;
-    });
-    return entering(u, n) * du - enters * Dot(du, n) * u;
+    return entering(u, n) * du - enters(u, n) * Dot(du, n) * u;
   }
 }
 

@@ -37,6 +37,7 @@
 #include "AtriumDevice.h"
 #endif
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
@@ -54,32 +55,10 @@ namespace Rodin::Examples::Heart
 
   namespace
   {
+    using Copos::Flow::configureMassSolver;
+    using Copos::Flow::setPrefixedDefault;
+
     constexpr int RootRank = 0;
-
-    void setPrefixedDefault(
-      const std::string& prefix, const char* suffix, const char* value)
-    {
-      const std::string name = "-" + prefix + suffix;
-      PetscBool set = PETSC_FALSE;
-      PetscErrorCode ierr =
-        PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set);
-      assert(ierr == PETSC_SUCCESS);
-      if (!set)
-      {
-        ierr = PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value);
-        assert(ierr == PETSC_SUCCESS);
-      }
-      (void)ierr;
-    }
-
-    /// @brief The projections invert mass matrices: CG + Jacobi, never the
-    ///        global direct solver used by the coupled flow system.
-    void configureMassSolver(Rodin::Solver::KSP& ksp, const std::string& prefix)
-    {
-      setPrefixedDefault(prefix, "ksp_type", "cg");
-      setPrefixedDefault(prefix, "pc_type", "jacobi");
-      ksp.setPrefix(prefix);
-    }
   }
 
   template <size_t K>
@@ -579,8 +558,7 @@ namespace Rodin::Examples::Heart
 
       // Same for the backflow terms. The derivative of max(-u . n, 0) is
       // -(u . n) where the iterate enters and zero elsewhere.
-      const auto flux = Dot(m_uLin, normal);
-      const auto enters = Max(-flux, 0.0) / Sqrt(flux * flux + 1e-30);
+      const auto enters = Copos::Flow::enters(m_uLin, normal);
       const auto addBackflow = [&](Real scale, const auto& tags) {
         const Real factor = 0.5 * rho * scale;
         auto derivative =

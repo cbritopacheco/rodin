@@ -42,6 +42,7 @@
 #include <Rodin/Variational/ForwardDecls.h>
 
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "CoupledLV0DCoronary3D.h"
 
@@ -787,32 +788,7 @@ namespace Rodin::Examples::Heart
     // the direct solver used for the coupled flow system. The defaults are
     // applied only where the user has not set the corresponding option, so they
     // remain overridable from the command line.
-    const auto setPrefixedDefault = [](const std::string& prefix, const char* suffix,
-                                      const char* value) {
-      const std::string name = "-" + prefix + suffix;
-      PetscBool set = PETSC_FALSE;
-      PetscErrorCode ierr =
-        PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set);
-      assert(ierr == PETSC_SUCCESS);
-      if (!set)
-      {
-        ierr = PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value);
-        assert(ierr == PETSC_SUCCESS);
-      }
-      (void)ierr;
-    };
-
-    const auto configureMassSolver = [&](Rodin::Solver::KSP& ksp,
-                                       const std::string& prefix) {
-      setPrefixedDefault(prefix, "ksp_type", "cg");
-      setPrefixedDefault(prefix, "pc_type", "jacobi");
-      // A solve starts from the solution of the last load. If the new load is far
-      // smaller, the test for divergence stops at once and leaves the old values.
-      // CG on a mass matrix does not diverge: the test is not needed.
-      setPrefixedDefault(prefix, "ksp_divtol", "1e30");
-      ksp.setPrefix(prefix);
-    };
-
+    using Copos::Flow::configureMassSolver;
     configureMassSolver(m_viscosityProjectionKSP, "coronary_visc_proj_");
     configureMassSolver(m_gradRecKSP, "coronary_gradrec_proj_");
     configureMassSolver(m_wssKSP, "coronary_wss_proj_");
