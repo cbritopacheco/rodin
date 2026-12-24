@@ -54,17 +54,19 @@
  * of the parent is inconsistent with an exact solution and is off by default.
  *
  * 3. Energy (-vt_study energy). A vortex decays in a closed box: no force acts,
- *    so the kinetic and elastic energies plus the part that the split terms
- *    keep from one step to the next must decrease at every step, whether the
- *    elasticity, the inertia or the relaxation dominates. The exit code is
+ *    so the kinetic and elastic energies, that of the convective subscale and the
+ *    part that the split terms keep from one step to the next must decrease at
+ *    every step, whether the elasticity, the inertia or the relaxation dominates.
+ *    No split term may give the next step more than it kept. The exit code is
  *    nonzero otherwise. The control own_parameters 0 projects the split terms
  *    with the parameters of the new step instead of their own, and the energy
- *    grows.
+ *    grows. The control own_velocity 0 projects the advection of psi with the new
+ *    velocity instead of the convecting one, and that term gives too much.
  *
  * Run (sequential is enough; any number of ranks works):
- *   ./copos/solvers/arteries/cpu/test_viscoelastic_implicit                 # all the studies
- *   ./copos/solvers/arteries/cpu/test_viscoelastic_implicit -vt_study space -vt_levels 5
- *   ./copos/solvers/arteries/cpu/test_viscoelastic_implicit -vt_study time  -vt_n 16
+ *   ./copos/bin/test_viscoelastic_implicit                 # all the studies
+ *   ./copos/bin/test_viscoelastic_implicit -vt_study space -vt_levels 5
+ *   ./copos/bin/test_viscoelastic_implicit -vt_study time  -vt_n 16
  *   python3 ../copos/solvers/arteries/cpu/plot_test_viscoelastic.py        # -> PNG
  *
  * Options (prefix -vt_): study space|time|energy|all, levels, n (time-study mesh),
@@ -80,6 +82,12 @@
  * for u in L2 and 1 for u in H1, p and sigma, by more than the slack. The
  * control sets inlet_stress 0: the fluid enters relaxed, psi = 0, the stress
  * near the inlet stays wrong at any h, and the check has to fail.
+ *
+ * It runs the time study too, with a step shorter than tau_1: order_slack then
+ * applies to the errors against the reference, order 1. The control sets
+ * pressure_inertia 0, the parameter tau_1/rho of a stationary problem for the
+ * gradient of the pressure. Its projection is that of the previous step, and with
+ * that parameter the error of the pressure does not decay.
  */
 #include <algorithm>
 #include <array>
@@ -117,8 +125,10 @@
 #include <Rodin/Scotch/MeshPartitioner.h>
 #endif
 
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/SubscaleFunction.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -394,6 +404,15 @@ namespace Rodin::Examples::ViscoelasticFluids
       eig.eigenvectors().transpose();
   }
 
+  /**
+   * @brief The larger of two values, or the one that is not a number, which
+   * std::max(a, b) loses when it is b.
+   */
+  Real largest(Real a, Real b)
+  {
+    return a > b || std::isnan(a) ? a : b;
+  }
+
   // ==========================================================================
   // The solver under test
   // ==========================================================================
@@ -465,6 +484,18 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        energy study.
         bool ownParameters = true;
 
+        /**
+         * @brief The advection of psi is projected with the convecting velocity of
+         * its step. Off, with the new velocity: a control of the energy study.
+         */
+        bool ownVelocity = true;
+
+        /**
+         * @brief The parameter of the pressure gradient holds the inertia. Off,
+         * its error does not decay with dt: the control of the time study.
+         */
+        bool pressureInertia = true;
+
         /// @brief Off, the fluid enters relaxed, psi = 0: no convergence.
         bool inletStress = true;
       };
@@ -500,13 +531,30 @@ namespace Rodin::Examples::ViscoelasticFluids
           m_tauh(std::integral_constant<size_t, 1>{}, m_mesh,
             m_mesh.getSpaceDimension() * (m_mesh.getSpaceDimension() + 1) / 2),
           m_ch(m_mesh),
-          m_u(m_vh), m_p(m_sh), m_v(m_vh), m_q(m_sh),
-          m_uOld(m_vh), m_uIt(m_vh),
-          m_psi(m_tauh), m_chi(m_tauh), m_psiOld(m_tauh), m_psiIt(m_tauh), m_sigma(m_tauh),
-          m_tauK(m_ch), m_alpha1(m_ch), m_alpha2(m_ch), m_alpha3(m_ch), m_alphaPsi(m_ch),
-          m_piConv(m_vh, "vt_proj_"), m_sub(m_vh, "vt_proj_"), m_subOld(m_vh),
-          m_piDiv(m_sh, "vt_proj_"), m_piGradP(m_vh, "vt_proj_"),
-          m_piDivSigma(m_vh, "vt_proj_"), m_piEps(m_tauh, "vt_proj_"),
+          m_u(m_vh),
+          m_p(m_sh),
+          m_v(m_vh),
+          m_q(m_sh),
+          m_uOld(m_vh),
+          m_uIt(m_vh),
+          m_transport(m_vh),
+          m_psi(m_tauh),
+          m_chi(m_tauh),
+          m_psiOld(m_tauh),
+          m_psiIt(m_tauh),
+          m_sigma(m_tauh),
+          m_tauK(m_ch),
+          m_alphaP(m_ch),
+          m_alpha1(m_ch),
+          m_alpha2(m_ch),
+          m_alpha3(m_ch),
+          m_alphaPsi(m_ch),
+          m_piConv(m_vh, "vt_proj_"),
+          m_subscale(m_mesh),
+          m_piDiv(m_sh, "vt_proj_"),
+          m_piGradP(m_vh, "vt_proj_"),
+          m_piDivSigma(m_vh, "vt_proj_"),
+          m_piEps(m_tauh, "vt_proj_"),
           m_piAdvPsi(m_tauh, "vt_proj_"),
           m_flow(m_u, m_p, m_psi, m_v, m_q, m_chi),
           m_flowKSP(m_flow)
@@ -536,7 +584,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_t = 0.0;
         setInitialState();
         setupFlow();
-        updateStabilization();
+        // The first step receives the terms of the initial state.
+        updateParameters();
+        m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
+        projectSplitTerms();
+        m_transport.setData(m_uOld.getData());
         observe();
         m_flowFieldSplitsSet = false;
         const int steps = static_cast<int>(std::lround(T / dt));
@@ -558,7 +610,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief The parts of the energy of a state, see getEnergy.
       struct Energy
       {
-        Real kinetic; ///< rho/2 |u|^2
+        Real kinetic; ///< rho/2 (|u|^2 + |u'|^2), u' the convective subscale
         Real elastic; ///< eta_p/(2 lambda) tr(c - log c - I), c = exp(psi)
         Real stored; ///< The split terms, which the next step receives.
 
@@ -576,11 +628,12 @@ namespace Rodin::Examples::ViscoelasticFluids
        * elastic, only decreases. The stabilization keeps a third part from one
        * step to the next, with b the terms that projectSplitTerms projects:
        *
-       *   dt/2 (alpha1 |grad p|^2 + alpha2 |div u|^2 + alpha3 |eps(u)|^2)
-       *   + dt s/2 (alpha1 s |div exp(psi)|^2 + alphaPsi/2 |(u . grad) psi|^2),
+       *   dt/2 (alphaP |grad p|^2 + alpha2 |div u|^2 + alpha3 |eps(u)|^2)
+       *   + dt s/2 (alpha1 s |div exp(psi)|^2 + alphaPsi/2 |(a . grad) psi|^2),
        *
-       * s = eta_p/lambda. The psi equation is tested with exp(psi) s/2 to cancel
-       * the work of the stress, hence the factors of the last two.
+       * s = eta_p/lambda and a the convecting velocity of the step. alphaP is alpha1
+       * with the inertia. The psi equation is tested with exp(psi) s/2 to cancel the
+       * work of the stress, hence the factors of the last two.
        */
       Energy getEnergy()
       {
@@ -588,7 +641,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto& psiSol = m_psi.getSolution();
         const auto gradU = Jacobian(m_uOld);
         const auto gradP = Grad(m_p.getSolution());
-        const auto advected = Mult(Jacobian(m_psiOld), m_uOld);
+        const auto advected = Mult(Jacobian(m_psiOld), m_transport);
         const Real s = ob.etaP / lambda0();
         const LogModel model{
           ob.lambda, lambda0(), ob.pttEpsilon, 2.0 * (1.0 - lambda0() / ob.lambda)};
@@ -596,7 +649,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto divStress = law.divExp(m_psiOld);
         const Errors sum = integrate([&](const Point& p, Errors& e, Real w) {
           const Eigen::Matrix2d psi = unpack(psiSol.getValue(p));
-          e.u += w * 0.5 * m_cfg.rho * toEigen(m_uOld.getValue(p)).squaredNorm();
+          const auto& subscale = m_subscale[p.getPolytope().getIndex()];
+          e.u += w * 0.5 * m_cfg.rho *
+            (toEigen(m_uOld.getValue(p)).squaredNorm() + subscale[0] * subscale[0] +
+              subscale[1] * subscale[1]);
           e.sigma += w * ob.etaP / (2.0 * ob.lambda) *
             (planarExp(psi).trace() - psi.trace() - 2.0);
 
@@ -604,10 +660,9 @@ namespace Rodin::Examples::ViscoelasticFluids
           const Real div = g(0, 0) + g(1, 1);
           const Real shear = 0.5 * (g(0, 1) + g(1, 0));
           const Real strain = g(0, 0) * g(0, 0) + g(1, 1) * g(1, 1) + 2.0 * shear * shear;
-          const auto a = advected.getValue(p);
-          const Real transport = a(0) * a(0) + a(1) * a(1) + 2.0 * a(2) * a(2);
+          const Real transport = unpack(advected.getValue(p)).squaredNorm();
           e.p += w * 0.5 * m_dt *
-            (m_cfg.pressureScale * m_alpha1.getValue(p) *
+            (m_cfg.pressureScale * m_alphaP.getValue(p) *
                 toEigen(gradP.getValue(p)).squaredNorm() +
               m_alpha2.getValue(p) * div * div + m_alpha3.getValue(p) * strain +
               m_cfg.stressDivScale * s * s * m_alpha1.getValue(p) *
@@ -615,6 +670,61 @@ namespace Rodin::Examples::ViscoelasticFluids
               0.5 * s * m_alphaPsi.getValue(p) * transport);
         });
         return {sum.u, sum.sigma, sum.p};
+      }
+
+      /**
+       * @brief Returns the largest part of a split term that the next step receives.
+       *
+       * The step keeps dt/2 |sqrt(alpha) b|^2 of each term b and gives
+       * dt/2 |Pi_h[sqrt(alpha) b]|^2. The quotient of the two is at most one if the
+       * projection has the parameters and the convecting velocity of the step. The
+       * sum of the energies can hide a term that breaks this.
+       */
+      Real getReceived()
+      {
+        const Real s = m_cfg.oldroydB.etaP / lambda0();
+        const LogModel model{m_cfg.oldroydB.lambda, lambda0(), m_cfg.oldroydB.pttEpsilon,
+          2.0 * (1.0 - lambda0() / m_cfg.oldroydB.lambda)};
+        const LogConformation law(m_psiOld, m_uOld, model, m_psiRevision);
+        const auto divStress = law.divExp(m_psiOld);
+        const auto gradU = Jacobian(m_uOld);
+        const auto gradP = Grad(m_p.getSolution());
+        const auto advected = Mult(Jacobian(m_psiOld), m_transport);
+
+        constexpr size_t Terms = 5;
+        std::array<Real, Terms> kept{}, given{};
+        integrate([&](const Point& p, Errors&, Real w) {
+          const auto g = gradU.getValue(p);
+          Eigen::Matrix2d eps;
+          eps << g(0, 0), 0.5 * (g(0, 1) + g(1, 0)), 0.5 * (g(0, 1) + g(1, 0)), g(1, 1);
+          const Real div = eps.trace(), piDiv = m_piDiv.get().getValue(p);
+          const std::array<Real, Terms> own{
+            m_alphaP.getValue(p) * toEigen(gradP.getValue(p)).squaredNorm(),
+            m_alpha2.getValue(p) * div * div, m_alpha3.getValue(p) * eps.squaredNorm(),
+            m_alpha1.getValue(p) * s * s * toEigen(divStress.getValue(p)).squaredNorm(),
+            m_alphaPsi.getValue(p) * unpack(advected.getValue(p)).squaredNorm()};
+          const std::array<Real, Terms> projected{
+            toEigen(m_piGradP.get().getValue(p)).squaredNorm(), piDiv * piDiv,
+            unpack(m_piEps.get().getValue(p)).squaredNorm(),
+            toEigen(m_piDivSigma.get().getValue(p)).squaredNorm(),
+            unpack(m_piAdvPsi.get().getValue(p)).squaredNorm()};
+          for (size_t i = 0; i < Terms; ++i)
+          {
+            kept[i] += w * own[i];
+            given[i] += w * projected[i];
+          }
+        });
+        const auto& comm = m_mesh.getContext().getCommunicator();
+        Real worst = 0.0;
+        for (size_t i = 0; i < Terms; ++i)
+        {
+          const Real own = boost::mpi::all_reduce(comm, kept[i], std::plus<Real>());
+          const Real next = boost::mpi::all_reduce(comm, given[i], std::plus<Real>());
+          // A term that vanishes gives nothing, up to the tolerance of its projection.
+          if (own > std::numeric_limits<Real>::epsilon() || std::isnan(own))
+            worst = largest(worst, next / own);
+        }
+        return worst;
       }
 
       Snapshot snapshot()
@@ -844,8 +954,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_psiIt.setData(m_psiOld.getData());
         m_psi.getSolution().setData(m_psiOld.getData());
         ++m_psiRevision;
-        m_subOld = Math::SpatialVector<Real>{{0.0, 0.0}};
-        m_sub.get() = Math::SpatialVector<Real>{{0.0, 0.0}};
+        m_subscale = ConvectiveSubscale(m_mesh);
         updateConformation();
       }
 
@@ -931,7 +1040,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto convU = Mult(Jacobian(m_u), m_uOld);
         const auto temam = Div(m_uOld) * Dot(m_u, m_v);
         const auto outletBackflow =
-          0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uOld, normal), 0.0);
+          0.5 * rho * m_cfg.outletBackflowStabilization * entering(m_uOld, normal);
 
         // Exact data at the current time m_t.
         VectorFunction inletVelocity(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
@@ -955,6 +1064,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         });
 
         const auto streamV = Mult(Jacobian(m_v), m_uOld);
+        const SubscaleFunction subscale(m_subscale, dim);
         const auto X = tensor(m_chi);
         const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
@@ -983,9 +1093,9 @@ namespace Rodin::Examples::ViscoelasticFluids
           // ---- S1 ---------------------------------------------------------------
           + rho * rho * Integral(m_tauK * convU, streamV) -
           rho * rho *
-            Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get()), streamV) +
-          m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q)) -
-          m_cfg.pressureScale * Integral(Sqrt(m_alpha1) * m_piGradP.get(), Grad(m_q)) +
+            Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * subscale), streamV) +
+          m_cfg.pressureScale * Integral(m_alphaP * Grad(m_p), Grad(m_q)) -
+          m_cfg.pressureScale * Integral(Sqrt(m_alphaP) * m_piGradP.get(), Grad(m_q)) +
           chiScale * m_cfg.stressDivScale * s *
             Integral(m_alpha1 * law.divExpDerivative(m_psi), divergence(m_chi)) -
           chiScale * m_cfg.stressDivScale * s *
@@ -1008,38 +1118,43 @@ namespace Rodin::Examples::ViscoelasticFluids
           + DirichletBC(m_psi, inletPsi).on(Inlet);
       }
 
-      /// @brief Projects the split terms of step n, Pi_h[sqrt(alpha^n) b^n], as the
-      ///        solver does.
+      /**
+       * @brief Projects the split terms, Pi_h[sqrt(alpha) b], of the step just
+       *        solved, as the solver does: its solution is (u^k, psi^k), its
+       *        convecting velocity still u^n.
+       */
       void projectSplitTerms()
       {
-        m_piDiv.project(Sqrt(m_alpha2) * Div(m_uOld));
-        m_piGradP.project(Sqrt(m_alpha1) * Grad(m_p.getSolution()));
+        m_piDiv.project(Sqrt(m_alpha2) * Div(m_uIt));
+        m_piGradP.project(Sqrt(m_alphaP) * Grad(m_p.getSolution()));
         const auto& ob = m_cfg.oldroydB;
         const Real l0 = lambda0();
         const Real s = ob.etaP / l0;
         const LogModel model{ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda)};
-        const LogConformation law(m_psiOld, m_uOld, model, m_psiRevision);
-        const auto twoEpsN = Jacobian(m_uOld) + Transpose(Jacobian(m_uOld));
-        m_piDivSigma.project(Sqrt(m_alpha1) * (s * law.divExp(m_psiOld)));
-        m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEpsN));
-        m_piAdvPsi.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiOld), m_uOld));
+        const LogConformation law(m_psiIt, m_uIt, model, m_psiRevision);
+        const auto twoEps = Jacobian(m_uIt) + Transpose(Jacobian(m_uIt));
+        m_piDivSigma.project(Sqrt(m_alpha1) * (s * law.divExp(m_psiIt)));
+        m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEps));
+        const auto& a = m_cfg.ownVelocity ? m_uOld : m_uIt;
+        m_piAdvPsi.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiIt), a));
       }
 
-      void updateStabilization()
+      /// @brief Evaluates the parameters at u^n, the convecting velocity of the step.
+      void updateParameters()
       {
-        // Before the update: the projections of step n take the parameters of step n.
-        if (m_cfg.ownParameters)
-          projectSplitTerms();
-
-        const size_t dim = m_mesh.getSpaceDimension();
         const Real rho = m_cfg.rho;
         const Real dt = m_dt;
         const Real vms = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
         const Real gradDiv = m_cfg.useVMS ? m_cfg.gradDivScale : 0.0;
+        const Real memory = m_cfg.pressureInertia ? rho / dt : 0.0;
 
         m_tauK.project(RealFunction([this, rho, dt, vms](const Point& p) {
           return vms / (rho / dt + rho / tau1At(p)); }));
-        m_alpha1.project(RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
+        m_alphaP.project(RealFunction([this, rho, memory](const Point& p) {
+          return 1.0 / (memory + rho / tau1At(p));
+        }));
+        m_alpha1.project(
+          RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
         m_alpha2.project(RealFunction([this, rho, gradDiv](const Point& p) {
           const Real h = cellSize(p);
           return gradDiv * rho * h * h / (4.0 * tau1At(p)); }));
@@ -1052,26 +1167,30 @@ namespace Rodin::Examples::ViscoelasticFluids
           m_alphaPsi.project(RealFunction([this, k, s](const Point& p) {
             return 2.0 * k * k * s * m_cfg.stressScale * alpha3At(p); }));
         }
-
-        m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
-        m_sub.project(VectorFunction(dim,
-          [this, rho, dt, dim](const Point& p) -> Math::SpatialVector<Real> {
-            const auto conv = Mult(Jacobian(m_uOld), m_uOld).getValue(p);
-            const auto proj = m_piConv.get().getValue(p);
-            const auto old = m_subOld.getValue(p);
-            const Real tau = m_tauK.getValue(p);
-            Math::SpatialVector<Real> out(dim);
-            for (Index c = 0; c < static_cast<Index>(dim); ++c)
-              out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
-            return out;
-          }));
         if (!m_cfg.ownParameters)
           projectSplitTerms();
       }
 
+      /**
+       * @brief Hands the subscales of the step just solved to the next one, before
+       * u^n is overwritten.
+       */
+      void advanceSubscales()
+      {
+        const Real rho = m_cfg.rho;
+        const size_t D = m_mesh.getDimension();
+        m_subscale.advance(
+          m_mesh, Mult(Jacobian(m_uIt), m_uOld) - m_piConv.get(),
+          [&](Index cell) { return rho * m_tauK[m_ch.getGlobalIndex({D, cell}, 0)]; },
+          m_dt);
+        m_piConv.project(Mult(Jacobian(m_uIt), m_uIt));
+        projectSplitTerms();
+        m_transport.setData(m_uOld.getData());
+      }
+
       bool solveFlow()
       {
-        updateStabilization();
+        updateParameters();
 
         ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
         PetscErrorCode ierr = PETSC_SUCCESS;
@@ -1126,17 +1245,17 @@ namespace Rodin::Examples::ViscoelasticFluids
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
+        advanceSubscales();
         m_uOld.setData(m_uIt.getData());
         m_u.getSolution().setData(m_uIt.getData());
         m_psiOld.setData(m_psiIt.getData());
         m_psi.getSolution().setData(m_psiIt.getData());
         ++m_psiRevision;
         updateConformation();
-        if (m_cfg.useVMS)
-          m_subOld.setData(m_sub.get().getData());
 
         m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-        return reason > 0 && std::isfinite(m_speed) && m_speed < 1.0e3;
+        // The extrema of a vector ignore a NaN, the norm of the increment does not.
+        return reason > 0 && std::isfinite(m_psiIncrement) && m_speed < 1.0e3;
       }
 
       Config m_cfg;
@@ -1156,6 +1275,9 @@ namespace Rodin::Examples::ViscoelasticFluids
       ScalarTestFunctionType m_q;
       VectorGridFunctionType m_uOld;
       VectorGridFunctionType m_uIt;
+
+      /// @brief The convecting velocity of the last step, for getEnergy.
+      VectorGridFunctionType m_transport;
       VectorTrialFunctionType m_psi;
       VectorTestFunctionType m_chi;
       VectorGridFunctionType m_psiOld;
@@ -1164,13 +1286,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       VectorGridFunctionType m_sigma;
 
       CellGridFunctionType m_tauK;
+      CellGridFunctionType m_alphaP;
       CellGridFunctionType m_alpha1;
       CellGridFunctionType m_alpha2;
       CellGridFunctionType m_alpha3;
       CellGridFunctionType m_alphaPsi;
       Heart::OrthogonalProjection<VectorFESType> m_piConv;
-      Heart::OrthogonalProjection<VectorFESType> m_sub;
-      VectorGridFunctionType m_subOld;
+      ConvectiveSubscale m_subscale;
       Heart::OrthogonalProjection<ScalarFESType> m_piDiv;
       Heart::OrthogonalProjection<VectorFESType> m_piGradP;
       Heart::OrthogonalProjection<VectorFESType> m_piDivSigma;
@@ -1203,7 +1325,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real beta = -1.0;
       Real amplitude = 0.5;
       Real womersley = std::sqrt(2.0 * M_PI);
-    Real orderSlack = -1.0; ///< space study: >= 0 checks the orders, see checkOrders
+    Real orderSlack = -1.0; ///< >= 0 checks the orders, see checkOrders
       ViscoelasticChannelTest::Config solver;
   };
 
@@ -1225,21 +1347,25 @@ namespace Rodin::Examples::ViscoelasticFluids
   }
 
   /// @brief Orders of equal-order P1 elements: u in L2 and H1, p, sigma in L2.
-  constexpr std::array<Real, 4> TheoreticalOrder{2.0, 1.0, 1.0, 1.0};
+  constexpr std::array<Real, 4> SpaceOrder{2.0, 1.0, 1.0, 1.0};
+
+  /// @brief The same errors for backward Euler.
+  constexpr std::array<Real, 4> TimeOrder{1.0, 1.0, 1.0, 1.0};
   constexpr std::array<const char*, 4> ErrorName{"u L2", "u H1", "p L2", "sigma L2"};
 
-  /// @brief Whether each observed order reaches the theoretical less `slack`.
-  bool checkOrders(const std::array<Real, 4>& observed, Real slack)
+  /// @brief Whether each observed order reaches the expected one less `slack`.
+  bool checkOrders(
+    const std::array<Real, 4>& observed, const std::array<Real, 4>& expected, Real slack)
   {
     bool ok = true;
     for (size_t k = 0; k < observed.size(); ++k)
     {
       // A NaN has to fail as well.
-      if (observed[k] >= TheoreticalOrder[k] - slack)
+      if (observed[k] >= expected[k] - slack)
         continue;
       ok = false;
       std::cout << "Order of " << ErrorName[k] << " is " << ord(observed[k])
-                << ", expected " << ord(TheoreticalOrder[k]) << std::endl;
+                << ", expected " << ord(expected[k]) << std::endl;
     }
     return ok;
   }
@@ -1315,7 +1441,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     std::array<Real, 4> observed;
     for (size_t k = 0; k < observed.size(); ++k)
       observed[k] = order(coarse[3 + k], fine[3 + k], coarse[1] / fine[1]);
-    return checkOrders(observed, opt.orderSlack) ? 0 : 1;
+    return checkOrders(observed, SpaceOrder, opt.orderSlack) ? 0 : 1;
   }
 
   /// @brief Exact pulsatile Oldroyd-B channel flow: dt halved on a fixed mesh.
@@ -1406,7 +1532,16 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
       std::cout << "Written vt_time.csv" << std::endl;
     }
-    return 0;
+    if (opt.orderSlack < 0.0)
+      return 0;
+    if (rows.size() < 2)
+      throw std::runtime_error("-vt_order_slack needs two levels.");
+    const auto& coarse = rows[rows.size() - 2];
+    const auto& fine = rows.back();
+    std::array<Real, 4> observed;
+    for (size_t k = 0; k < observed.size(); ++k)
+      observed[k] = order(coarse[6 + k], fine[6 + k], coarse[0] / fine[0]);
+    return checkOrders(observed, TimeOrder, opt.orderSlack) ? 0 : 1;
   }
 
   /**
@@ -1441,7 +1576,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       std::printf(
         "\n[energy] vortex in a closed box, %zux%zu squares, %d steps; energies over "
         "the initial total\n  lambda  viscosity   beta     dt   stored(0)  largest "
-        "growth in a step  kinetic+elastic peak  final total\n",
+        "growth in a step  kinetic+elastic peak  final total  received/kept\n",
         Cells, Cells, Steps);
     int failures = 0;
     for (const auto& c : Cases)
@@ -1459,26 +1594,37 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       ViscoelasticChannelTest test(context, cfg, std::make_shared<ClosedVortex>());
       std::vector<ViscoelasticChannelTest::Energy> energy;
-      const bool finished = test.run(
-        c.timeStep, c.timeStep * Steps, [&] { energy.push_back(test.getEnergy()); });
+      Real received = 0.0;
+      const bool finished = test.run(c.timeStep, c.timeStep * Steps, [&] {
+        energy.push_back(test.getEnergy());
+        received = largest(received, test.getReceived());
+      });
       const Real initial = energy.front().getTotal();
       Real growth = -1.0, peak = 0.0;
       for (size_t i = 0; i < energy.size(); ++i)
       {
-        peak = std::max(peak, (energy[i].kinetic + energy[i].elastic) / initial);
+        peak = largest(peak, (energy[i].kinetic + energy[i].elastic) / initial);
         if (i > 0)
           growth =
-            std::max(growth, (energy[i].getTotal() - energy[i - 1].getTotal()) / initial);
+            largest(growth, (energy[i].getTotal() - energy[i - 1].getTotal()) / initial);
       }
-      const bool gained = growth > RoundOff;
-      failures += gained || !finished;
+      // Written so that a value that is not a number fails.
+      const bool gained = !(growth <= RoundOff);
+      const bool exceeded = !(received <= 1.0 + RoundOff);
+      failures += gained || exceeded || !finished;
       if (root)
-        std::printf("%8.3g %10.3g %6.3g %6.3g %11.3f %+24.3e %21.3f %12.3e%s\n", c.lambda,
-          c.viscosity, c.beta, c.timeStep, energy.front().stored / initial, growth, peak,
-          energy.back().getTotal() / initial,
-          !finished  ? "  STEP FAILED"
-            : gained ? "  GAINS ENERGY"
-                     : "");
+      {
+        const char* verdict = "";
+        if (!finished)
+          verdict = "  STEP FAILED";
+        else if (gained)
+          verdict = "  GAINS ENERGY";
+        else if (exceeded)
+          verdict = "  A TERM GIVES MORE THAN IT KEPT";
+        std::printf("%8.3g %10.3g %6.3g %6.3g %11.3f %+24.3e %21.3f %12.3e %14.6f%s\n",
+          c.lambda, c.viscosity, c.beta, c.timeStep, energy.front().stored / initial,
+          growth, peak, energy.back().getTotal() / initial, received, verdict);
+      }
     }
     return failures == 0 ? 0 : 1;
   }
@@ -1565,6 +1711,8 @@ int main(int argc, char** argv)
     getReal("-vt_stress_div_scale", opt.solver.stressDivScale);
     getReal("-vt_stress_scale", opt.solver.stressScale);
     getBool("-vt_own_parameters", opt.solver.ownParameters);
+    getBool("-vt_own_velocity", opt.solver.ownVelocity);
+    getBool("-vt_pressure_inertia", opt.solver.pressureInertia);
 
     if (root)
       std::cout << "Log-conformation Oldroyd-B (psi form, Newton, P1/P1/P1, BDF1, split OSS): "
