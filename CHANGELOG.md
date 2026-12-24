@@ -5,6 +5,34 @@ All notable changes to the Rodin project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Kokkos `BiCGSTAB` fuses its vector updates, preconditioning and reductions:
+  each step launches seven kernels instead of eleven and waits for four
+  reductions instead of six, with the same arithmetic.
+- Kokkos hyperelastic tangents and residuals integrate linear simplices with a
+  single quadrature point, exact for their constant integrand, unless
+  `setQuadratureOrder()` is called. They also keep the element Jacobian of a
+  simplex between points and share the basis gradients of the trial and test
+  functions.
+- Kokkos hyperelastic integrals of low-order spaces on cells of one geometry
+  use kernels of static dimensions, like the other bilinear integrals.
+- On host backends, Kokkos hyperelastic tangents integrate quadratic hexahedra
+  with one thread per cell instead of one team per cell.
+- Kokkos integrals run by teams keep their quadrature values between passes
+  when one group of points holds the whole rule.
+- The Neo-Hookean device law is a `Kokkos::View` like the other laws, and shares
+  their integrators.
+
+### Added
+
+- Finite-difference tests of the Kokkos hyperelastic tangents.
+- Benchmarks of the Kokkos hyperelastic integrals and of `BiCGSTAB`.
+- Performance protocol of the Kokkos kernels
+  (`doc/agents/kokkos-performance.md`).
+
 ## [0.0.1] - 2024-11-11
 
 ### Overview

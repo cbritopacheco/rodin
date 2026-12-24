@@ -231,7 +231,8 @@ imposes constraints that host Kokkos backends do not detect:
   each integrator fill (`Rodin/Kokkos/Utility.h`); a new path launching
   integrator kernels does the same.
 - A Kokkos change is CUDA-verified only after building and running the Kokkos
-  tests with a CUDA-enabled Kokkos installation.
+  tests with a CUDA-enabled Kokkos installation. A change made for performance
+  follows [kokkos-performance.md](kokkos-performance.md).
 
 In HIP builds, the ROCm `clang++` compiles Rodin and the Kokkos target adds
 `-xhip` to the targets linking it, as the Kokkos launcher hands only those to
