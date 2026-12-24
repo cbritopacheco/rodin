@@ -1088,12 +1088,12 @@ int main(int argc, char** argv)
   setPETScDefault("-pc_type", "lu");
   setPETScDefault("-pc_factor_mat_solver_type", "mumps");
 
-  // Mass-matrix projections (VMS subscales, gradient recovery) are SPD.
+  // The mass matrix of the recovered gradient is SPD.
   setPETScDefault("-coronary_mass_ksp_type", "cg");
   setPETScDefault("-coronary_mass_pc_type", "jacobi");
   setPETScDefault("-coronary_mass_ksp_rtol", "1e-10");
 
-  // Fluid saddle point (P1/P1 + PSPG, BDF1 mass, non-symmetric): restarted
+  // Fluid saddle point (stabilized P1/P1, BDF1 mass, non-symmetric): restarted
   // GMRES with additive Schwarz / ILU blocks, scale-free tolerance.
   setPETScDefault("-coronary_fluid_ksp_type", "gmres");
   setPETScDefault("-coronary_fluid_ksp_gmres_restart", "200");

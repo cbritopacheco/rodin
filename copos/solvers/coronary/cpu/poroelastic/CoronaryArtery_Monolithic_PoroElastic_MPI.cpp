@@ -1148,7 +1148,7 @@ int main(int argc, char** argv)
   setPETScDefault("-coronary_mass_pc_type", "jacobi");
   setPETScDefault("-coronary_mass_ksp_rtol", "1e-10");
 
-  // Fluid saddle point (P1/P1 + PSPG, BDF1 mass, non-symmetric): restarted
+  // Fluid saddle point (stabilized P1/P1, BDF1 mass, non-symmetric): restarted
   // GMRES with additive Schwarz / ILU blocks, scale-free tolerance.
   // The Dirichlet fluid operator A_D is fixed within a step and solved
   // ~10-20 times (Newton + GMRES): factorize once per step (MUMPS) and reuse.

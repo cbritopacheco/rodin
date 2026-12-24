@@ -1014,7 +1014,7 @@ int main(int argc, char** argv)
   setPETScDefault("-pc_type", "lu");
   setPETScDefault("-pc_factor_mat_solver_type", "mumps");
 
-  // Mass-matrix projections (VMS subscales, gradient recovery) are SPD.
+  // The mass matrix of the recovered gradient is SPD.
   setPETScDefault("-coronary_mass_ksp_type", "cg");
   setPETScDefault("-coronary_mass_pc_type", "jacobi");
 
