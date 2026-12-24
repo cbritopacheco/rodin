@@ -1356,6 +1356,23 @@ namespace Rodin::Examples::Heart
 
     if (m_cfg.flowMode == FlowMode::Newton)
     {
+      // The residual convects with the new velocity, so the damping that cancels
+      // its boundary flux needs that velocity too: with the lagged one an inflow
+      // that accelerates brings in energy. The derivative of the entering speed
+      // is -du.n where the fluid enters. It declares no degree: 3 K, as the rest.
+      constexpr size_t FluxOrder = 6;
+      const auto entering = Copos::Flow::entering(uState, normal);
+      const RealFunction slope([&uState, normal](const Point& x) {
+        return Math::dot(uState.getValue(x), normal.getValue(x)) < 0 ? -1.0 : 0.0;
+      });
+      const auto speedChange = Dot(Dot(m_u, normal) * uState, m_v);
+      const Real inletFactor = 0.5 * m_cfg.inletBackflowStabilization * m_cfg.rho;
+      const Real outletFactor = 0.5 * m_cfg.outletBackflowStabilization * m_cfg.rho;
+      auto inletSlope = BoundaryIntegral(inletFactor * slope * speedChange);
+      auto outletSlope = BoundaryIntegral(outletFactor * slope * speedChange);
+      inletSlope.over(m_cfg.inlet).setOrder(FluxOrder);
+      outletSlope.over(outletSet).setOrder(FluxOrder);
+
       auto body =
         /*
          * =========================
@@ -1420,15 +1437,17 @@ namespace Rodin::Examples::Heart
         /*
          * Backflow stabilization tangent.
          *
-         * Both betas are max(-uOld.n, 0) and arm on entering flow, uOld.n < 0.
+         * The speed is max(-uState.n, 0) and arms on entering flow, uState.n < 0.
          * At an outlet that is reversed flow; at the pressure inlet it is the
          * intended inflow, so the term acts there as a quadratic entrance
-         * resistance 0.5 rho |uOld.n| and not only as a backflow guard.
+         * resistance 0.5 rho |uState.n| and not only as a backflow guard.
          *
-         * Since beta is lagged with m_uOld, the tangent is simply beta * du.
+         * The tangent has the damping of du and the change of the speed.
          */
-        + BoundaryIntegral(inletBackflowDamping * Dot(m_u, m_v)).over(m_cfg.inlet) +
-        BoundaryIntegral(outletBackflowDamping * Dot(m_u, m_v)).over(outletSet)
+        + inletFactor * BoundaryIntegral(entering * Dot(m_u, m_v)).over(m_cfg.inlet) +
+        outletFactor * BoundaryIntegral(entering * Dot(m_u, m_v)).over(outletSet) +
+        inletSlope +
+        outletSlope
 
         /*
          * =========================
@@ -1483,8 +1502,8 @@ namespace Rodin::Examples::Heart
         /*
          * Backflow stabilization residual, at uState.
          */
-        + BoundaryIntegral(inletBackflowDamping * Dot(uState, m_v)).over(m_cfg.inlet) +
-        BoundaryIntegral(outletBackflowDamping * Dot(uState, m_v)).over(outletSet)
+        + inletFactor * BoundaryIntegral(entering * Dot(uState, m_v)).over(m_cfg.inlet) +
+        outletFactor * BoundaryIntegral(entering * Dot(uState, m_v)).over(outletSet)
 
         /*
          * Variational elimination of the wall Dirichlet condition. The
