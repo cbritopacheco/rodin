@@ -720,6 +720,14 @@ namespace Rodin::Examples::Heart
     // keeps its own Temam term out of the VMS residual.
     const auto divU = Div(m_uOld);
 
+    // The SUPG history cancels the SUPG mass once a species is steady, so it
+    // takes its rule; tau, a callable, declares none and would give one point.
+    const auto withOrder = [](auto integral) {
+      constexpr size_t MassOrder = 2;
+      integral.setOrder(MassOrder);
+      return integral;
+    };
+
     m_species = (1.0 / dt) * Integral(m_th, m_vth) -
       (1.0 / dt) * Integral(m_thCur, m_vth) + Dth * Integral(Grad(m_th), Grad(m_vth)) +
       Integral(Dot(m_uOld, Grad(m_th)), m_vth) + temam * Integral(divU * m_th, m_vth)
@@ -739,16 +747,16 @@ namespace Rodin::Examples::Heart
 
       // SUPG. Only fibrinogen has a sink proportional to its own unknown.
       + (1.0 / dt) * Integral(tauThFn * m_th, pTh) -
-      (1.0 / dt) * Integral(tauThFn * m_thCur, pTh) +
+      (1.0 / dt) * withOrder(Integral(tauThFn * m_thCur, pTh)) +
       Integral(tauThFn * Dot(m_uOld, Grad(m_th)), pTh)
 
       + (1.0 / dt) * Integral(tauFgFn * m_fg, pFg) -
-      (1.0 / dt) * Integral(tauFgFn * m_fgCur, pFg) +
+      (1.0 / dt) * withOrder(Integral(tauFgFn * m_fgCur, pFg)) +
       Integral(tauFgFn * Dot(m_uOld, Grad(m_fg)), pFg) +
       keff * Integral(tauFgFn * m_thCur * m_fg, pFg)
 
       + (1.0 / dt) * Integral(tauFnFn * m_fn, pFn) -
-      (1.0 / dt) * Integral(tauFnFn * m_fnCur, pFn) +
+      (1.0 / dt) * withOrder(Integral(tauFnFn * m_fnCur, pFn)) +
       Integral(tauFnFn * Dot(m_uOld, Grad(m_fn)), pFn) -
       keff * Integral(tauFnFn * m_thCur * m_fg, pFn)
 
