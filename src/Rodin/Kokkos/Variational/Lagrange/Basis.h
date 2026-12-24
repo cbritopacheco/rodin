@@ -548,6 +548,10 @@ namespace Rodin::Kokkos::Variational::Lagrange
        * @param type Reference geometry of the polytope.
        * @param reference Reference gradient.
        * @return Physical gradient.
+       *
+       * The loops are those of Math::forEachIndex(), written out: GCC does not
+       * simplify its lambdas here, and every node of a high-order space comes
+       * through this function at every quadrature point.
        */
       template <class Point>
       KOKKOS_INLINE_FUNCTION static Geometry::Vector map(const Point& ip,
@@ -564,11 +568,19 @@ namespace Rodin::Kokkos::Variational::Lagrange
           if (a >= ip.getCount())
             continue;
           Real weight = 0;
-          Math::forEachIndex(rdim, [&](Index k) {
-            weight += reference[k] * Geometry::getReferenceVertexCoordinate(type, a, k);
-          });
-          const Geometry::Vector gradient = ip.getGradient(a);
-          Math::forEachIndex(sdim, [&](Index s) { result(s) += weight * gradient(s); });
+          RODIN_KOKKOS_UNROLL
+          for (Index k = 0; k < Math::getUpperBound(rdim, Geometry::Vector::MaxSize); ++k)
+          {
+            if (k < rdim)
+              weight += reference[k] * Geometry::getReferenceVertexCoordinate(type, a, k);
+          }
+          const auto& gradient = ip.getGradient(a);
+          RODIN_KOKKOS_UNROLL
+          for (Index s = 0; s < Math::getUpperBound(sdim, Geometry::Vector::MaxSize); ++s)
+          {
+            if (s < sdim)
+              result(s) += weight * gradient(s);
+          }
         }
         return result;
       }

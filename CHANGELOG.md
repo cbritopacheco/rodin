@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The mesh motion of the atrial FSI solver merges the reductions of its
   conjugate gradient: an iteration launches two kernels instead of three and
   waits once for the device instead of twice, with the same iterates.
+- On host backends, the gradients of the high-order Kokkos bases are cheaper: the
+  hyperelastic residual of quadratic hexahedra takes less than half the time.
 - The Neo-Hookean device law is a `Kokkos::View` like the other laws, and shares
   their integrators.
 
