@@ -160,6 +160,8 @@ acompañado de V3.
 **Sistemas 0D**
 
 - BDF2 con coeficientes de **paso variable**. Los uniformes, al cambiar Δt, dejan un error que no baja al refinar.
+- Un paso rechazado se repite **entero** con el Δt menor: 3D, 0D, salidas y reloj. Repetir solo el 3D dejaba un 18 % de
+  error en el caudal de ese paso.
 - Residuo dividido por la escala de cada fila antes de medir la norma.
 
 **Transporte de un escalar**
