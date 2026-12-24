@@ -19,7 +19,6 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
-#include <limits>
 #include <numbers>
 #include <sstream>
 #include <stdexcept>
@@ -2046,7 +2045,9 @@ namespace Rodin::Examples::Heart
     Real nextDt = baseDt;
     int acceptedStep = 0;
 
-    while (m_model.getState().t < finalTime - 0.5 * std::numeric_limits<Real>::epsilon())
+    // The sum of the steps carries rounding: without a margin relative to the step
+    // the loop adds one more step, of the size of that rounding.
+    while (m_model.getState().t < finalTime - 1e-6 * baseDt)
     {
       const Real t_current = m_model.getState().t;
       const Real remaining = finalTime - t_current;
