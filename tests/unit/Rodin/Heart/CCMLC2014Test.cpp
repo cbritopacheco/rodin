@@ -1009,3 +1009,57 @@ TEST(CCMLC2014Test, DefaultTolerancesEnforceFlowBalances)
   // The aortic flow peaks near 1e-4 m^3/s.
   EXPECT_LT(worst, 1e-10);
 }
+
+/// @brief Verifies every scaled row of the Jacobian against central differences, for both time schemes.
+TEST(CCMLC2014Test, EveryScaledJacobianRowMatchesFiniteDifference)
+{
+  auto cardiacInput = makeGenericCardiacInput();
+  const auto x = makeCandidateState();
+  const auto sn = makeCurrentState();
+  const auto snm1 = makePreviousState(sn);
+  const Real dt = 1e-3, t = sn.t + dt;
+
+  // Reference magnitude of each unknown, in the order of the unknown vector.
+  const std::array<Real, CCMLC2014Vars::NumberOfVariables> reference{{cardiacInput.R0,
+    0.1, 1e4, 1e4, 1e4, 1.0, cardiacInput.k0, cardiacInput.sigma0, 1.0}};
+
+  using CCMLC2014Vars::TimeScheme;
+  for (const auto scheme : {TimeScheme::BackwardEuler, TimeScheme::BDF2})
+  {
+    cardiacInput.timeScheme = scheme;
+    Heart::CCMLC2014::Numerics::DynamicSystem<PassiveLaw, Model::Input> sys(cardiacInput);
+    const auto residual = [&](const Model::DenseVector& unknowns) {
+      Model::EvalData data;
+      Model::DenseVector r;
+      sys.buildEvalData(unknowns, sn, snm1, t, dt, data);
+      sys.evaluateResidual(data, r);
+      return r;
+    };
+
+    Model::EvalData data;
+    Model::DenseMatrix analytical;
+    sys.buildEvalData(x, sn, snm1, t, dt, data);
+    sys.evaluateJacobian(data, analytical, dt);
+    Model::DenseMatrix differences(analytical.rows(), analytical.cols());
+
+    // The rows have different units: each one is compared with its own largest
+    // scaled entry, since a global norm only sees the active equations.
+    constexpr Real RelativeStep = 1e-5;
+    for (Index j = 0; j < CCMLC2014Vars::NumberOfVariables; ++j)
+    {
+      auto plus = x, minus = x;
+      plus[j] += RelativeStep * reference[j];
+      minus[j] -= RelativeStep * reference[j];
+      differences.col(j) = (residual(plus) - residual(minus)) / (2.0 * RelativeStep);
+      analytical.col(j) *= reference[j];
+    }
+    for (Index i = 0; i < CCMLC2014Vars::NumberOfVariables; ++i)
+    {
+      const Real scale = analytical.row(i).cwiseAbs().maxCoeff();
+      ASSERT_GT(scale, 0.0);
+      for (Index j = 0; j < CCMLC2014Vars::NumberOfVariables; ++j)
+        EXPECT_NEAR(analytical(i, j) / scale, differences(i, j) / scale, 1e-6)
+          << "row " << i << " col " << j;
+    }
+  }
+}

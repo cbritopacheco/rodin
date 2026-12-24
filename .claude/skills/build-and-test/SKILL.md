@@ -26,8 +26,9 @@ doc/agents/petsc.md).
 
 ## Test
 
-ctest is NOT wired up (`ctest -N` lists 0 tests). Run GoogleTest executables
-directly; the path mirrors the source tree:
+ctest is registered in the `tests` subdirectory (`ctest -N` at the build root
+lists 0 tests): `ctest --test-dir build/tests -L unit -R <pattern>`. GoogleTest
+executables also run directly; the path mirrors the source tree:
 
 ```sh
 build/tests/unit/Rodin/<Module>/Rodin<Module><Component>Test

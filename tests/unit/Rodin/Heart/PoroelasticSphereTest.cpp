@@ -892,3 +892,58 @@ TEST(PoroelasticSphereTest, ParameterVariationsFollowPhysiology)
   EXPECT_GT(compliant.meanPhi, base.meanPhi);
   EXPECT_GT(compliant.porositySwing, base.porositySwing);
 }
+
+/// @brief Verifies every scaled row of the Jacobian against central differences, for both time schemes.
+TEST(PoroelasticSphereTest, EveryScaledJacobianRowMatchesFiniteDifference)
+{
+  auto cardiacInput = makeGenericCardiacInput();
+  const auto x = makeCandidateState();
+  const auto sn = makeCurrentState();
+  const auto snm1 = makePreviousState(sn);
+  const Real dt = 1e-3, t = sn.t + dt;
+
+  // Reference magnitude of each unknown, in the order of the unknown vector.
+  const std::array<Real, Vars::NumberOfVariables> reference{{cardiacInput.R0,
+    cardiacInput.phi0, 1e4, 1e4, 1e4, 1.0, cardiacInput.k0, cardiacInput.sigma0, 1.0}};
+
+  using Vars::TimeScheme;
+  for (const auto scheme : {TimeScheme::BackwardEuler, TimeScheme::BDF2})
+  {
+    cardiacInput.timeScheme = scheme;
+    Heart::PoroelasticSphere::Numerics::DynamicSystem<PassiveLaw, Model::Input> sys(
+      cardiacInput);
+    const auto residual = [&](const Model::DenseVector& unknowns) {
+      Model::EvalData data;
+      Model::DenseVector r;
+      sys.buildEvalData(unknowns, sn, snm1, t, dt, data);
+      sys.evaluateResidual(data, r);
+      return r;
+    };
+
+    Model::EvalData data;
+    Model::DenseMatrix analytical;
+    sys.buildEvalData(x, sn, snm1, t, dt, data);
+    sys.evaluateJacobian(data, analytical, dt);
+    Model::DenseMatrix differences(analytical.rows(), analytical.cols());
+
+    // The rows have different units: each one is compared with its own largest
+    // scaled entry, since a global norm only sees the active equations.
+    constexpr Real RelativeStep = 1e-5;
+    for (Index j = 0; j < Vars::NumberOfVariables; ++j)
+    {
+      auto plus = x, minus = x;
+      plus[j] += RelativeStep * reference[j];
+      minus[j] -= RelativeStep * reference[j];
+      differences.col(j) = (residual(plus) - residual(minus)) / (2.0 * RelativeStep);
+      analytical.col(j) *= reference[j];
+    }
+    for (Index i = 0; i < Vars::NumberOfVariables; ++i)
+    {
+      const Real scale = analytical.row(i).cwiseAbs().maxCoeff();
+      ASSERT_GT(scale, 0.0);
+      for (Index j = 0; j < Vars::NumberOfVariables; ++j)
+        EXPECT_NEAR(analytical(i, j) / scale, differences(i, j) / scale, 1e-6)
+          << "row " << i << " col " << j;
+    }
+  }
+}

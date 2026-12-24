@@ -49,6 +49,9 @@ Hierarchical: read top-down, stop at the depth your task needs.
 - [petsc.md](petsc.md) — PETSc backend: idioms, CI version skew, known traps.
 - [testing.md](testing.md) — test-suite layout, test patterns
   (FD-consistency, manufactured solutions, benchmarks), CI workflows.
+- [model-audit.md](model-audit.md) — how to audit a reduced or coupled model:
+  sources, search across branches, finite differences, balances, parameter
+  sweeps, coupling checks, performance; record of the 0D ventricle audit.
 
 ## Level 4 — foundations (theory ↔ code)
 
