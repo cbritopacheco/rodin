@@ -52,6 +52,9 @@ Hierarchical: read top-down, stop at the depth your task needs.
 - [integrations.md](integrations.md) — MMG, Scotch, MPI, IO formats,
   Serialization, Python bindings, Blender plugin.
 - [petsc.md](petsc.md) — PETSc backend: idioms, CI version skew, known traps.
+- [fsi-study.md](fsi-study.md) — study log of the fluid--structure examples:
+  formulations, established rules, the mandatory Jacobian check, measurements
+  and open items.
 - [testing.md](testing.md) — test-suite layout, test patterns
   (FD-consistency, manufactured solutions, benchmarks), CI workflows.
   For test registration or lane changes, also read the actionable
