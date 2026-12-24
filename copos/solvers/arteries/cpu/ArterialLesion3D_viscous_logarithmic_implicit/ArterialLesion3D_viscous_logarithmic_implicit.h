@@ -368,13 +368,15 @@ namespace Rodin::Examples::ViscoelasticFluids
           Real c2 = 2.0;
           Real c3 = 4.0;
           Real c4 = 0.25;
-          /// @brief Dynamic subscales (time-dependent, BDF1 in their own
-          ///        equations): alpha1 -> (rho/dt + 1/alpha1)^-1, alpha3 ->
-          ///        (lambda/(2 eta_p dt) + 1/alpha3)^-1, plus their memory terms.
+
         /**
-         * Off: quasi-static subscales ("psi_rb" and "exp"), for
-         * comparison. Their lagged projections are weighted with the
-         * parameters of the new step: nothing bounds their energy.
+         * @brief Dynamic subscales, with BDF1 in their own equations.
+         *
+         * alpha1 becomes (rho/dt + 1/alpha1)^-1 and alpha3 becomes
+         * (lambda/(2 eta_p dt) + 1/alpha3)^-1, and the memory terms enter. Off:
+         * quasi-static subscales ("psi_rb" and "exp"), for comparison. Their
+         * lagged projections are weighted with the parameters of the new step:
+         * nothing bounds their energy.
          */
           bool dynamicSubscales = true;
           /// @brief "psi_rb": test the log-conformation subscale with the full
