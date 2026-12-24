@@ -28,50 +28,71 @@ namespace Rodin::Heart::CCMLC2014::Physics
   /// @brief Numerical tolerances and iteration limits for branch-flow solves.
   struct SolverConfig
   {
-      /// @brief Absolute denominator floor in square-root shear-stress units; legacy clamp.
-      static constexpr Real sqrtStressFloor = 1e-12;
-      /// @brief Dimensionless Quemada alpha floor before negative powers; legacy clamp.
-      static constexpr Real alphaFloor = 1e-10;
-      /// @brief Dimensionless floor on 1-q in the logarithm denominator; legacy clamp.
-      static constexpr Real oneMinusQFloor = 1e-10;
-      /// @brief Dimensionless threshold below which the logarithm contribution is suppressed.
-      static constexpr Real logArgumentFloor = 1e-12;
-      /// @brief Dimensionless denominator floor in the shape-function derivative.
-      static constexpr Real shapeDerivativeFloor = 1e-12;
-      /// @brief Dimensionless shape-function floor for the flow derivative.
-      static constexpr Real flowShapeFloor = 1e-12;
+    /// @brief Absolute denominator floor in square-root shear-stress units; legacy clamp.
+    static constexpr Real sqrtStressFloor = 1e-12;
 
-      /// @brief Pressure-drop threshold for the Poiseuille fallback.
-      static constexpr Real pressureDropTolerance = 1.0e-12;
-      /// @brief Minimum shear-rate bracket.
-      static constexpr Real minShearRate = 1.0e-8;
+    /// @brief Dimensionless Quemada alpha floor before negative powers; legacy clamp.
+    static constexpr Real alphaFloor = 1e-10;
+
+    /// @brief Dimensionless floor on 1-q in the logarithm denominator; legacy clamp.
+    static constexpr Real oneMinusQFloor = 1e-10;
+
+    /// @brief Dimensionless threshold below which the logarithm contribution is suppressed.
+    static constexpr Real logArgumentFloor = 1e-12;
+
+    /// @brief Dimensionless denominator floor in the shape-function derivative.
+    static constexpr Real shapeDerivativeFloor = 1e-12;
+
+    /// @brief Dimensionless shape-function floor for the flow derivative.
+    static constexpr Real flowShapeFloor = 1e-12;
+
+    /// @brief Pressure-drop threshold for the Poiseuille fallback.
+    static constexpr Real pressureDropTolerance = 1.0e-12;
+
+    /// @brief Smallest upper end of the bracket of the wall shear rate.
+    static constexpr Real minShearRate = 1.0e-8;
+
+    /// @brief Lower end of the bracket of the wall shear rate.
+    static constexpr Real minShearBracket = 1.0e-12;
 
     /// @brief Number of Simpson panels for the WRMS flow integral.
-      static constexpr int integralSteps = 100;
-      /// @brief Maximum bracketing expansions for outlet scalar solves.
-      static constexpr int maxBracketIterations = 100;
-      /// @brief Wall shear root solver absolute tolerance.
-      static constexpr Real shearAbsoluteTolerance = 1.0e-12;
-      /// @brief Wall shear root solver relative tolerance.
-      static constexpr Real shearRelativeTolerance = 1.0e-10;
-      /// @brief Wall shear root solver step tolerance.
-      static constexpr Real shearStepTolerance = 1.0e-12;
-      /// @brief Wall shear root solver maximum iterations.
-      static constexpr int shearMaxIterations = 50;
-      /// @brief Flow inversion root solver absolute tolerance.
-      static constexpr Real flowAbsoluteTolerance = 1.0e-10;
-      /// @brief Flow inversion root solver relative tolerance.
-      static constexpr Real flowRelativeTolerance = 1.0e-9;
-      /// @brief Flow inversion root solver step tolerance.
-      static constexpr Real flowStepTolerance = 1.0e-12;
-      /// @brief Flow inversion root solver maximum iterations.
-      static constexpr int flowMaxIterations = 50;
-      /// @brief Flow magnitude treated as zero in pressure-drop inversion.
-      static constexpr Real zeroFlowTolerance = 1.0e-16;
-      /// @brief Minimum pressure-drop bracket.
-      static constexpr Real pressureDropBracketMin = 1.0;
-      /// @brief Distal capacitor bracket pressure pad.
-      static constexpr Real distalPressureBracketPad = 1000.0;
+    static constexpr int integralSteps = 100;
+
+    /// @brief Maximum bracketing expansions for outlet scalar solves.
+    static constexpr int maxBracketIterations = 100;
+
+    /// @brief Wall shear root solver absolute tolerance.
+    static constexpr Real shearAbsoluteTolerance = 1.0e-12;
+
+    /// @brief Wall shear root solver relative tolerance.
+    static constexpr Real shearRelativeTolerance = 1.0e-10;
+
+    /// @brief Wall shear root solver step tolerance.
+    static constexpr Real shearStepTolerance = 1.0e-12;
+
+    /// @brief Wall shear root solver maximum iterations.
+    static constexpr int shearMaxIterations = 50;
+
+    /// @brief Flow inversion root solver absolute tolerance.
+    static constexpr Real flowAbsoluteTolerance = 1.0e-10;
+
+    /// @brief Flow inversion root solver relative tolerance.
+    static constexpr Real flowRelativeTolerance = 1.0e-9;
+
+    /// @brief Flow inversion root solver step tolerance.
+    static constexpr Real flowStepTolerance = 1.0e-12;
+
+    /// @brief Flow inversion root solver maximum iterations.
+    static constexpr int flowMaxIterations = 50;
+
+    /// @brief Flow magnitude treated as zero in pressure-drop inversion.
+    static constexpr Real zeroFlowTolerance = 1.0e-16;
+
+    /// @brief Minimum pressure-drop bracket.
+    static constexpr Real pressureDropBracketMin = 1.0;
+
+    /// @brief Distal capacitor bracket pressure pad.
+    static constexpr Real distalPressureBracketPad = 1000.0;
   };
 
   namespace Rheology
@@ -121,6 +142,10 @@ namespace Rodin::Heart::CCMLC2014::Physics
 
       const Real tauW = radius * adp / (2.0 * L);
 
+      // Below the bracket of the root the viscosity is that at rest.
+      if (tauW <= mu0 * SolverConfig::minShearBracket)
+        return {dp / R0, 1.0 / R0};
+
       auto tauMinusTauW = [&](Real g) -> std::pair<Real, Real> {
         const ShearViscosity mu = viscosity(g);
         return {g * mu.value - tauW, mu.value + mu.slope};
@@ -144,7 +169,7 @@ namespace Rodin::Heart::CCMLC2014::Physics
       }
 
       const auto gammaRoot =
-        rootFinder.solve(tauMinusTauW, 0.5 * gHi, SolverConfig::shearStepTolerance, gHi);
+        rootFinder.solve(tauMinusTauW, 0.5 * gHi, SolverConfig::minShearBracket, gHi);
 
       if (!gammaRoot)
       {
