@@ -846,10 +846,6 @@ TEST(CCMLC2014Test, VariableStepTrajectoryIsSecondOrder)
   const Real T = 0.08;
   const auto integrate = [&](Real dt, Real variation) {
     Model model(cardiacInput);
-    model.setMaxIterations(200)
-      .setAbsoluteTolerance(1e-8)
-      .setRelativeTolerance(1e-11)
-      .setStepTolerance(1e-10);
     Model::State initial;
     initial.pv = cardiacInput.pAt(0.0) - 100.0;
     initial.par = 11000.0;
@@ -984,4 +980,32 @@ TEST(CCMLC2014Test, ParameterVariationsFollowPhysiology)
     in.passiveEnergy = std::decay_t<decltype(in.passiveEnergy)>(parameters);
   });
   EXPECT_LT(stiff.endDiastolicVolume, base.endDiastolicVolume);
+}
+
+/// @brief Verifies that every accepted step with the default tolerances satisfies the blood-volume balances.
+TEST(CCMLC2014Test, DefaultTolerancesEnforceFlowBalances)
+{
+  const auto cardiacInput = makeExampleCardiacInput();
+  Heart::CCMLC2014::Numerics::DynamicSystem<PassiveLaw, Model::Input> sys(cardiacInput);
+  Model model(cardiacInput);
+  model.initialize(makeExampleInitialState(cardiacInput));
+
+  const Real dt = 1e-3;
+  Real worst = 0.0;
+  for (int step = 0; step < 1700; ++step)
+  {
+    const auto sn = model.getState();
+    const auto snm1 = model.getHistory().nm1;
+    ASSERT_TRUE(model.step(dt).converged) << "step " << step;
+
+    Model::EvalData data;
+    Model::DenseVector residual;
+    sys.buildEvalData(model.getUnknowns(), sn, snm1, sn.t + dt, dt, data);
+    sys.evaluateResidual(data, residual);
+    worst = std::max({worst, std::abs(residual[CCMLC2014Vars::VentricularPressure]),
+      std::abs(residual[CCMLC2014Vars::ArterialPressure]),
+      std::abs(residual[CCMLC2014Vars::DistalPressure])});
+  }
+  // The aortic flow peaks near 1e-4 m^3/s.
+  EXPECT_LT(worst, 1e-10);
 }

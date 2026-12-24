@@ -36,6 +36,7 @@
 #include <numbers>
 #include <utility>
 
+#include "Rodin/Heart/CCMLC2014/Numerics/ResidualScales.h"
 #include "Rodin/Heart/CCMLC2014/Numerics/TimeIntegration.h"
 #include "Rodin/Heart/CCMLC2014/Physics/ActiveRates.h"
 #include "Rodin/Heart/CCMLC2014/Physics/Windkessel.h"
@@ -315,13 +316,9 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
       /**
        * @brief Characteristic magnitude of each residual row.
        *
-       * The rows carry different units (Pa, 1/s, m@f$^3@f$/s, ...), so their
-       * raw Euclidean norm is dominated by the active equations and leaves the
-       * flow balances uncontrolled. Dividing row @f$ i @f$ by the returned
-       * value makes the residual dimensionless: the rate equations are
-       * measured by the increment they produce over one step relative to the
-       * reference porosity, cavity volume, and active coefficients, and the
-       * algebraic ones by a reference stress.
+       * Completes CCMLC2014::Numerics::evaluateSharedResidualScales with the
+       * shell equilibrium (storage pressure scale) and the blood-volume
+       * balance (reference porosity over one step).
        *
        * @param dt Time-step size.
        * @param scales Output scales, strictly positive.
@@ -331,25 +328,12 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         typename DenseVector::Scalar dt, DenseVector& scales) const
       {
         using Scalar = typename DenseVector::Scalar;
-        const Scalar pressure = m_input.storagePressureScale;
-        const auto positiveOr = [](Scalar value, Scalar fallback) {
-          return value > Scalar(0) ? value : fallback;
-        };
-        const Scalar cavityVolume = Scalar(4) / Scalar(3) * std::numbers::pi_v<Scalar> *
-          m_input.R0 * m_input.R0 * m_input.R0;
-
         scales.resize(Model::NumberOfVariables);
-        scales[Model::RadialDisplacement] = pressure;
-        scales[Model::Porosity] = positiveOr(m_input.phi0, Scalar(1)) / dt;
-        scales[Model::VentricularPressure] = cavityVolume / dt;
-        scales[Model::ArterialPressure] = cavityVolume / dt;
-        scales[Model::DistalPressure] = cavityVolume / dt;
-        scales[Model::FiberDeformation] = positiveOr(m_input.Es, pressure);
-        scales[Model::ActiveStiffness] = positiveOr(m_input.k0, pressure) / dt;
-        scales[Model::ActiveStress] = positiveOr(m_input.sigma0, pressure) / dt;
-        scales[Model::LoadDependentRelaxation] =
-          (m_input.alphaR <= std::numeric_limits<Scalar>::epsilon()) ? Scalar(1)
-                                                                     : Scalar(1) / dt;
+        scales[Model::RadialDisplacement] = m_input.storagePressureScale;
+        scales[Model::Porosity] =
+          (m_input.phi0 > Scalar(0) ? m_input.phi0 : Scalar(1)) / dt;
+        CCMLC2014::Numerics::evaluateSharedResidualScales<Model::Variable>(
+          m_input, m_input.storagePressureScale, dt, scales);
       }
 
     private:

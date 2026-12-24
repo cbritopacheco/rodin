@@ -101,7 +101,13 @@ namespace Rodin::Heart::CCMLC2014::Solver
             return *this;
           }
 
-          /// @brief Assembles the dense linear system for one step.
+          /**
+           * @brief Assembles the dense linear system for one step.
+           *
+           * The rows are divided by
+           * Numerics::DynamicSystem::evaluateResidualScales, so the Newton
+           * residual norm and its tolerances are dimensionless.
+           */
           Problem& assemble() override
           {
             assert(m_xCurrent);
@@ -118,6 +124,10 @@ namespace Rodin::Heart::CCMLC2014::Solver
             m_dynamicSystem.evaluateResidual(evalData, rightHandSide);
             rightHandSide = -rightHandSide;
             m_dynamicSystem.evaluateJacobian(evalData, operatorMatrix, m_dt);
+
+            m_dynamicSystem.evaluateResidualScales(m_dt, m_scales);
+            rightHandSide.array() /= m_scales.array();
+            operatorMatrix.array().colwise() /= m_scales.array();
             return *this;
           }
 
@@ -164,6 +174,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
           Numerics::DynamicSystem<PassiveLaw, Input> m_dynamicSystem;
           DenseVector* m_xCurrent = nullptr;
           DenseLinearSystem m_system;
+          DenseVector m_scales;
 
           History m_history;
           Scalar m_time = 0.0;
@@ -191,7 +202,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
       /**
        * @brief Sets the Newton absolute residual tolerance.
-       * @param atol Absolute tolerance.
+       * @param atol Absolute tolerance (dimensionless, see Problem::assemble).
        * @return Reference to this stepper.
        */
       StepperT& setAbsoluteTolerance(const Scalar atol)

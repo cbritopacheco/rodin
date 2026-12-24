@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "Rodin/Heart/CCMLC2014/Model/State.h"
+#include "Rodin/Heart/CCMLC2014/Numerics/ResidualScales.h"
 #include "Rodin/Heart/CCMLC2014/Numerics/TimeIntegration.h"
 #include "Rodin/Heart/CCMLC2014/Physics/ActiveRates.h"
 #include "Rodin/Heart/CCMLC2014/Physics/Windkessel.h"
@@ -306,6 +307,30 @@ namespace Rodin::Heart::CCMLC2014::Numerics
           jacobianMatrix(Model::LoadDependentRelaxation, Model::LoadDependentRelaxation) =
             a0 + Scalar(1) / m_input.alphaR;
         }
+      }
+
+      /**
+       * @brief Characteristic magnitude of each residual row.
+       *
+       * Completes evaluateSharedResidualScales with the kinematic equation
+       * (reference radius over one step) and the wall momentum balance (active
+       * contractility, or the series stiffness of a passive wall).
+       *
+       * @param dt Time-step size.
+       * @param scales Output scales, strictly positive.
+       */
+      template <class DenseVector>
+      void evaluateResidualScales(
+        typename DenseVector::Scalar dt, DenseVector& scales) const
+      {
+        using Scalar = typename DenseVector::Scalar;
+        const Scalar stress = m_input.sigma0 > Scalar(0) ? m_input.sigma0
+          : m_input.Es > Scalar(0)                       ? m_input.Es
+                                                         : Scalar(1);
+        scales.resize(Model::NumberOfVariables);
+        scales[Model::RadialDisplacement] = m_input.R0 / dt;
+        scales[Model::RadialVelocity] = stress;
+        evaluateSharedResidualScales<Model::Variable>(m_input, stress, dt, scales);
       }
 
     private:

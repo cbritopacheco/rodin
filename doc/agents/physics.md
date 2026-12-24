@@ -59,9 +59,9 @@ lumped supply and/or an external coronary model through two lagged sources:
 built on it do not return the coronary inflow to the 0D circulation.
 
 Shared by both models: the BE/BDF2 formulas (`Numerics/TimeIntegration.h`,
-variable-step) and the active recruitment and rates (`Physics/ActiveRates.h`).
-The Newton residual of `PoroelasticSphere` is scaled row by row, so its
-tolerances are dimensionless; that of `CCMLC2014` keeps the raw units.
+variable-step), the active recruitment and rates (`Physics/ActiveRates.h`) and
+the row scales of the Newton residual (`Numerics/ResidualScales.h`), which make
+the tolerances dimensionless.
 
 ## Level-set toolkit
 
