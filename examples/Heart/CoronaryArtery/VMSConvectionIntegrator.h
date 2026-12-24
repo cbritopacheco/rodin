@@ -20,67 +20,41 @@
  *   \sum_K
  *   \int_K
  *     \tau_K \rho^2
- *     \bigl((\nabla u_h^{n+1})u_h^n\bigr)
- *     \cdot
- *     \bigl((\nabla v_h)u_h^n\bigr)
- *   \, dx
- *   -
- *   \sum_K
- *   \int_K
- *     \rho
  *     \left(
- *       \tau_K \rho \Pi_h[(\nabla u_h^n)u_h^n]
- *       +
- *       \frac{\tau_K \rho}{\Delta t} u_h^{\prime,n}
+ *       (\nabla u_h^{n+1})a
+ *       -
+ *       \Pi_h[(\nabla u_h^n)a]
+ *       -
+ *       \frac{1}{\Delta t} u_h^{\prime,n}
  *     \right)
  *     \cdot
- *     \bigl((\nabla v_h)u_h^n\bigr)
- *   \, dx .
+ *     \bigl((\nabla v_h)a\bigr)
+ *   \, dx ,
  * @f]
  *
- * It is minus @f$\rho (u_h^{\prime,n+1}, (\nabla v_h)u_h^n)@f$ for the
- * dynamic orthogonal subscale
+ * with the frozen convective velocity @f$a@f$. The bilinear integrator holds
+ * the first term and the linear integrator, which is subtracted, the others.
+ * This is @f$-\rho\,u_h^{\prime,n+1}\cdot(\nabla v_h)a@f$ for the dynamic
+ * subscale
  *
  * @f[
  *   u_h^{\prime,n+1}
  *   =
  *   \tau_K \rho
  *   \left(
- *     \Pi_h[(\nabla u_h^n)u_h^n]
+ *     \frac{1}{\Delta t} u_h^{\prime,n}
  *     -
- *     (\nabla u_h^{n+1})u_h^n
- *   \right)
- *   +
- *   \tau_K \frac{\rho}{\Delta t} u_h^{\prime,n},
+ *     (\nabla u_h^{n+1})a
+ *     +
+ *     \Pi_h[(\nabla u_h^n)a]
+ *   \right),
+ *   \qquad
+ *   \tau_K = \frac{\texttt{vmsScale}}{\rho/\Delta t+\rho/\tau_1}.
  * @f]
  *
- * whose residual part is implicit: the bilinear integrator carries
- * @f$(\nabla u_h^{n+1})u_h^n@f$, the linear one the projection and the
- * history @f$u_h^{\prime,n}@f$ of the previous step, weighted by
- * @f$\tau_K \rho / \Delta t@f$. The caller stores the subscale of the step
- * for the next one (the driver evaluates it at the frozen velocity,
- * @f$ u' = \tau_K \rho\,(\tfrac{1}{\Delta t} u_h^{\prime,n}
- *          - ((\nabla u_h^n)u_h^n - \Pi_h[(\nabla u_h^n)u_h^n])) @f$)
- * and passes the PREVIOUS one, @f$u_h^{\prime,n}@f$, as @c OldSubScale.
- * Passing the current subscale instead counts the orthogonal residual twice,
- * once implicitly and once explicitly.
- *
- * The stabilization parameter is:
- *
- * @f[
- *   \tau_K
- *   =
- *   \frac{\texttt{vmsScale}}
- *   {
- *     \sqrt{
- *       \left(2\rho/\Delta t\right)^2
- *       +
- *       \left(c_2 \rho |u_h^n|/h_K\right)^2
- *       +
- *       \left(c_1 \mu_h/h_K^2\right)^2
- *     }
- *   }.
- * @f]
+ * The caller owns @f$u_h^{\prime,n}@f$ and updates it after the flow solve.
+ * The subscale is orthogonal to the finite element space: store it per cell or
+ * per quadrature point, because its projection onto that space vanishes.
  *
  * This implementation is intentionally specialized:
  *
@@ -108,7 +82,6 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 #include <Eigen/Dense>
 
@@ -116,6 +89,8 @@
 #include <Rodin/QF/QuadratureFormula.h>
 #include <Rodin/Variational/H1/H1Element.h>
 #include <Rodin/Variational/IntegrationPoint.h>
+
+#include "../../PETSc/PDEs/TabulatedBasis.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -270,20 +245,11 @@ namespace Rodin::Examples::Heart
 
         const auto& q = polytope.getQuadrature(qf);
 
-        m_mat.resize(static_cast<Eigen::Index>(nte), static_cast<Eigen::Index>(ntr));
-
-        m_mat.setZero();
-
-        ScalarType* A = m_mat.data();
-
-        std::vector<Math::SpatialVector<ScalarType>> trDir(ntr);
-        std::vector<Math::SpatialVector<ScalarType>> teDir(nte);
-
-        for (auto& t : trDir)
-          t.resize(static_cast<std::uint8_t>(vdim));
-
-        for (auto& t : teDir)
-          t.resize(static_cast<std::uint8_t>(vdim));
+        m_trial.setFormula(trialFE, qf);
+        m_test.setFormula(testFE, qf);
+        // Both factors act on one component, so the block is the same for each.
+        m_block.setZero(
+          static_cast<Eigen::Index>(nte / vdim), static_cast<Eigen::Index>(ntr / vdim));
 
         for (size_t qp = 0; qp < q.getSize(); ++qp)
         {
@@ -294,8 +260,6 @@ namespace Rodin::Examples::Heart
             static_cast<ScalarType>(qf.getWeight(qp) * p.getDistortion());
 
           const auto Jinv = p.getJacobianInverse();
-          const auto& rc = p.getReferenceCoordinates();
-
           const auto uOld = m_uOld.getValue(ip);
           const auto tau = m_tau.getValue(ip);
 
@@ -305,35 +269,28 @@ namespace Rodin::Examples::Heart
                                      "velocity dimension to match the cell dimension.");
           }
 
-          /*
-           * Directional derivatives along frozen velocity:
-           *
-           *   trDir[a] = (grad Phi_a) uOld,
-           *   teDir[b] = (grad Psi_b) uOld.
-           */
-          for (size_t a = 0; a < ntr; ++a)
-            fillDirectionalDerivative(trDir[a], trialFE.getBasis(a), rc, Jinv, uOld);
-
-          for (size_t b = 0; b < nte; ++b)
-            fillDirectionalDerivative(teDir[b], testFE.getBasis(b), rc, Jinv, uOld);
-
-          for (size_t b = 0; b < nte; ++b)
+          // Derivatives along the frozen velocity of the scalar basis.
+          m_trial.setPoint(qp, Jinv);
+          m_test.setPoint(qp, Jinv);
+          m_trialDerivative.setZero(m_trial.getCount());
+          m_testDerivative.setZero(m_test.getCount());
+          for (size_t j = 0; j < d; ++j)
           {
-            for (size_t a = 0; a < ntr; ++a)
-            {
-              /*
-               * Local vector-basis entry:
-               *
-               *   int_K tau rho^2
-               *     ((grad Phi_a) uOld)
-               *     ·
-               *     ((grad Psi_b) uOld).
-               */
-              const ScalarType kij =
-                wdet * tau * m_rho * m_rho * Math::dot(trDir[a], teDir[b]);
+            const auto component = uOld(static_cast<std::uint8_t>(j));
+            m_trialDerivative += component * m_trial.getGradients().col(j);
+            m_testDerivative += component * m_test.getGradients().col(j);
+          }
+          m_block.noalias() += (wdet * tau * m_rho * m_rho) * m_testDerivative *
+            m_trialDerivative.transpose();
+        }
 
-              A[b * ntr + a] += kij;
-            }
+        m_mat.setZero(static_cast<Eigen::Index>(nte), static_cast<Eigen::Index>(ntr));
+        for (Eigen::Index b = 0; b < m_block.rows(); ++b)
+        {
+          for (Eigen::Index a = 0; a < m_block.cols(); ++a)
+          {
+            for (size_t c = 0; c < vdim; ++c)
+              m_mat(b * vdim + c, a * vdim + c) = m_block(b, a);
           }
         }
 
@@ -356,40 +313,6 @@ namespace Rodin::Examples::Heart
       }
 
     private:
-      /**
-       * @brief Computes @f$(\nabla \Phi)uOld@f$ for one vector basis.
-       *
-       * The vector finite-element basis supplies the reference Jacobian
-       * @f$\hat\nabla\Phi@f$. Physical derivatives are obtained by
-       * @f$\nabla_x\Phi = \hat\nabla\Phi J^{-1}@f$.
-       */
-      template <class Basis, class JInv, class Vector>
-      static void fillDirectionalDerivative(Math::SpatialVector<ScalarType>& out,
-        const Basis& basis, const Math::SpatialVector<Real>& rc, const JInv& Jinv,
-        const Vector& uOld)
-      {
-        const auto Jref = basis.getJacobian()(rc);
-        const size_t vdim = out.size();
-        const size_t d = uOld.size();
-
-        out.setZero();
-        for (size_t c = 0; c < vdim; ++c)
-        {
-          for (size_t j = 0; j < d; ++j)
-          {
-            ScalarType gradPhys = 0;
-            for (size_t r = 0; r < d; ++r)
-            {
-              gradPhys +=
-                Jref(static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(r)) *
-                Jinv(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(j));
-            }
-            out(static_cast<std::uint8_t>(c)) +=
-              gradPhys * uOld(static_cast<std::uint8_t>(j));
-          }
-        }
-      }
-
       static size_t derivativeOrder(size_t order) noexcept
       {
         return order == 0 ? 0 : order - 1;
@@ -416,6 +339,11 @@ namespace Rodin::Examples::Heart
       const Geometry::Polytope* m_polytope;
       ScalarType m_rho;
 
+      TabulatedBasis m_trial;
+      TabulatedBasis m_test;
+      TabulatedBasis::Values m_trialDerivative;
+      TabulatedBasis::Values m_testDerivative;
+      Eigen::Matrix<ScalarType, Eigen::Dynamic, Eigen::Dynamic> m_block;
       Eigen::Matrix<ScalarType, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> m_mat;
   };
 
@@ -540,14 +468,11 @@ namespace Rodin::Examples::Heart
 
         const auto& q = polytope.getQuadrature(qf);
 
-        m_mat.resize(static_cast<Eigen::Index>(nte), static_cast<Eigen::Index>(ntr));
-
-        m_mat.setZero();
-
-        ScalarType* A = m_mat.data();
-
-        std::vector<ScalarType> trDiv(ntr);
-        std::vector<ScalarType> teDiv(nte);
+        m_trial.setFormula(trialFE, qf);
+        m_test.setFormula(testFE, qf);
+        m_trialDivergence.resize(static_cast<Eigen::Index>(ntr));
+        m_testDivergence.resize(static_cast<Eigen::Index>(nte));
+        m_mat.setZero(static_cast<Eigen::Index>(nte), static_cast<Eigen::Index>(ntr));
 
         for (size_t qp = 0; qp < q.getSize(); ++qp)
         {
@@ -558,23 +483,16 @@ namespace Rodin::Examples::Heart
             static_cast<ScalarType>(qf.getWeight(qp) * p.getDistortion());
 
           const auto Jinv = p.getJacobianInverse();
-          const auto& rc = p.getReferenceCoordinates();
-
           const ScalarType tauC = m_tauC.getValue(ip);
 
+          m_trial.setPoint(qp, Jinv);
+          m_test.setPoint(qp, Jinv);
           for (size_t a = 0; a < ntr; ++a)
-            trDiv[a] = divergence(trialFE.getBasis(a), rc, Jinv, vdim, d);
-
+            m_trialDivergence(a) = m_trial.getGradients()(a / vdim, a % vdim);
           for (size_t b = 0; b < nte; ++b)
-            teDiv[b] = divergence(testFE.getBasis(b), rc, Jinv, vdim, d);
-
-          for (size_t b = 0; b < nte; ++b)
-          {
-            for (size_t a = 0; a < ntr; ++a)
-            {
-              A[b * ntr + a] += wdet * tauC * trDiv[a] * teDiv[b];
-            }
-          }
+            m_testDivergence(b) = m_test.getGradients()(b / vdim, b % vdim);
+          m_mat.noalias() +=
+            (wdet * tauC) * m_testDivergence * m_trialDivergence.transpose();
         }
 
         return *this;
@@ -596,26 +514,6 @@ namespace Rodin::Examples::Heart
       }
 
     private:
-      /**
-       * @brief Computes @f$\nabla\cdot\Phi = \sum_c (\hat\nabla\Phi\,J^{-1})_{cc}@f$.
-       */
-      template <class Basis, class JInv>
-      static ScalarType divergence(const Basis& basis,
-        const Math::SpatialVector<Real>& rc, const JInv& Jinv, size_t vdim, size_t d)
-      {
-        const auto Jref = basis.getJacobian()(rc);
-        ScalarType div = 0;
-        for (size_t c = 0; c < vdim; ++c)
-        {
-          for (size_t r = 0; r < d; ++r)
-          {
-            div += Jref(static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(r)) *
-              Jinv(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(c));
-          }
-        }
-        return div;
-      }
-
       static size_t derivativeOrder(size_t order) noexcept
       {
         return order == 0 ? 0 : order - 1;
@@ -640,6 +538,10 @@ namespace Rodin::Examples::Heart
 
       const Geometry::Polytope* m_polytope;
 
+      TabulatedBasis m_trial;
+      TabulatedBasis m_test;
+      TabulatedBasis::Values m_trialDivergence;
+      TabulatedBasis::Values m_testDivergence;
       Eigen::Matrix<ScalarType, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> m_mat;
   };
 
@@ -736,8 +638,8 @@ namespace Rodin::Examples::Heart
 
         const auto& q = polytope.getQuadrature(qf);
 
-        m_vec.resize(static_cast<Eigen::Index>(nte));
-        m_vec.setZero();
+        m_test.setFormula(fe, qf);
+        m_vec.setZero(static_cast<Eigen::Index>(nte));
 
         for (size_t qp = 0; qp < q.getSize(); ++qp)
         {
@@ -748,16 +650,15 @@ namespace Rodin::Examples::Heart
             static_cast<ScalarType>(qf.getWeight(qp) * p.getDistortion());
 
           const auto Jinv = p.getJacobianInverse();
-          const auto& rc = p.getReferenceCoordinates();
-
           const ScalarType tauC = m_tauC.getValue(ip);
           const ScalarType xi = m_xi.getValue(ip);
           const ScalarType c = tauC * xi;
 
+          m_test.setPoint(qp, Jinv);
           for (size_t b = 0; b < nte; ++b)
           {
-            const ScalarType divPsi = divergence(fe.getBasis(b), rc, Jinv, vdim, d);
-            m_vec(static_cast<Eigen::Index>(b)) += wdet * c * divPsi;
+            m_vec(static_cast<Eigen::Index>(b)) +=
+              wdet * c * m_test.getGradients()(b / vdim, b % vdim);
           }
         }
 
@@ -780,23 +681,6 @@ namespace Rodin::Examples::Heart
       }
 
     private:
-      template <class Basis, class JInv>
-      static ScalarType divergence(const Basis& basis,
-        const Math::SpatialVector<Real>& rc, const JInv& Jinv, size_t vdim, size_t d)
-      {
-        const auto Jref = basis.getJacobian()(rc);
-        ScalarType div = 0;
-        for (size_t c = 0; c < vdim; ++c)
-        {
-          for (size_t r = 0; r < d; ++r)
-          {
-            div += Jref(static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(r)) *
-              Jinv(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(c));
-          }
-        }
-        return div;
-      }
-
       static size_t derivativeOrder(size_t order) noexcept
       {
         return order == 0 ? 0 : order - 1;
@@ -821,6 +705,7 @@ namespace Rodin::Examples::Heart
 
       const Geometry::Polytope* m_polytope;
 
+      TabulatedBasis m_test;
       Math::Vector<ScalarType> m_vec;
   };
 
@@ -838,11 +723,11 @@ namespace Rodin::Examples::Heart
    *   L_K(v_h)
    *   =
    *   \int_K
-   *     \rho
+   *     \tau_K \rho^2
    *     \left(
-   *       \tau_K \rho u_h^{proj}
+   *       u_h^{proj}
    *       +
-   *       \frac{\tau_K \rho}{\Delta t} u_h^{\prime,n}
+   *       \frac{1}{\Delta t} u_h^{\prime,n}
    *     \right)
    *     \cdot
    *     \bigl((\nabla v_h)u_h^n\bigr)
@@ -859,16 +744,14 @@ namespace Rodin::Examples::Heart
    * Therefore the total VMS contribution is:
    *
    * @f[
-   *   A_K(u_h,v_h) - L_K(v_h)
-   *   =
-   *   -\rho \bigl(u_h^{\prime,n+1}, (\nabla v_h)u_h^n\bigr)
+   *   A_K(u_h,v_h) - L_K(v_h).
    * @f]
    *
-   * with the dynamic subscale of the file header, whose residual part
-   * @f$(\nabla u_h^{n+1})u_h^n - \Pi_h[(\nabla u_h^n)u_h^n]@f$ is implicit.
-   * If the history is zero and @f$u_h = u_h^n@f$, the projected component
+   * With the documented subscale update, this makes the stabilization act on
+   * the projected fine-scale part of the convective acceleration. If
+   * @f$u_h = u_h^n@f$ and the dynamic history is zero, the projected component
    * cancels the matching part of the bilinear term, leaving only the
-   * orthogonal convective correction (quasi-static subscale).
+   * orthogonal convective correction.
    *
    * @tparam TestFunction Test velocity field type.
    * @tparam OldSubScale Dynamic subscale field type.
@@ -889,8 +772,7 @@ namespace Rodin::Examples::Heart
        * @brief Constructor.
        *
        * @param[in] v Test velocity @f$v_h@f$.
-       * @param[in] subOld Dynamic subscale of the PREVIOUS step, @f$u_h^{\prime,n}@f$,
-       *                   weighted here by @f$\tau_K \rho / \Delta t@f$.
+       * @param[in] subOld Dynamic subscale @f$u_h^{\prime,n}@f$ of the previous step.
        * @param[in] uOld Frozen convective velocity @f$u_h^n@f$.
        * @param[in] uProj Projected convective acceleration
        *                  @f$\Pi_h[(\nabla u_h^n)u_h^n]@f$.
@@ -954,7 +836,7 @@ namespace Rodin::Examples::Heart
         /*
          * Conservative quadrature choice for
          *
-         *   rho tau rho (uProj + subOld / dt) . ((grad Psi) uOld).
+         *   tau rho^2 (uProj + subScale / dt) . ((grad Psi) uOld).
          *
          * The projected fields can be polynomial, while tau is usually a
          * projected representation of a non-polynomial expression.
@@ -971,14 +853,10 @@ namespace Rodin::Examples::Heart
 
         const auto& q = polytope.getQuadrature(qf);
 
-        m_vec.resize(static_cast<Eigen::Index>(nte));
-        m_vec.setZero();
+        m_test.setFormula(fe, qf);
+        m_vec.setZero(static_cast<Eigen::Index>(nte));
 
-        std::vector<Math::SpatialVector<ScalarType>> teDir(nte);
         Math::SpatialVector<ScalarType> coefficient(static_cast<std::uint8_t>(vdim));
-
-        for (auto& t : teDir)
-          t.resize(static_cast<std::uint8_t>(vdim));
 
         for (size_t qp = 0; qp < q.getSize(); ++qp)
         {
@@ -989,8 +867,6 @@ namespace Rodin::Examples::Heart
             static_cast<ScalarType>(qf.getWeight(qp) * p.getDistortion());
 
           const auto Jinv = p.getJacobianInverse();
-          const auto& rc = p.getReferenceCoordinates();
-
           const auto uOld = m_uOld.getValue(ip);
           const auto uProj = m_uProj.getValue(ip);
           const auto subScale = m_sub.getValue(ip);
@@ -1003,12 +879,15 @@ namespace Rodin::Examples::Heart
           }
 
           /*
-           * Directional derivative of test basis along frozen velocity:
-           *
-           *   teDir[b] = (grad Psi_b) uOld.
+           * Derivative of the scalar test basis along the frozen velocity.
            */
-          for (size_t b = 0; b < nte; ++b)
-            fillDirectionalDerivative(teDir[b], fe.getBasis(b), rc, Jinv, uOld);
+          m_test.setPoint(qp, Jinv);
+          m_testDerivative.setZero(m_test.getCount());
+          for (size_t j = 0; j < d; ++j)
+          {
+            m_testDerivative +=
+              uOld(static_cast<std::uint8_t>(j)) * m_test.getGradients().col(j);
+          }
 
           for (size_t c = 0; c < vdim; ++c)
           {
@@ -1022,15 +901,16 @@ namespace Rodin::Examples::Heart
             /*
              * Local vector-basis entry:
              *
-             *   int_K rho tau rho
-             *     (uProj + subOld / dt)
+             *   int_K tau rho^2
+             *     (uProj + sub / dt)
              *     ·
              *     ((grad Psi_b) uOld).
              *
              * The global expression should subtract this integrator.
              */
-            m_vec(static_cast<Eigen::Index>(b)) +=
-              wdet * m_rho * Math::dot(coefficient, teDir[b]);
+            m_vec(static_cast<Eigen::Index>(b)) += wdet * m_rho *
+              coefficient(static_cast<std::uint8_t>(b % vdim)) *
+              m_testDerivative(b / vdim);
           }
         }
 
@@ -1053,40 +933,6 @@ namespace Rodin::Examples::Heart
       }
 
     private:
-      /**
-       * @brief Computes @f$(\nabla \Psi)uOld@f$ for one vector basis.
-       *
-       * The vector finite-element basis supplies the reference Jacobian
-       * @f$\hat\nabla\Psi@f$. Physical derivatives are obtained by
-       * @f$\nabla_x\Psi = \hat\nabla\Psi J^{-1}@f$.
-       */
-      template <class Basis, class JInv, class Vector>
-      static void fillDirectionalDerivative(Math::SpatialVector<ScalarType>& out,
-        const Basis& basis, const Math::SpatialVector<Real>& rc, const JInv& Jinv,
-        const Vector& uOld)
-      {
-        const auto Jref = basis.getJacobian()(rc);
-        const size_t vdim = out.size();
-        const size_t d = uOld.size();
-
-        out.setZero();
-        for (size_t c = 0; c < vdim; ++c)
-        {
-          for (size_t j = 0; j < d; ++j)
-          {
-            ScalarType gradPhys = 0;
-            for (size_t r = 0; r < d; ++r)
-            {
-              gradPhys +=
-                Jref(static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(r)) *
-                Jinv(static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(j));
-            }
-            out(static_cast<std::uint8_t>(c)) +=
-              gradPhys * uOld(static_cast<std::uint8_t>(j));
-          }
-        }
-      }
-
       static size_t derivativeOrder(size_t order) noexcept
       {
         return order == 0 ? 0 : order - 1;
@@ -1115,6 +961,8 @@ namespace Rodin::Examples::Heart
       ScalarType m_rho;
       ScalarType m_dt;
 
+      TabulatedBasis m_test;
+      TabulatedBasis::Values m_testDerivative;
       Math::Vector<ScalarType> m_vec;
   };
 }

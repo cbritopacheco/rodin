@@ -57,6 +57,9 @@ Hierarchical: read top-down, stop at the depth your task needs.
 - [gpu-maintenance.md](gpu-maintenance.md) — keeping the device code from one
   session to the next: recovering context, scanning branches, checks, cleaning,
   delivery, and the state of the work. **Read before continuing GPU work.**
+- [fsi-study.md](fsi-study.md) — study log of the fluid--structure examples:
+  formulations, established rules, the mandatory Jacobian check, measurements
+  and open items.
 - [testing.md](testing.md) — test-suite layout, test patterns
   (FD-consistency, manufactured solutions, benchmarks), CI workflows.
   For test registration or lane changes, also read the actionable

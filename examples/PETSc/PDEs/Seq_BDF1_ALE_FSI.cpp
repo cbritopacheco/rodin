@@ -6,38 +6,73 @@
  */
 
 /**
- * @example Time-dependent BDF1 ALE FSI with explicit solid-fluid coupling
+ * @example Time-dependent ALE FSI with semi-implicit Dirichlet-Neumann coupling
+ *
+ * The scheme follows the semi-implicit projection coupling of
+ *
+ *   M. A. Fernandez, J.-F. Gerbeau, C. Grandmont, "A projection semi-implicit
+ *   scheme for the coupling of an elastic structure with an incompressible
+ *   fluid", Int. J. Numer. Meth. Engng 69 (2007).
+ *
+ * A fully explicit Dirichlet-Neumann scheme is unstable here for every time
+ * step: the structure is as light as the fluid, and the added mass of the
+ * incompressible fluid acts on the structure with a delay. The cure is to treat
+ * the pressure stress implicitly and everything else explicitly.
  *
  * Geometry convention:
  *
- *   solidMesh:
- *     reference solid mesh, used for hyperelastic assembly.
+ *   solidMesh        reference solid mesh, used for hyperelastic assembly
+ *   fluidMesh        current ALE fluid mesh, used for fluid assembly
+ *   solidOutputMesh  moved solid mesh, used only for XDMF output
  *
- *   fluidMesh:
- *     current ALE fluid mesh, used for fluid assembly.
+ * One time step computes
  *
- *   solidOutputMesh:
- *     moved solid mesh, used only for XDMF output.
+ * 1. Geometry. The known interface position d^n is extended harmonically into
+ *    the fluid, so the interface moves with v^n. A higher-order extrapolation
+ *    would make the inertia of the viscous step act as an explicit added mass
+ *    of larger magnitude and destabilise light walls. The P1 extension is the
+ *    motion that
+ *    the vertices perform, so the mesh velocity w satisfies the discrete
+ *    geometric conservation law of MeshStepGeometry.h.
  *
- * The fluid ALE displacement d_f is computed by harmonic extension:
+ * 2. ALE advection-viscous step. Find ut with ut = w on the interface:
  *
- *   -Δ d_f = 0       in \Omega_f
- *      d_f = d_s     on \Gamma_FSI
- *      d_f = 0       on inlet, outlet, and wall
+ *      rho r / dt (ut - ut^n, v) + (r grad p^n, v)
+ *      + rho ((ut^n - w^) . grad ut + div(ut^n) ut / 2, v)
+ *      + 2 mu (eps(ut), eps(v)) = 0.
  *
- * Then the fluid mesh is moved by:
+ * 3. Projection-solid coupling, iterated to convergence:
  *
- *   x_f = X_f + d_f.
+ *      dt / rho (grad p, grad q) + <p, q> / alpha
+ *        = -(div ut, q) + <(ut - v_s) . n, q> + <p_prev, q> / alpha
  *
- * The solid output mesh is moved by:
+ *    followed by the solid with the load
  *
- *   x_s = X_s + d_s.
+ *      <p n, z> - R(z),
  *
- * Important visualization note:
+ *    where R(z) is the residual of step 2 on the interface. This variational
+ *    traction is the discrete reaction of the fluid: it includes the area change
+ *    and needs neither nodal gradients nor their projection.
  *
- *   The solid mesh written to XDMF is already geometrically moved. Do not
- *   additionally apply ParaView "Warp By Vector" to SolidDisplacement unless
- *   you intentionally want to see X_s + 2 d_s.
+ * Each step assembles and factorizes every matrix once. The coupling iteration
+ * corrects the solid with that tangent and is accelerated by Anderson's method,
+ * which also removes the error of the frozen tangent.
+ *
+ * The Robin term vanishes at convergence, where v_s . n is the flux of the
+ * projected velocity. It only accelerates the iteration; alpha is the impedance
+ * of the wall over one time step. Robin conditions for this scheme are analysed
+ * in Astorino, Chouly, Fernandez, SIAM J. Sci. Comput. 31 (2009).
+ *
+ * Stability. The inertia of the fluid cells next to the interface stays
+ * explicit, so the scheme needs rhoS Hs >= C rhoF h with h the fluid cell size:
+ * refine the fluid when the time step is small and the wall light. With the
+ * default data, 6 fluid layers lose stability at dt = 0.0025 and 12 do not.
+ *
+ * The displacement converges to that of Seq_BDF1_ALE_FSI_Monolithic.cpp under
+ * mesh refinement at fixed dt.
+ *
+ * Visualization note: the solid mesh written to XDMF is already moved. Do not
+ * apply "Warp By Vector" to SolidDisplacement in addition.
  */
 
 #include <algorithm>
@@ -45,9 +80,13 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <numeric>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
+
+#include <Eigen/QR>
 
 #include <Rodin/Types.h>
 #include <Rodin/Assembly.h>
@@ -55,11 +94,11 @@
 #include <Rodin/IO/XDMF.h>
 #include <Rodin/Solid.h>
 #include <Rodin/Solver.h>
-#include <Rodin/Solver/NewtonSolver.h>
-#include <Rodin/Solver/SparseLU.h>
 #include <Rodin/Variational.h>
 
 #include <Rodin/PETSc.h>
+
+#include "MeshStepGeometry.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -97,9 +136,8 @@ namespace
 
   struct InterfaceMap
   {
-      std::unordered_map<Index, Index> fluidToSolid;
-      std::unordered_map<Index, Index> solidToFluid;
-      std::vector<InterfaceSegment> segments;
+    std::unordered_map<Index, Index> fluidToSolid;
+    std::vector<InterfaceSegment> segments;
   };
 
   static Real pulseTrain(const Real t, const Real amplitude, const Real duration,
@@ -262,7 +300,6 @@ namespace
       const Index solidFace = found->second;
 
       map.fluidToSolid.emplace(fluidFace, solidFace);
-      map.solidToFluid.emplace(solidFace, fluidFace);
 
       const auto [xmin, xmax] = segmentXRange(fluidReferenceMesh, *it);
       map.segments.push_back({fluidFace, solidFace, xmin, xmax});
@@ -292,20 +329,92 @@ namespace
     return q;
   }
 
-  static Point forwardSolidPointToFluid(
-    const Point& p, const LocalMesh& fluidMesh, const InterfaceMap& map)
+  /**
+   * @brief Pairs the interface degrees of freedom of two nodal P2 spaces.
+   * @returns Matching lists (fluid, solid) without repetition.
+   */
+  template <class FluidFES, class SolidFES>
+  static std::pair<std::vector<PetscInt>, std::vector<PetscInt>> buildInterfaceTrace(
+    const FluidFES& fluidFES, const SolidFES& solidFES, const InterfaceMap& map)
   {
-    const auto found = map.solidToFluid.find(p.getPolytope().getIndex());
+    const auto collect = [](const auto& fes, Index face) {
+      const auto& mesh = fes.getMesh();
+      const auto polytope = mesh.getFace(face);
+      const auto& nodes = H1Element<2, Real>::getNodes(polytope->getGeometry());
+      const size_t dim = fes.getVectorDimension();
+      std::vector<std::pair<Real, Index>> entries;
+      for (size_t a = 0; a < nodes.size(); ++a)
+        entries.emplace_back(Point(*polytope, nodes[a]).x(), a * dim);
+      // Matching faces share their nodes, not necessarily their orientation.
+      std::sort(entries.begin(), entries.end());
+      std::vector<Index> dofs;
+      for (const auto& [x, local] : entries)
+      {
+        for (size_t c = 0; c < dim; ++c)
+          dofs.push_back(fes.getGlobalIndex({mesh.getDimension() - 1, face}, local + c));
+      }
+      return dofs;
+    };
 
-    if (found == map.solidToFluid.end())
-      throw std::runtime_error("Solid point is not on a mapped FSI face.");
+    std::map<Index, Index> unique;
+    for (const auto& segment : map.segments)
+    {
+      const auto fluidDOFs = collect(fluidFES, segment.fluid);
+      const auto solidDOFs = collect(solidFES, segment.solid);
+      for (size_t i = 0; i < fluidDOFs.size(); ++i)
+        unique.emplace(fluidDOFs[i], solidDOFs[i]);
+    }
+    std::pair<std::vector<PetscInt>, std::vector<PetscInt>> trace;
+    for (const auto& [fluidDOF, solidDOF] : unique)
+    {
+      trace.first.push_back(static_cast<PetscInt>(fluidDOF));
+      trace.second.push_back(static_cast<PetscInt>(solidDOF));
+    }
+    return trace;
+  }
 
-    auto fluidFace = fluidMesh.getFace(found->second);
+  /// @brief Collects the degrees of freedom on boundary faces, without repetition.
+  template <class FES>
+  static std::vector<PetscInt> getBoundaryDOFs(
+    const FES& fes, const FlatSet<Attribute>& attributes)
+  {
+    const auto& mesh = fes.getMesh();
+    std::set<PetscInt> dofs;
+    for (auto it = mesh.getBoundary(); it; ++it)
+    {
+      const auto attribute = it->getAttribute();
+      if (!attribute || !attributes.count(*attribute))
+        continue;
+      for (const auto dof : fes.getDOFs(it->getDimension(), it->getIndex()))
+        dofs.insert(static_cast<PetscInt>(dof));
+    }
+    return {dofs.begin(), dofs.end()};
+  }
 
-    Point q(p);
-    q.setPolytope(*fluidFace);
+  /// @brief Reads selected entries of a sequential vector.
+  static std::vector<PetscScalar> getEntries(::Vec x, const std::vector<PetscInt>& dofs)
+  {
+    std::vector<PetscScalar> values(dofs.size());
+    const PetscErrorCode ierr =
+      VecGetValues(x, static_cast<PetscInt>(dofs.size()), dofs.data(), values.data());
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+    return values;
+  }
 
-    return q;
+  /// @brief Writes selected entries of a sequential vector.
+  static void setEntries(::Vec x, const std::vector<PetscInt>& dofs,
+    const std::vector<PetscScalar>& values, ::InsertMode mode)
+  {
+    assert(dofs.size() == values.size());
+    PetscErrorCode ierr = VecSetValues(
+      x, static_cast<PetscInt>(dofs.size()), dofs.data(), values.data(), mode);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecAssemblyBegin(x);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecAssemblyEnd(x);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
   }
 
   static Point pointOnVertex(const LocalMesh& mesh, Index vi)
@@ -358,31 +467,6 @@ namespace
 
     mesh.flush();
   }
-
-  static bool isFinite(const Math::SpatialVector<Real>& x)
-  {
-    for (Index i = 0; i < x.size(); ++i)
-    {
-      if (!std::isfinite(x(i)))
-        return false;
-    }
-
-    return true;
-  }
-
-  static bool isFinite(const Math::SpatialMatrix<Real>& A)
-  {
-    for (int i = 0; i < A.rows(); ++i)
-    {
-      for (int j = 0; j < A.cols(); ++j)
-      {
-        if (!std::isfinite(A(i, j)))
-          return false;
-      }
-    }
-
-    return true;
-  }
 }
 
 int main(int argc, char** argv)
@@ -405,9 +489,6 @@ int main(int argc, char** argv)
   PetscOptionsGetReal(
     PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_T", &finalTimeOpt, PETSC_NULLPTR);
 
-  PetscReal pressureScaleOpt = 0.05;
-  PetscReal viscousScaleOpt = 1.0;
-  PetscReal tractionScaleOpt = 1.0;
   PetscReal backflowStabilizationScaleOpt = 1.0;
   PetscReal inletAmplitudeOpt = 1.25;
   PetscReal pulseDurationOpt = 0.18;
@@ -418,17 +499,9 @@ int main(int argc, char** argv)
   PetscReal solidDensityOpt = 5.0e-1;
   PetscReal solidRayleighAlphaOpt = 5.0e-2;
   PetscReal solidRayleighBetaOpt = 2.5e-4;
-  PetscReal newtonDampingOpt = 1.0;
-  PetscBool checkNoSlipOpt = PETSC_TRUE;
-
-  PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_pressure_scale",
-    &pressureScaleOpt, PETSC_NULLPTR);
-
-  PetscOptionsGetReal(
-    PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_viscous_scale", &viscousScaleOpt, PETSC_NULLPTR);
-
-  PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_traction_scale",
-    &tractionScaleOpt, PETSC_NULLPTR);
+  // Relative change of the interface velocity between coupling iterations.
+  PetscReal couplingToleranceOpt = 1e-8;
+  PetscInt couplingMaxItOpt = 100;
 
   PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_backflow_stabilization_scale",
     &backflowStabilizationScaleOpt, PETSC_NULLPTR);
@@ -463,11 +536,11 @@ int main(int argc, char** argv)
   PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_solid_rayleigh_beta",
     &solidRayleighBetaOpt, PETSC_NULLPTR);
 
-  PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_solid_newton_damping",
-    &newtonDampingOpt, PETSC_NULLPTR);
+  PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_coupling_tolerance",
+    &couplingToleranceOpt, PETSC_NULLPTR);
 
-  PetscOptionsGetBool(
-    PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_check_no_slip", &checkNoSlipOpt, PETSC_NULLPTR);
+  PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_coupling_max_it",
+    &couplingMaxItOpt, PETSC_NULLPTR);
 
   const size_t nx = static_cast<size_t>(std::max<PetscInt>(2, nxOpt));
   const size_t fluidNy = static_cast<size_t>(std::max<PetscInt>(2, fluidNyOpt));
@@ -512,61 +585,58 @@ int main(int argc, char** argv)
      */
     H1 uh(std::integral_constant<size_t, 2>{}, fluidMesh, dim);
     H1 ph(std::integral_constant<size_t, 1>{}, fluidMesh);
-    P0g lh(fluidMesh);
+    P1 dfh(fluidMesh, dim);
 
-    P1 solidVh(solidMesh, dim);
-    P1 solidOutputVh(solidOutputMesh, dim);
+    // The trace matches the fluid velocity, and P2 avoids bending locking.
+    H1 solidVh(std::integral_constant<size_t, 2>{}, solidMesh, dim);
+    H1 solidOutputVh(std::integral_constant<size_t, 2>{}, solidOutputMesh, dim);
 
     /*
      * Fluid unknowns.
      */
     PETSc::Variational::TrialFunction u(uh);
     PETSc::Variational::TrialFunction p(ph);
-    PETSc::Variational::TrialFunction l(lh);
+    PETSc::Variational::TrialFunction d(dfh);
 
     u.setName("FluidVelocity");
     p.setName("FluidPressure");
-    l.setName("FluidPressureMean");
+    d.setName("ALEDisplacementTrial");
 
     PETSc::Variational::TestFunction v(uh);
     PETSc::Variational::TestFunction q(ph);
-    PETSc::Variational::TestFunction m(lh);
+    PETSc::Variational::TestFunction z(dfh);
 
     PETSc::Variational::GridFunction uOld(uh);
     PETSc::Variational::GridFunction pOld(ph);
-    PETSc::Variational::GridFunction meshVelocity(uh);
-    PETSc::Variational::GridFunction transportVelocity(uh);
+    PETSc::Variational::GridFunction pPrevious(ph);
     PETSc::Variational::GridFunction inletVelocity(uh);
+    PETSc::Variational::GridFunction wallVelocity(uh);
+    PETSc::Variational::GridFunction meshVelocity(dfh);
+    PETSc::Variational::GridFunction fluidDisplacement(dfh);
+    PETSc::Variational::GridFunction fluidDisplacementOld(dfh);
 
-    PETSc::Variational::GridFunction fluidDisplacement(uh);
-    PETSc::Variational::GridFunction fluidDisplacementOld(uh);
-
-    uOld.setName("FluidVelocityOld");
-    pOld.setName("FluidPressureOld");
     meshVelocity.setName("ALEMeshVelocity");
-    transportVelocity.setName("ALETransportVelocity");
     fluidDisplacement.setName("FluidALEDisplacement");
 
     uOld = Zero(dim);
     pOld = 0.0;
-    meshVelocity = Zero(dim);
-    transportVelocity = Zero(dim);
+    pPrevious = 0.0;
     inletVelocity = Zero(dim);
+    wallVelocity = Zero(dim);
+    meshVelocity = Zero(dim);
     fluidDisplacement = Zero(dim);
     fluidDisplacementOld = Zero(dim);
 
     /*
      * Solid assembly fields on reference solidMesh.
      */
-    GridFunction solidDisplacement(solidVh);
-    GridFunction solidDisplacementOld(solidVh);
-    GridFunction solidVelocity(solidVh);
-    GridFunction solidVelocityOld(solidVh);
-    GridFunction solidFluidTraction(solidVh);
+    PETSc::Variational::GridFunction solidDisplacement(solidVh);
+    PETSc::Variational::GridFunction solidDisplacementOld(solidVh);
+    PETSc::Variational::GridFunction solidVelocity(solidVh);
+    PETSc::Variational::GridFunction solidVelocityOld(solidVh);
 
     solidDisplacement.setName("SolidDisplacement");
     solidVelocity.setName("SolidVelocity");
-    solidFluidTraction.setName("FluidCauchyTraction");
 
     const auto zero = Zero(dim);
 
@@ -574,7 +644,6 @@ int main(int argc, char** argv)
     solidDisplacementOld = zero;
     solidVelocity = zero;
     solidVelocityOld = zero;
-    solidFluidTraction = zero;
 
     /*
      * Solid output fields on solidOutputMesh.
@@ -582,22 +651,19 @@ int main(int argc, char** argv)
      * These are necessary because XDMF requires the attribute mesh to match
      * the grid mesh.
      */
-    GridFunction solidOutputDisplacement(solidOutputVh);
-    GridFunction solidOutputVelocity(solidOutputVh);
-    GridFunction solidOutputFluidTraction(solidOutputVh);
+    PETSc::Variational::GridFunction solidOutputDisplacement(solidOutputVh);
+    PETSc::Variational::GridFunction solidOutputVelocity(solidOutputVh);
 
     solidOutputDisplacement.setName("SolidDisplacement");
     solidOutputVelocity.setName("SolidVelocity");
-    solidOutputFluidTraction.setName("FluidCauchyTraction");
 
     solidOutputDisplacement = zero;
     solidOutputVelocity = zero;
-    solidOutputFluidTraction = zero;
 
     /*
      * XDMF output.
      */
-    IO::XDMF xdmf("out/BDF1_ALE_FSI_HarmonicALE");
+    IO::XDMF xdmf("out/BDF1_ALE_FSI_SemiImplicit");
 
     auto fluidGrid = xdmf.grid("Fluid");
     fluidGrid.setMesh(fluidMesh, IO::XDMF::MeshPolicy::Transient);
@@ -610,11 +676,9 @@ int main(int argc, char** argv)
     solidGrid.setMesh(solidOutputMesh, IO::XDMF::MeshPolicy::Transient);
     solidGrid.add(solidOutputDisplacement);
     solidGrid.add(solidOutputVelocity);
-    solidGrid.add(solidOutputFluidTraction);
 
     solidOutputDisplacement.setData(solidDisplacement.getData());
     solidOutputVelocity.setData(solidVelocity.getData());
-    solidOutputFluidTraction.setData(solidFluidTraction.getData());
 
     xdmf.write(0.0).flush();
 
@@ -640,51 +704,188 @@ int main(int argc, char** argv)
 
     Solid::NeoHookean law(solidLambda, solidMu);
 
-    auto nFluid = BoundaryNormal(fluidMesh);
+    auto n = BoundaryNormal(fluidMesh);
 
-    /*
-     * Harmonic ALE solve.
-     *
-     * This restores the fluid mesh to the reference coordinates, solves the
-     * harmonic extension, stores it in fluidDisplacement, then moves fluidMesh.
-     */
-    auto solveHarmonicALE = [&](const auto& interfaceSolidDisplacement) {
-      restoreMesh(fluidMesh, fluidReferenceVertices);
-
-      PETSc::Variational::TrialFunction d(uh);
-      PETSc::Variational::TestFunction z(uh);
-
-      d.setName("ALEDisplacementTrial");
-
-      auto interfaceDisplacement = VectorFunction(dim, [&](const Point& xf) {
-        const Point xs = forwardFluidPointToSolid(xf, solidMesh, interfaceMap);
-
-        Math::SpatialVector<Real> value(dim);
-        value.setZero();
-
-        const auto ds = interfaceSolidDisplacement(xs);
-        for (Index i = 0; i < static_cast<Index>(dim); ++i)
-          value(i) = ds(i);
-
-        return value;
+    VectorFunction interfaceDisplacement(
+      dim, [&](const Point& xf) -> Math::SpatialVector<Real> {
+        return solidDisplacementOld.getValue(
+          forwardFluidPointToSolid(xf, solidMesh, interfaceMap));
       });
 
-      Problem ale(d, z);
+    /*
+     * Harmonic extension on the reference mesh.
+     *
+     * Its matrix never changes, so later steps update only the boundary data and
+     * keep the factorization.
+     */
+    Problem ale(d, z);
+    ale = Integral(Jacobian(d), Jacobian(z)) +
+      DirichletBC(d, Zero(dim))
+        .on(FluidBoundary::Inlet, FluidBoundary::Outlet, FluidBoundary::Wall) +
+      DirichletBC(d, interfaceDisplacement).on(FluidBoundary::FSI);
+    ale.assemble();
+    Solver::KSP aleSolver(ale);
 
-      ale = Integral(Jacobian(d), Jacobian(z)) +
-        DirichletBC(d, Zero(dim)).on(FluidBoundary::Inlet) +
-        DirichletBC(d, Zero(dim)).on(FluidBoundary::Wall) +
-        DirichletBC(d, interfaceDisplacement).on(FluidBoundary::FSI);
+    /*
+     * Factors of the discrete geometric conservation law on the new mesh.
+     */
+    const auto meshStep = [&](const Point& x) {
+      return Examples::ALE::MeshStepGeometry(Jacobian(meshVelocity).getValue(x), dt);
+    };
+    RealFunction oldVolume([&](const Point& x) { return meshStep(x).getVolumeRatio(); });
+    // Inertia and half the divergence of the transport share one assembly sweep.
+    const auto reaction = (rhoF / dt) * oldVolume + (0.5 * rhoF) * Div(uOld);
+    VectorFunction transport(dim, [&](const Point& x) -> Math::SpatialVector<Real> {
+      Math::SpatialVector<Real> a = uOld.getValue(x);
+      a -= meshStep(x).getTransport(meshVelocity.getValue(x));
+      return a;
+    });
+    VectorFunction oldPressureGradient(
+      dim, [&](const Point& x) -> Math::SpatialVector<Real> {
+        return meshStep(x).getOldGradientDensity(Grad(pOld).getValue(x));
+      });
 
-      Alert::Info() << "Solving harmonic ALE extension." << Alert::Raise;
+    const auto explicitForce = (rhoF / dt) * oldVolume * uOld - oldPressureGradient;
 
-      ale.assemble();
-      Solver::KSP(ale).solve();
+    const Real backflowScale = static_cast<Real>(backflowStabilizationScaleOpt);
+    const auto backflow = Max(-Dot(uOld, n), 0.0);
 
-      fluidDisplacement.setData(d.getSolution().getData());
+    /*
+     * ALE advection-viscous step.
+     */
+    /* The geometric factors report no polynomial degree, so the automatic
+     * quadrature would ignore them. On affine cells they are constant for a P1
+     * motion and the highest degree is that of the convective term.
+     */
+    constexpr size_t convectionOrder = 5;
+    auto reactionTerm = Integral(reaction * Dot(u, v));
+    auto convectionTerm = Integral(Dot(Mult(Jacobian(u), transport), v));
+    auto explicitTerm = Integral(explicitForce, v);
+    reactionTerm.setOrder(convectionOrder);
+    convectionTerm.setOrder(convectionOrder);
+    explicitTerm.setOrder(convectionOrder);
 
-      moveMeshWithDisplacement(
-        fluidMesh, fluidMesh, fluidReferenceVertices, fluidDisplacement);
+    Problem viscous(u, v);
+    viscous = reactionTerm + rhoF * convectionTerm +
+      muF * Integral(Jacobian(u) + Transpose(Jacobian(u)), Jacobian(v)) +
+      backflowScale *
+        BoundaryIntegral(0.5 * rhoF * backflow * Dot(u, v)).over(FluidBoundary::Outlet) -
+      explicitTerm + DirichletBC(u, inletVelocity).on(FluidBoundary::Inlet) +
+      DirichletBC(u, Zero(dim)).on(FluidBoundary::Wall) +
+      DirichletBC(u, meshVelocity).on(FluidBoundary::FSI);
+
+    /*
+     * Residual of the advection-viscous step. Its interface entries are the
+     * discrete reaction of the wall.
+     */
+    const auto& uNew = u.getSolution();
+    PETSc::Variational::LinearForm viscousReaction(v);
+    auto inertialReaction = Integral(
+      reaction * uNew + rhoF * Mult(Jacobian(uNew), transport) - explicitForce, v);
+    inertialReaction.setOrder(convectionOrder);
+    viscousReaction = inertialReaction +
+      muF * Integral(Jacobian(uNew) + Transpose(Jacobian(uNew)), Jacobian(v));
+
+    /*
+     * Pressure projection with the Robin condition of the wall.
+     *
+     * The impedance is that of a slab of thickness Hs, free on top, under
+     * backward Euler: Z = R tanh(Hs / l), where l is the distance travelled by a
+     * compression wave in one step. It tends to the wall inertia rhoS Hs / dt for
+     * large steps and to the wave impedance for small ones. The wall inertia
+     * alone overestimates it when l < Hs, and the iteration then diverges.
+     */
+    const Real wallMass = rhoS * (1.0 / dt + solidRayleighAlpha);
+    const Real wallModulus = (solidLambda + 2.0 * solidMu) * (dt + solidRayleighBeta);
+    const Real impedance = std::sqrt(wallMass * wallModulus) *
+      std::tanh(Hs * std::sqrt(wallMass / wallModulus));
+    Problem projection(p, q);
+    projection = (dt / rhoF) * Integral(Grad(p), Grad(q)) +
+      (1.0 / impedance) * BoundaryIntegral(p, q).over(FluidBoundary::FSI) -
+      BoundaryIntegral((1.0 / impedance) * pPrevious - Dot(wallVelocity, n), q)
+        .over(FluidBoundary::FSI) +
+      DirichletBC(p, RealFunction(0.0)).on(FluidBoundary::Outlet);
+
+    // Part of the projection load that does not change within the step.
+    PETSc::Variational::LinearForm viscousFlux(q);
+    viscousFlux = BoundaryIntegral(Dot(uNew, n), q).over(FluidBoundary::FSI) +
+      Integral(-1.0 * Div(uNew), q);
+
+    PETSc::Variational::LinearForm pressureLoad(v);
+    pressureLoad = BoundaryIntegral(p.getSolution() * n, v).over(FluidBoundary::FSI);
+
+    /*
+     * Solid problem on its reference mesh. The Rayleigh term is the backward
+     * difference of the internal force.
+     */
+    PETSc::Variational::TrialFunction du(solidVh);
+    PETSc::Variational::TestFunction w(solidVh);
+
+    const Real internalScale = 1.0 + solidRayleighBeta / dt;
+    const Solid::InternalVirtualWorkTangent solidTangent(law, du, w, solidDisplacement);
+    const Solid::InternalVirtualWorkResidual solidInternal(law, w, solidDisplacement);
+    const Solid::InternalVirtualWorkResidual solidInternalOld(
+      law, w, solidDisplacementOld);
+
+    Problem solid(du, w);
+    solid = internalScale * solidTangent + solidMassCoeff * Integral(du, w) +
+      internalScale * solidInternal + solidMassCoeff * Integral(solidDisplacement, w) +
+      DirichletBC(du, Zero(dim)).on(SolidBoundary::ClampLeft, SolidBoundary::ClampRight);
+
+    // Part of the solid load that does not change within the step.
+    PETSc::Variational::LinearForm solidHistory(w);
+    solidHistory =
+      Integral(
+        solidMassCoeff * solidDisplacementOld + (rhoS / dt) * solidVelocityOld, w) +
+      (solidRayleighBeta / dt) * solidInternalOld;
+
+    const auto [fluidTrace, solidTrace] = buildInterfaceTrace(uh, solidVh, interfaceMap);
+    const auto pressureTrace = getBoundaryDOFs(ph, {FluidBoundary::FSI});
+
+    // Loads added after the elimination must vanish on the constrained rows.
+    const auto clampedDOFs =
+      getBoundaryDOFs(solidVh, {SolidBoundary::ClampLeft, SolidBoundary::ClampRight});
+    const auto outletDOFs = getBoundaryDOFs(ph, {FluidBoundary::Outlet});
+    const std::vector<PetscScalar> clampedZeros(clampedDOFs.size(), 0.0);
+    const std::vector<PetscScalar> outletZeros(outletDOFs.size(), 0.0);
+
+    const auto addLoad = [](auto& problem, ::Vec load) {
+      const PetscErrorCode ierr =
+        VecAXPY(problem.getLinearSystem().getVector(), 1.0, load);
+      assert(ierr == PETSC_SUCCESS);
+      (void)ierr;
+    };
+
+    /*
+     * State of the coupling iteration: solid velocity and Robin pressure, the
+     * latter in velocity units.
+     */
+    using StateVector = Eigen::Matrix<Real, Eigen::Dynamic, 1>;
+    std::vector<PetscInt> solidDOFs(solidVh.getSize());
+    std::iota(solidDOFs.begin(), solidDOFs.end(), 0);
+
+    const auto getState = [&](::Vec velocity, ::Vec pressure) {
+      const auto v0 = getEntries(velocity, solidDOFs);
+      const auto p0 = getEntries(pressure, pressureTrace);
+      StateVector x(v0.size() + p0.size());
+      for (size_t i = 0; i < v0.size(); ++i)
+        x(i) = PetscRealPart(v0[i]);
+      for (size_t i = 0; i < p0.size(); ++i)
+        x(v0.size() + i) = PetscRealPart(p0[i]) / impedance;
+      return x;
+    };
+
+    const auto setState = [&](const StateVector& x) {
+      const size_t n0 = solidDOFs.size();
+      setEntries(solidVelocity.getData(), solidDOFs,
+        std::vector<PetscScalar>(x.data(), x.data() + n0), INSERT_VALUES);
+      std::vector<PetscScalar> p0(pressureTrace.size());
+      for (size_t i = 0; i < p0.size(); ++i)
+        p0[i] = impedance * x(n0 + i);
+      setEntries(pPrevious.getData(), pressureTrace, p0, INSERT_VALUES);
+      setEntries(wallVelocity.getData(), fluidTrace,
+        getEntries(solidVelocity.getData(), solidTrace), INSERT_VALUES);
+      solidDisplacement = solidDisplacementOld + dt * solidVelocity;
     };
 
     Real t = 0.0;
@@ -692,16 +893,6 @@ int main(int argc, char** argv)
     for (Index step = 1; step <= Nt; ++step)
     {
       t += dt;
-
-      /*
-       * Explicit ALE update for the fluid step:
-       *
-       * The fluid is solved on the mesh induced by the old solid displacement.
-       */
-      fluidDisplacementOld.setData(fluidDisplacement.getData());
-      solveHarmonicALE(solidDisplacementOld);
-
-      meshVelocity = (1.0 / dt) * (fluidDisplacement - fluidDisplacementOld);
 
       inletVelocity = VectorFunction(dim, [&](const Point& x) {
         const Real y = std::clamp(x.y(), 0.0, Hf);
@@ -715,284 +906,126 @@ int main(int argc, char** argv)
             0.0}};
       });
 
-      auto interfaceVelocity = VectorFunction(dim, [&](const Point& xf) {
-        const Point xs = forwardFluidPointToSolid(xf, solidMesh, interfaceMap);
+      /*
+       * Geometry.
+       */
+      restoreMesh(fluidMesh, fluidReferenceVertices);
+      ale.assemble(AssemblyTarget::RHS);
+      aleSolver.solve();
+      fluidDisplacement.setData(d.getSolution().getData());
+      meshVelocity = (1.0 / dt) * (fluidDisplacement - fluidDisplacementOld);
+      moveMeshWithDisplacement(
+        fluidMesh, fluidMesh, fluidReferenceVertices, fluidDisplacement);
 
-        Math::SpatialVector<Real> value(dim);
-        value.setZero();
+      /*
+       * Explicit part.
+       */
+      viscous.assemble();
+      Solver::KSP(viscous).solve();
+      viscousReaction.assemble();
 
-        const auto vs = solidVelocityOld(xs);
-        for (Index i = 0; i < static_cast<Index>(dim); ++i)
-          value(i) = vs(i);
+      /*
+       * Implicit part.
+       *
+       * Every matrix is assembled and factorized once per step. The iteration
+       * needs one residual, two boundary integrals and two back substitutions.
+       */
+      const Index maxIterations = static_cast<Index>(couplingMaxItOpt);
+      const Real tolerance = static_cast<Real>(couplingToleranceOpt);
+      StateVector x = getState(solidVelocityOld.getData(), pOld.getData());
+      setState(x);
 
-        return value;
-      });
+      projection.assemble();
+      Solver::KSP projectionSolver(projection);
+      viscousFlux.assemble();
+      ::Vec flux = viscousFlux.getVector();
+      setEntries(flux, outletDOFs, outletZeros, INSERT_VALUES);
 
-      transportVelocity = uOld - meshVelocity;
+      solid.assemble();
+      Solver::KSP solidSolver(solid);
+      solidHistory.assemble();
+      setEntries(solidHistory.getVector(), clampedDOFs, clampedZeros, INSERT_VALUES);
 
-      const auto convU = Mult(Jacobian(u), transportVelocity);
-      const auto divTransport = Div(transportVelocity);
-      const auto beta = Max(-Dot(transportVelocity, nFluid), 0.0);
-      const Real backflowStabilizationScale =
-        static_cast<Real>(backflowStabilizationScaleOpt);
-
-      Problem flow(u, p, l, v, q, m);
-
-      flow = (rhoF / dt) * Integral(u, v) - (rhoF / dt) * Integral(uOld, v) +
-        rhoF * Integral(Dot(convU, v)) + 0.5 * rhoF * Integral(divTransport * Dot(u, v)) +
-        muF * Integral(Jacobian(u), Jacobian(v)) - Integral(p, Div(v)) +
-        Integral(Div(u), q) + Integral(l, q) + Integral(p, m) +
-        backflowStabilizationScale *
-          BoundaryIntegral(0.5 * rhoF * beta * Dot(u, v)).over(FluidBoundary::Outlet) +
-        1e-10 * Integral(p, q) + 1e-10 * Integral(l, m) +
-        DirichletBC(u, inletVelocity).on(FluidBoundary::Inlet) +
-        DirichletBC(u, Zero(dim)).on(FluidBoundary::Wall) +
-        DirichletBC(u, interfaceVelocity).on(FluidBoundary::FSI);
-
-      Alert::Info() << "Fluid BDF1 ALE/Oseen step " << step << " / " << Nt
-                    << Alert::Raise;
-
-      flow.assemble().setFieldSplits();
-      Solver::KSP(flow).solve();
-
-      if (checkNoSlipOpt)
+      /*
+       * Fixed-point iteration x -> g(x) with Anderson acceleration, where g
+       * solves the projection and corrects the solid with the tangent of the
+       * step. The columns hold differences of images and residuals.
+       */
+      StateVector previousImage;
+      StateVector previousResidual;
+      Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> images(x.size(), 0);
+      Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic> residuals(x.size(), 0);
+      Index iteration = 0;
+      bool converged = false;
+      while (!converged && iteration < maxIterations)
       {
-        auto fsiNoSlip = DirichletBC(u, interfaceVelocity).on(FluidBoundary::FSI);
-        fsiNoSlip.assemble();
-
-        const auto& fluidVelocityData = u.getSolution().getData();
-        Real maxNoSlipResidual = 0.0;
-        Real maxFluidFSIVelocity = 0.0;
-        Real maxWallFSIVelocity = 0.0;
-
-        for (const auto& [local, target] : std::get<IndexMap<Real>>(fsiNoSlip.getDOFs()))
+        if (iteration > 0)
         {
-          const PetscInt idx = static_cast<PetscInt>(local);
-          PetscScalar actual = 0.0;
-
-          const PetscErrorCode ierr = VecGetValues(fluidVelocityData, 1, &idx, &actual);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
-
-          maxNoSlipResidual = std::max<Real>(
-            maxNoSlipResidual, std::abs(static_cast<Real>(actual - target)));
-
-          maxFluidFSIVelocity =
-            std::max<Real>(maxFluidFSIVelocity, std::abs(static_cast<Real>(actual)));
-
-          maxWallFSIVelocity =
-            std::max<Real>(maxWallFSIVelocity, std::abs(static_cast<Real>(target)));
+          setState(x);
+          projection.assemble(AssemblyTarget::RHS);
+          solid.assemble(AssemblyTarget::RHS);
         }
+        addLoad(projection, flux);
+        projectionSolver.solve();
 
-        Alert::Info() << "  fluid FSI no-slip DOF max |u - u_FSI|: " << maxNoSlipResidual
-                      << " (max |u|=" << maxFluidFSIVelocity
-                      << ", max |u_FSI|=" << maxWallFSIVelocity << ")" << Alert::Raise;
+        pressureLoad.assemble();
+        const auto reactionEntries = getEntries(viscousReaction.getVector(), fluidTrace);
+        auto traction = getEntries(pressureLoad.getVector(), fluidTrace);
+        for (size_t i = 0; i < traction.size(); ++i)
+          traction[i] -= reactionEntries[i];
+        addLoad(solid, solidHistory.getVector());
+        setEntries(solid.getLinearSystem().getVector(), solidTrace, traction, ADD_VALUES);
+        setEntries(
+          solid.getLinearSystem().getVector(), clampedDOFs, clampedZeros, INSERT_VALUES);
+        solidSolver.solve();
+        solidVelocity.axpy(1.0 / dt, du.getSolution());
+        ++iteration;
+
+        const StateVector image =
+          getState(solidVelocity.getData(), p.getSolution().getData());
+        const StateVector residual = image - x;
+        converged = residual.norm() <= tolerance * image.norm();
+        x = image;
+        if (!converged && iteration > 1)
+        {
+          const Eigen::Index columns = images.cols() + 1;
+          images.conservativeResize(Eigen::NoChange, columns);
+          residuals.conservativeResize(Eigen::NoChange, columns);
+          images.col(columns - 1) = image - previousImage;
+          residuals.col(columns - 1) = residual - previousResidual;
+          // The rank-revealing factorization discards dependent columns.
+          x -= images * residuals.colPivHouseholderQr().solve(residual);
+        }
+        previousImage = image;
+        previousResidual = residual;
+      }
+      setState(x);
+
+      if (!converged)
+      {
+        Alert::Exception() << "The pressure-solid coupling did not converge in "
+                           << maxIterations << " iterations." << Alert::Raise;
       }
 
+      Alert::Info() << "Semi-implicit FSI step " << step << " / " << Nt << ": "
+                    << iteration
+                    << " coupling iterations, |d| = " << solidDisplacement.norm()
+                    << Alert::Raise;
+
+      /*
+       * Commit. The fluid mesh of the next step follows the new displacement.
+       */
       uOld.setData(u.getSolution().getData());
       pOld.setData(p.getSolution().getData());
-
-      /*
-       * Solid tangent and internal force.
-       */
-      TrialFunction du(solidVh);
-      TestFunction w(solidVh);
-
-      auto ivw = Solid::InternalVirtualWork(law, solidDisplacement);
-      auto ivwOld = Solid::InternalVirtualWork(law, solidDisplacementOld);
-
-      /*
-       * Transfer fluid traction to the solid interface.
-       */
-      static bool tractionNaNReported = false;
-
-      const Real pressureScale = static_cast<Real>(pressureScaleOpt);
-      const Real viscousScale = static_cast<Real>(viscousScaleOpt);
-      const Real tractionScale = static_cast<Real>(tractionScaleOpt);
-
-      auto fluidTractionLoad = VectorFunction(dim, [&](const Point& xs) {
-        Math::SpatialVector<Real> traction(dim);
-        traction.setZero();
-
-        const Point xf = forwardSolidPointToFluid(xs, fluidMesh, interfaceMap);
-
-        const Real pressure = pOld(xf);
-        const auto J = Jacobian(uOld)(xf);
-        const auto normal = nFluid(xf);
-
-        const bool pOk = std::isfinite(pressure);
-        const bool nOk = isFinite(normal);
-        const bool JOk = (J.rows() == static_cast<int>(dim)) &&
-          (J.cols() == static_cast<int>(dim)) && isFinite(J);
-
-        if (!pOk || !nOk || !JOk)
-        {
-          if (!tractionNaNReported)
-          {
-            tractionNaNReported = true;
-
-            const auto& pc = xs.getPhysicalCoordinates();
-
-            Alert::Warning() << "fluidTractionLoad: non-finite at xs=(" << pc.transpose()
-                             << ")"
-                             << " pressure=" << pressure << " normalOk=" << nOk << " J("
-                             << J.rows() << "x" << J.cols() << ")Ok=" << JOk
-                             << Alert::Raise;
-          }
-
-          return traction;
-        }
-
-        const auto I = Math::SpatialMatrix<Real>::Identity(dim, dim);
-
-        const auto sigmaF =
-          -pressureScale * pressure * I + viscousScale * muF * (J + J.transpose());
-
-        /*
-         * nFluid is the outward normal of the fluid.
-         * The traction exerted by the fluid on the solid is -sigma_f n_f.
-         */
-        traction = -tractionScale * sigmaF * normal;
-
-        return traction;
-      });
-
-      solidFluidTraction = zero;
-
-      solidFluidTraction.project(Region::Boundary, fluidTractionLoad, SolidBoundary::FSI);
-
-      /*
-       * Solid problem.
-       *
-       * Important:
-       *   solidMesh is the reference mesh. It is not moved.
-       */
-      Problem solid(du, w);
-
-      solid = ivw.Tangent(du, w) + solidMassCoeff * Integral(du, w) +
-        (solidRayleighBeta / dt) * ivw.Tangent(du, w)
-
-        + ivw.Residual(w) + solidMassCoeff * Integral(solidDisplacement, w) -
-        solidMassCoeff * Integral(solidDisplacementOld, w) -
-        (rhoS / dt) * Integral(solidVelocityOld, w) +
-        (solidRayleighBeta / dt) * ivw.Residual(w) -
-        (solidRayleighBeta / dt) * ivwOld.Residual(w) -
-        BoundaryIntegral(solidFluidTraction, w).over(SolidBoundary::FSI)
-
-        + DirichletBC(du, Zero(dim)).on(SolidBoundary::ClampLeft) +
-        DirichletBC(du, Zero(dim)).on(SolidBoundary::ClampRight);
-
-      Alert::Info() << "Solid BDF1 hyperelastic step " << step << " / " << Nt
-                    << Alert::Raise;
-
-      Alert::Info() << "  solidDisplacement norm before Newton: "
-                    << solidDisplacement.getData().norm() << Alert::Raise;
-
-      Alert::Info() << "  solidFluidTraction norm: "
-                    << solidFluidTraction.getData().norm() << Alert::Raise;
-
-      const auto solidDisplacementInitial = solidDisplacement.getData();
-
-      const Real tightSolidTolerance = 1e-10;
-      const Real basinSolidTolerance = 1e-8;
-
-      auto solveSolidNewton = [&](const char* label, Real damping, Real absoluteTolerance,
-                                Real relativeTolerance) {
-        SparseLU solidLinearSolver(solid);
-        NewtonSolver solidSolver(solidLinearSolver);
-
-        solidSolver.setMaxIterations(75)
-          .setDampingFactor(damping)
-          .setAbsoluteTolerance(absoluteTolerance)
-          .setRelativeTolerance(relativeTolerance);
-
-        Alert::Info() << "  " << label << " alpha=" << damping
-                      << " atol=" << absoluteTolerance << Alert::Raise;
-
-        solidSolver.setMonitor([](const auto& rep) {
-          Alert::Info() << "    it=" << rep.iterations << " r=" << rep.finalResidual
-                        << " dx=" << rep.finalStepNorm << Alert::Raise;
-        });
-
-        solidSolver.solve(solidDisplacement);
-
-        return solidSolver.converged();
-      };
-
-      solidDisplacement.setData(solidDisplacementInitial);
-
-      bool solidNewtonConverged =
-        solveSolidNewton("full Newton attempt", 1.0, tightSolidTolerance, 1e-8);
-
-      Real solidNewtonDamping = std::min<Real>(newtonDampingOpt, 0.5);
-
-      for (Index attempt = 0; !solidNewtonConverged && attempt < 8; ++attempt)
-      {
-        solidDisplacement.setData(solidDisplacementInitial);
-
-        Alert::Warning() << "  full Newton did not converge; seeking basin with alpha="
-                         << solidNewtonDamping << Alert::Raise;
-
-        const bool reachedBasin = solveSolidNewton(
-          "damped basin attempt", solidNewtonDamping, basinSolidTolerance, 0.0);
-
-        if (reachedBasin)
-        {
-          solidNewtonConverged =
-            solveSolidNewton("full Newton final", 1.0, tightSolidTolerance, 1e-8);
-
-          if (solidNewtonConverged)
-            break;
-
-          Alert::Warning() << "  full Newton failed from damped iterate; reducing alpha."
-                           << Alert::Raise;
-        }
-
-        solidNewtonDamping *= 0.5;
-      }
-
-      if (!solidNewtonConverged)
-      {
-        throw std::runtime_error(
-          "Solid Newton failed to converge after basin damping retries.");
-      }
-
-      /*
-       * Commit solid state.
-       */
-      solidVelocity = (1.0 / dt) * (solidDisplacement - solidDisplacementOld);
-
-      solidDisplacementOld = solidDisplacement;
-      solidVelocityOld = solidVelocity;
-
-      /*
-       * Output geometry.
-       *
-       * Recompute harmonic ALE with the current solid displacement so that the
-       * written fluid and solid meshes are geometrically compatible.
-       *
-       * Numerically, the fluid solve above was performed on the explicit old
-       * ALE mesh. This recomputation is for visualization consistency.
-       */
       fluidDisplacementOld.setData(fluidDisplacement.getData());
-      solveHarmonicALE(solidDisplacement);
-
-      meshVelocity = (1.0 / dt) * (fluidDisplacement - fluidDisplacementOld);
+      solidDisplacementOld.setData(solidDisplacement.getData());
+      solidVelocityOld.setData(solidVelocity.getData());
 
       restoreMesh(solidOutputMesh, solidReferenceVertices);
-
       moveMeshWithDisplacement(
         solidOutputMesh, solidMesh, solidReferenceVertices, solidDisplacement);
-
-      /*
-       * Copy solid assembly fields to output fields.
-       *
-       * The data layouts should match because solidMesh and solidOutputMesh
-       * have the same topology and vertex ordering.
-       */
       solidOutputDisplacement.setData(solidDisplacement.getData());
       solidOutputVelocity.setData(solidVelocity.getData());
-      solidOutputFluidTraction.setData(solidFluidTraction.getData());
 
       xdmf.write(t).flush();
     }

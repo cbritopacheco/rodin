@@ -9,9 +9,8 @@
  * @brief Monolithic PETSc/MPI coronary ALE FSI prototype.
  *
  * This file follows the monolithic pattern from
- * examples/PETSc/PDEs/Seq_BDF1_ALE_FSI_Monolithic.cpp, but uses the coronary
- * fluid residual from examples/Heart/CoronaryArtery and the nonlinear
- * NeoHookean/Newmark solid residual from CoronaryArterySolid_PETSc_MPI.cpp.
+ * examples/PETSc/PDEs/MPI_BDF1_ALE_FSI_Monolithic.cpp with a coronary geometry,
+ * a Carreau--Yasuda fluid and pressures from a 0D heart model.
  *
  * Mesh assumption:
  *   The input mesh must be a single conforming FSI mesh with cell attributes
@@ -22,9 +21,9 @@
  *   and boundary/interface attributes
  *
  *     2: coronary FSI wall/interface
- *     3: inlet
- *     4..9: outlets
- *     100: solid ring/support
+ *     4: inlet
+ *     7..10, 14, 15: outlets
+ *     17: solid ring/support
  *
  *   The current repository only ships the fluid coronary mesh, so this example
  *   needs a conforming coronary FSI mesh before it can run on the real case.
@@ -42,38 +41,43 @@
  *   etaState = current displacement increment d^{n+1} - d^n
  *   dState   = dOld + etaState
  *
- * The FSI kinematic row is imposed at correction level:
+ * Every equation is posed on the reference mesh, which moves for output only.
+ * The fluid is pulled back, see ReferenceALEFluid.h, and its tangent includes
+ * the shape derivatives and the derivative of the viscosity.
  *
- *   du = cV * deta + (vSolidState - uState) on Gamma_FSI
+ * Fluid and solid share the velocity and its test function, so both the
+ * kinematic condition and the balance of tractions hold without interface terms:
  *
- * where cV = gamma / (beta dt) is the Newmark derivative of solid velocity
- * with respect to displacement.
+ *   fluid + solid momentum tested with v,
+ *   (d^{n+1} - d^n) / dt = u^{n+1} in the solid tested with z.
  *
- * Flow mode:
- *   - newton: full ALE Navier-Stokes tangent, including current transport
- *     derivatives with respect to du and deta, plus Carreau-Yasuda viscosity
- *     derivative with respect to du.
- *   - oseen: lagged ALE transport and lagged viscosity in the fluid tangent.
+ * Time integration is backward Euler in both materials. The mesh velocity on the
+ * interface is then the solid velocity, as the geometric conservation law needs.
  *
- * In both modes the coupled system is solved with SNES because the solid is
- * always nonlinear.
+ * The fluid caps are fixed. The interface faces that touch them are clamped, so
+ * the rim has a displacement and a velocity compatible with both.
+ *
+ * Options: -coronary_fsi_mesh, -coronary_dt, -coronary_nsteps,
+ * -coronary_pressurization_steps, -coronary_solid_young_modulus.
  */
 
-#include "Rodin/Solid/Integrators/InternalVirtualWorkTangent.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
+#include <boost/mpi/collectives.hpp>
 #include <boost/mpi/communicator.hpp>
 #include <boost/mpi/environment.hpp>
 
@@ -101,6 +105,8 @@
 #endif
 
 #include "Rodin/Heart/CCMLC2014.h"
+
+#include "../PETSc/PDEs/ReferenceALEFluid.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -212,12 +218,9 @@ namespace
     static constexpr Attribute Inlet = 4;
     static constexpr std::array<Attribute, 6> Outlets{{10, 15, 9, 14, 8, 7}};
     static constexpr Attribute SolidRing = 17;
-  };
 
-  enum class FlowMode
-  {
-    Newton,
-    Oseen
+    /// @brief Interface faces that touch a fluid cap, tagged at run time.
+    static constexpr Attribute FSIRing = 1000;
   };
 
   struct RCR
@@ -255,19 +258,23 @@ namespace
     Real pressurePenalty = 1.0e-12;
     Real inletBackflowStabilization = 1.0;
     Real outletBackflowStabilization = 1.0;
-    FlowMode flowMode = FlowMode::Oseen;
     CarreauYasuda viscosity;
 
     Real solidDensity = 1060.0;
-    Real solidYoungModulus = 5.0e4;
-    Real solidPoissonRatio = 0.3;
-    Real newmarkBeta = 0.25;
-    Real newmarkGamma = 0.5;
+
+    /// @brief Same wall as CoronaryArtery_FSI_Explicit_PETSc_MPI.cpp.
+    ///
+    /// A neo-Hookean tube has a limit pressure close to mu h / R. The wall must
+    /// be stiff enough to keep the arterial pressure below it.
+    Real solidYoungModulus = 2.0e6;
+    Real solidPoissonRatio = 0.4;
+
+    /// @brief Steps that inflate the stress-free vessel to the initial pressures.
+    size_t pressurizationSteps = 20;
 
     Real ringStiffness = 8.0e4;
     Real ringDamping = 0;
     Real inactiveRegularization = 1.0e-10;
-    PetscBool moveMeshDuringNewton = PETSC_FALSE;
   };
 
   static Real periodic_activation(Real t)
@@ -464,6 +471,48 @@ namespace
     bc.pout = bc.pc + bc.Rp * Q;
   }
 
+  /**
+   * @brief Tags the interface faces that touch a fluid cap as Boundary::FSIRing.
+   * @param mesh Whole mesh, before it is distributed.
+   */
+  static void tagInterfaceRing(Geometry::Mesh<Context::Local>& mesh)
+  {
+    const auto& outlets = Boundary::Outlets;
+    std::unordered_set<Index> capVertices;
+    std::vector<Index> interfaceFaces;
+    for (auto it = mesh.getFace(); it; ++it)
+    {
+      const auto attribute = it->getAttribute();
+      if (!attribute)
+        continue;
+      if (*attribute == Boundary::FSI)
+        interfaceFaces.push_back(it->getIndex());
+      else if (*attribute == Boundary::Inlet ||
+        std::find(outlets.begin(), outlets.end(), *attribute) != outlets.end())
+        capVertices.insert(it->getVertices().begin(), it->getVertices().end());
+    }
+
+    const size_t faceDimension = mesh.getDimension() - 1;
+    for (const Index face : interfaceFaces)
+    {
+      const auto& vertices = mesh.getPolytope(faceDimension, face)->getVertices();
+      if (std::any_of(vertices.begin(), vertices.end(),
+            [&](Index vertex) { return capVertices.count(vertex) > 0; }))
+        mesh.setAttribute({faceDimension, face}, Boundary::FSIRing);
+    }
+  }
+
+  /// @brief Returns the smallest cell size @f$|K|^{1/d}@f$ over all processes.
+  static Real getMinimumCellSize(const MeshType& mesh)
+  {
+    Real local = std::numeric_limits<Real>::max();
+    for (auto it = mesh.getCell(); it; ++it)
+      local = std::min(local, it->getMeasure());
+    const Real measure = boost::mpi::all_reduce(
+      mesh.getContext().getCommunicator(), local, boost::mpi::minimum<Real>());
+    return std::pow(measure, Real(1) / mesh.getDimension());
+  }
+
   static MeshType makeMesh(const Context::MPI& context, const Config& cfg)
   {
     const auto& comm = context.getCommunicator();
@@ -485,6 +534,7 @@ namespace
       local.getConnectivity().compute(D - 1, 0);
       local.getConnectivity().compute(D - 1, 1);
       local.getConnectivity().compute(1, 0);
+      tagInterfaceRing(local);
 
 #ifdef RODIN_USE_SCOTCH
       std::cout << "Using Scotch for mesh partitioning.\n";
@@ -545,13 +595,6 @@ namespace
     mesh.flush();
   }
 
-  static std::string lower(std::string s)
-  {
-    std::transform(s.begin(), s.end(), s.begin(),
-      [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
-  }
-
   static void readOptions(Config& cfg)
   {
     char meshPath[PETSC_MAX_PATH_LEN] = {};
@@ -561,23 +604,10 @@ namespace
     if (meshPathSet)
       cfg.meshPath = meshPath;
 
-    char flowMode[32] = {};
-    PetscBool flowModeSet = PETSC_FALSE;
-    PetscOptionsGetString(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_flow_mode", flowMode,
-      sizeof(flowMode), &flowModeSet);
-    if (flowModeSet)
-    {
-      const std::string mode = lower(flowMode);
-      if (mode == "newton")
-        cfg.flowMode = FlowMode::Newton;
-      else if (mode == "oseen")
-        cfg.flowMode = FlowMode::Oseen;
-      else
-      {
-        throw std::runtime_error(
-          "Invalid -coronary_flow_mode. Expected newton or oseen.");
-      }
-    }
+    PetscReal youngModulus = cfg.solidYoungModulus;
+    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_solid_young_modulus",
+      &youngModulus, PETSC_NULLPTR);
+    cfg.solidYoungModulus = youngModulus;
 
     PetscReal dt = cfg.dt;
     PetscBool dtSet = PETSC_FALSE;
@@ -592,14 +622,36 @@ namespace
     if (nstepsSet)
       cfg.nsteps = static_cast<size_t>(std::max<PetscInt>(0, nsteps));
 
-    PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR,
-      "-coronary_fsi_move_mesh_during_newton", &cfg.moveMeshDuringNewton, PETSC_NULLPTR);
+    PetscInt pressurizationSteps = static_cast<PetscInt>(cfg.pressurizationSteps);
+    PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_pressurization_steps",
+      &pressurizationSteps, PETSC_NULLPTR);
+    cfg.pressurizationSteps =
+      static_cast<size_t>(std::max<PetscInt>(0, pressurizationSteps));
   }
 }
 
 int main(int argc, char** argv)
 {
   PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
+
+  const auto setPETScDefault = [](const char* name, const char* value) {
+    PetscBool set = PETSC_FALSE;
+    PetscErrorCode ierr = PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name, &set);
+    assert(ierr == PETSC_SUCCESS);
+    if (!set)
+    {
+      ierr = PetscOptionsSetValue(PETSC_NULLPTR, name, value);
+      assert(ierr == PETSC_SUCCESS);
+    }
+    (void)ierr;
+  };
+
+  // The system is an indefinite saddle point problem.
+  setPETScDefault("-ksp_type", "preonly");
+  setPETScDefault("-pc_type", "lu");
+  setPETScDefault("-pc_factor_mat_solver_type", "mumps");
+  // The sparse right hand side path of MUMPS fails for distributed fields.
+  setPETScDefault("-mat_mumps_icntl_20", "0");
 
   boost::mpi::environment env(argc, argv);
   boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
@@ -637,13 +689,14 @@ int main(int argc, char** argv)
 
     using VelocityFES = H1<2, Math::SpatialVector<Real>, MeshType>;
     using PressureFES = H1<1, Real, MeshType>;
-    using DisplacementFES = H1<1, Math::SpatialVector<Real>, MeshType>;
+    // The displacement uses the velocity space, so (d - d^n) / dt = u is exact.
+    using DisplacementFES = VelocityFES;
 
     const double fesStart =
       beginTimer(PETSC_COMM_WORLD, isRoot, "construct finite element spaces");
     VelocityFES uh(std::integral_constant<size_t, 2>{}, mesh, dim);
     PressureFES ph(std::integral_constant<size_t, 1>{}, mesh);
-    DisplacementFES dh(std::integral_constant<size_t, 1>{}, mesh, dim);
+    DisplacementFES dh(std::integral_constant<size_t, 2>{}, mesh, dim);
     endTimer(PETSC_COMM_WORLD, isRoot, "construct finite element spaces", fesStart);
 
     if (isRoot)
@@ -675,13 +728,8 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction etaOld(dh);
     PETSc::Variational::GridFunction dOld(dh);
 
-    PETSc::Variational::GridFunction solidVelocity(dh);
-    PETSc::Variational::GridFunction solidAcceleration(dh);
-    PETSc::Variational::GridFunction solidVelocityOld(dh);
-    PETSc::Variational::GridFunction solidAccelerationOld(dh);
-    PETSc::Variational::GridFunction dPred(dh);
-    PETSc::Variational::GridFunction vPred(dh);
     PETSc::Variational::GridFunction meshVelocity(dh);
+    PETSc::Variational::GridFunction undeformed(dh);
     PETSc::Variational::GridFunction one(ph);
 
     auto zero = VectorFunction(dim, [&](const Point&) {
@@ -701,24 +749,17 @@ int main(int argc, char** argv)
       pOld = 0.0;
       etaOld = zero;
       dOld = zero;
-      solidVelocity = zero;
-      solidAcceleration = zero;
-      solidVelocityOld = zero;
-      solidAccelerationOld = zero;
-      dPred = zero;
-      vPred = zero;
       meshVelocity = zero;
+      undeformed = zero;
       one = 1.0;
 
       endTimer(PETSC_COMM_WORLD, isRoot, "initialize grid functions", t0);
     }
 
-    uState.setName("FluidVelocity");
+    uState.setName("Velocity");
     pState.setName("FluidPressure");
     etaState.setName("DisplacementIncrement");
     dState.setName("Displacement");
-    solidVelocity.setName("SolidVelocity");
-    solidAcceleration.setName("SolidAcceleration");
     meshVelocity.setName("ALEMeshVelocity");
 
     size_t nv = mesh.getVertexCount();
@@ -731,10 +772,9 @@ int main(int argc, char** argv)
 
     IO::XDMF xdmf(comm, cfg.xdmfBasename, RootRank);
     xdmf.setMesh(mesh);
-    xdmf.add("FluidVelocity", uState);
+    xdmf.add("Velocity", uState);
     xdmf.add("FluidPressure", pState);
     xdmf.add("Displacement", dState);
-    xdmf.add("SolidVelocity", solidVelocity);
     xdmf.add("ALEMeshVelocity", meshVelocity);
     {
       const double t0 = beginTimer(PETSC_COMM_WORLD, isRoot, "initial XDMF write");
@@ -779,64 +819,57 @@ int main(int argc, char** argv)
       ((1.0 + cfg.solidPoissonRatio) * (1.0 - 2.0 * cfg.solidPoissonRatio));
     const Real solidMu = cfg.solidYoungModulus / (2.0 * (1.0 + cfg.solidPoissonRatio));
     Solid::NeoHookean law(solidLambda, solidMu);
-    Solid::InternalVirtualWorkTangent solidTangent(law, deta, z, dState);
-    Solid::InternalVirtualWorkResidual solidInternal(law, z, dState);
+    Solid::InternalVirtualWorkTangent solidTangent(law, deta, v, dState);
+    Solid::InternalVirtualWorkResidual solidInternal(law, v, dState);
 
     const Real dt = cfg.dt;
-    const Real betaN = cfg.newmarkBeta;
-    const Real gammaN = cfg.newmarkGamma;
-    const Real solidMass = cfg.solidDensity / (betaN * dt * dt);
-    const Real solidVelocityCoeff = gammaN / (betaN * dt);
-    const Real ringVelocityCoeff = cfg.ringDamping * solidVelocityCoeff;
+    const Real solidInertia = cfg.solidDensity / dt;
 
     const auto normal = BoundaryNormal(mesh);
 
-    const auto meshVelocityState = (1.0 / dt) * etaState;
-    const auto meshVelocityLag = (1.0 / dt) * etaOld;
-    const auto transportState = uState - meshVelocityState;
-    const auto transportLag = uOld - meshVelocityLag;
-
-    const auto gradDU = Jacobian(du);
-    const auto gradU = Jacobian(uState);
-    const auto gradLag = Jacobian(uOld);
-
-    const auto convState = Mult(gradU, transportState);
-    const auto convTangentVelocity = Mult(gradDU, transportState);
-    const auto convTangentTransportU = Mult(gradU, du);
-    const auto convTangentTransportEta = Mult(gradU, deta);
-    const auto oseenConvTangent = Mult(gradDU, transportLag);
-    const auto oseenConvState = Mult(gradU, transportLag);
-
-    const auto divTransportState = Div(uState) - (1.0 / dt) * Div(etaState);
-    const auto divTransportLag = Div(uOld) - (1.0 / dt) * Div(etaOld);
-
-    const auto outletBeta = Max(-Dot(transportLag, normal), 0.0);
-    const auto inletBeta = Max(Dot(transportLag, normal), 0.0);
-    const auto outletBackflow =
-      0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * outletBeta;
-    const auto inletBackflow =
-      0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity * inletBeta;
-
-    const auto symDU = 0.5 * (Jacobian(du) + Transpose(Jacobian(du)));
-    const auto symV = 0.5 * (Jacobian(v) + Transpose(Jacobian(v)));
-    const auto symU = 0.5 * (Jacobian(uState) + Transpose(Jacobian(uState)));
-    const auto symLag = 0.5 * (gradLag + Transpose(gradLag));
-
+    // Carreau--Yasuda law of the regularized squared shear rate.
     const auto& cy = cfg.viscosity;
-    const Real gammaReg = cy.gammaRegularization;
-    const Real deltaMu = cy.mu0 - cy.muInf;
-    const auto shear = Sqrt(gammaReg * gammaReg + 2.0 * Dot(symU, symU));
-    const auto shearLag = Sqrt(gammaReg * gammaReg + 2.0 * Dot(symLag, symLag));
-    const auto carreauBase = 1.0 + Pow(cy.lambda * shear, cy.yasuda);
-    const auto carreauBaseLag = 1.0 + Pow(cy.lambda * shearLag, cy.yasuda);
-    const auto mu = cy.muInf + deltaMu * Pow(carreauBase, (cy.n - 1.0) / cy.yasuda);
-    const auto muLag = cy.muInf + deltaMu * Pow(carreauBaseLag, (cy.n - 1.0) / cy.yasuda);
-    const auto dshear = 2.0 * Dot(symU, symDU) / shear;
-    const auto dmu = deltaMu * (cy.n - 1.0) *
-      Pow(carreauBase, (cy.n - 1.0 - cy.yasuda) / cy.yasuda) *
-      std::pow(cy.lambda, cy.yasuda) * Pow(shear, cy.yasuda - 1.0) * dshear;
+    const Examples::ALE::ViscosityLaw viscosity([cy](Real squaredShear) {
+      const Real shear = squaredShear + cy.gammaRegularization * cy.gammaRegularization;
+      const Real power = (cy.n - 1.0) / cy.yasuda;
+      const Real drop = cy.mu0 - cy.muInf;
+      const Real x = std::pow(cy.lambda * cy.lambda * shear, 0.5 * cy.yasuda);
+      return Examples::ALE::ViscosityLaw::Value{
+        cy.muInf + drop * std::pow(1.0 + x, power),
+        0.5 * (cy.n - 1.0) * drop * std::pow(1.0 + x, power - 1.0) * x / shear};
+    });
 
-    const auto solidVelocityState = vPred + solidVelocityCoeff * (dState - dPred);
+    const Examples::ALE::ReferenceFluidState fluid{std::cref(uState), std::cref(uOld),
+      std::cref(pState), std::cref(dState), std::cref(dOld), cfg.fluidDensity, viscosity,
+      dt};
+    Examples::ALE::ReferenceFluidTangent fluidVU(
+      fluid, Examples::ALE::Field::Velocity, du, v);
+    Examples::ALE::ReferenceFluidTangent fluidVP(
+      fluid, Examples::ALE::Field::Pressure, dp, v);
+    Examples::ALE::ReferenceFluidTangent fluidVD(
+      fluid, Examples::ALE::Field::Displacement, deta, v);
+    Examples::ALE::ReferenceFluidTangent fluidQU(
+      fluid, Examples::ALE::Field::Velocity, du, q);
+    Examples::ALE::ReferenceFluidTangent fluidQD(
+      fluid, Examples::ALE::Field::Displacement, deta, q);
+    Examples::ALE::ReferenceFluidResidual fluidV(fluid, v);
+    Examples::ALE::ReferenceFluidResidual fluidQ(fluid, q);
+
+    // Backflow stabilization with the lagged flux. The caps are fixed, so the
+    // mesh velocity vanishes there and the reference normal is the current one.
+    const auto outletBackflow = 0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity *
+      Max(-Dot(uOld, normal), 0.0);
+    const auto inletBackflow = 0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity *
+      Max(Dot(uOld, normal), 0.0);
+
+    // The kinematic rows carry the units of the momentum rows. On the interface
+    // they compete with the harmonic extension, whose relative weight is the
+    // kinematic error it introduces: well below the Newton tolerance and above
+    // roundoff.
+    constexpr Real extensionWeight = 1e-10;
+    const Real kinematicScale = solidInertia;
+    const Real extensionScale =
+      extensionWeight * kinematicScale / dt * std::pow(getMinimumCellSize(mesh), 2);
 
     Problem fsi(du, dp, deta, v, q, z);
 
@@ -844,169 +877,60 @@ int main(int argc, char** argv)
       const double t0 =
         beginTimer(PETSC_COMM_WORLD, isRoot, "build variational FSI form expression");
 
-      if (cfg.flowMode == FlowMode::Newton)
-      {
-        fsi =
-          /* Newton ALE fluid tangent. */
-          (cfg.fluidDensity / dt) * Integral(du, v).over(Volume::Fluid) +
-          cfg.fluidDensity * Integral(Dot(convTangentVelocity, v)).over(Volume::Fluid) +
-          cfg.fluidDensity * Integral(Dot(convTangentTransportU, v)).over(Volume::Fluid) -
-          (cfg.fluidDensity / dt) *
-            Integral(Dot(convTangentTransportEta, v)).over(Volume::Fluid) +
-          0.5 * cfg.fluidDensity *
-            Integral(divTransportState * Dot(du, v)).over(Volume::Fluid) +
-          0.5 * cfg.fluidDensity *
-            Integral(Dot(Div(du) * uState, v)).over(Volume::Fluid) -
-          (0.5 * cfg.fluidDensity / dt) *
-            Integral(Dot(Div(deta) * uState, v)).over(Volume::Fluid) +
-          2.0 * Integral(mu * symDU, symV).over(Volume::Fluid) +
-          2.0 * Integral(dmu * symU, symV).over(Volume::Fluid) -
-          Integral(dp, Div(v)).over(Volume::Fluid) +
-          Integral(Div(du), q).over(Volume::Fluid) +
-          cfg.pressurePenalty * Integral(dp, q).over(Volume::Fluid) +
-          BoundaryIntegral(inletBackflow * Dot(du, v)).over(Boundary::Inlet) +
-          BoundaryIntegral(outletBackflow * Dot(du, v))
-            .over(Boundary::Outlets[0], Boundary::Outlets[1], Boundary::Outlets[2],
-              Boundary::Outlets[3], Boundary::Outlets[4], Boundary::Outlets[5])
+      fsi =
+        /* ALE Navier--Stokes on the reference fluid domain. */
+        fluidVU.over(Volume::Fluid) + fluidVP.over(Volume::Fluid) +
+        fluidVD.over(Volume::Fluid) + fluidQU.over(Volume::Fluid) +
+        fluidQD.over(Volume::Fluid) + fluidV.over(Volume::Fluid) +
+        fluidQ.over(Volume::Fluid) +
+        cfg.pressurePenalty * Integral(dp, q).over(Volume::Fluid) +
+        cfg.pressurePenalty * Integral(pState, q).over(Volume::Fluid) +
+        BoundaryIntegral(pin * Dot(v, normal)).over(Boundary::Inlet) +
+        BoundaryIntegral(pout0 * Dot(v, normal)).over(Boundary::Outlets[0]) +
+        BoundaryIntegral(pout1 * Dot(v, normal)).over(Boundary::Outlets[1]) +
+        BoundaryIntegral(pout2 * Dot(v, normal)).over(Boundary::Outlets[2]) +
+        BoundaryIntegral(pout3 * Dot(v, normal)).over(Boundary::Outlets[3]) +
+        BoundaryIntegral(pout4 * Dot(v, normal)).over(Boundary::Outlets[4]) +
+        BoundaryIntegral(pout5 * Dot(v, normal)).over(Boundary::Outlets[5]) +
+        BoundaryIntegral(inletBackflow * Dot(du, v)).over(Boundary::Inlet) +
+        BoundaryIntegral(inletBackflow * Dot(uState, v)).over(Boundary::Inlet) +
+        BoundaryIntegral(outletBackflow * Dot(du, v))
+          .over(Boundary::Outlets[0], Boundary::Outlets[1], Boundary::Outlets[2],
+            Boundary::Outlets[3], Boundary::Outlets[4], Boundary::Outlets[5]) +
+        BoundaryIntegral(outletBackflow * Dot(uState, v))
+          .over(Boundary::Outlets[0], Boundary::Outlets[1], Boundary::Outlets[2],
+            Boundary::Outlets[3], Boundary::Outlets[4], Boundary::Outlets[5])
 
-          /* Newton ALE fluid residual. */
-          + (cfg.fluidDensity / dt) * Integral(uState - uOld, v).over(Volume::Fluid) +
-          cfg.fluidDensity * Integral(Dot(convState, v)).over(Volume::Fluid) +
-          0.5 * cfg.fluidDensity *
-            Integral(Dot(divTransportState * uState, v)).over(Volume::Fluid) +
-          2.0 * Integral(mu * symU, symV).over(Volume::Fluid) -
-          Integral(pState, Div(v)).over(Volume::Fluid) +
-          Integral(Div(uState), q).over(Volume::Fluid) +
-          cfg.pressurePenalty * Integral(pState, q).over(Volume::Fluid) +
-          BoundaryIntegral(pin * Dot(v, normal)).over(Boundary::Inlet) +
-          BoundaryIntegral(pout0 * Dot(v, normal)).over(Boundary::Outlets[0]) +
-          BoundaryIntegral(pout1 * Dot(v, normal)).over(Boundary::Outlets[1]) +
-          BoundaryIntegral(pout2 * Dot(v, normal)).over(Boundary::Outlets[2]) +
-          BoundaryIntegral(pout3 * Dot(v, normal)).over(Boundary::Outlets[3]) +
-          BoundaryIntegral(pout4 * Dot(v, normal)).over(Boundary::Outlets[4]) +
-          BoundaryIntegral(pout5 * Dot(v, normal)).over(Boundary::Outlets[5]) +
-          BoundaryIntegral(inletBackflow * Dot(uState, v)).over(Boundary::Inlet) +
-          BoundaryIntegral(outletBackflow * Dot(uState, v))
-            .over(Boundary::Outlets[0], Boundary::Outlets[1], Boundary::Outlets[2],
-              Boundary::Outlets[3], Boundary::Outlets[4], Boundary::Outlets[5])
+        /* Solid momentum, tested with the same function as the fluid momentum. */
+        + solidInertia * Integral(du, v).over(Volume::Solid) +
+        solidTangent.over(Volume::Solid) +
+        solidInertia * Integral(uState - uOld, v).over(Volume::Solid) +
+        solidInternal.over(Volume::Solid)
 
-          /* Harmonic ALE displacement increment in the fluid. */
-          + Integral(Jacobian(deta), Jacobian(z)).over(Volume::Fluid) +
-          Integral(Jacobian(etaState), Jacobian(z)).over(Volume::Fluid)
+        /* Elastic support and damping of the solid ring. */
+        + cfg.ringStiffness * BoundaryIntegral(deta, v).over(Boundary::SolidRing) +
+        cfg.ringStiffness * BoundaryIntegral(dState, v).over(Boundary::SolidRing) +
+        cfg.ringDamping * BoundaryIntegral(du, v).over(Boundary::SolidRing) +
+        cfg.ringDamping * BoundaryIntegral(uState, v).over(Boundary::SolidRing)
 
-          /* Nonlinear Newmark solid block over the solid cells. */
-          + solidMass * Integral(deta, z).over(Volume::Solid) +
-          solidTangent.over(Volume::Solid) +
-          solidMass * Integral(dState, z).over(Volume::Solid) -
-          solidMass * Integral(dPred, z).over(Volume::Solid) +
-          solidInternal.over(Volume::Solid)
+        /* Solid kinematics and harmonic extension of the displacement. */
+        + (kinematicScale / dt) * Integral(deta, z).over(Volume::Solid) -
+        kinematicScale * Integral(du, z).over(Volume::Solid) +
+        (kinematicScale / dt) * Integral(etaState, z).over(Volume::Solid) -
+        kinematicScale * Integral(uState, z).over(Volume::Solid) +
+        extensionScale * Integral(Jacobian(deta), Jacobian(z)).over(Volume::Fluid) +
+        extensionScale * Integral(Jacobian(etaState), Jacobian(z)).over(Volume::Fluid)
 
-          /* Coronary solid ring support from CoronaryArterySolid_PETSc_MPI.cpp. */
-          + (cfg.ringStiffness + ringVelocityCoeff) *
-            BoundaryIntegral(deta, z).over(Boundary::SolidRing) +
-          (cfg.ringStiffness + ringVelocityCoeff) *
-            BoundaryIntegral(dState, z).over(Boundary::SolidRing) -
-          ringVelocityCoeff * BoundaryIntegral(dPred, z).over(Boundary::SolidRing) +
-          cfg.ringDamping * BoundaryIntegral(vPred, z).over(Boundary::SolidRing)
+        /* Inactive pressure in the solid. */
+        + cfg.inactiveRegularization * Integral(dp, q).over(Volume::Solid) +
+        cfg.inactiveRegularization * Integral(pState, q).over(Volume::Solid)
 
-          /* Inactive regularization for globally defined fields. */
-          + cfg.inactiveRegularization * Integral(du, v).over(Volume::Solid) +
-          cfg.inactiveRegularization * Integral(uState, v).over(Volume::Solid) +
-          cfg.inactiveRegularization * Integral(dp, q).over(Volume::Solid) +
-          cfg.inactiveRegularization * Integral(pState, q).over(Volume::Solid)
-
-          /* Essential and FSI kinematic constraints. */
-          + DirichletBC(deta, -etaState)
-              .on(Boundary::Inlet, Boundary::Outlets[0], Boundary::Outlets[1],
-                Boundary::Outlets[2], Boundary::Outlets[3], Boundary::Outlets[4],
-                Boundary::Outlets[5]) +
-          DirichletBC(du, solidVelocityCoeff * deta, solidVelocityState - uState)
-            .on(Boundary::FSI);
-      }
-      else
-      {
-        const Real fsiPenalty = 1e2; // tune
-
-        fsi =
-          /* Oseen ALE fluid tangent with lagged transport and viscosity. */
-          (cfg.fluidDensity / dt) * Integral(du, v).over(Volume::Fluid) +
-          cfg.fluidDensity * Integral(Dot(oseenConvTangent, v)).over(Volume::Fluid) +
-          0.5 * cfg.fluidDensity *
-            Integral(divTransportLag * Dot(du, v)).over(Volume::Fluid) +
-          2.0 * Integral(muLag * symDU, symV).over(Volume::Fluid) -
-          Integral(dp, Div(v)).over(Volume::Fluid) +
-          Integral(Div(du), q).over(Volume::Fluid) +
-          cfg.pressurePenalty * Integral(dp, q).over(Volume::Fluid) +
-          BoundaryIntegral(inletBackflow * Dot(du, v)).over(Boundary::Inlet) +
-          BoundaryIntegral(outletBackflow * Dot(du, v))
-            .over(Boundary::Outlets[0], Boundary::Outlets[1], Boundary::Outlets[2],
-              Boundary::Outlets[3], Boundary::Outlets[4], Boundary::Outlets[5])
-
-          /* Oseen residual, still embedded in global SNES for the solid. */
-          + (cfg.fluidDensity / dt) * Integral(uState - uOld, v).over(Volume::Fluid) +
-          cfg.fluidDensity * Integral(Dot(oseenConvState, v)).over(Volume::Fluid) +
-          0.5 * cfg.fluidDensity *
-            Integral(Dot(divTransportLag * uState, v)).over(Volume::Fluid) +
-          2.0 * Integral(muLag * symU, symV).over(Volume::Fluid) -
-          Integral(pState, Div(v)).over(Volume::Fluid) +
-          Integral(Div(uState), q).over(Volume::Fluid) +
-          cfg.pressurePenalty * Integral(pState, q).over(Volume::Fluid) +
-          BoundaryIntegral(pin * Dot(v, normal)).over(Boundary::Inlet) +
-          BoundaryIntegral(pout0 * Dot(v, normal)).over(Boundary::Outlets[0]) +
-          BoundaryIntegral(pout1 * Dot(v, normal)).over(Boundary::Outlets[1]) +
-          BoundaryIntegral(pout2 * Dot(v, normal)).over(Boundary::Outlets[2]) +
-          BoundaryIntegral(pout3 * Dot(v, normal)).over(Boundary::Outlets[3]) +
-          BoundaryIntegral(pout4 * Dot(v, normal)).over(Boundary::Outlets[4]) +
-          BoundaryIntegral(pout5 * Dot(v, normal)).over(Boundary::Outlets[5])
-
-          /* Harmonic ALE displacement increment in the fluid. */
-          + Integral(Jacobian(deta), Jacobian(z)).over(Volume::Fluid) +
-          Integral(Jacobian(etaState), Jacobian(z)).over(Volume::Fluid)
-
-          /* Nonlinear Newmark solid block over the solid cells. */
-          + solidMass * Integral(deta, z).over(Volume::Solid) +
-          solidTangent.over(Volume::Solid) +
-          solidMass * Integral(dState, z).over(Volume::Solid) -
-          solidMass * Integral(dPred, z).over(Volume::Solid) +
-          solidInternal.over(Volume::Solid)
-
-          /* Coronary solid ring support from CoronaryArterySolid_PETSc_MPI.cpp. */
-          + (cfg.ringStiffness + ringVelocityCoeff) *
-            BoundaryIntegral(deta, z).over(Boundary::SolidRing) +
-          (cfg.ringStiffness + ringVelocityCoeff) *
-            BoundaryIntegral(dState, z).over(Boundary::SolidRing) -
-          ringVelocityCoeff * BoundaryIntegral(dPred, z).over(Boundary::SolidRing) +
-          cfg.ringDamping * BoundaryIntegral(vPred, z).over(Boundary::SolidRing)
-
-          /* Inactive regularization for globally defined fields. */
-          + cfg.inactiveRegularization * Integral(du, v).over(Volume::Solid) +
-          cfg.inactiveRegularization * Integral(uState, v).over(Volume::Solid) +
-          cfg.inactiveRegularization * Integral(dp, q).over(Volume::Solid) +
-          cfg.inactiveRegularization * Integral(pState, q).over(Volume::Solid)
-
-          + fsiPenalty * BoundaryIntegral(Dot(du, v)).over(Boundary::FSI)
-
-          - fsiPenalty * solidVelocityCoeff *
-            BoundaryIntegral(Dot(deta, v)).over(Boundary::FSI)
-
-          - fsiPenalty *
-            BoundaryIntegral(Dot(solidVelocityState - uState, v)).over(Boundary::FSI)
-
-          - fsiPenalty * solidVelocityCoeff *
-            BoundaryIntegral(Dot(du, z)).over(Boundary::FSI)
-
-          + fsiPenalty * solidVelocityCoeff * solidVelocityCoeff *
-            BoundaryIntegral(Dot(deta, z)).over(Boundary::FSI)
-
-          + fsiPenalty * solidVelocityCoeff *
-            BoundaryIntegral(Dot(solidVelocityState - uState, z)).over(Boundary::FSI)
-
-          /* Essential and FSI kinematic constraints. */
-          + DirichletBC(deta, -etaState)
-              .on(Boundary::Inlet, Boundary::Outlets[0], Boundary::Outlets[1],
-                Boundary::Outlets[2], Boundary::Outlets[3], Boundary::Outlets[4],
-                Boundary::Outlets[5]);
-      }
+        /* Essential conditions of the corrections. */
+        + DirichletBC(du, -uState).on(Boundary::FSIRing) +
+        DirichletBC(deta, -etaState)
+          .on(Boundary::Inlet, Boundary::Outlets[0], Boundary::Outlets[1],
+            Boundary::Outlets[2], Boundary::Outlets[3], Boundary::Outlets[4],
+            Boundary::Outlets[5], Boundary::FSIRing);
 
       endTimer(PETSC_COMM_WORLD, isRoot, "build variational FSI form expression", t0);
     }
@@ -1016,7 +940,7 @@ int main(int argc, char** argv)
 
     {
       const double t0 = beginTimer(PETSC_COMM_WORLD, isRoot, "initial fsi.assemble");
-      fsi.assemble(); // .setFieldSplits();
+      fsi.assemble().setFieldSplits();
       endTimer(PETSC_COMM_WORLD, isRoot, "initial fsi.assemble", t0);
 
       auto& system = fsi.getLinearSystem();
@@ -1035,39 +959,58 @@ int main(int argc, char** argv)
     endTimer(
       PETSC_COMM_WORLD, isRoot, "construct/configure KSP and SNES", solverConfigStart);
 
-    auto moveMeshToCurrentDisplacement = [&]() {
+    // The solver works on the reference mesh; only the output sees it deformed.
+    const auto writeDeformed = [&](Real time) {
       moveMeshWithVertexDisplacement(mesh, referenceVertices, dh, dState);
+      xdmf.write(time).flush();
+      moveMeshWithVertexDisplacement(mesh, referenceVertices, dh, undeformed);
     };
 
     snes.setStateUpdate([&](const PETSc::Math::Vector& state) {
-      const size_t uOffset = 0;
-      const size_t pOffset = uOffset + uh.getSize();
-      const size_t etaOffset = pOffset + ph.getSize();
-
-      uState.setData(state, uOffset);
-      pState.setData(state, pOffset);
-      etaState.setData(state, etaOffset);
+      uState.setData(state, fsi.getFieldOffset(0, uState.getData()));
+      pState.setData(state, fsi.getFieldOffset(1, pState.getData()));
+      etaState.setData(state, fsi.getFieldOffset(2, etaState.getData()));
 
       dState = dOld + etaState;
-      solidAcceleration = dState;
-      solidAcceleration -= dPred;
-      solidAcceleration *= 1.0 / (betaN * dt * dt);
-
-      solidVelocity = vPred;
-      auto tmp = solidAcceleration;
-      tmp *= gammaN * dt;
-      solidVelocity += tmp;
-
-      meshVelocity = etaState;
-      meshVelocity *= 1.0 / dt;
-
-      if (cfg.moveMeshDuringNewton == PETSC_TRUE)
-        moveMeshToCurrentDisplacement();
+      meshVelocity = (1.0 / dt) * etaState;
     });
 
     using FluxLinearForm = LinearForm<PressureFES, ::Vec>;
     PETSc::Variational::TestFunction qFlux(ph);
     FluxLinearForm flux(qFlux);
+
+    const auto solveStep = [&]() {
+      // Initial Newton guess: repeat the previous displacement increment.
+      uState = uOld;
+      pState = pOld;
+      etaState = etaOld;
+      dState = dOld + etaState;
+      meshVelocity = (1.0 / dt) * etaState;
+      snes.solve();
+    };
+
+    const auto commitStep = [&]() {
+      uOld.setData(uState.getData());
+      pOld.setData(pState.getData());
+      etaOld.setData(etaState.getData());
+      dOld.setData(dState.getData());
+    };
+
+    // The mesh is stress free, but the cycle starts at arterial pressure. A load
+    // of that size in one step is an impact, so the vessel is inflated first.
+    // Backward Euler damps the inflation and leaves the static equilibrium.
+    for (size_t step = 1; step <= cfg.pressurizationSteps; ++step)
+    {
+      const Real fraction =
+        static_cast<Real>(step) / static_cast<Real>(cfg.pressurizationSteps);
+      pinValue = fraction * model.getState().par;
+      for (const auto& [tag, bc] : wk)
+        outletPressureValue[tag] = fraction * bc.pout;
+      solveStep();
+      if (!snes.converged())
+        throw std::runtime_error("The pressurization of the vessel did not converge.");
+      commitStep();
+    }
 
     for (size_t step = 1; step <= cfg.nsteps; ++step)
     {
@@ -1090,51 +1033,15 @@ int main(int argc, char** argv)
       for (const auto& [tag, bc] : wk)
         outletPressureValue[tag] = bc.pout;
 
-      const double predictorStart =
-        beginTimer(PETSC_COMM_WORLD, isRoot, "Newmark predictor/state reset");
-      dPred = dOld;
-      auto tmp = solidVelocityOld;
-      tmp *= dt;
-      dPred += tmp;
-      tmp = solidAccelerationOld;
-      tmp *= dt * dt * (0.5 - betaN);
-      dPred += tmp;
-
-      vPred = solidVelocityOld;
-      tmp = solidAccelerationOld;
-      tmp *= dt * (1.0 - gammaN);
-      vPred += tmp;
-
-      uState = uOld;
-      pState = pOld;
-      etaState = dPred;
-      etaState -= dOld;
-      dState = dPred;
-      meshVelocity = etaState;
-      meshVelocity *= 1.0 / dt;
-      moveMeshToCurrentDisplacement();
-      endTimer(PETSC_COMM_WORLD, isRoot, "Newmark predictor/state reset", predictorStart);
-
       if (isRoot)
       {
         Alert::Info() << "Coronary monolithic ALE FSI step " << step << " / "
-                      << cfg.nsteps << "  flow="
-                      << (cfg.flowMode == FlowMode::Newton ? "newton" : "oseen")
-                      << Alert::Raise;
+                      << cfg.nsteps << Alert::Raise;
       }
 
-      {
-        auto& system = fsi.getLinearSystem();
-        printLinearSystemInfo(PETSC_COMM_WORLD, isRoot, "before snes.solve",
-          system.getOperator(), system.getSolution(), system.getVector());
-
-        const double t0 = beginTimer(PETSC_COMM_WORLD, isRoot, "snes.solve");
-        snes.solve();
-        endTimer(PETSC_COMM_WORLD, isRoot, "snes.solve", t0);
-
-        printLinearSystemInfo(PETSC_COMM_WORLD, isRoot, "after snes.solve",
-          system.getOperator(), system.getSolution(), system.getVector());
-      }
+      const double solveStart = beginTimer(PETSC_COMM_WORLD, isRoot, "snes.solve");
+      solveStep();
+      endTimer(PETSC_COMM_WORLD, isRoot, "snes.solve", solveStart);
 
       if (!snes.converged())
       {
@@ -1171,19 +1078,11 @@ int main(int argc, char** argv)
         updateRCR(model, wk[outlet], qOut[outlet], dt);
       endTimer(PETSC_COMM_WORLD, isRoot, "RCR update", rcrStart);
 
-      const double historyStart = beginTimer(PETSC_COMM_WORLD, isRoot, "history update");
-      uOld.setData(uState.getData());
-      pOld.setData(pState.getData());
-      etaOld.setData(etaState.getData());
-      dOld.setData(dState.getData());
-      solidVelocityOld.setData(solidVelocity.getData());
-      solidAccelerationOld.setData(solidAcceleration.getData());
-      endTimer(PETSC_COMM_WORLD, isRoot, "history update", historyStart);
+      commitStep();
 
       const double outputStart =
         beginTimer(PETSC_COMM_WORLD, isRoot, "move mesh + XDMF write");
-      moveMeshToCurrentDisplacement();
-      xdmf.write(s.t).flush();
+      writeDeformed(s.t);
       endTimer(PETSC_COMM_WORLD, isRoot, "move mesh + XDMF write", outputStart);
 
       if (isRoot && csv)

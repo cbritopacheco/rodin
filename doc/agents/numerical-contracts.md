@@ -225,6 +225,10 @@ order-genericity. A pair can be self-consistent and still physically wrong, so
 also keep energy identities, manufactured solutions, or known-limit tests
 when those are available.
 
+A callable coefficient declares no polynomial degree. The automatic rule then
+counts the trial and test orders in the tangent and only the test order in the
+residual, so the pair is integrated differently. Set the order of both forms.
+
 ## Constraints
 
 Dirichlet conditions and identification conditions are structural constraints.
