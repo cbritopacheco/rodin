@@ -60,6 +60,7 @@
 #include <Eigen/Dense>
 
 #include "Copos/Ventricle/PoroelasticLV0D.h"
+#include "Copos/Ventricle/SphericalWall.h"
 
 using Real = Rodin::Real;
 using namespace Rodin::Examples::Heart;
@@ -133,12 +134,14 @@ namespace
       const Real tEnd = t.back();
       const Real t0 = tEnd - T;
       for (size_t k = 0; k < t.size(); ++k)
+      {
         if (t[k] >= t0 - 1e-12)
         {
           tau.push_back(t[k] - t0);
           pv.push_back(v[k]);
           par.push_back(a[k]);
         }
+      }
     }
 
     void eval(Real time, Real& v, Real& a) const
@@ -327,8 +330,7 @@ namespace
     Active act;
     Pore pore;
     int N;
-    std::vector<Real> R, Rc, dR,
-      dV; // Nodes, cell centres, widths, ref. volumes/(4 pi).
+    Copos::Ventricle::SphericalWall cells;
     Real Vw0 = 0; // Total reference volume/(4 pi).
     // Unknowns: [ec, kc, tauc, w, r_0, (Phi_0, lambda_0, r_1), ...].
     int nUnk() const
@@ -354,31 +356,22 @@ namespace
     Real t = 0, dt = 0, pv = 0, Qa = 0, psv = 0;
     bool second = false;
 
-    RadialWall(const Model::Input& input, int cells)
+    RadialWall(const Model::Input& input, int count)
       : in(input),
         act{input},
         pore{input},
-        N(cells)
+        N(count),
+        cells(input.R0 - 0.5 * input.d0, input.R0 + 0.5 * input.d0, count)
     {
       if (N % 2)
         throw std::runtime_error("cells must be even (mid-surface node).");
-      const Real Rin = in.R0 - 0.5 * in.d0, Rout = in.R0 + 0.5 * in.d0;
-      R.resize(N + 1);
-      for (int i = 0; i <= N; ++i)
-        R[i] = Rin + (Rout - Rin) * i / N;
       for (int c = 0; c < N; ++c)
-      {
-        Rc.push_back(0.5 * (R[c] + R[c + 1]));
-        dR.push_back(R[c + 1] - R[c]);
-        dV.push_back((std::pow(R[c + 1], 3) - std::pow(R[c], 3)) / 3.0);
-        Vw0 += dV.back();
-      }
+        Vw0 += cells.volume(c);
     }
 
     void kin(const Vec& x, int c, Real& lr, Real& lt) const
     {
-      const Real rc = 0.5 * (x[ir(c)] + x[ir(c + 1)]);
-      lt = rc / Rc[c];
+      lt = cells.hoopStretch(c, x[ir(c)], x[ir(c + 1)]);
       lr = (1.0 - in.phi0 + x[iphi(c)]) / (lt * lt);
     }
 
@@ -417,32 +410,34 @@ namespace
           in.venousConductance / nu * (pf(x, c) - psv) / (4.0 * std::numbers::pi);
         // Constraint (scaled by R^3).
         r[ilam(c)] =
-          (std::pow(x[ir(c + 1)], 3) - std::pow(x[ir(c)], 3)) / (3.0 * dV[c]) -
-          (1.0 - in.phi0 + phi);
+          cells.volumeRatio(c, x[ir(c)], x[ir(c + 1)]) - (1.0 - in.phi0 + phi);
       }
       // Equilibrium at the nodes.
       for (int c = 0; c < N; ++c)
       {
-        r[ir(c)] += -PRR[c] * Rc[c] * Rc[c] + Ptt[c] * Rc[c] * dR[c];
-        r[ir(c + 1)] += PRR[c] * Rc[c] * Rc[c] + Ptt[c] * Rc[c] * dR[c];
+        const auto force = cells.forces(c, {PRR[c], Ptt[c]});
+        r[ir(c)] += force.inner;
+        r[ir(c + 1)] += force.outer;
       }
-      const Real ltIn = x[ir(0)] / R[0];
-      r[ir(0)] -= R[0] * R[0] * pv * ltIn * ltIn;
+      const Real ltIn = x[ir(0)] / cells.node(0);
+      r[ir(0)] -= cells.node(0) * cells.node(0) * pv * ltIn * ltIn;
       // Blood balance per cell (per steradian): flux F_i = R_i^2 q_R(R_i).
       std::vector<Real> F(N + 1, 0.0);
       for (int i = 1; i < N; ++i)
       {
-        const Real lt = x[ir(i)] / R[i];
+        const Real lt = x[ir(i)] / cells.node(i);
         const Real lr = 0.5 * (lrv[i - 1] + lrv[i]);
         const Real k = 0.5 * (mob[i - 1] + mob[i]);
-        const Real grad = (pf(x, i) - pf(x, i - 1)) / (Rc[i] - Rc[i - 1]);
-        F[i] = -R[i] * R[i] * k * lt * lt / lr * grad;
+        const Real grad =
+          (pf(x, i) - pf(x, i - 1)) / (cells.center(i) - cells.center(i - 1));
+        F[i] = -cells.node(i) * cells.node(i) * k * lt * lt / lr * grad;
       }
       const Real sar = supplyRate / (4.0 * std::numbers::pi * Vw0);
       for (int c = 0; c < N; ++c)
       {
         const Real phiDot = bdf(x[iphi(c)], xn[iphi(c)], xnm1[iphi(c)], dt, second);
-        r[iphi(c)] = phiDot * dV[c] + F[c + 1] - F[c] - dV[c] * (sar - sven[c] / Vw0);
+        const Real dV = cells.volume(c);
+        r[iphi(c)] = phiDot * dV + F[c + 1] - F[c] - dV * (sar - sven[c] / Vw0);
       }
       // Scaling: equilibrium rows by 1/(R0^2 * 1 kPa), balance rows by 1/Vw0.
       for (int i = 0; i <= N; ++i)
@@ -462,10 +457,11 @@ namespace
         Real lr, lt;
         kin(x, c, lr, lt);
         const Real nu = pore.nu(lr, lt, x[iphi(c)], Qa);
-        pfMean += pf(x, c) * dV[c] / Vw0;
-        qven += in.venousConductance / nu * (pf(x, c) - psv) * dV[c] / Vw0;
+        const Real dV = cells.volume(c);
+        pfMean += pf(x, c) * dV / Vw0;
+        qven += in.venousConductance / nu * (pf(x, c) - psv) * dV / Vw0;
         phiMin = std::min(phiMin, x[iphi(c)]);
-        phiMean += x[iphi(c)] * dV[c] / Vw0;
+        phiMean += x[iphi(c)] * dV / Vw0;
       }
     }
 
@@ -485,7 +481,7 @@ namespace
       x[0] = in.initFibDef;
       x[3] = in.m0(x[0]);
       for (int i = 0; i <= N; ++i)
-        x[ir(i)] = R[i];
+        x[ir(i)] = cells.node(i);
       for (int c = 0; c < N; ++c)
       {
         x[iphi(c)] = in.phi0;
@@ -615,55 +611,17 @@ namespace
     const Real si = a.num("stretch", 1.05);
     const Real R0 = 2.4e-2, h0 = a.num("h0", 1.0) * 1.45e-2;
     const Real Rin = R0 - 0.5 * h0, Rout = R0 + 0.5 * h0;
-    std::vector<Real> R(N + 1), Rc(N), dR(N), dV(N);
-    for (int i = 0; i <= N; ++i)
-      R[i] = Rin + (Rout - Rin) * i / N;
-    for (int c = 0; c < N; ++c)
-    {
-      Rc[c] = 0.5 * (R[c] + R[c + 1]);
-      dR[c] = R[c + 1] - R[c];
-      dV[c] = (std::pow(R[c + 1], 3) - std::pow(R[c], 3)) / 3.0;
-    }
-    // Unknowns: [p_v, r_1..r_N, lambda_0..lambda_{N-1}].
-    const int n = 1 + N + N;
-    auto rOf = [&](const Vec& x, int i) { return i == 0 ? si * Rin : x[i]; };
-    auto F = [&](const Vec& x, Vec& r) {
-      r.setZero(n);
-      std::vector<Real> eq(N + 1, 0.0);
-      for (int c = 0; c < N; ++c)
-      {
-        const Real lt = 0.5 * (rOf(x, c) + rOf(x, c + 1)) / Rc[c];
-        const Real lr = 1.0 / (lt * lt);
-        const Real lam = x[1 + N + c];
-        const Real PRR = mu * lr + lam * lt * lt;
-        const Real Ptt = mu * lt + lam * lr * lt;
-        eq[c] += -PRR * Rc[c] * Rc[c] + Ptt * Rc[c] * dR[c];
-        eq[c + 1] += PRR * Rc[c] * Rc[c] + Ptt * Rc[c] * dR[c];
-        r[1 + N + c] =
-          (std::pow(rOf(x, c + 1), 3) - std::pow(rOf(x, c), 3)) / (3.0 * dV[c]) - 1.0;
-      }
-      eq[0] -= Rin * Rin * x[0] * si * si;
-      for (int i = 0; i <= N; ++i)
-        r[i] = eq[i] / (R0 * R0 * mu);
-    };
-    Vec x = Vec::Zero(n), typ(n);
-    typ[0] = mu;
-    for (int i = 1; i <= N; ++i)
-    {
-      x[i] = std::cbrt(std::pow(R[i], 3) + std::pow(si * Rin, 3) - std::pow(Rin, 3));
-      typ[i] = R0;
-    }
-    for (int c = 0; c < N; ++c)
-      typ[1 + N + c] = mu;
-    NewtonSolver<decltype(F)> ns{F, typ};
-    if (!ns.solve(x))
-      throw std::runtime_error("Inflation test did not converge.");
-    const Real so = x[N] / Rout;
+    const Copos::Ventricle::SphericalWall cells(Rin, Rout, N);
+    const Real p = cells.inflationPressure(si * Rin, [mu](Real lr, Real lt) {
+      return Copos::Ventricle::SphericalWall::Stress{mu * lr, mu * lt};
+    });
+    const Real so =
+      std::cbrt(std::pow(Rout, 3) + std::pow(si * Rin, 3) - std::pow(Rin, 3)) / Rout;
     auto f = [](Real s) { return 2.0 / s + 1.0 / (2.0 * std::pow(s, 4)); };
     const Real exact = mu * (f(so) - f(si));
     std::cout << std::setprecision(10) << "[inflation] cells=" << N << " stretch=" << si
-              << " p_exact_kPa=" << exact / 1e3 << " p_num_kPa=" << x[0] / 1e3
-              << " rel_err_pct=" << 100.0 * std::abs(x[0] - exact) / exact << '\n';
+              << " p_exact_kPa=" << exact / 1e3 << " p_num_kPa=" << p / 1e3
+              << " rel_err_pct=" << 100.0 * std::abs(p - exact) / exact << '\n';
     if (a.has("summary"))
     {
       const std::string path = a.str("summary", "");
@@ -671,8 +629,8 @@ namespace
       std::ofstream s(path, std::ios::app);
       if (fresh)
         s << "cells,stretch,p_exact_kPa,p_num_kPa,rel_err_pct\n";
-      s << std::setprecision(10) << N << ',' << si << ',' << exact / 1e3 << ','
-        << x[0] / 1e3 << ',' << 100.0 * std::abs(x[0] - exact) / exact << '\n';
+      s << std::setprecision(10) << N << ',' << si << ',' << exact / 1e3 << ',' << p / 1e3
+        << ',' << 100.0 * std::abs(p - exact) / exact << '\n';
     }
     return 0;
   }
@@ -687,8 +645,10 @@ namespace
     Factors f = calibration(a.str("calibration", "paper"));
     for (const char* key :
       {"h0", "stiffness", "C0", "K", "viscosity", "contractility", "Gven"})
+    {
       if (a.has(key))
         f[key] = (f.count(key) ? f[key] : Real(1)) * a.num(key, 1.0);
+    }
     Model::Input in = makeInput(Scenario::make(a.str("scenario", "healthy")), 0.0, f);
     Scenario sc = Scenario::make(a.str("scenario", "healthy"));
     sc.bloodViscosity *= f.count("viscosity") ? f["viscosity"] : Real(1);
@@ -707,8 +667,10 @@ namespace
     bed.Ra = rel * a.num("bed_Ra", 0.0);
     bed.Rv = rel * a.num("bed_Rv", 0.0);
     if (!(bed.Ra > 0.0 && bed.Rv > 0.0))
+    {
       throw std::runtime_error(
         "bed_Ra and bed_Rv are required (printed by PoroelasticSphere_0D).");
+    }
     bed.C = a.num("bed_C", 4.0e-10);
     bed.gammaA = 4.0 * 5.0e-3 / 25.0e-6;
     bed.gammaV = 4.0 * 3.0e-3 / 30.0e-6;
@@ -768,10 +730,12 @@ namespace
           const Real pext = pextOf(x);
           Row row = rowOf(x);
           if (std::getenv("RADIAL_DEBUG") && k % 40 == 0)
+          {
             std::cerr << "t=" << wall.t << " pv=" << pv << " pext=" << pext
                       << " phi_min=" << row.phiMin << " phi_mean=" << row.phiMean
                       << " r_in=" << row.r_in << " ec=" << x[0] << " tauc=" << x[2]
                       << " Q=" << bed.Q << '\n';
+          }
           wall.xnm1 = wall.xn;
           wall.xn = x;
           if constexpr (requires { wall.storeKinematics(x); })
@@ -814,7 +778,7 @@ namespace
         Real pfm;
         wall.diagnostics(x, pfm, r.qven, r.phiMin, r.phiMean);
         for (int c = 0; c < wall.N; ++c)
-          r.pP += wall.pore.pP(x[RadialWall::iphi(c)]) * wall.dV[c] / wall.Vw0;
+          r.pP += wall.pore.pP(x[RadialWall::iphi(c)]) * wall.cells.volume(c) / wall.Vw0;
         r.r_in = x[RadialWall::ir(0)];
         r.r_out = x[RadialWall::ir(wall.N)];
         return r;
@@ -913,9 +877,11 @@ namespace
       o << std::setprecision(12)
         << "t,pv,par,pext,Qcor,qv,Qven,phi_min,phi_mean,r_in,r_out\n";
       for (const auto& r : last)
+      {
         o << r.t << ',' << r.pv << ',' << r.par << ',' << r.pext << ',' << r.Q << ','
           << r.qv << ',' << r.qven << ',' << r.phiMin << ',' << r.phiMean << ',' << r.r_in
           << ',' << r.r_out << '\n';
+      }
     }
     if (a.has("summary"))
     {
@@ -923,8 +889,10 @@ namespace
       const bool fresh = !std::ifstream(path).good();
       std::ofstream s(path, std::ios::app);
       if (fresh)
+      {
         s << "label,mode,converged,cycles,mismatch,fwd_uL,rev_uL,Qcor_mean_mLmin,"
              "pext_mean_mmHg,ej_share_pct,phi_min,pP_mean_mmHg\n";
+      }
       s << std::setprecision(10) << label << ',' << mode << ','
         << (!failed && mismatch < tol) << ',' << cycle << ',' << mismatch << ','
         << fwd * 1e9 << ',' << rev * 1e9 << ',' << qm * mLmin << ',' << pe / mmHg << ','
