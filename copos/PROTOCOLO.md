@@ -120,6 +120,9 @@ acompañado de V3.
 
 - Los dos lados de la interfaz usan una sola velocidad, $(d^{n+1}-d^n)/\Delta t$.
 - Se intercambia la reacción variacional, $\lambda^k=\lambda^{k-1}+\alpha(u^k-\dot d^k)$, no una tracción proyectada.
+- Una tracción que se vuelve a integrar se obtiene de su carga con la matriz de masa de la interfaz. Dividir por el área de
+  cada nodo cambia la carga: los acoplamientos explícito y monolítico diferían un 11 % en desplazamiento y ahora un 0,03 %.
+- Fluido y pared arrancan en equilibrio: el primer caudal tiene que ser cero.
 - El cambio de volumen y el flujo de la malla son los del paso completo (`MeshStepGeometry.h`), no $\nabla\cdot w$ en la
   malla nueva.
 - Un tubo neo-Hookeano tiene una presión límite cercana a $\mu h/R$: se comprueba antes de culpar al solver.
@@ -207,6 +210,8 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Prueba de energía en malla móvil que explotaba con el esquema correcto | la malla de la prueba se invertía | registrar la celda más pequeña junto al resultado |
 | Carga de interfaz integrada con menos puntos que la matriz | el caso con teorema ganaba energía | fijar el orden en los dos lados |
 | Prueba de acoplamiento que crecía en línea recta | el sistema se ensamblaba una sola vez | si falla el caso que tiene teorema, el error está en la prueba |
+| Los drivers poroelásticos arrancaban con −106 mL/min de caudal | en equilibrio el caudal debe ser cero | cuadratura común, paso de flujo compartido y tracción con la carga de la presión |
+| Los mismos drivers explotaban o daban otra presión con dos procesos | comparar uno y dos procesos | el nivel V5 no se omite en un driver con MPI en el nombre |
 | Las proyecciones retrasadas usaban los parámetros del paso nuevo en siete programas viscoelásticos | energía total en caja cerrada, seis regímenes | escribir la ley antes que el código |
 | Esfuerzo de pared P2 distinto en CPU y en dispositivo | comparar los dos caminos con P2, no solo con P1 | dos caminos que coinciden en P1 pueden diferir en P2 |
 | Una prueba de transporte aceptaba factores equivocados en los coeficientes | alterar la fórmula y ver que seguía pasando | el orden no ve constantes: comparar también valores |
@@ -244,8 +249,8 @@ La revisión trabaja en una rama propia y no reescribe la historia de nadie.
 | `auditoria-modelos-0d` (ventrículo) | `c9df0812389` | integrada |
 | `claude/lucid-sagan-w7sioe`, `model/AtriumKokkos` (GPU) | `2910ef17e80`, `af3769a944f` | integradas |
 | `claude/modest-sagan-xeuwwe` (fluido-estructura) | `12c8d2e846b` | integrada |
-| `claude/focused-keller-fie4ky`, `model/viscoelasticFluid` | `d785f620948`, `a5a5683ec54` | solo el código; las mallas de campaña (97 MB) quedan en su rama |
-| `codex/coronary-ventricular-layers` | `df1ee5e49b6` | ver el registro de integración del ventrículo |
+| `claude/focused-keller-fie4ky`, `model/viscoelasticFluid` | `1ee2a30d35d`, `a5a5683ec54` | solo el código; las mallas de campaña (97 MB) quedan en su rama |
+| `codex/coronary-ventricular-layers` | `df1ee5e49b6` | integrada: pared por capas |
 | `model/Atrium` | `51f3dad12e9` | pendiente: su parte viscoelástica necesita antes las derivadas en forma cerrada |
 | `model/AtriumFSI-VMS` | `2ac36bd02da` | pendiente: no cumple la conservación geométrica ni pondera las proyecciones |
 | `CMBPEfluid` | `6d65a648117` | pendiente: muy detrás de `develop`; revisar por partes |
