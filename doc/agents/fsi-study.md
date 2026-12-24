@@ -125,7 +125,7 @@ pressure gradient.
 | Monolithic, largest displacement in 20 steps (m) | 7.45e-5 | 8.07e-5 |
 | Monolithic, inlet flow at steps 1 and 20 (mL/min) | 2.0, -61.6 | 4e-12, -62.7 |
 | Monolithic, pressure drop and inertia at step 6 (Pa) | 9, 348 | 418, 318 |
-| Monolithic, 2 processes | no first step in 100 s | equal to 1e-11 |
+| Monolithic, 2 processes | 25 Pa at step 1 instead of 1.07e4, fails at step 3 | equal to 1e-11 |
 
 The fluid and the wall are in equilibrium at the hand-off, so the first flow must be
 zero. Three errors moved it in the explicit drivers. The common quadrature order of
