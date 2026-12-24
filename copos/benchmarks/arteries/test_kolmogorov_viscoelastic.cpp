@@ -70,8 +70,8 @@
  * -kf_xdmf_every steps. plot_kolmogorov.py compares them with the paper.
  *
  * Run (any number of ranks; results agree across ranks to round-off):
- *   mpirun -n 4 ./copos/solvers/arteries/cpu/test_kolmogorov_viscoelastic -kf_case steady
- *   mpirun -n 4 ./copos/solvers/arteries/cpu/test_kolmogorov_viscoelastic -kf_case transition
+ *   mpirun -n 4 ./copos/bin/test_kolmogorov_viscoelastic -kf_case steady
+ *   mpirun -n 4 ./copos/bin/test_kolmogorov_viscoelastic -kf_case transition
  *   python3 ../copos/solvers/arteries/cpu/plot_kolmogorov.py kf_*.csv
  *
  * Options (prefix -kf_): case, wi (Wi0), re (Re0), eta, L, n (cells per side),

@@ -11,7 +11,7 @@
  *        log-conformation; see the header.
  *
  * Run (from the build directory):
- *   mpirun -n 5 ./copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/ArterialLesionAxi_viscous_logarithmic_implicit \
+ *   mpirun -n 5 ./copos/bin/ArterialLesionAxi_viscous_logarithmic_implicit \
  *     -al_mesh ../resources/examples/viscoelastic_fluids/S75_axi_medium.mesh \
  *     -al_re 300 -al_wo 4 -al_amplitude 0.5 -al_wi 1
  *

@@ -10,7 +10,7 @@
  *        stenosis or aneurysm, fully-implicit log-conformation; see the header.
  *
  * Run (from the build directory):
- *   mpirun -n 4 ./copos/solvers/arteries/cpu/ArterialLesion2D_viscous_logarithmic_implicit \
+ *   mpirun -n 4 ./copos/bin/ArterialLesion2D_viscous_logarithmic_implicit \
  *     -al_mesh ../resources/examples/viscoelastic_fluids/S75_planar_coarse.mesh \
  *     -al_re 300 -al_wo 4 -al_amplitude 0.5 -al_wi 1
  *
