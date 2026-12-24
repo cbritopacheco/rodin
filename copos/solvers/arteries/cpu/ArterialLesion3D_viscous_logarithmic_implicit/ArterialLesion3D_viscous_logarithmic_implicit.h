@@ -116,6 +116,7 @@
 #include <complex>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -127,6 +128,7 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Flow/ConvectiveSubscale.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -369,7 +371,11 @@ namespace Rodin::Examples::ViscoelasticFluids
           /// @brief Dynamic subscales (time-dependent, BDF1 in their own
           ///        equations): alpha1 -> (rho/dt + 1/alpha1)^-1, alpha3 ->
           ///        (lambda/(2 eta_p dt) + 1/alpha3)^-1, plus their memory terms.
-          ///        Off: quasi-static subscales ("psi_rb" and "exp").
+        /**
+         * Off: quasi-static subscales ("psi_rb" and "exp"), for
+         * comparison. Their lagged projections are weighted with the
+         * parameters of the new step: nothing bounds their energy.
+         */
           bool dynamicSubscales = true;
           /// @brief "psi_rb": test the log-conformation subscale with the full
           ///        adjoint of the linearised psi operator, -(u^n.grad) chi +
@@ -749,10 +755,42 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief After a rejected attempt: the solution fields back to x^n.
       void rejectStep();
 
-      /// @brief The orthogonal projections Pi[grad p], Pi[div sigma] and, if
-      ///        strain, Pi[div u], Pi[eps(u)] and Pi[(u^n . grad) psi], at step n
-      ///        (iterate = false) or at the Newton iterate (u^k, p^k, psi^k).
-      void projectConsistent(bool iterate, unsigned mask);
+      /**
+       * @brief The terms of the split subscales that lag one step, as the bits of
+       * Config::bdf2Extrapolate.
+       */
+      enum SplitTerm : unsigned
+      {
+        SplitDivergence = 1u, ///< div u
+        SplitPressure = 2u, ///< grad p
+        SplitStress = 4u, ///< div sigma
+        SplitStrain = 8u, ///< eps(u)
+        SplitAdvection = 16u ///< (u^n . grad) psi
+      };
+
+      /**
+       * @brief Prepares what the next step receives from an accepted one.
+       *
+       * Reads the solution x^{n+1} from the iterates and the pressure solution, and
+       * the parameters, projections and convecting velocity u^n that the step used.
+       * Call it before advanceHistory. A rejected attempt does not reach it: the
+       * next attempt receives again the terms of the last accepted step.
+       */
+      void advanceSubscales();
+
+      /**
+       * @brief Projects split terms b, Pi_h[sqrt(alpha) b], at the iterates.
+       *
+       * The parameter goes inside the projection. The step receives
+       * dt/2 |Pi_h[sqrt(alpha^n) b^n]|^2, and the step that gave b^n left
+       * dt/2 |sqrt(alpha^n) b^n|^2. With alpha^{n+1} Pi_h[b^n] in the form the first can
+       * be larger than the second, and the energy grows without work.
+       *
+       * @param pressure The pressure of the terms: that of the step, or its
+       *        extrapolation when BDF2 starts a step.
+       * @param terms Bits of SplitTerm to project. The others are kept.
+       */
+      void projectSplitTerms(const ScalarGridFunctionType& pressure, unsigned terms);
 
       bool solveFlow();
       void computeWallShear();
@@ -936,24 +974,33 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       // ---- VMS, split OSS (updateStabilization) ----------------------------
       CellGridFunctionType m_tauK;    ///< dynamic convective tau_K
+      CellGridFunctionType m_alphaP; ///< Of grad p, 1/(rho/dt + rho/tau_1)
       CellGridFunctionType m_alpha1;  ///< tau_1/rho
       CellGridFunctionType m_alpha2;  ///< rho h^2/(4 tau_1)
       CellGridFunctionType m_alpha3;
       CellGridFunctionType m_alphaPsi; ///< 2 k^2 s alpha3, the psi advection weight
       Heart::OrthogonalProjection<VectorFESType> m_piConv;     ///< Pi[(grad u^n) u^n]
-      Heart::OrthogonalProjection<VectorFESType> m_sub;        ///< dynamic subscale u'
-      VectorGridFunctionType m_subOld;
-      Heart::OrthogonalProjection<ScalarFESType> m_piDiv;      ///< Pi[div u^n]
-      Heart::OrthogonalProjection<VectorFESType> m_piGradP;    ///< Pi[grad p^n]
-      Heart::OrthogonalProjection<VectorFESType> m_piDivSigma; ///< Pi[div sigma^n]
-      Heart::OrthogonalProjection<VectorFESType> m_piEpsD;     ///< Pi[eps(u^n)], D block
-      Heart::OrthogonalProjection<VectorFESType> m_piEpsO;     ///< Pi[eps(u^n)], O block
-      Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiD;  ///< Pi[(u^n.grad) psi^n], D
-      Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiO;  ///< Pi[(u^n.grad) psi^n], O
+      /// @brief "psi": the convective subscale u', per cell.
+      Copos::Flow::ConvectiveSubscale m_subscale;
+      // The projections below hold the square root of the parameter of their term,
+      // see projectSplitTerms. "psi_rb" and "exp" store the subscales of grad p and
+      // div sigma: there these two are plain projections.
+      Heart::OrthogonalProjection<ScalarFESType> m_piDiv; ///< div u
+      Heart::OrthogonalProjection<VectorFESType> m_piGradP; ///< grad p
+      Heart::OrthogonalProjection<VectorFESType> m_piDivSigma; ///< div sigma
+      Heart::OrthogonalProjection<VectorFESType> m_piEpsD; ///< eps(u), D block
+      Heart::OrthogonalProjection<VectorFESType> m_piEpsO; ///< eps(u), O block
+      Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiD; ///< (u.grad) psi, D
+      Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiO; ///< (u.grad) psi, O
+
       /// @brief "exp": Pi[R^n] of the constitutive residual (D and O blocks),
       ///        the static and dynamic alpha3 and the PTT factor f(psi^n), by cell.
       Heart::OrthogonalProjection<VectorFESType> m_piRD;
       Heart::OrthogonalProjection<VectorFESType> m_piRO;
+
+      /// @brief "psi_rb" and "exp": the subscales at the quadrature points.
+      class SubscaleStore;
+      std::unique_ptr<SubscaleStore> m_subscales;
       CellGridFunctionType m_alpha3Dyn;
       CellGridFunctionType m_pttN;
       /// @brief Owens: the aggregate size n (P1; n^n, n^{n-1} and its BDF
