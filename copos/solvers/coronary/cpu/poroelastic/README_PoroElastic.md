@@ -129,7 +129,9 @@ displacement amplitude, exaggerated), `fig3d_lesion_{tawss,osi,streamlines}`
 `metrics_3d.csv` (area-weighted TAWSS, low-TAWSS area, OSI, ...). PDF (vector,
 colour bars drawn by matplotlib) and 600 dpi PNG, widths 90/140/190 mm.
 
-XDMF wedges: Rodin now writes wedges in the XDMF/VTK node order (the former
-order twisted the faces and showed holes in ParaView). `render_3d.py` also
-reads files written before the fix; `postprocess/fix_xdmf_wedges.py RESULTS`
-rewrites their wedge topology in place (idempotent) for ParaView.
+XDMF wedges: Rodin now writes the middle nodes of quadratic wedges in the order of
+VTK (the former order twisted the faces and showed holes in ParaView). `render_3d.py`
+also reads files written before the fix; `postprocess/fix_xdmf_wedges.py RESULTS`
+rewrites their wedge topology in place (idempotent) for ParaView. Linear wedges keep
+the order of Rodin: ParaView shows them well in either order, and only the sign of
+their volume depends on it and on the version of VTK.
