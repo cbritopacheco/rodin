@@ -19,7 +19,6 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
-#include <limits>
 #include <numbers>
 #include <sstream>
 #include <stdexcept>
@@ -807,6 +806,10 @@ namespace Rodin::Examples::Heart
                                        const std::string& prefix) {
       setPrefixedDefault(prefix, "ksp_type", "cg");
       setPrefixedDefault(prefix, "pc_type", "jacobi");
+      // A solve starts from the solution of the last load. If the new load is far
+      // smaller, the test for divergence stops at once and leaves the old values.
+      // CG on a mass matrix does not diverge: the test is not needed.
+      setPrefixedDefault(prefix, "ksp_divtol", "1e30");
       ksp.setPrefix(prefix);
     };
 
@@ -1181,8 +1184,11 @@ namespace Rodin::Examples::Heart
 
     m_flowSolver.setTolerances(1e-10, 1e-8, 1e-10, 50, 10000)
       .setStateUpdate([this](const PETSc::Math::Vector& x) {
-        m_u.getSolution().setData(x, 0);
-        m_p.getSolution().setData(x, m_uh.getSize());
+        // The state holds one contiguous block per process, field after field.
+        auto& u = m_u.getSolution();
+        auto& p = m_p.getSolution();
+        u.setData(x, m_flow.getFieldOffset(0, u.getData()));
+        p.setData(x, m_flow.getFieldOffset(1, p.getData()));
       });
   }
 
@@ -1349,6 +1355,25 @@ namespace Rodin::Examples::Heart
 
     if (m_cfg.flowMode == FlowMode::Newton)
     {
+      // The residual convects with the new velocity, so the damping that cancels
+      // its boundary flux needs that velocity too: with the lagged one an inflow
+      // that accelerates brings in energy. The tangent declares no degree: 3 K,
+      // as the residual.
+      constexpr size_t FluxOrder = 6;
+      const auto entering = Copos::Flow::entering(uState, normal);
+      const auto enteringTangent = Copos::Flow::enteringTangent(uState, m_u, normal);
+      const Real inletFactor = 0.5 * m_cfg.inletBackflowStabilization * m_cfg.rho;
+      const Real outletFactor = 0.5 * m_cfg.outletBackflowStabilization * m_cfg.rho;
+      auto inletTangent = BoundaryIntegral(Dot(enteringTangent, m_v));
+      auto outletTangent = BoundaryIntegral(Dot(enteringTangent, m_v));
+      inletTangent.over(m_cfg.inlet).setOrder(FluxOrder);
+      outletTangent.over(outletSet).setOrder(FluxOrder);
+
+      // The viscosity declares no degree. The residual takes the order of its
+      // tangent, 2 K; the inferred one is K and spoils the convergence of Newton.
+      auto viscousResidual = Integral(mu * symU, symV);
+      viscousResidual.setOrder(4);
+
       auto body =
         /*
          * =========================
@@ -1413,15 +1438,15 @@ namespace Rodin::Examples::Heart
         /*
          * Backflow stabilization tangent.
          *
-         * Both betas are max(-uOld.n, 0) and arm on entering flow, uOld.n < 0.
+         * The speed is max(-uState.n, 0) and arms on entering flow, uState.n < 0.
          * At an outlet that is reversed flow; at the pressure inlet it is the
          * intended inflow, so the term acts there as a quadratic entrance
-         * resistance 0.5 rho |uOld.n| and not only as a backflow guard.
+         * resistance 0.5 rho |uState.n| and not only as a backflow guard.
          *
-         * Since beta is lagged with m_uOld, the tangent is simply beta * du.
+         * The tangent has the damping of du and the change of the speed.
          */
-        + BoundaryIntegral(inletBackflowDamping * Dot(m_u, m_v)).over(m_cfg.inlet) +
-        BoundaryIntegral(outletBackflowDamping * Dot(m_u, m_v)).over(outletSet)
+        + inletFactor * inletTangent +
+        outletFactor * outletTangent
 
         /*
          * =========================
@@ -1453,7 +1478,7 @@ namespace Rodin::Examples::Heart
          * Viscous residual:
          *   2 mu(uState) D(uState) : D(v)
          */
-        + 2.0 * Integral(mu * symU, symV)
+        + 2.0 * viscousResidual
 
         /*
          * Pressure/divergence residual.
@@ -1476,8 +1501,8 @@ namespace Rodin::Examples::Heart
         /*
          * Backflow stabilization residual, at uState.
          */
-        + BoundaryIntegral(inletBackflowDamping * Dot(uState, m_v)).over(m_cfg.inlet) +
-        BoundaryIntegral(outletBackflowDamping * Dot(uState, m_v)).over(outletSet)
+        + inletFactor * BoundaryIntegral(entering * Dot(uState, m_v)).over(m_cfg.inlet) +
+        outletFactor * BoundaryIntegral(entering * Dot(uState, m_v)).over(outletSet)
 
         /*
          * Variational elimination of the wall Dirichlet condition. The
@@ -2020,7 +2045,9 @@ namespace Rodin::Examples::Heart
     Real nextDt = baseDt;
     int acceptedStep = 0;
 
-    while (m_model.getState().t < finalTime - 0.5 * std::numeric_limits<Real>::epsilon())
+    // The sum of the steps carries rounding: without a margin relative to the step
+    // the loop adds one more step, of the size of that rounding.
+    while (m_model.getState().t < finalTime - 1e-6 * baseDt)
     {
       const Real t_current = m_model.getState().t;
       const Real remaining = finalTime - t_current;

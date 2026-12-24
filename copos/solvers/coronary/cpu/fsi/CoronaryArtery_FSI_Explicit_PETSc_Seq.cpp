@@ -16,9 +16,10 @@
  * inlet; RCR windkessels with implicit outlet impedance at the outlets.
  *
  * Startup: static follower-pressure prestress to par(0) (exact load
- * stiffness, quadratic Newton).  The dynamic wall load is split into a
- * follower-pressure LEVEL + projected transfer REMAINDER, so the first
- * dynamic residual vanishes identically: no ramps, no startup transient.
+ * stiffness, quadratic Newton).  In the time loop the wall receives the
+ * variational reaction of the fluid.  It starts as the load of the prestress
+ * pressure, so the first dynamic residual of the wall vanishes: no ramps, no
+ * startup transient.
  *
  * Step n -> n+1 (per coupling iterate; 1 = loose):
  *   solid (SNES) -> harmonic ALE lift + mesh move -> fluid (Oseen, KSP);
@@ -272,7 +273,7 @@ namespace
     // No-prestress startup ramp ("rampage"): when prestressSteps == 0 there is
     // no pressurized equilibrium to hand off, so applying full par on step 1
     // slams the whole system from rest and diverges.  Instead the imposed loads
-    // (inlet pin, outlet pout, wall-follower LEVEL) are scaled by a factor that
+    // (inlet pin, outlet pout) are scaled by a factor that
     // climbs linearly 0 -> 1 over the first rampSteps steps.  Ignored (factor
     // == 1 from step 1) whenever prestressSteps > 0, so the residual-free
     // prestress handoff is never perturbed.  Set to 0 to disable the ramp.

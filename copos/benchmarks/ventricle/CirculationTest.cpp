@@ -52,6 +52,8 @@
 #include <Rodin/Heart/PoroelasticSphere/PoroelasticSphere.h>
 #include <Rodin/Math/RungeKutta/RK4.h>
 
+#include "../Maximum.h"
+
 using namespace Rodin;
 
 namespace
@@ -186,10 +188,11 @@ namespace
     Real coarse = 0;
     for (int count = 80; count <= 640; count *= 2)
     {
+      // An error that is not a number gives an order that is not one either.
       const Real error = (integrate(Network::steps(count, alternation)) -
         Network::exact(Network::Duration))
                            .norm();
-      if (coarse > 0)
+      if (count > 80)
         observed.push_back(std::log2(coarse / error));
       coarse = error;
     }
@@ -237,7 +240,7 @@ namespace
 
       const auto uniform = uniformCoefficients(Scheme::BDF2, now, old, dt);
       EXPECT_NEAR(error(uniform, 1, 1), 0.5 * (1 - previous / dt), Rounding);
-      control = std::max(control, std::abs(error(uniform, 1, 1)));
+      control = Copos::Benchmarks::Maximum{}(control, std::abs(error(uniform, 1, 1)));
       old = now;
       now = next;
     }

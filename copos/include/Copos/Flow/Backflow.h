@@ -144,6 +144,37 @@ namespace Copos::Flow
   {
     return EnteringSpeed(Rodin::Variational::Dot(c, n));
   }
+
+  /**
+   * @brief Derivative of the damped velocity @f$\max(-u\cdot n,0)\,u@f$.
+   *
+   * A Newton step convects with its own unknown @f$u@f$, so the damping has to
+   * use that velocity too: with the one of the last step, an inflow that
+   * accelerates brings in energy. In the direction @f$\delta u@f$ the
+   * derivative is @f$\max(-u\cdot n,0)\,\delta u-(\delta u\cdot n)\,u@f$ where
+   * the fluid enters and zero elsewhere.
+   *
+   * It declares no order: an integral that contains it needs the one of the
+   * residual, @f$3K@f$.
+   *
+   * @tparam Velocity Type of the velocity.
+   * @tparam Increment Type of the trial function.
+   * @tparam Normal Type of the normal.
+   * @param[in] u Velocity at the current iterate.
+   * @param[in] du Trial function of the Newton correction.
+   * @param[in] n Outward normal.
+   * @return The derivative, a vector-valued function of the trial function.
+   */
+  template <class Velocity, class Increment, class Normal>
+  auto enteringTangent(const Velocity& u, const Increment& du, const Normal& n)
+  {
+    using namespace Rodin::Variational;
+    const auto flux = Dot(u, n);
+    const RealFunction enters([flux](const Rodin::Geometry::Point& x) {
+      return flux.getValue(x) < 0 ? 1.0 : 0.0;
+    });
+    return entering(u, n) * du - enters * Dot(du, n) * u;
+  }
 }
 
 #endif

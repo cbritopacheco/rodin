@@ -32,6 +32,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Transport/ResidenceTime.h"
 
@@ -126,7 +127,7 @@ namespace
         Solver::SparseLU(problem).solve();
         history = a.getSolution();
       }
-      return (history.getData() - steady.getData()).template lpNorm<Eigen::Infinity>();
+      return Copos::Benchmarks::getLargest(history.getData() - steady.getData());
     }
   };
 
@@ -179,8 +180,8 @@ namespace
     problem = form(a, b);
     problem.assemble();
     const auto& system = problem.getLinearSystem();
-    return (system.getOperator() * stream.steady.getData() - system.getVector())
-      .template lpNorm<Eigen::Infinity>();
+    return Copos::Benchmarks::getLargest(
+      system.getOperator() * stream.steady.getData() - system.getVector());
   }
 
   TEST(Copos_ResidenceTime, OutletCarriesItsOwnAgeBack)
@@ -197,9 +198,13 @@ namespace
     });
     EXPECT_LT(kept, Rounding);
 
+    // The orders that both integrals take if the coefficient declares none.
     const Real onePoint = residual(stream, [&](const auto& a, const auto& b) {
-      return BoundaryIntegral(speed * a, b).over(Outlet) -
-        BoundaryIntegral(speed * stream.steady, b).over(Outlet);
+      auto unknown = BoundaryIntegral(speed * a, b);
+      unknown.over(Outlet).setOrder(2);
+      auto known = BoundaryIntegral(speed * stream.steady, b);
+      known.over(Outlet).setOrder(1);
+      return unknown - known;
     });
     EXPECT_GT(onePoint, 1e-4);
   }

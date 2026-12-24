@@ -858,12 +858,22 @@ int main(int argc, char** argv)
     Examples::ALE::ReferenceFluidResidual fluidV(fluid, v);
     Examples::ALE::ReferenceFluidResidual fluidQ(fluid, q);
 
-    // Backflow stabilization with the lagged flux. The caps are fixed, so the
-    // mesh velocity vanishes there and the reference normal is the current one.
-    const auto outletBackflow = 0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity *
-      Copos::Flow::entering(uOld, normal);
-    const auto inletBackflow = 0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity *
-      Copos::Flow::entering(uOld, normal);
+    // Damping of the entering fluid. The residual convects with the new velocity,
+    // so the damping that cancels its boundary flux needs it too: with the one of
+    // the last step an inflow that accelerates brings in energy. The caps are
+    // fixed, so the mesh velocity vanishes there and the reference normal is the
+    // current one. The tangent declares no degree: 3 K, as the residual.
+    constexpr size_t fluxOrder = 6;
+    const auto entering = Copos::Flow::entering(uState, normal);
+    const auto enteringTangent = Copos::Flow::enteringTangent(uState, du, normal);
+    const Real inletFactor = 0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity;
+    const Real outletFactor = 0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity;
+    const FlatSet<Attribute> outletSet(
+      Boundary::Outlets.begin(), Boundary::Outlets.end());
+    auto inletTangent = BoundaryIntegral(Dot(enteringTangent, v));
+    auto outletTangent = BoundaryIntegral(Dot(enteringTangent, v));
+    inletTangent.over(Boundary::Inlet).setOrder(fluxOrder);
+    outletTangent.over(outletSet).setOrder(fluxOrder);
 
     // The kinematic rows carry the units of the momentum rows. On the interface
     // they compete with the harmonic extension, whose relative weight is the
@@ -895,14 +905,9 @@ int main(int argc, char** argv)
         BoundaryIntegral(pout3 * Dot(v, normal)).over(Boundary::Outlets[3]) +
         BoundaryIntegral(pout4 * Dot(v, normal)).over(Boundary::Outlets[4]) +
         BoundaryIntegral(pout5 * Dot(v, normal)).over(Boundary::Outlets[5]) +
-        BoundaryIntegral(inletBackflow * Dot(du, v)).over(Boundary::Inlet) +
-        BoundaryIntegral(inletBackflow * Dot(uState, v)).over(Boundary::Inlet) +
-        BoundaryIntegral(outletBackflow * Dot(du, v))
-          .over(Boundary::Outlets[0], Boundary::Outlets[1], Boundary::Outlets[2],
-            Boundary::Outlets[3], Boundary::Outlets[4], Boundary::Outlets[5]) +
-        BoundaryIntegral(outletBackflow * Dot(uState, v))
-          .over(Boundary::Outlets[0], Boundary::Outlets[1], Boundary::Outlets[2],
-            Boundary::Outlets[3], Boundary::Outlets[4], Boundary::Outlets[5])
+        inletFactor * inletTangent + outletFactor * outletTangent +
+        inletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(Boundary::Inlet) +
+        outletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(outletSet)
 
         /* Solid momentum, tested with the same function as the fluid momentum. */
         + solidInertia * Integral(du, v).over(Volume::Solid) +

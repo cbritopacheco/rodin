@@ -32,7 +32,9 @@
 #include <Rodin/Geometry.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/MeshTransport.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -157,55 +159,119 @@ namespace
    * in through the face. The entering profile vanishes at the edges of the face.
    *
    * @tparam K Degree of the velocities.
+   * @param[in] moving Whether the mesh moves, against the entering fluid.
    * @param[in] order Order of the damping; empty for the one it declares.
    * @return The relative defect.
    */
   template <size_t K>
-  Real getLargestDefect(const Optional<size_t>& order = {})
+  Real getLargestDefect(bool moving, const Optional<size_t>& order = {})
   {
     const MeshType mesh = Box::makeMesh();
     const H1 vh(std::integral_constant<size_t, K>{}, mesh, 3);
     GridFunction c(vh);
     c = VectorFunction{
       [](const Point& p) { return K == 1 ? p.y() : 4 * p.y() * (1 - p.y()); }, 0.0, 0.0};
+    const H1 wh(std::integral_constant<size_t, 1>{}, mesh, 3);
+    GridFunction w(wh);
+    w = VectorFunction{[](const Point& p) { return -0.5 * p.y(); },
+      [](const Point& p) { return 0.3 * p.x(); },
+      [](const Point& p) { return 0.2 * p.z(); }};
     const BoundaryNormal n(mesh);
     TrialFunction u(vh);
     TestFunction v(vh);
 
-    BilinearForm flux(u, v);
-    auto left = BoundaryIntegral(0.5 * Density * Dot(c, n) * u, v);
-    left.over(1).setOrder(3 * K);
-    flux = left;
-    flux.assemble();
+    const auto getDefect = [&](const auto& transport) {
+      BilinearForm flux(u, v);
+      auto left = BoundaryIntegral(0.5 * Density * Dot(transport, n) * u, v);
+      left.over(1).setOrder(3 * K);
+      flux = left;
+      flux.assemble();
 
-    // The solvers write the damping in this form.
-    BilinearForm damping(u, v);
-    auto entering =
-      BoundaryIntegral(0.5 * Density * Copos::Flow::entering(c, n) * Dot(u, v));
-    entering.over(1);
-    if (order)
-      entering.setOrder(*order);
-    damping = entering;
-    damping.assemble();
+      // The solvers write the damping in this form.
+      BilinearForm damping(u, v);
+      auto entering =
+        BoundaryIntegral(0.5 * Density * Copos::Flow::entering(transport, n) * Dot(u, v));
+      entering.over(1);
+      if (order)
+        entering.setOrder(*order);
+      damping = entering;
+      damping.assemble();
 
-    const Math::SparseMatrix<Real> sum = flux.getOperator() + damping.getOperator();
-    return sum.coeffs().abs().maxCoeff() / flux.getOperator().coeffs().abs().maxCoeff();
+      const Math::SparseMatrix<Real> sum = flux.getOperator() + damping.getOperator();
+      return Copos::Benchmarks::getLargest(sum.coeffs()) /
+        Copos::Benchmarks::getLargest(flux.getOperator().coeffs());
+    };
+    constexpr Real TimeStep = 0.1;
+    return moving ? getDefect(c - Copos::Flow::meshTransport(w, TimeStep)) : getDefect(c);
   }
 
   TEST(Copos_Backflow, NoModeKeepsEnteringEnergy)
   {
-    EXPECT_LT(getLargestDefect<1>(), Rounding);
-    EXPECT_LT(getLargestDefect<2>(), Rounding);
+    for (const bool moving : {false, true})
+    {
+      EXPECT_LT(getLargestDefect<1>(moving), Rounding);
+      EXPECT_LT(getLargestDefect<2>(moving), Rounding);
+    }
   }
 
   TEST(Copos_Backflow, QuadratureOfTheMassFails)
   {
-    const Real linear = getLargestDefect<1>(2);
-    const Real quadratic = getLargestDefect<2>(4);
-    std::cout << "defect with order 2K: " << linear << " (P1), " << quadratic
-              << " (P2)\n";
-    EXPECT_GT(linear, 1e-3);
-    EXPECT_GT(quadratic, 1e-3);
+    for (const bool moving : {false, true})
+    {
+      const Real linear = getLargestDefect<1>(moving, 2);
+      const Real quadratic = getLargestDefect<2>(moving, 4);
+      std::cout << "defect with order 2K: " << linear << " (P1), " << quadratic
+                << " (P2)\n";
+      EXPECT_GT(linear, 1e-3);
+      EXPECT_GT(quadratic, 1e-3);
+    }
+  }
+
+  // A Newton step convects with its own unknown and damps with it. While no flux
+  // changes its sign the damping is quadratic, so that central differences are
+  // exact. The control keeps the entering speed fixed, as a lagged one.
+  TEST(Copos_Backflow, TangentIsTheDerivativeOfTheDamping)
+  {
+    constexpr size_t K = 2;
+    const MeshType mesh = Box::makeMesh();
+    const H1 vh(std::integral_constant<size_t, K>{}, mesh, 3);
+    GridFunction velocity(vh);
+    velocity = VectorFunction{[](const Point& p) { return 1 + p.y() * p.z(); },
+      [](const Point& p) { return 0.2 * p.x() - 1; }, 0.3};
+    GridFunction direction(vh);
+    direction = VectorFunction{[](const Point& p) { return std::sin(3 * p.x() + p.y()); },
+      [](const Point& p) { return std::cos(2 * p.y() * p.z()); },
+      [](const Point& p) { return p.x() - p.z(); }};
+    const BoundaryNormal n(mesh);
+    TrialFunction du(vh);
+    TestFunction v(vh);
+
+    constexpr Real Step = 0.01;
+    const auto getDamping = [&](Real factor) {
+      GridFunction u(vh);
+      u = velocity;
+      u.getData() += factor * Step * direction.getData();
+      LinearForm damping(v);
+      damping = BoundaryIntegral(Copos::Flow::entering(u, n) * Dot(u, v));
+      damping.assemble();
+      return Math::Vector<Real>(damping.getVector());
+    };
+    const Math::Vector<Real> exact = (getDamping(1) - getDamping(-1)) / (2 * Step);
+
+    const auto getDefect = [&](auto&& integral) {
+      integral.setOrder(3 * K);
+      BilinearForm tangent(du, v);
+      tangent = integral;
+      tangent.assemble();
+      const Math::Vector<Real> image = tangent.getOperator() * direction.getData();
+      return Copos::Benchmarks::getLargest(image - exact) /
+        Copos::Benchmarks::getLargest(exact);
+    };
+    EXPECT_LT(
+      getDefect(BoundaryIntegral(Dot(Copos::Flow::enteringTangent(velocity, du, n), v))),
+      Rounding);
+    EXPECT_GT(
+      getDefect(BoundaryIntegral(Copos::Flow::entering(velocity, n) * Dot(du, v))), 0.1);
   }
 
   TEST(Copos_Backflow, OppositeSignAtTheInletFails)

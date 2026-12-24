@@ -114,7 +114,11 @@ namespace
       OrthogonalProjection<decltype(fes)> projection(fes, prefix);
       projection.project(1.0 + F::x);
       projection.project(Drop * (1.0 + F::x));
-      return std::abs(projection.get().max() / (2 * Drop) - 1);
+      return Copos::Benchmarks::integrate(
+        mesh, MassOrder, [&](const IntegrationPoint& ip) {
+          const Point& p = ip.getPoint();
+          return std::abs(projection.get().getValue(p) / Drop - (1.0 + p.x()));
+        });
     };
     EXPECT_LT(getError("small_"), RoundOff);
 

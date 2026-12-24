@@ -32,9 +32,10 @@
  * orthogonal-subscale projections Pi[(grad u)u], u' and pi~ are L2-projected.
  *
  * Startup: static follower-pressure prestress to par(0) (exact load
- * stiffness, quadratic Newton).  The dynamic wall load is split into a
- * follower-pressure LEVEL + projected transfer REMAINDER, so the first
- * dynamic residual vanishes identically: no ramps, no startup transient.
+ * stiffness, quadratic Newton).  In the time loop the wall receives the
+ * variational reaction of the fluid.  It starts as the load of the prestress
+ * pressure, so the first dynamic residual of the wall vanishes: no ramps, no
+ * startup transient.
  *
  * Step n -> n+1 (per coupling iterate; 1 = loose):
  *   solid (SNES) -> harmonic ALE lift + mesh move -> fluid (Oseen, KSP);
@@ -1466,6 +1467,9 @@ int main(int argc, char** argv)
   // are SPD: CG + Jacobi, never the global direct solver (Atrium pattern).
   setPETScDefault("-coronary_mass_ksp_type", "cg");
   setPETScDefault("-coronary_mass_pc_type", "jacobi");
+  // One unknown serves several loads, and a solve starts from the last solution.
+  // The test for divergence would keep it when the new load is far smaller.
+  setPETScDefault("-coronary_mass_ksp_divtol", "1e30");
 
   // Sequential build: no boost::mpi environment / communicator / context.
   // PETSc runs in serial (PETSC_COMM_SELF) and isRoot is trivially true.
