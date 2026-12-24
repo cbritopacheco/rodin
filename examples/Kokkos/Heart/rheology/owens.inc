@@ -1,13 +1,43 @@
-  // Owens' blood (JNNFM 140, 2006) and Carreau-Yasuda: the material functions
-  // and the exact local updates of the conformation and the aggregate size.
+  // Owens' blood (JNNFM 140, 2006), Carreau-Yasuda and the multimode
+  // Phan-Thien-Tanner fluid: the material functions, the sets of constants and
+  // the exact local updates of the conformation and the aggregate size.
   // Included verbatim by AtriumRheology.cpp, AtriumThrombosis.cpp and the CPU
   // test test_owens.cpp, which defines Real, KOKKOS_INLINE_FUNCTION and the
   // Kokkos math functions before including it.
 
   /**
+   * @brief Factor f = 1 + epsilon (tr c - 3) of the linear Phan-Thien-Tanner
+   *        model in steady simple shear: the root f >= 1 of
+   *        f^3 - f^2 = 2 epsilon Wi^2, by Newton's method from above.
+   *
+   * The conformation is that of Hookean dumbbells of relaxation time lambda/f.
+   *
+   * @param wi Weissenberg number, lambda times the shear rate.
+   * @param epsilon Linear PTT factor; 0 for Hookean dumbbells.
+   * @return The factor f.
+   */
+  KOKKOS_INLINE_FUNCTION Real steadyPTTFactor(Real wi, Real epsilon)
+  {
+    const Real a = 2 * epsilon * wi * wi;
+    if (!(a > 0))
+      return 1;
+    Real f = 1 + ::Kokkos::pow(a, Real(1) / 3);
+    for (int k = 0; k < 40; ++k)
+    {
+      const Real step = (f * f * (f - 1) - a) / (f * (3 * f - 2));
+      f -= step;
+      if (step < 1e-14 * f)
+        break;
+    }
+    return f < 1 ? Real(1) : f;
+  }
+
+  /**
    * @brief Constants and material functions of the fluids, usable in device
    *        kernels. Carreau-Yasuda of Atrium/Fluid; Owens as in
-   *        examples/Heart/Atrium/Viscoelastic (Config::Owens).
+   *        examples/Heart/Atrium/Viscoelastic (Config::Owens). With modes > 0,
+   *        the multimode fluid: tau_p = sum_k G_k (c_k - I), G_k = eta_k/lambda_k,
+   *        every c_k a linear Phan-Thien-Tanner mode of factor epsilon_k.
    */
   struct Rheology
   {
@@ -26,10 +56,42 @@
       Real gdPeak = 1e300;
       Real etaPolymer = 0; ///< eta_inf - eta_plasma
       Real modulus = 0;    ///< G = etaPolymer/lambdaH
+      static constexpr int maxModes = 4;
+      int modes = 0; ///< Modes of the multimode fluid; 0: Owens.
+      Real modeEta[maxModes] = {0, 0, 0, 0};
+      Real modeLambda[maxModes] = {1, 1, 1, 1};
+      Real modeEpsilon[maxModes] = {0, 0, 0, 0};
+      bool modeViscosity = false; ///< viscosity() is the steady one of the modes.
 
-    /// @param gd Shear rate. @return Carreau-Yasuda viscosity.
+    /// @return Number of conformation tensors of a vertex.
+      KOKKOS_INLINE_FUNCTION int tensors() const
+      {
+        return modes > 0 ? modes : 1;
+      }
+
+    /// @param m Mode. @return Its elastic modulus; that of Owens without modes.
+      KOKKOS_INLINE_FUNCTION Real elasticity(int m) const
+      {
+        return modes > 0 ? modeEta[m] / modeLambda[m] : modulus;
+      }
+
+    /// @param m Mode. @param stretch tr c_m - 3. @return Its relaxation time.
+      KOKKOS_INLINE_FUNCTION Real modeRelaxation(int m, Real stretch) const
+      {
+        return modeLambda[m] / (1 + modeEpsilon[m] * (stretch > 0 ? stretch : Real(0)));
+      }
+
+    /// @param gd Shear rate. @return Steady shear viscosity: Carreau-Yasuda,
+    /// or that of the solvent and the modes with modeViscosity.
       KOKKOS_INLINE_FUNCTION Real viscosity(Real gd) const
       {
+        if (modeViscosity)
+        {
+          Real eta = etaPlasma;
+          for (int m = 0; m < modes; ++m)
+            eta += modeEta[m] / steadyPTTFactor(modeLambda[m] * gd, modeEpsilon[m]);
+          return eta;
+        }
         return etaInf +
           (etaZero - etaInf) *
           ::Kokkos::pow(1 + ::Kokkos::pow(cyLambda * gd, cyA), (cyN - 1) / cyA);
@@ -249,31 +311,46 @@
     return conformation(psi, largest);
   }
 
-  /**
-   * @brief Factor f = 1 + epsilon (tr c - 3) of the linear Phan-Thien-Tanner
-   *        model in steady simple shear: the root f >= 1 of
-   *        f^3 - f^2 = 2 epsilon Wi^2, by Newton's method from above.
-   *
-   * The conformation is that of Hookean dumbbells of relaxation time lambda/f.
-   *
-   * @param wi Weissenberg number, lambda times the shear rate.
-   * @param epsilon Linear PTT factor; 0 for Hookean dumbbells.
-   * @return The factor f.
-   */
-  KOKKOS_INLINE_FUNCTION Real steadyPTTFactor(Real wi, Real epsilon)
+  /// @param[in] c Symmetric positive definite matrix. @param[out] psi log(c),
+  /// components xx, yy, zz, xy, xz, yz.
+  KOKKOS_INLINE_FUNCTION void logarithm(const Tensor& c, Real psi[6])
   {
-    const Real a = 2 * epsilon * wi * wi;
-    if (!(a > 0))
-      return 1;
-    Real f = 1 + ::Kokkos::pow(a, Real(1) / 3);
-    for (int k = 0; k < 40; ++k)
+    Real w[3];
+    Tensor r;
+    eigen(c, w, r);
+    for (int k = 0; k < 3; ++k)
+      w[k] = ::Kokkos::log(w[k] > 1e-300 ? w[k] : Real(1e-300));
+    const Tensor l = spectral(w, r);
+    psi[0] = l.a[0][0];
+    psi[1] = l.a[1][1];
+    psi[2] = l.a[2][2];
+    psi[3] = l.a[0][1];
+    psi[4] = l.a[0][2];
+    psi[5] = l.a[1][2];
+  }
+
+  /**
+   * @brief psi = log c of a steady simple shear, S = n g^T with n.g = 0:
+   *        c = I + lambda (S + S^T) + 2 lambda^2 S S^T.
+   * @param[in] n Unit vector along the velocity.
+   * @param[in] g Gradient of the speed across the flow.
+   * @param[in] lambda Relaxation time, divided by the PTT factor.
+   * @param[out] psi Components xx, yy, zz, xy, xz, yz.
+   */
+  KOKKOS_INLINE_FUNCTION void steadyShear(
+    const Real n[3], const Real g[3], Real lambda, Real psi[6])
+  {
+    const Real gd2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
+    Tensor c;
+    for (int a = 0; a < 3; ++a)
     {
-      const Real step = (f * f * (f - 1) - a) / (f * (3 * f - 2));
-      f -= step;
-      if (step < 1e-14 * f)
-        break;
+      for (int b = 0; b < 3; ++b)
+      {
+        c.a[a][b] = (a == b ? Real(1) : Real(0)) + lambda * (n[a] * g[b] + g[a] * n[b]) +
+          2 * lambda * lambda * gd2 * n[a] * n[b];
+      }
     }
-    return f < 1 ? Real(1) : f;
+    logarithm(c, psi);
   }
 
   /**
@@ -290,12 +367,13 @@
    * @param[in] lambda Relaxation time.
    * @param[in] dt Time step.
    * @param[in] epsilon Linear PTT factor: lambda/(1 + epsilon (tr c - 3)) with
-   *            the trace at the start of the step; 0 for Hookean dumbbells.
+   *            the trace at the start of each substep; 0 for Hookean dumbbells.
    */
   KOKKOS_INLINE_FUNCTION void advance(
     Real psi[6], const Tensor& L, Real lambda, Real dt, Real epsilon)
   {
     Tensor c = conformation(psi);
+    const Real unstretched = lambda;
     const Real stretch = c.a[0][0] + c.a[1][1] + c.a[2][2] - 3;
     if (epsilon > 0 && stretch > 0)
       lambda /= 1 + epsilon * stretch;
@@ -319,11 +397,19 @@
     const Tensor E = multiply(P, P);
     const Tensor PPt = multiplyTranspose(P, P);
     const Tensor EEt = multiplyTranspose(E, E);
-    const Real d1 = ::Kokkos::exp(-h / (2 * lambda));
-    const Real d2 = d1 * d1;
-    const Real weight = h / (6 * lambda);
+    Real d1 = ::Kokkos::exp(-h / (2 * lambda));
+    Real d2 = d1 * d1;
+    Real weight = h / (6 * lambda);
     for (int s = 0; s < substeps; ++s)
     {
+      if (epsilon > 0 && s > 0)
+      {
+        const Real now = c.a[0][0] + c.a[1][1] + c.a[2][2] - 3;
+        lambda = unstretched / (1 + epsilon * (now > 0 ? now : Real(0)));
+        d1 = ::Kokkos::exp(-h / (2 * lambda));
+        d2 = d1 * d1;
+        weight = h / (6 * lambda);
+      }
       const Tensor EcEt = multiplyTranspose(multiply(E, c), E);
       for (int i = 0; i < 3; ++i)
       {
@@ -341,18 +427,7 @@
       for (int j = 0; j < 3; ++j)
         sym.a[i][j] = 0.5 * (c.a[i][j] + c.a[j][i]);
     }
-    Real w[3];
-    Tensor r;
-    eigen(sym, w, r);
-    for (int k = 0; k < 3; ++k)
-      w[k] = ::Kokkos::log(w[k] > 1e-300 ? w[k] : Real(1e-300));
-    const Tensor l = spectral(w, r);
-    psi[0] = l.a[0][0];
-    psi[1] = l.a[1][1];
-    psi[2] = l.a[2][2];
-    psi[3] = l.a[0][1];
-    psi[4] = l.a[0][2];
-    psi[5] = l.a[1][2];
+    logarithm(sym, psi);
   }
 
   /**
@@ -397,4 +472,40 @@
     model.bPeak = peak;
     model.gdPeak = at;
     return model;
+  }
+
+  /**
+   * @return Carreau-Yasuda constants of whole blood at 37 C, the set of Boyd,
+   *         Buick & Green, Phys. Fluids 19, 093103 (2007) (blood=ref); the
+   *         constants of Owens are those of Rheology.
+   */
+  inline Rheology referenceBlood()
+  {
+    Rheology model;
+    model.etaZero = 0.16;
+    model.etaInf = 0.0035;
+    model.cyLambda = 8.2;
+    model.cyN = 0.2128;
+    model.cyA = 0.64;
+    return model;
+  }
+
+  /**
+   * @brief Whole blood (Hct 44 %, 37 C) as four linear PTT modes:
+   *        Campo-Deano, Dullens, Aarts, Pinho & Oliveira, Biomicrofluidics 7,
+   *        034102 (2013), table I, with the plasma as solvent.
+   * @param model Receives the modes.
+   */
+  inline void setBloodModes(Rheology& model)
+  {
+    constexpr Real eta[] = {0.05, 0.001, 0.001, 0.0016};
+    constexpr Real lambda[] = {7.0, 0.4, 0.04, 0.006};
+    constexpr Real epsilon[] = {0.2, 0.5, 0.5, 0.5};
+    model.modes = 4;
+    for (int m = 0; m < 4; ++m)
+    {
+      model.modeEta[m] = eta[m];
+      model.modeLambda[m] = lambda[m];
+      model.modeEpsilon[m] = epsilon[m];
+    }
   }

@@ -54,6 +54,9 @@ Hierarchical: read top-down, stop at the depth your task needs.
 - [petsc.md](petsc.md) — PETSc backend: idioms, CI version skew, known traps.
 - [kokkos-performance.md](kokkos-performance.md) — protocol for changing a
   device kernel: finite differences, tests, before/after benchmarks, GPU runs.
+- [gpu-maintenance.md](gpu-maintenance.md) — keeping the device code from one
+  session to the next: recovering context, scanning branches, checks, cleaning,
+  delivery, and the state of the work. **Read before continuing GPU work.**
 - [testing.md](testing.md) — test-suite layout, test patterns
   (FD-consistency, manufactured solutions, benchmarks), CI workflows.
   For test registration or lane changes, also read the actionable

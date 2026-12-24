@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kokkos solvers of the left atrium (`examples/Kokkos/Heart`): blood flow and
   rheology, thrombosis, and the FSI with a passive membrane wall whose only
   unknown is the displacement.
+- The Kokkos rheology of the left atrium has a multimode Phan-Thien-Tanner fluid
+  and its generalised Newtonian counterpart (`fluid=PTT`, `fluid=GNP`), reference
+  constants of whole blood (`blood=ref`), a limited second-order transport
+  (`transport=2`), statistics of the wall shear stress by cycle and built-in
+  checks (`verify`).
 - Finite-difference tests of the Kokkos hyperelastic tangents.
 - Benchmarks of the Kokkos hyperelastic integrals and of `BiCGSTAB`.
 - Performance protocol of the Kokkos kernels
@@ -50,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Phan-Thien-Tanner factor of the viscoelastic atrial solvers follows the
+  trace of the conformation within a time step (`ptt` greater than zero).
 - The developed inflow of the viscoelastic atrial solvers accounts for the
   Phan-Thien-Tanner factor (`ptt` greater than zero).
 - The gradients of Kokkos grid functions no longer vanish in host builds with

@@ -56,10 +56,11 @@ fluids of the CPU driver: see [Rheology](#rheology).
 
 ## Rheology
 
-`KokkosAtriumRheologyPETSc mesh.mesh fluid=N|CY|VE|TVE` runs the four fluids
-of the CPU driver, which share the steady shear viscosity of Carreau-Yasuda:
-Newtonian, Carreau-Yasuda, Owens with the aggregate size at equilibrium (VE)
-and Owens with transported aggregate size (TVE). The file header states the
+`KokkosAtriumRheologyPETSc mesh.mesh fluid=N|CY|VE|TVE|PTT|GNP` runs the four
+fluids of the CPU driver and a multimode one (PTT, GNP, below). The first four
+share the steady shear viscosity of Carreau-Yasuda: Newtonian, Carreau-Yasuda,
+Owens with the aggregate size at equilibrium (VE) and Owens with transported
+aggregate size (TVE). The file header states the
 scheme and its references. For the elastic fluids, $\tau_p=G(c-I)$ and
 $\psi=\log c$ is stored at the vertices; per time step:
 
@@ -83,6 +84,33 @@ $\psi=\log c$ is stored at the vertices; per time step:
 Steps 1-3 and 5 are Kokkos kernels of the example; step 4 is one PETSc
 matrix of the Kokkos type. There is no transport matrix. N and CY assemble
 only their own terms. The elastic part is first order in time and space.
+
+**Multimode fluid.** `fluid=PTT` replaces the single tensor by four linear
+Phan-Thien-Tanner modes, $\tau_p=\sum_k G_k(c_k-I)$, with the constants of whole
+blood of Campo-Deano et al. (2013), `modes_eta`, `modes_lambda` and
+`modes_epsilon`; the scheme is the one above, mode by mode. `fluid=GNP` is the
+generalised Newtonian fluid with the same steady viscosity, so that the pair
+PTT, GNP isolates the memory of the blood as VE, CY does for Owens.
+
+**Blood.** `blood=legacy` (default) keeps the Carreau-Yasuda constants of
+`Atrium/Fluid`; `blood=ref` takes the set of whole blood at 37 °C of Boyd et al.
+(2007). Every constant also has its key, and a run writes those it used to
+`<output>.params`.
+
+**Second-order transport.** `transport=2` adds to the interpolation at the foot
+of step 2 the fraction `blend` (0.8) of its quadratic term, limited to the values
+of the cell. The first order erases $n$, $\psi$ and the age over a few cycles
+where the flow is slow. `init=steady` starts $\psi$ and $n$ from the steady state
+of the first velocity gradient.
+
+**Statistics.** The CSV has the stagnant fraction of the volume (shear rate below
+`stasis_rate`) and the means of the region; `<output>.cycles.csv` one row per
+complete cycle with TAWSS, OSI and ECAP on the wall, and `<output>.wall.xdmf`
+their fields.
+
+**Built-in checks.** `verify=rheology` compares the steady shear of every mode
+with its closed form; `verify=transport transport=2` carries a Gaussian one turn
+inside the mesh, at both orders. Both exit with an error if they fail.
 
 **Numbering.** The data of a P1 grid function are indexed by degree of
 freedom, which the space numbers by cell: on the test mesh 1099 of 1100
@@ -217,5 +245,7 @@ build-cuda/examples/Kokkos/Heart/KokkosAtriumRheologyPETSc /path/to/Coarse.mesh 
 
 Keys of `KokkosAtriumRheologyPETSc`, besides those above: `fluid`, `stab`,
 `order`, `inlet`, `t_end`, `n_in`, `n_init`, `devss`, `implicit`, `ptt`,
-`eta_plasma`, `lambda_h`, `pc_lag`, `restart`, `checkpoint_every`. Its flow solver is BiCGStab(4) with
-Jacobi unless PETSc options say otherwise.
+`eta_plasma`, `lambda_h`, `pc_lag`, `restart`, `checkpoint_every`, and those of
+the paragraphs above. Its flow solver is BiCGStab(4) with Jacobi unless PETSc
+options say otherwise; `solver=schur` sets FGMRES with a Schur factorisation and
+algebraic multigrid on the pressure.

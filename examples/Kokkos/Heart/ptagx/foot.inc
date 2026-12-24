@@ -1,16 +1,26 @@
+  /// @brief Where the characteristic of a vertex ends.
+  enum class Foot
+  {
+    Still,   ///< u = 0 at the vertex (the wall): it does not move.
+    Inside,  ///< In the cell c, at the barycentric coordinates b.
+    Opening, ///< Beyond an opening; c and b are where it left.
+    Wall     ///< Brought back to a face of the wall; findFoot() alone tells it.
+  };
+
   /**
    * @brief Locates the foot X of a characteristic by walking from the cell c
    *        across the face of the most negative barycentric coordinate. When
    *        the walk meets the boundary the foot is brought back to that face.
    * @param[in,out] c Starting cell; the cell of the foot.
    * @param[out] b Barycentric coordinates of the foot in c.
-   * @return Whether the walk left through an opening.
+   * @return Inside, or Opening or Wall for a foot brought back to a face of the
+   *         boundary (Wall also for a walk that does not end).
    */
   template <class Ints, class Reals>
-  KOKKOS_INLINE_FUNCTION bool locateFoot(const Real X[3], int& c, Real b[4],
+  KOKKOS_INLINE_FUNCTION Foot findFoot(const Real X[3], int& c, Real b[4],
     const Ints& cv, const Ints& neighbours, const Reals& x, int nodes)
   {
-    bool opening = false;
+    Foot state = Foot::Inside;
     for (int walk = 0; walk < 512; ++walk)
     {
       // Barycentric coordinates of X in the cell c.
@@ -58,7 +68,7 @@
         continue;
       }
       // Beyond the boundary (or a walk that does not end): back to the cell.
-      opening = next == -2;
+      state = next == -2 ? Foot::Opening : Foot::Wall;
       Real sum = 0;
       for (int a = 0; a < 4; ++a)
       {
@@ -70,16 +80,16 @@
         b[a] /= sum;
       break;
     }
-    return opening;
+    return state;
   }
 
-  /// @brief Where the characteristic of a vertex ends.
-  enum class Foot
+  /// @brief findFoot(). @return Whether the walk left through an opening.
+  template <class Ints, class Reals>
+  KOKKOS_INLINE_FUNCTION bool locateFoot(const Real X[3], int& c, Real b[4],
+    const Ints& cv, const Ints& neighbours, const Reals& x, int nodes)
   {
-    Still,   ///< u = 0 at the vertex (the wall): it does not move.
-    Inside,  ///< In the cell c, at the barycentric coordinates b.
-    Opening  ///< Beyond an opening; c and b are where it left.
-  };
+    return findFoot(X, c, b, cv, neighbours, x, nodes) == Foot::Opening;
+  }
 
   /**
    * @brief Traces the characteristic of vertex i back over @p substeps stored

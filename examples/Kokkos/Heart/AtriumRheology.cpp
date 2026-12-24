@@ -127,10 +127,42 @@
  * older than age_threshold (3 periods); outflow* are the means weighted by the
  * flow through the mitral plane, while it flows out.
  *
+ * Constants of the blood. blood=legacy (the default) keeps the Carreau-Yasuda
+ * constants of Atrium/Fluid. blood=ref takes the set of whole blood at 37 C of
+ * Boyd, Buick & Green, Phys. Fluids 19, 093103 (2007): eta_0 = 0.16 and
+ * eta_inf = 0.0035 Pa s, lambda = 8.2 s, n = 0.2128, a = 0.64, and mu =
+ * eta_inf for the fluid N. Every constant has its key. A run writes its
+ * constants to <output>.params.
+ *
+ * Multimode fluid (fluid=PTT): tau_p = sum_k G_k (c_k - I), G_k = eta_k/lambda_k,
+ * each c_k a linear Phan-Thien-Tanner mode (affine) of relaxation time
+ * lambda_k/(1 + epsilon_k (tr c_k - 3)), with the scheme of VE mode by mode
+ * and the solvent eta_plasma. The default modes are those of whole blood of
+ * Campo-Deano et al., Biomicrofluidics 7, 034102 (2013): (eta, lambda,
+ * epsilon) = (0.05, 7, 0.2), (0.001, 0.4, 0.5), (0.001, 0.04, 0.5), (0.0016,
+ * 0.006, 0.5). fluid=GNP is the generalised Newtonian fluid with the steady
+ * shear viscosity of those modes, eta_plasma + sum_k eta_k/f_k, f_k^3 - f_k^2
+ * = 2 epsilon_k (lambda_k gd)^2: the pair PTT, GNP isolates the memory as VE,
+ * CY does for Owens.
+ *
+ * transport=2 adds to the linear interpolation at the foot of step 2 (and of
+ * the tracers) the fraction `blend` (0.8) of the quadratic term built with
+ * vertex gradients, kept within the values around the foot (Bermejo &
+ * Staniforth, Mon. Wea. Rev. 120, 1992). The first order has a numerical
+ * diffusion |u| h/2 that erases n, psi and the age over a few cycles where the
+ * flow is slow; transport=2 leaves the fraction 1 - blend of it. A correction
+ * by an advection with the reversed velocity (MacCormack) was tried and is not
+ * used: on these meshes it is anti-diffusive and the limited field gains mass.
+ * init=steady starts psi and n from the steady state of the first velocity
+ * gradient instead of c = I and n_init, when they do not come from the
+ * checkpoint.
+ *
  * Openings, lumped ventricle and mesh: as AtriumFlow.cpp. The fluids and the
  * exact local updates are in rheology/owens.inc (checked by test_owens.cpp),
- * the vertex kernels (steps 1-3, 5, the stresses, the tracers and the
- * diagnostics) in rheology/flow.inc, the problem of step 4 and its solver in
+ * the vertex kernels (steps 1, 3 and 5, the stresses, the tracers and the
+ * diagnostics) in rheology/flow.inc, step 2 in rheology/transport.inc, the
+ * statistics in rheology/statistics.inc, the checks of the key verify in
+ * rheology/verify.inc, the problem of step 4 and its solver in
  * rheology/problem.inc. From the second step on, that problem is assembled
  * by one kernel per cell straight into the PETSc matrix (rheology/fused.inc).
  * The fields of a step stay on the device: the host
@@ -140,7 +172,11 @@
  *
  * Usage:
  *   KokkosAtriumRheologyPETSc mesh.mesh [key=value ...] [PETSc options]
- * Keys: fluid (TVE; N, CY, VE, TVE), stab (asgs; split), order (2; 1), cycles
+ * Keys: fluid (TVE; N, CY, VE, TVE, PTT, GNP), blood (legacy; ref), transport
+ * (1; 2), blend (0.8), stasis_rate (1), init (uniform; steady), solver (jacobi;
+ * schur), eta0, eta_inf, cy_lambda, cy_n, cy_a, a0, a_crit, gd_crit, gd_max,
+ * modes_eta, modes_lambda, modes_epsilon (lists of up to four), verify
+ * (transport; rheology), verify_steps (200), stab (asgs; split), order (2; 1), cycles
  * (2), steps (850, per cycle), t_end (stop at that time), period (0.85), rho
  * (1060), mu (0.0049, fluid N), p_in (1200), p_in_amplitude (200), ramp
  * (0.25, cycles), z_in (1000), lv (1), p_out (0), inlet (developed; relaxed),
@@ -155,7 +191,8 @@
  *
  * Checkpoints: every checkpoint_every steps (by default, at the end of every
  * cycle) and at its last step, the run writes <output>.restart
- * (u^n, u^{n-1}, psi, n, the state of the ventricle and the step). A run with
+ * (u^n, u^{n-1}, psi, n, the state of the ventricle, the step and the wall
+ * shear stress integrated in the cycle under way). A run with
  * restart=<file> on the same mesh and time step continues from it: time, cycle
  * numbers and the ventricle go on, and cycles / t_end count from there. psi and
  * n are taken from the file only if it was written by the same fluid; otherwise
@@ -167,7 +204,19 @@
  * fieldsplit; with a preconditioner that costs to set up (an algebraic
  * multigrid on the pressure Schur complement), pc_lag keeps it for that
  * number of steps.
- * Output: <output>.xdmf and <output>.csv, one row per step.
+ * solver=schur sets FGMRES with an upper Schur factorisation, Jacobi on the
+ * velocity and algebraic multigrid on the pressure Schur complement.
+ * Output: <output>.xdmf, <output>.csv (one row per step) and <output>.params.
+ * The elastic fluids also write tau_p (polymer_stress_*) and
+ * effective_viscosity = eta_plasma + tau_p:D/gd^2. The CSV ends with the
+ * stagnant fraction of the volume (gd < stasis_rate, 1 1/s) in the atrium and
+ * in the region, and the means in the region of gd, of the kinetic energy per
+ * volume, of n and of the viscosity. <output>.cycles.csv has one row per
+ * complete cycle with the area means on the wall, and on the wall inside the
+ * region, of the time-averaged wall shear stress and of the oscillatory shear
+ * index, both integrated over every step of the cycle, their ratio (ECAP) and
+ * the fraction of the wall below 0.04 Pa; <output>.wall.xdmf has the two
+ * fields, one frame per cycle.
  */
 #include <algorithm>
 #include <array>
@@ -226,6 +275,10 @@ namespace
 #include "rheology/owens.inc"
 #include "ptagx/foot.inc"
 #include "rheology/flow.inc"
+#include "rheology/transport.inc"
+#include "rheology/indices.inc"
+#include "rheology/statistics.inc"
+#include "rheology/verify.inc"
 #include "rheology/fused.inc"
 
   /// @brief Run parameters, set by key=value arguments.
@@ -269,6 +322,19 @@ namespace
       bool tracers = false;
       std::array<Real, 4> region{0, 0, 0, -1}; ///< Centre and radius, mesh units.
       Real ageThreshold = -1;                  ///< -1: three periods.
+      int transport = 1;        ///< Order of the advection of psi, n and the tracers.
+      Real blend = 0.8;         ///< Fraction of the quadratic term, transport=2.
+      Real stasisRate = 1; ///< Shear rate below which the blood counts as stagnant.
+      bool steadyStart = false; ///< init=steady
+      std::string solver = "jacobi";
+      std::string verify; ///< "", "transport" or "rheology".
+      size_t verifySteps = 200;
+      std::string blood = "legacy";
+      bool modeViscosity = false; ///< Fluid GNP: the steady viscosity of the modes.
+      // Material constants given by keys; negative: those of the set `blood`.
+      Real etaZero = -1, etaInf = -1, cyLambda = -1, cyN = -1, cyA = -1;
+      Real a0 = -1, aCrit = -1, gdCrit = -1, gdMax = -1;
+      std::vector<Real> modeEta, modeLambda, modeEpsilon;
   };
 
   /// @brief Reads key=value arguments into the parameters.
@@ -328,6 +394,60 @@ namespace
     count("checkpoint_every", P.checkpointEvery);
     count("output_every", P.outputEvery);
     real("age_threshold", P.ageThreshold);
+    const auto list = [&](const char* key, std::vector<Real>& out) {
+      if (!kv.count(key))
+        return;
+      std::string r = kv[key];
+      std::replace(r.begin(), r.end(), ',', ' ');
+      std::istringstream in(r);
+      out.clear();
+      for (Real x; in >> x;)
+        out.push_back(x);
+    };
+    const auto named = [&](const char* key, std::initializer_list<const char*> values,
+                         std::string& out) {
+      if (!kv.count(key))
+        return;
+      std::string all;
+      for (const char* value : values)
+      {
+        if (kv[key] == value)
+        {
+          out = value;
+          return;
+        }
+        all += std::string(all.empty() ? "" : ", ") + value;
+      }
+      throw std::invalid_argument(std::string(key) + " is one of: " + all + ".");
+    };
+    real("eta0", P.etaZero);
+    real("eta_inf", P.etaInf);
+    real("cy_lambda", P.cyLambda);
+    real("cy_n", P.cyN);
+    real("cy_a", P.cyA);
+    real("a0", P.a0);
+    real("a_crit", P.aCrit);
+    real("gd_crit", P.gdCrit);
+    real("gd_max", P.gdMax);
+    list("modes_eta", P.modeEta);
+    list("modes_lambda", P.modeLambda);
+    list("modes_epsilon", P.modeEpsilon);
+    count("verify_steps", P.verifySteps);
+    real("stasis_rate", P.stasisRate);
+    real("blend", P.blend);
+    named("blood", {"legacy", "ref"}, P.blood);
+    named("solver", {"jacobi", "schur"}, P.solver);
+    named("verify", {"transport", "rheology"}, P.verify);
+    choice("init", "steady", "uniform", P.steadyStart);
+    if (kv.count("transport"))
+    {
+      P.transport = std::stoi(kv["transport"]);
+      if (P.transport != 1 && P.transport != 2)
+        throw std::invalid_argument("transport is 1 or 2.");
+    }
+    // The Newtonian fluid of a set of constants has its eta_inf.
+    if (!kv.count("mu") && (P.blood == "ref" || P.etaInf > 0))
+      P.mu = P.etaInf > 0 ? P.etaInf : Real(0.0035);
     if (kv.count("tracers"))
       P.tracers = kv["tracers"] != "0";
     if (kv.count("region"))
@@ -369,11 +489,96 @@ namespace
         P.fluid = Fluid::Viscoelastic;
       else if (f == "TVE")
         P.fluid = Fluid::Thixotropic;
+      else if (f == "PTT")
+        P.fluid = Fluid::Multimode;
+      else if (f == "GNP")
+      {
+        // Generalised Newtonian with the steady viscosity of the modes of PTT.
+        P.fluid = Fluid::CarreauYasuda;
+        P.modeViscosity = true;
+      }
       else
-        throw std::invalid_argument("fluid is N, CY, VE or TVE.");
+        throw std::invalid_argument("fluid is N, CY, VE, TVE, PTT or GNP.");
       P.fluidName = f;
     }
     return P;
+  }
+
+  /**
+   * @brief The constants of the fluid: the set of the key blood, the modes of
+   *        whole blood for PTT and GNP, and over them those given by keys.
+   */
+  Rheology fluidModel(const Parameters& P)
+  {
+    Rheology model = P.blood == "ref" ? referenceBlood() : Rheology();
+    const auto given = [](Real value, Real& out) {
+      if (value >= 0)
+        out = value;
+    };
+    given(P.etaZero, model.etaZero);
+    given(P.etaInf, model.etaInf);
+    given(P.cyLambda, model.cyLambda);
+    given(P.cyN, model.cyN);
+    given(P.cyA, model.cyA);
+    given(P.a0, model.a0);
+    given(P.aCrit, model.aCrit);
+    given(P.gdCrit, model.gdCrit);
+    given(P.gdMax, model.gdMax);
+    if (P.fluid == Fluid::Multimode || P.modeViscosity)
+    {
+      setBloodModes(model);
+      if (!P.modeEta.empty() || !P.modeLambda.empty() || !P.modeEpsilon.empty())
+      {
+        const size_t count = P.modeEta.size();
+        if (count == 0 || count > static_cast<size_t>(Rheology::maxModes) ||
+          P.modeLambda.size() != count || P.modeEpsilon.size() != count)
+        {
+          throw std::invalid_argument(
+            "modes_eta, modes_lambda and modes_epsilon take one "
+            "to four values each, the same number.");
+        }
+        model.modes = static_cast<int>(count);
+        for (size_t m = 0; m < count; ++m)
+        {
+          if (!(P.modeEta[m] > 0 && P.modeLambda[m] > 0 && P.modeEpsilon[m] >= 0))
+          {
+            throw std::invalid_argument(
+              "modes_eta and modes_lambda are positive, modes_epsilon is not negative.");
+          }
+          model.modeEta[m] = P.modeEta[m];
+          model.modeLambda[m] = P.modeLambda[m];
+          model.modeEpsilon[m] = P.modeEpsilon[m];
+        }
+      }
+      model.modeViscosity = P.modeViscosity;
+    }
+    else if (isElastic(P.fluid) && !(model.etaInf > P.etaPlasma))
+      throw std::invalid_argument("Owens' fluids need eta_inf above eta_plasma.");
+    return makeRheology(P.lambdaH, P.etaPlasma, model);
+  }
+
+  /// @brief Writes the constants of the run, for the scripts that read its output.
+  void writeParameters(const Parameters& P, const Rheology& model)
+  {
+    std::ofstream f(P.output + ".params");
+    f.precision(12);
+    f << "fluid=" << P.fluidName << "\nblood=" << P.blood << "\nrho=" << P.rho
+      << "\nmu=" << P.mu << "\neta0=" << model.etaZero << "\neta_inf=" << model.etaInf
+      << "\ncy_lambda=" << model.cyLambda << "\ncy_n=" << model.cyN
+      << "\ncy_a=" << model.cyA << "\neta_plasma=" << model.etaPlasma
+      << "\nlambda_h=" << model.lambdaH << "\nmodulus=" << model.modulus
+      << "\na0=" << model.a0 << "\na_crit=" << model.aCrit << "\ngd_crit=" << model.gdCrit
+      << "\ngd_max=" << model.gdMax << "\nmodes=" << model.modes;
+    const auto row = [&](const char* key, const Real* x) {
+      f << "\n" << key << "=";
+      for (int m = 0; m < model.modes; ++m)
+        f << (m ? "," : "") << x[m];
+    };
+    row("modes_eta", model.modeEta);
+    row("modes_lambda", model.modeLambda);
+    row("modes_epsilon", model.modeEpsilon);
+    f << "\nperiod=" << P.period << "\nsteps=" << P.steps << "\ntransport=" << P.transport
+      << "\ntracers=" << (P.tracers ? 1 : 0) << "\nscale=" << P.scale << "\n";
   }
 }
 
@@ -396,10 +601,11 @@ int main(int argc, char** argv)
   {
     const Parameters P = parse(argc, argv);
     const Fluid fluid = P.fluid;
-    const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
+    const bool multimode = fluid == Fluid::Multimode;
+    const bool elastic = isElastic(fluid);
     const bool thixotropic = fluid == Fluid::Thixotropic;
 
-    const Rheology model = makeRheology(P.lambdaH, P.etaPlasma);
+    const Rheology model = fluidModel(P);
     const Real inletSize = P.inletSize > 0 ? P.inletSize : model.steadySize(0);
     const Real initialSize = P.initialSize < 0
       ? model.steadySize(0)
@@ -408,12 +614,25 @@ int main(int argc, char** argv)
               << (P.residual ? "asgs" : "split");
     if (fluid == Fluid::Newtonian)
       std::cout << "  mu = " << P.mu << " Pa s";
+    else if (model.modes > 0)
+    {
+      Real sum = model.etaPlasma;
+      std::cout << "  solvent " << model.etaPlasma
+                << " Pa s  modes (eta, lambda, epsilon):";
+      for (int m = 0; m < model.modes; ++m)
+      {
+        sum += model.modeEta[m];
+        std::cout << " (" << model.modeEta[m] << ", " << model.modeLambda[m] << ", "
+                  << model.modeEpsilon[m] << ")";
+      }
+      std::cout << "  eta(0) = " << sum << " Pa s";
+    }
     else
     {
       std::cout << "  eta_CY(0) = " << model.viscosity(0)
-                << "  eta_CY(inf) = " << model.etaInf << " Pa s";
+                << "  eta_CY(inf) = " << model.etaInf << " Pa s  [" << P.blood << "]";
     }
-    if (elastic)
+    if (elastic && !multimode)
     {
       std::cout << "  G = " << model.modulus
                 << " Pa  lambda(0) = " << model.steadyRelaxation(0)
@@ -426,7 +645,15 @@ int main(int argc, char** argv)
                 << "  b floor = " << model.bPeak << " 1/s above " << model.gdPeak
                 << " 1/s";
     }
+    if (elastic || P.tracers)
+      std::cout << "  transport order " << P.transport;
     std::cout << std::endl;
+    writeParameters(P, model);
+    if (P.verify == "rheology")
+    {
+      const bool passed = verifyRheology(model, P.period / static_cast<Real>(P.steps));
+      return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
 
     Mesh host;
     host.load(argv[1], IO::FileFormat::MEDIT);
@@ -474,17 +701,10 @@ int main(int argc, char** argv)
     GridFunction velocity(vh);
     GridFunction pressure(qh);
     GridFunction viscosity(qh);
-    GridFunction shearRate(qh);
-    GridFunction relaxation(qh);
-    GridFunction aggregate(qh);
-    GridFunction trace(qh);
-    GridFunction stress(qh);
     GridFunction increment(qh);
     GridFunction extra0(vh);
     GridFunction extra1(vh);
     GridFunction extra2(vh);
-    GridFunction psiDiagonal(vh);
-    GridFunction psiOffDiagonal(vh);
     // Convecting velocity u* and history of the time derivative.
     GridFunction advecting(vh);
     GridFunction past(vh);
@@ -493,24 +713,18 @@ int main(int argc, char** argv)
     increment.setData(HostVector(HostVector::Zero(nodes)));
     viscosity.setData(HostVector(HostVector::Constant(
       nodes, fluid == Fluid::Newtonian ? P.mu : model.viscosity(0))));
-    shearRate.setData(HostVector(HostVector::Zero(nodes)));
-    relaxation.setData(
-      HostVector(HostVector::Constant(nodes, model.steadyRelaxation(0))));
-    aggregate.setData(HostVector(HostVector::Constant(nodes, initialSize)));
-    trace.setData(HostVector(HostVector::Constant(nodes, 3)));
-    stress.setData(HostVector(HostVector::Zero(nodes)));
     extra0.setData(HostVector(HostVector::Zero(3 * nodes)));
     extra1.setData(HostVector(HostVector::Zero(3 * nodes)));
     extra2.setData(HostVector(HostVector::Zero(3 * nodes)));
-    psiDiagonal.setData(HostVector(HostVector::Zero(3 * nodes)));
-    psiOffDiagonal.setData(HostVector(HostVector::Zero(3 * nodes)));
     std::cout << "[mesh] " << argv[1] << "  cells=" << cells << " vertices=" << nodes
               << " unknowns=" << (vh.getSize() + qh.getSize()) << std::endl;
 
     FlowData nodal;
-    const auto meshData = setupFlow(nodal, host, qh, vh, P.scale, P.region, P.tracers, P.tracers);
+    const auto meshData = setupFlow(nodal, host, qh, vh, P.scale, P.region, P.tracers,
+      true, multimode ? model.modes : 1);
     if (!meshData)
       return EXIT_FAILURE;
+    const size_t components = static_cast<size_t>(nodal.psiComponents);
     const HostVector& lumpedVolume = meshData->lumpedVolume;
     const std::vector<char>& interiorMask = meshData->interior;
     const std::vector<char>& regionMask = meshData->region;
@@ -522,7 +736,52 @@ int main(int argc, char** argv)
     nodal.extra1 = coefficients(extra1);
     nodal.extra2 = coefficients(extra2);
     ::Kokkos::deep_copy(nodal.size, initialSize);
-    ::Kokkos::deep_copy(nodal.relaxation, model.steadyRelaxation(0));
+    ::Kokkos::deep_copy(
+      nodal.relaxation, multimode ? model.modeLambda[0] : model.steadyRelaxation(0));
+    ::Kokkos::deep_copy(nodal.trace, Real(3));
+    if (elastic)
+    {
+      nodal.effective = RealView("AtriumRheology::effective", nodes);
+      ::Kokkos::deep_copy(nodal.effective, model.etaPlasma);
+    }
+    nodal.wallStress = RealView("AtriumRheology::wallStress", 3 * nodes);
+    nodal.wallSum = RealView("AtriumRheology::wallSum", 3 * nodes);
+    nodal.wallAbs = RealView("AtriumRheology::wallAbs", nodes);
+    if (P.transport == 2)
+    {
+      nodal.cellBasis = RealView("AtriumRheology::cellBasis", 12 * cells);
+      nodal.cellVolume = RealView("AtriumRheology::cellVolume", cells);
+      nodal.fieldGradient =
+        RealView("AtriumRheology::fieldGradient", 3 * components * nodes);
+      cellGeometry(nodal);
+    }
+    if (P.verify == "transport")
+    {
+      if (P.transport != 2)
+      {
+        std::cerr << "verify=transport takes transport=2." << std::endl;
+        return EXIT_FAILURE;
+      }
+      // The sphere of region=x,y,z,r or, without it, the largest found.
+      Real centre[3] = {
+        P.scale * P.region[0], P.scale * P.region[1], P.scale * P.region[2]};
+      Real radius = P.scale * P.region[3];
+      if (!(radius > 0))
+        radius = largestSphere(host, centre);
+      std::cout << "[verify] sphere: region=" << centre[0] / P.scale << ","
+                << centre[1] / P.scale << "," << centre[2] / P.scale << ","
+                << radius / P.scale << std::endl;
+      return verifyTransport(nodal, centre, radius, P.verifySteps,
+               static_cast<Real>(P.period / P.steps), P.blend)
+        ? 0
+        : EXIT_FAILURE;
+    }
+    // The vertices of the statistics of a step: off the wall, in the region.
+    std::vector<int> regionCode(nodes);
+    for (size_t i = 0; i < nodes; ++i)
+      regionCode[i] = interiorMask[i] ? (regionMask[i] ? 2 : 1) : 0;
+    const IntView statisticsMask =
+      upload("AtriumRheology::statisticsMask", regionCode.data(), nodes);
     std::optional<FusedFlow> fused;
     if (P.fused)
       fused = makeFusedFlow(nodal, host, qh, P.tauOrder);
@@ -585,6 +844,8 @@ int main(int argc, char** argv)
     // Restart: flow, history, ventricle and, for the same fluid, psi and n.
     const Real dt = P.period / static_cast<Real>(P.steps);
     size_t stepOffset = 0;
+    bool structureRead = false; // psi and n come from the checkpoint.
+    std::uint64_t wallSteps = 0; // Steps in the integrals of the wall shear stress.
     HostVector previousVelocity = HostVector::Zero(3 * nodes); // u^{n-1} of a restart
     if (!P.restart.empty())
     {
@@ -611,10 +872,10 @@ int main(int argc, char** argv)
                   << " vertices, dt = " << savedDt << " s)" << std::endl;
         return EXIT_FAILURE;
       }
-      HostVector un(3 * nodes), psi(6 * nodes), size(nodes);
+      HostVector un(3 * nodes), psi, size(nodes);
       bool ok = Checkpoint::getVector(f, un.data(), 3 * nodes) &&
         Checkpoint::getVector(f, previousVelocity.data(), 3 * nodes) &&
-        Checkpoint::getVector(f, psi.data(), 6 * nodes) &&
+        Checkpoint::getBlocks(f, psi, nodes, 6 * Rheology::maxModes) &&
         Checkpoint::getVector(f, size.data(), nodes);
       Ventricle::State state;
       Ventricle::History history;
@@ -639,12 +900,14 @@ int main(int argc, char** argv)
         std::cerr << "The checkpoint " << P.restart << " is incomplete" << std::endl;
         return EXIT_FAILURE;
       }
-      // Tracers, appended to the checkpoints of runs with tracers=1.
+      const bool sameFluid = savedFluid == static_cast<std::int32_t>(fluid) &&
+        static_cast<size_t>(psi.size()) == components * nodes;
+      // Blocks appended to the checkpoint: the tracers (tracers=1) and the
+      // integrals of the wall shear stress of the cycle under way.
       bool tracersRead = false;
+      for (char tag[4] = {}; f.read(tag, 4);)
       {
-        char tag[4] = {};
-        f.read(tag, 4);
-        if (f && std::string(tag, 4) == "TRC1")
+        if (std::string(tag, 4) == "TRC1")
         {
           HostVector tr(3 * nodes);
           if (!Checkpoint::getVector(f, tr.data(), 3 * nodes))
@@ -659,6 +922,22 @@ int main(int argc, char** argv)
             tracersRead = true;
           }
         }
+        else if (std::string(tag, 4) == "WSS1")
+        {
+          HostVector ws(4 * nodes);
+          std::uint64_t count = 0;
+          Checkpoint::get(f, count);
+          if (!Checkpoint::getVector(f, ws.data(), 4 * nodes))
+            break;
+          if (sameFluid)
+          {
+            toDevice(ws.data(), nodal.wallSum);
+            toDevice(ws.data() + 3 * nodes, nodal.wallAbs);
+            wallSteps = count;
+          }
+        }
+        else
+          break;
       }
       if (P.tracers)
       {
@@ -670,12 +949,11 @@ int main(int argc, char** argv)
       ventricle.restore(state, history, x, ventricle.getReport());
       atrialPressure = savedPressure;
       stepOffset = savedStep;
-      const bool sameFluid = savedFluid == static_cast<std::int32_t>(fluid);
       if (elastic && sameFluid)
       {
         toDevice(psi.data(), nodal.psi);
         toDevice(size.data(), nodal.size);
-        aggregate.setData(size);
+        structureRead = true;
       }
       std::cout << "[restart] " << P.restart << ": step " << savedStep
                 << ", t = " << savedStep * dt << " s"
@@ -700,7 +978,7 @@ int main(int argc, char** argv)
         const HostVector psi = toHost(nodal.psi), size = toHost(nodal.size);
         Checkpoint::putVector(f, un.data(), 3 * nodes);
         Checkpoint::putVector(f, previousVelocity.data(), 3 * nodes);
-        Checkpoint::putVector(f, psi.data(), 6 * nodes);
+        Checkpoint::putVector(f, psi.data(), components * nodes);
         Checkpoint::putVector(f, size.data(), nodes);
         const auto& history = ventricle.getHistory();
         Checkpoint::put(f, ventricle.getState());
@@ -720,45 +998,94 @@ int main(int argc, char** argv)
           f.write("TRC1", 4);
           Checkpoint::putVector(f, tr.data(), 3 * nodes);
         }
+        HostVector ws(4 * nodes);
+        ws.head(3 * nodes) = toHost(nodal.wallSum);
+        ws.tail(nodes) = toHost(nodal.wallAbs);
+        f.write("WSS1", 4);
+        Checkpoint::put(f, wallSteps);
+        Checkpoint::putVector(f, ws.data(), 4 * nodes);
       }
       std::rename((name + ".tmp").c_str(), name.c_str());
     };
 
-    GridFunction age(qh);
-    GridFunction accumulation(qh);
-    GridFunction peakStress(qh);
-    GridFunction scalarStress(qh);
-    if (P.tracers)
-    {
-      const auto zero = HostVector(HostVector::Zero(nodes));
-      age.setData(zero);
-      accumulation.setData(zero);
-      peakStress.setData(zero);
-      scalarStress.setData(zero);
-    }
+    // Host spaces and fields of the output, built once: a device field
+    // registered in the XDMF file is copied onto a new host copy of the mesh
+    // and a new host space at every write.
+    const auto outputVector = vh.download(host);
+    const auto outputScalar = qh.download(host);
+    GridFunction outVelocity(outputVector);
+    GridFunction outPressure(outputScalar);
+    GridFunction outShearRate(outputScalar);
+    GridFunction outViscosity(outputScalar);
+    GridFunction outRelaxation(outputScalar);
+    GridFunction outAggregate(outputScalar);
+    GridFunction outTrace(outputScalar);
+    GridFunction outStress(outputScalar);
+    GridFunction outPsiDiagonal(outputVector);
+    GridFunction outPsiOffDiagonal(outputVector);
+    GridFunction outPolymerDiagonal(outputVector);
+    GridFunction outPolymerOffDiagonal(outputVector);
+    GridFunction outEffective(outputScalar);
+    GridFunction outAge(outputScalar);
+    GridFunction outAccumulation(outputScalar);
+    GridFunction outPeakStress(outputScalar);
+    GridFunction outScalarStress(outputScalar);
     const Real ageThreshold = P.ageThreshold > 0 ? P.ageThreshold : 3 * P.period;
     IO::XDMF xdmf(P.output);
     {
       auto grid = xdmf.grid();
-      grid.setMesh(mesh).add("velocity", velocity).add("pressure", pressure);
-      grid.add("shear_rate", shearRate).add("viscosity", viscosity);
+      grid.setMesh(host).add("velocity", outVelocity).add("pressure", outPressure);
+      grid.add("shear_rate", outShearRate).add("viscosity", outViscosity);
       if (elastic)
       {
-        grid.add("relaxation_time", relaxation)
-          .add("aggregate_size", aggregate)
-          .add("trace_conformation", trace)
-          .add("elastic_stress", stress)
-          .add("psi_diagonal", psiDiagonal)
-          .add("psi_off_diagonal", psiOffDiagonal);
+        grid.add("relaxation_time", outRelaxation)
+          .add("aggregate_size", outAggregate)
+          .add("trace_conformation", outTrace)
+          .add("elastic_stress", outStress)
+          .add("psi_diagonal", outPsiDiagonal)
+          .add("psi_off_diagonal", outPsiOffDiagonal)
+          .add("polymer_stress_diagonal", outPolymerDiagonal)
+          .add("polymer_stress_off_diagonal", outPolymerOffDiagonal)
+          .add("effective_viscosity", outEffective);
       }
       if (P.tracers)
       {
-        grid.add("age", age)
-          .add("stress_accumulation", accumulation)
-          .add("max_stress", peakStress)
-          .add("scalar_stress", scalarStress);
+        grid.add("age", outAge)
+          .add("stress_accumulation", outAccumulation)
+          .add("max_stress", outPeakStress)
+          .add("scalar_stress", outScalarStress);
       }
     }
+    // Host copies of the fields of the output.
+    const auto fillOutput = [&]() {
+      outVelocity.getData() = toHost(coefficients(velocity));
+      outPressure.getData() = toHost(coefficients(pressure));
+      outViscosity.getData() = toHost(coefficients(viscosity));
+      outShearRate.getData() = toHost(nodal.shearRate);
+      if (elastic)
+      {
+        outRelaxation.getData() = toHost(nodal.relaxation);
+        outAggregate.getData() = toHost(nodal.size);
+        outTrace.getData() = toHost(nodal.trace);
+        outStress.getData() = toHost(nodal.stress);
+        const HostVector psi = toHost(nodal.psi); // the first mode
+        outPsiDiagonal.getData() = HostVector(psi.segment(0, 3 * nodes));
+        outPsiOffDiagonal.getData() = HostVector(psi.segment(3 * nodes, 3 * nodes));
+        const HostVector tp = toHost(nodal.polymer);
+        outPolymerDiagonal.getData() = HostVector(tp.head(3 * nodes));
+        outPolymerOffDiagonal.getData() = HostVector(tp.tail(3 * nodes));
+        outEffective.getData() = toHost(nodal.effective);
+      }
+      if (P.tracers)
+      {
+        const HostVector tr = toHost(nodal.tracer);
+        outAge.getData() = HostVector(tr.head(nodes));
+        outAccumulation.getData() = HostVector(tr.segment(nodes, nodes));
+        outPeakStress.getData() = HostVector(tr.tail(nodes));
+        outScalarStress.getData() = toHost(nodal.scalarStress);
+      }
+    };
+    fillOutput();
     xdmf.write(stepOffset * dt).flush();
     std::ofstream csv(P.output + ".csv");
     csv << "t,cycle,pVenous,pOut,valveOpen,qIn,qOut,pInletMean,pOutletMean,"
@@ -773,10 +1100,28 @@ int main(int argc, char** argv)
              "meanScalarStress,maxScalarStress,outflowAge,outflowAccumulation,"
              "outflowMaxStress";
     }
+    csv << ",stasis,regionStasis,regionShearRate,regionKineticEnergy,"
+           "regionAggregateSize,regionViscosity";
     csv << '\n';
+    // One row per complete cycle: area means on the wall of the time-averaged
+    // wall shear stress (TAWSS) and of the oscillatory shear index, on the
+    // whole wall and in the region; ECAP is the ratio of the two means.
+    std::ofstream cyclesCsv(P.output + ".cycles.csv");
+    cyclesCsv << "cycle,tawss,osi,ecap,regionTawss,regionOsi,regionEcap,"
+                 "lowTawssArea,regionLowTawssArea\n";
+    GridFunction outTawss(outputScalar);
+    GridFunction outOsi(outputScalar);
+    outTawss.getData() = HostVector(HostVector::Zero(nodes));
+    outOsi.getData() = HostVector(HostVector::Zero(nodes));
+    IO::XDMF wallXdmf(P.output + ".wall");
+    wallXdmf.grid().setMesh(host).add("tawss", outTawss).add("osi", outOsi);
 
     // Flow problem and solver; the sparsity pattern is the same at every step.
     Problem flow(u, p, v, q);
+    if (P.solver == "schur")
+      setSchurOptions();
+    std::cout << "[solver] " << P.solver << "  tolerance " << P.tolerance << "  pc_lag "
+              << P.preconditionerLag << std::endl;
     PETSc::Solver::KSP solver(flow);
     configureSolver(solver, P.tolerance, P.maxIterations);
     bool fieldSplits = false;
@@ -792,6 +1137,9 @@ int main(int argc, char** argv)
     const size_t checkpointEvery = P.checkpointEvery > 0 ? P.checkpointEvery : P.steps;
     std::chrono::duration<double> rheologyTime{0}, assembly{0}, solve{0};
     bool valveWasOpen = true;
+    bool steadyPending = P.steadyStart && elastic && !structureRead;
+    if (steadyPending)
+      std::cout << "[init] psi and n of the steady flow" << std::endl;
     for (size_t step = stepOffset + 1; step <= last; ++step)
     {
       const Real time = step * dt;
@@ -838,9 +1186,16 @@ int main(int argc, char** argv)
         // Steps 1 to 3: gradient of u^n, advection, prediction.
         ::Kokkos::deep_copy(nodal.velocity, un);
         recoverGradient(nodal);
+        if (steadyPending)
+        {
+          // init=steady: n and psi of the steady flow of the gradient found.
+          steadyStructure(nodal, model, thixotropic);
+          steadyPending = false;
+        }
         inflowValues(nodal, model, thixotropic, P.developedInlet, inletSize, P.ptt);
         combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
-        advect(nodal, dt);
+        locateFeet(nodal, dt);
+        advect(nodal, P.transport, P.blend);
         advanceStructure(
           nodal, nodal.psiPredicted, nodal.sizePredicted, model, thixotropic, dt, P.ptt);
         momentumStress(
@@ -856,10 +1211,13 @@ int main(int argc, char** argv)
       }
       if (P.tracers)
       {
-        // Tracers at the feet, with u^{n+1/2} as psi and n.
+        // Tracers at the feet of psi and n, with u^{n+1/2}.
         if (!elastic)
+        {
           combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
-        advectTracers(nodal, dt);
+          locateFeet(nodal, dt);
+        }
+        advectTracers(nodal, P.transport, P.blend);
       }
       ::Kokkos::fence("AtriumRheology::rheology");
       const auto r1 = std::chrono::steady_clock::now();
@@ -916,11 +1274,11 @@ int main(int argc, char** argv)
         advanceStructure(nodal, nodal.psi, nodal.size, model, thixotropic, dt, P.ptt);
         diagnostics = diagnose(nodal, model, true);
       }
+      updateTracers(nodal, model, fluid, P.mu, dt, P.tracers);
       if (P.tracers)
-      {
-        updateTracers(nodal, model, fluid, P.mu, dt);
         wallTracers(nodal);
-      }
+      accumulateWallStress(nodal, dt);
+      ++wallSteps;
       ::Kokkos::fence("AtriumRheology::rheology");
       const auto r3 = std::chrono::steady_clock::now();
       const double rheologySeconds =
@@ -1020,33 +1378,49 @@ int main(int argc, char** argv)
             << (outflow ? out[0] / flow : nan) << ',' << (outflow ? out[1] / flow : nan)
             << ',' << (outflow ? out[2] / flow : nan);
       }
+      {
+        // The stagnant volume off the wall, and the means of the region; the
+        // viscosity is mu, eta(gd) or the effective one of the elastic fluids.
+        RegionSums::value_type r;
+        ::Kokkos::parallel_reduce("AtriumRheology::regionSums",
+          ::Kokkos::RangePolicy<Exec>(0, nodal.nodes),
+          RegionSums{nodal.nodes, P.stasisRate, statisticsMask, nodal.volume,
+            nodal.shearRate, un, nodal.size, elastic ? nodal.effective : nodal.viscosity},
+          r);
+        const Real nan = std::numeric_limits<Real>::quiet_NaN();
+        const auto ratio = [&](Real a, Real b) { return b > 0 ? a / b : nan; };
+        csv << ',' << ratio(r.stagnant, r.volume) << ','
+            << ratio(r.regionStagnant, r.regionVolume) << ','
+            << ratio(r.shearRate, r.regionVolume) << ','
+            << ratio(0.5 * rho * r.speed2, r.regionVolume) << ','
+            << (thixotropic ? ratio(r.size, r.regionVolume) : Real(1)) << ','
+            << ratio(r.viscosity, r.regionVolume);
+      }
       csv << '\n';
+      if (step % P.steps == 0)
+      {
+        // End of a cycle: TAWSS and OSI, if all of its steps were integrated.
+        if (wallSteps == P.steps)
+        {
+          const WallCycle wallOfCycle = wallCycle(toHost(nodal.wallSum),
+            toHost(nodal.wallAbs), meshData->wallArea, regionMask, P.period);
+          cyclesCsv << step / P.steps;
+          for (const Real value : wallOfCycle.row)
+            cyclesCsv << ',' << value;
+          cyclesCsv << std::endl;
+          outTawss.getData() = wallOfCycle.tawss;
+          outOsi.getData() = wallOfCycle.osi;
+          wallXdmf.write(time).flush();
+        }
+        ::Kokkos::deep_copy(nodal.wallSum, Real(0));
+        ::Kokkos::deep_copy(nodal.wallAbs, Real(0));
+        wallSteps = 0;
+      }
       if (step % checkpointEvery == 0 || step == last)
         writeCheckpoint(step);
       if (step % P.outputEvery == 0 || step == last)
       {
-        const auto part = [](const RealView& v, size_t from, size_t count) {
-          return ::Kokkos::subview(v, std::make_pair(from, from + count));
-        };
-        ::Kokkos::deep_copy(coefficients(shearRate), nodal.shearRate);
-        if (elastic)
-        {
-          ::Kokkos::deep_copy(coefficients(relaxation), nodal.relaxation);
-          ::Kokkos::deep_copy(coefficients(aggregate), nodal.size);
-          ::Kokkos::deep_copy(coefficients(trace), nodal.trace);
-          ::Kokkos::deep_copy(coefficients(stress), nodal.stress);
-          ::Kokkos::deep_copy(coefficients(psiDiagonal), part(nodal.psi, 0, 3 * nodes));
-          ::Kokkos::deep_copy(
-            coefficients(psiOffDiagonal), part(nodal.psi, 3 * nodes, 3 * nodes));
-        }
-        if (P.tracers)
-        {
-          ::Kokkos::deep_copy(coefficients(age), part(nodal.tracer, 0, nodes));
-          ::Kokkos::deep_copy(coefficients(accumulation), part(nodal.tracer, nodes, nodes));
-          ::Kokkos::deep_copy(
-            coefficients(peakStress), part(nodal.tracer, 2 * nodes, nodes));
-          ::Kokkos::deep_copy(coefficients(scalarStress), nodal.scalarStress);
-        }
+        fillOutput();
         xdmf.write(time).flush();
         csv.flush();
         std::cout << "Step " << step << " / " << last << "  t=" << time

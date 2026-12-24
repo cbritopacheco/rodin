@@ -50,6 +50,20 @@ struct Checkpoint
         reinterpret_cast<const char*>(x), static_cast<std::streamsize>(n * sizeof(Real)));
     }
 
+    /// @brief Reads a block of whole multiples of n values, at most @p blocks.
+    static bool getBlocks(std::ifstream& f, Rodin::Math::Vector<Real>& x,
+      std::uint64_t n, std::uint64_t blocks)
+    {
+      std::uint64_t m = 0;
+      get(f, m);
+      if (!f || m % n != 0 || m > blocks * n)
+        return false;
+      x.resize(static_cast<Eigen::Index>(m));
+      f.read(reinterpret_cast<char*>(x.data()),
+        static_cast<std::streamsize>(m * sizeof(Real)));
+      return static_cast<bool>(f);
+    }
+
     static bool getVector(std::ifstream& f, Real* x, std::uint64_t n)
     {
       std::uint64_t m = 0;
@@ -68,6 +82,32 @@ struct Cycle
 {
     static constexpr char magic[8] = {'A', 'T', 'R', 'C', 'Y', 'C', 'L', '1'};
 };
+
+/**
+ * @brief solver=schur: FGMRES with an upper Schur factorisation, Jacobi on the
+ *        velocity block and algebraic multigrid on S ~ C - B diag(A)^-1 B^T.
+ *        PETSc options that are already set stand.
+ */
+inline void setSchurOptions()
+{
+  constexpr const char* options[][2] = {{"-ksp_type", "fgmres"},
+    {"-ksp_gmres_restart", "100"}, {"-pc_type", "fieldsplit"},
+    {"-pc_fieldsplit_type", "schur"}, {"-pc_fieldsplit_schur_fact_type", "upper"},
+    {"-pc_fieldsplit_schur_precondition", "selfp"},
+    {"-fieldsplit_u_ksp_type", "preonly"}, {"-fieldsplit_u_pc_type", "jacobi"},
+    {"-fieldsplit_p_ksp_type", "preonly"}, {"-fieldsplit_p_pc_type", "gamg"}};
+  for (const auto& option : options)
+  {
+    PetscBool set = PETSC_FALSE;
+    PetscCallAbort(PETSC_COMM_SELF,
+      PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, option[0], &set));
+    if (!set)
+    {
+      PetscCallAbort(
+        PETSC_COMM_SELF, PetscOptionsSetValue(PETSC_NULLPTR, option[0], option[1]));
+    }
+  }
+}
 
 /**
  * @brief The linear solver of the flow: BiCGStab(4) with Jacobi unless the
@@ -296,7 +336,7 @@ void assembleFlow(Problem& flow, Trial& u, PressureTrial& p, Test& v, PressureTe
     else
       flow = galerkin + diagonal + noSlip;
   }
-  else if (k.fluid == Fluid::Viscoelastic || k.fluid == Fluid::Thixotropic)
+  else if (isElastic(k.fluid))
   {
     // E enters as int E : grad v, the adjoint of the vertex gradient.
     if (k.residual)

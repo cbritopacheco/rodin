@@ -562,7 +562,7 @@
     ::Kokkos::deep_copy(target.rhs, 0);
     ::Kokkos::deep_copy(s.missing, 0);
     const bool newtonian = k.fluid == Fluid::Newtonian;
-    const bool weak = k.fluid == Fluid::Viscoelastic || k.fluid == Fluid::Thixotropic;
+    const bool weak = isElastic(k.fluid);
     ::Kokkos::parallel_for("Fused::cells", ::Kokkos::RangePolicy<Exec>(0, s.cells),
       CellTerms{s.nodes, s.cellVertices, s.coordinates, s.fixed, f, s.rule, s.points,
         k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target, s.moving,

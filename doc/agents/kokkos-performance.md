@@ -5,6 +5,9 @@ kernel (`src/Rodin/Kokkos`). It answers three questions in order: is the
 derivative right, are the numbers unchanged, is it faster. A change that fails
 one step is reverted, not tuned until it passes.
 
+The work around a kernel (what earlier sessions did, other branches, cleaning,
+delivery) is in [gpu-maintenance.md](gpu-maintenance.md).
+
 ## 1. Check the Jacobians by finite differences
 
 ```sh
@@ -103,6 +106,11 @@ repository.
 - **Reserve teams for the devices that need them.** A host team has few
   threads and repeats the evaluation of the points for every block of entries
   (`LocalCapacity`).
+- **Locate once.** Fields carried by the same velocity share the feet of the
+  characteristics: one walk through the mesh, then one interpolation per field
+  (`examples/Kokkos/Heart/rheology/transport.inc`).
+- **Reduce on the device.** The statistics of a step are one reduction, not
+  copies of the fields to the host (`examples/Kokkos/Heart/rheology/statistics.inc`).
 - **Keep the values of a team between its passes** when a single group of points
   holds the whole quadrature rule.
 

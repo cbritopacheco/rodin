@@ -405,6 +405,7 @@ namespace
 #include "rheology/owens.inc"
 #include "ptagx/foot.inc"
 #include "rheology/flow.inc"
+#include "rheology/transport.inc"
 #include "rheology/fused.inc"
 #include "fsi/membrane.inc"
 #include "fsi/prestress.inc"
@@ -1723,7 +1724,7 @@ int main(int argc, char** argv)
     const Fluid fluid = P.fluid;
     // The cycle is stored for the species of this run or for those of others.
     const bool record = P.species || !P.cycleOut.empty();
-    const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
+    const bool elastic = isElastic(fluid);
     const bool thixotropic = fluid == Fluid::Thixotropic;
 
     const Rheology model = makeRheology(P.lambdaH, P.etaPlasma, P.blood);
@@ -2463,7 +2464,8 @@ int main(int argc, char** argv)
         recoverGradient(nodal);
         inflowValues(nodal, model, thixotropic, P.developedInlet, inletSize, P.ptt);
         combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
-        advect(nodal, dt);
+        locateFeet(nodal, dt);
+        advect(nodal);
         advanceStructure(
           nodal, nodal.psiPredicted, nodal.sizePredicted, model, thixotropic, dt, P.ptt);
         momentumStress(
@@ -2479,10 +2481,13 @@ int main(int argc, char** argv)
       }
       if (P.tracers)
       {
-        // Tracers at the feet, with u^{n+1/2} as psi and n.
+        // Tracers at the feet of psi and n, with u^{n+1/2}.
         if (!elastic)
+        {
           combine(nodal.velocity, 1.5, un, -0.5, uPrevious);
-        advectTracers(nodal, dt);
+          locateFeet(nodal, dt);
+        }
+        advectTracers(nodal);
       }
       ::Kokkos::fence("AtriumThrombosis::rheology");
       const auto r1 = std::chrono::steady_clock::now();

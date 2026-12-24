@@ -230,8 +230,68 @@ int main()
   }
   check(worst < 1e-5, "steady shear of the linear PTT model is a fixed point", worst);
 
+  // The multimode fluid: Campo-Deano's modes. The steady shear of every mode,
+  // from rest, against tau_xy = eta gd/f and N1 = 2 eta lambda gd^2/f^2; and
+  // the viscosity of the fluid GNP, the sum of them with the solvent.
+  {
+    Rheology blood;
+    setBloodModes(blood);
+    blood.modeViscosity = true;
+    blood = makeRheology(0.005, 1.2e-3, blood);
+    check(blood.tensors() == 4 && m.tensors() == 1, "conformation tensors: 4 and 1",
+      blood.tensors());
+    worst = 0;
+    Real sum = 0;
+    for (Real gd : {0.1, 1.0, 10.0, 100.0, 1000.0})
+    {
+      Real eta = blood.etaPlasma;
+      for (int k = 0; k < blood.modes; ++k)
+      {
+        const Real lambda = blood.modeLambda[k], epsilon = blood.modeEpsilon[k];
+        const Real f = steadyPTTFactor(lambda * gd, epsilon);
+        Tensor S = {};
+        S.a[0][1] = gd;
+        Real psi[6] = {0, 0, 0, 0, 0, 0};
+        const Real dt = std::fmin(1e-3, 0.1 * lambda);
+        for (int s = 0; s < 20 * lambda / dt; ++s)
+          advance(psi, S, lambda, dt, epsilon);
+        const Tensor c = conformation(psi);
+        const Real shear = blood.elasticity(k) * c.a[0][1] / gd;
+        const Real n1 = blood.elasticity(k) * (c.a[0][0] - c.a[1][1]);
+        eta += shear;
+        worst = std::fmax(worst, std::fabs(shear * f / blood.modeEta[k] - 1));
+        worst = std::fmax(
+          worst, std::fabs(n1 * f * f / (2 * blood.modeEta[k] * lambda * gd * gd) - 1));
+      }
+      sum = std::fmax(sum, std::fabs(blood.viscosity(gd) / eta - 1));
+    }
+    check(worst < 1e-3, "PTT modes: steady viscosity and N1 of a shear from rest", worst);
+    check(sum < 1e-3, "GNP: the steady viscosity of the modes and the solvent", sum);
+    // The inflow of the veins, by a rotated shear.
+    const Real n[3] = {0.6, 0, 0.8}, g[3] = {-16, 30, 12}, lambda = 0.02;
+    Real psi[6];
+    steadyShear(n, g, lambda, psi);
+    Tensor S, before = conformation(psi);
+    for (int i = 0; i < 3; ++i)
+    {
+      for (int j = 0; j < 3; ++j)
+        S.a[i][j] = n[i] * g[j];
+    }
+    advance(psi, S, lambda, 1e-3, 0);
+    worst = distance(conformation(psi), before);
+    check(worst < 1e-5, "steadyShear() is a fixed point for any shear plane", worst);
+  }
+
+  // blood=ref: the limits of the set of Boyd et al.
+  {
+    const Rheology ref = makeRheology(0.005, 1.2e-3, referenceBlood());
+    check(std::fabs(ref.viscosity(0) - 0.16) < 1e-14 &&
+        std::fabs(ref.modulus - 2.3e-3 / 0.005) < 1e-14,
+      "blood=ref: eta_0 and G", ref.modulus);
+  }
+
   // Linear PTT: start of a shear from rest, against RK4 with the factor of the
-  // current trace. The factor is taken at the start of a step: first order.
+  // current trace. The factor is taken at the start of a substep: first order.
   {
     const Real lambda = 0.1, gd = 200, epsilon = 0.5, t = 0.02;
     Tensor S = {};

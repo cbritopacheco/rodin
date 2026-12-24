@@ -1,7 +1,8 @@
   // The flow of AtriumRheology.cpp on the device, shared with
   // AtriumThrombosis.cpp: the vertex data of the rheology, the kernels of the
-  // elastic splitting (file header of AtriumRheology.cpp, steps 1 to 5), the
-  // tracers, the diagnostics, the lumped ventricle and the set-up of the mesh.
+  // elastic splitting (file header of AtriumRheology.cpp, steps 1 and 3 to 5;
+  // step 2 is in rheology/transport.inc), the tracers, the diagnostics, the
+  // lumped ventricle and the set-up of the mesh.
   // Included verbatim inside the anonymous namespace of the drivers, after
   // rheology/owens.inc and ptagx/foot.inc.
 
@@ -11,8 +12,16 @@
     Newtonian,
     CarreauYasuda,
     Viscoelastic,
-    Thixotropic
+    Thixotropic,
+    Multimode
   };
+
+  /// @return Whether the fluid carries conformation tensors.
+  constexpr bool isElastic(Fluid fluid)
+  {
+    return fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic ||
+      fluid == Fluid::Multimode;
+  }
 
   /**
    * @brief Vertex and cell data of the rheology, in device memory. Vector
@@ -42,7 +51,8 @@
       RealView increment; ///< eta_d, the part of it that acts on u^{n+1} - u^n.
       RealView relaxation;
       RealView size; ///< Aggregate size n.
-      RealView psi; ///< Components xx, yy, zz, xy, xz, yz.
+      RealView psi; ///< Components xx, yy, zz, xy, xz, yz of every mode.
+      int psiComponents = 6; ///< Six per mode.
       RealView sizeAdvected; ///< n and psi at the feet of the characteristics.
       RealView psiAdvected;
       RealView sizePredicted; ///< n and psi predicted with the gradient of u^n.
@@ -51,11 +61,23 @@
       RealView psiIn;
       RealView trace;
       RealView stress; ///< Frobenius norm of tau_p.
+      RealView polymer; ///< tau_p of diagnose() (xx, yy, zz, xy, xz, yz).
+      RealView effective; ///< eta_plasma + tau_p:D/gd^2, where the driver allocates it.
       RealView extra0, extra1, extra2; ///< Rows of the explicit stress E (grid function data).
       RealView tracer; ///< Age, accumulation, maximum at i + k nodes.
       RealView tracerAdvected;
       RealView scalarStress; ///< tau_s.
+      RealView tracerIn; ///< Tracers of a foot beyond an opening: zero on the veins.
       RealView wallStress;   ///< tau_w at i + k nodes, where the driver allocates it.
+      RealView wallSum; ///< Time integral of tau_w, by accumulateWallStress(),
+      RealView wallAbs; ///< and that of its magnitude.
+      // Feet of the characteristics, x - dt u (rheology/transport.inc).
+      IntView footCell;
+      IntView footState;      ///< As Foot.
+      RealView footWeights;   ///< Barycentric coordinates in footCell, 4 i + a.
+      RealView cellBasis;     ///< Of cellGeometry(), for the second order.
+      RealView cellVolume;
+      RealView fieldGradient; ///< Vertex gradients of the field being advected.
   };
 
   /// @brief Volume integrals and maxima of the vertex fields.
@@ -293,13 +315,16 @@
   /**
    * @brief Aggregate size and psi of every vertex over dt from the advected
    *        state, with the velocity gradient of recoverGradient() frozen.
+   * The modes of the multimode fluid are independent; their relaxation times
+   * are constants, and relaxation is left to diagnose().
+   *
    * @param d Vertex data; psiAdvected and sizeAdvected are read, relaxation
    *        is written.
    * @param psiTo Receives psi. @param sizeTo Receives the aggregate size.
    * @param model Fluid constants.
    * @param thixotropic Whether n is transported (TVE) or n = n_st (VE).
    * @param dt Time step.
-   * @param epsilon Linear PTT factor of advance().
+   * @param epsilon Linear PTT factor of advance() for Owens' fluids.
    */
   void advanceStructure(const FlowData& d, const RealView& psiTo, const RealView& sizeTo,
     const Rheology& model, bool thixotropic, Real dt, Real epsilon)
@@ -314,6 +339,26 @@
       "Flow::advanceStructure", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
         const Real gd = shearRate(i);
+        Tensor L;
+        for (int a = 0; a < 3; ++a)
+        {
+          for (int b = 0; b < 3; ++b)
+            L.a[a][b] = gradient(9 * i + 3 * a + b);
+        }
+        Real s[6];
+        if (model.modes > 0)
+        {
+          sizeTo(i) = 1;
+          for (int m = 0; m < model.modes; ++m)
+          {
+            for (int k = 0; k < 6; ++k)
+              s[k] = psiFrom(i + (6 * m + k) * nodes);
+            advance(s, L, model.modeLambda[m], dt, model.modeEpsilon[m]);
+            for (int k = 0; k < 6; ++k)
+              psiTo(i + (6 * m + k) * nodes) = s[k];
+          }
+          return;
+        }
         Real lambda;
         if (thixotropic)
         {
@@ -330,13 +375,6 @@
           lambda = model.steadyRelaxation(gd);
         }
         relaxation(i) = lambda;
-        Tensor L;
-        for (int a = 0; a < 3; ++a)
-        {
-          for (int b = 0; b < 3; ++b)
-            L.a[a][b] = gradient(9 * i + 3 * a + b);
-        }
-        Real s[6];
         for (int k = 0; k < 6; ++k)
           s[k] = psiFrom(i + k * nodes);
         advance(s, L, lambda, dt, epsilon);
@@ -366,8 +404,8 @@
    * @param developed Whether the veins carry developed blood; otherwise
    *        psi = 0 and the aggregate size @p relaxedSize.
    * @param relaxedSize Aggregate size on the veins without @p developed.
-   * @param epsilon Linear PTT factor of advance(), which divides lambda by
-   *        steadyPTTFactor().
+   * @param epsilon Linear PTT factor of advance() for Owens' fluids; every
+   *        factor divides its lambda by steadyPTTFactor().
    */
   void inflowValues(const FlowData& d, const Rheology& model, bool thixotropic,
     bool developed, Real relaxedSize, Real epsilon)
@@ -379,20 +417,21 @@
     const auto size = d.size;
     const auto psiIn = d.psiIn;
     const auto sizeIn = d.sizeIn;
+    const int components = d.psiComponents;
     ::Kokkos::parallel_for(
       "Flow::inflowValues", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
         const Real n[3] = {normal(i), normal(i + nodes), normal(i + 2 * nodes)};
         if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 0.5)
         {
-          for (int k = 0; k < 6; ++k)
+          for (int k = 0; k < components; ++k)
             psiIn(i + k * nodes) = psi(i + k * nodes);
           sizeIn(i) = size(i);
           return;
         }
         if (!developed)
         {
-          for (int k = 0; k < 6; ++k)
+          for (int k = 0; k < components; ++k)
             psiIn(i + k * nodes) = 0;
           sizeIn(i) = thixotropic ? relaxedSize : size(i);
           return;
@@ -411,174 +450,50 @@
           gd2 += g[j] * g[j];
         }
         const Real gd = ::Kokkos::sqrt(gd2);
-        const Real nst = model.steadySize(gd);
-        Real lambda =
-          thixotropic ? model.relaxation(nst, gd) : model.steadyRelaxation(gd);
-        lambda /= steadyPTTFactor(lambda * gd, epsilon);
-        Tensor c;
-        for (int a = 0; a < 3; ++a)
+        // The steady simple shear of every mode, with its time lambda/f.
+        const Real nst = model.modes > 0 ? Real(1) : model.steadySize(gd);
+        for (int m = 0; m < model.tensors(); ++m)
         {
-          for (int b = 0; b < 3; ++b)
-          {
-            c.a[a][b] = (a == b ? Real(1) : Real(0)) +
-              lambda * (n[a] * g[b] + g[a] * n[b]) +
-              2 * lambda * lambda * gd2 * n[a] * n[b];
-          }
+          Real lambda = model.modes > 0
+            ? model.modeLambda[m]
+            : (thixotropic ? model.relaxation(nst, gd) : model.steadyRelaxation(gd));
+          lambda /= steadyPTTFactor(
+            lambda * gd, model.modes > 0 ? model.modeEpsilon[m] : epsilon);
+          Real s[6];
+          steadyShear(n, g, lambda, s);
+          for (int k = 0; k < 6; ++k)
+            psiIn(i + (6 * m + k) * nodes) = s[k];
         }
-        Real w[3];
-        Tensor r;
-        eigen(c, w, r);
-        for (int k = 0; k < 3; ++k)
-          w[k] = ::Kokkos::log(w[k] > 1e-300 ? w[k] : Real(1e-300));
-        const Tensor l = spectral(w, r);
-        psiIn(i) = l.a[0][0];
-        psiIn(i + nodes) = l.a[1][1];
-        psiIn(i + 2 * nodes) = l.a[2][2];
-        psiIn(i + 3 * nodes) = l.a[0][1];
-        psiIn(i + 4 * nodes) = l.a[0][2];
-        psiIn(i + 5 * nodes) = l.a[1][2];
         sizeIn(i) = thixotropic ? nst : size(i);
       });
   }
 
   /**
-   * @brief Step 2: psi and n at the feet of the characteristics.
-   *
-   * For every vertex the foot X = x - dt u, u the velocity of FlowData::velocity
-   * at the vertex, is located by walking from a cell of the vertex across the
-   * face of the most negative barycentric coordinate. Inside the mesh the
-   * values of the four vertices of the cell are interpolated; when the walk
-   * meets the boundary the foot is brought back to that face, and the values
-   * are those of the inflow (an opening) or the current ones (the wall).
-   *
-   * @param d Vertex data; psi, size, psiIn, sizeIn are read, psiAdvected and
-   *        sizeAdvected are written.
+   * @brief tau_s, tau_w and the tracers at the end of the step, from the
+   *        advected tracers, the vertex gradient of recoverGradient() and, for
+   *        the elastic fluids, the stress tau_p of diagnose().
+   * @param d Vertex data; scalarStress, wallStress (where allocated) and
+   *        tracer are written.
+   * @param model Fluid constants.
+   * @param fluid Fluid model.
+   * @param mu Viscosity of the Newtonian fluid.
    * @param dt Time step.
+   * @param withTracers Whether the tracers are carried.
    */
-  void advect(const FlowData& d, Real dt)
-  {
-    const int nodes = d.nodes;
-    const auto cv = d.cellVertices;
-    const auto neighbours = d.cellNeighbours;
-    const auto x = d.coordinates;
-    const auto offsets = d.nodeOffsets;
-    const auto incident = d.nodeCells;
-    const auto u = d.velocity;
-    const auto psi = d.psi;
-    const auto size = d.size;
-    const auto psiIn = d.psiIn;
-    const auto sizeIn = d.sizeIn;
-    const auto psiTo = d.psiAdvected;
-    const auto sizeTo = d.sizeAdvected;
-    ::Kokkos::parallel_for(
-      "Flow::advect", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        Real X[3], move2 = 0;
-        for (int k = 0; k < 3; ++k)
-        {
-          const Real step = dt * u(i + k * nodes);
-          X[k] = x(i + k * nodes) - step;
-          move2 += step * step;
-        }
-        if (move2 == 0)
-        {
-          for (int k = 0; k < 6; ++k)
-            psiTo(i + k * nodes) = psi(i + k * nodes);
-          sizeTo(i) = size(i);
-          return;
-        }
-        int c = incident(offsets(i));
-        Real b[4];
-        const bool opening = locateFoot(X, c, b, cv, neighbours, x, nodes);
-        int v[4];
-        for (int a = 0; a < 4; ++a)
-          v[a] = cv(4 * c + a);
-        for (int k = 0; k < 6; ++k)
-        {
-          Real value = 0;
-          for (int a = 0; a < 4; ++a)
-          {
-            value += b[a] * (opening ? psiIn(v[a] + k * nodes) : psi(v[a] + k * nodes));
-          }
-          psiTo(i + k * nodes) = value;
-        }
-        Real value = 0;
-        for (int a = 0; a < 4; ++a)
-          value += b[a] * (opening ? sizeIn(v[a]) : size(v[a]));
-        sizeTo(i) = value;
-      });
-  }
-
-  /**
-   * @brief Tracers at the feet of the characteristics, as advect(): zero for
-   *        a foot beyond a vein, the current values beyond the mitral plane
-   *        or the wall.
-   * @param d Vertex data; tracer is read, tracerAdvected is written.
-   * @param dt Time step.
-   */
-  void advectTracers(const FlowData& d, Real dt)
-  {
-    const int nodes = d.nodes;
-    const auto cv = d.cellVertices;
-    const auto neighbours = d.cellNeighbours;
-    const auto x = d.coordinates;
-    const auto offsets = d.nodeOffsets;
-    const auto incident = d.nodeCells;
-    const auto u = d.velocity;
-    const auto vein = d.veinNormal;
-    const auto from = d.tracer;
-    const auto to = d.tracerAdvected;
-    ::Kokkos::parallel_for(
-      "Flow::advectTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i) {
-        Real X[3], move2 = 0;
-        for (int k = 0; k < 3; ++k)
-        {
-          const Real step = dt * u(i + k * nodes);
-          X[k] = x(i + k * nodes) - step;
-          move2 += step * step;
-        }
-        if (move2 == 0)
-        {
-          for (int k = 0; k < 3; ++k)
-            to(i + k * nodes) = from(i + k * nodes);
-          return;
-        }
-        int c = incident(offsets(i));
-        Real b[4];
-        const bool opening = locateFoot(X, c, b, cv, neighbours, x, nodes);
-        Real value[3] = {0, 0, 0};
-        for (int a = 0; a < 4; ++a)
-        {
-          const int v = cv(4 * c + a);
-          const bool fromVein = opening &&
-            vein(v) * vein(v) + vein(v + nodes) * vein(v + nodes) +
-                vein(v + 2 * nodes) * vein(v + 2 * nodes) >=
-              0.5;
-          if (fromVein)
-            continue;
-          for (int k = 0; k < 3; ++k)
-            value[k] += b[a] * from(v + k * nodes);
-        }
-        for (int k = 0; k < 3; ++k)
-          to(i + k * nodes) = value[k];
-      });
-  }
-
   void updateTracers(const FlowData& d, const Rheology& model, Fluid fluid, Real mu, Real dt,
     bool withTracers = true)
   {
     const int nodes = d.nodes;
     const auto gradient = d.gradient;
     const auto viscosity = d.viscosity;
-    const auto psi = d.psi;
+    const auto polymer = d.polymer;
     const auto from = d.tracerAdvected;
     const auto to = d.tracer;
     const auto scalar = d.scalarStress;
     const auto wall = d.wallNormal;
     const auto traction = d.wallStress;
     const bool withTraction = traction.extent(0) > 0;
-    const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
+    const bool elastic = isElastic(fluid);
     const bool newtonian = fluid == Fluid::Newtonian;
     ::Kokkos::parallel_for(
       "Flow::updateTracers", ::Kokkos::RangePolicy<Exec>(0, nodes),
@@ -592,14 +507,13 @@
         }
         if (elastic)
         {
-          Real s[6];
-          for (int k = 0; k < 6; ++k)
-            s[k] = psi(i + k * nodes);
-          const Tensor c = conformation(s);
           for (int a = 0; a < 3; ++a)
+            t[a][a] += polymer(i + a * nodes);
+          for (int k = 3; k < 6; ++k)
           {
-            for (int b = 0; b < 3; ++b)
-              t[a][b] += model.modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0)));
+            const int a = k == 5 ? 1 : 0, b = k == 3 ? 1 : 2;
+            t[a][b] += polymer(i + k * nodes);
+            t[b][a] += polymer(i + k * nodes);
           }
         }
         const Real third = (t[0][0] + t[1][1] + t[2][2]) / 3;
@@ -683,13 +597,84 @@
   }
 
   /**
+   * @brief Adds dt tau_w and dt |tau_w| to the integrals of the cycle, for
+   *        TAWSS and OSI.
+   * @param d Vertex data; wallStress of updateTracers() is read, wallSum and
+   *        wallAbs are updated. tau_w is zero off the wall.
+   * @param dt Time step.
+   */
+  void accumulateWallStress(const FlowData& d, Real dt)
+  {
+    const int nodes = d.nodes;
+    const auto traction = d.wallStress;
+    const auto sum = d.wallSum;
+    const auto magnitude = d.wallAbs;
+    ::Kokkos::parallel_for(
+      "Flow::accumulateWallStress", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        Real norm2 = 0;
+        for (int a = 0; a < 3; ++a)
+        {
+          const Real t = traction(i + a * nodes);
+          sum(i + a * nodes) += dt * t;
+          norm2 += t * t;
+        }
+        magnitude(i) += dt * ::Kokkos::sqrt(norm2);
+      });
+  }
+
+  /**
+   * @brief init=steady: the structure of a steady flow with the vertex
+   *        gradient, in place of c = I and n = n_init. TVE: n = n_st(gd).
+   *        PTT: every mode is advanced three of its relaxation times with the
+   *        gradient frozen (the PTT factor bounds it). The Hookean dumbbells
+   *        of Owens have no steady state where lambda times the extension rate
+   *        exceeds 1/2, and their memory is short: psi stays 0.
+   * @param d Vertex data, with the gradient of recoverGradient(); psi and size
+   *        are written.
+   * @param model Fluid constants. @param thixotropic Whether n is transported.
+   */
+  void steadyStructure(const FlowData& d, const Rheology& model, bool thixotropic)
+  {
+    const int nodes = d.nodes;
+    const auto gradient = d.gradient;
+    const auto shearRate = d.shearRate;
+    const auto psi = d.psi;
+    const auto size = d.size;
+    ::Kokkos::parallel_for(
+      "Flow::steadyStructure", ::Kokkos::RangePolicy<Exec>(0, nodes),
+      KOKKOS_LAMBDA(const int i) {
+        if (thixotropic)
+          size(i) = model.steadySize(shearRate(i));
+        Tensor L;
+        for (int a = 0; a < 3; ++a)
+        {
+          for (int b = 0; b < 3; ++b)
+            L.a[a][b] = gradient(9 * i + 3 * a + b);
+        }
+        for (int m = 0; m < model.modes; ++m)
+        {
+          Real s[6] = {0, 0, 0, 0, 0, 0};
+          for (int k = 0; k < 30; ++k)
+          {
+            advance(
+              s, L, model.modeLambda[m], 0.1 * model.modeLambda[m], model.modeEpsilon[m]);
+          }
+          for (int k = 0; k < 6; ++k)
+            psi(i + (6 * m + k) * nodes) = s[k];
+        }
+      });
+  }
+
+  /**
    * @brief Viscosity and explicit stress E of the momentum equation, from
    *        the gradient of recoverGradient() and psi.
    *
    * N: the viscosity mu. CY: eta_CY(gd) and E = eta (L^T - tr(L) I). VE and
    * TVE: E = G (c - I) - eta_a L and the viscosity eta_plasma + eta_a + eta_d,
    * with eta_a = alpha G lambda and eta_d = beta G dt_e lambda_max(c),
-   * dt_e = lambda (1 - exp(-dt/lambda)).
+   * dt_e = lambda (1 - exp(-dt/lambda)). PTT: the sums over the modes, lambda
+   * divided by the PTT factor of the mode.
    *
    * @param d Vertex data; viscosity, increment, extra0..2 are written.
    * @param psi psi of the stress (elastic fluids).
@@ -712,7 +697,7 @@
     const auto e0 = d.extra0;
     const auto e1 = d.extra1;
     const auto e2 = d.extra2;
-    const bool elastic = fluid == Fluid::Viscoelastic || fluid == Fluid::Thixotropic;
+    const bool elastic = isElastic(fluid);
     const bool shearThinning = fluid == Fluid::CarreauYasuda;
     ::Kokkos::parallel_for(
       "Flow::momentumStress", ::Kokkos::RangePolicy<Exec>(0, nodes),
@@ -737,23 +722,31 @@
         }
         else if (elastic)
         {
-          Real s[6];
-          for (int k = 0; k < 6; ++k)
-            s[k] = psi(i + k * nodes);
-          Real largest;
-          const Tensor c = conformation(s, largest);
-          const Real lambda = relaxation(i);
-          const Real etaA = alpha * model.modulus * lambda;
-          etaD =
-            beta * model.modulus * lambda * (1 - ::Kokkos::exp(-dt / lambda)) * largest;
+          Real etaA = 0;
+          for (int m = 0; m < model.tensors(); ++m)
+          {
+            Real s[6];
+            for (int k = 0; k < 6; ++k)
+              s[k] = psi(i + (6 * m + k) * nodes);
+            Real largest;
+            const Tensor c = conformation(s, largest);
+            const Real modulus = model.elasticity(m);
+            const Real lambda = model.modes > 0
+              ? model.modeRelaxation(m, c.a[0][0] + c.a[1][1] + c.a[2][2] - 3)
+              : relaxation(i);
+            etaA += alpha * modulus * lambda;
+            etaD += beta * modulus * lambda * (1 - ::Kokkos::exp(-dt / lambda)) * largest;
+            for (int a = 0; a < 3; ++a)
+            {
+              for (int b = 0; b < 3; ++b)
+                E[a][b] += modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0)));
+            }
+          }
           eta = model.etaPlasma + etaA + etaD;
           for (int a = 0; a < 3; ++a)
           {
             for (int b = 0; b < 3; ++b)
-            {
-              E[a][b] = model.modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0))) -
-                etaA * gradient(9 * i + 3 * a + b);
-            }
+              E[a][b] -= etaA * gradient(9 * i + 3 * a + b);
           }
         }
         viscosity(i) = eta;
@@ -767,10 +760,12 @@
       });
   }
 
-
   /**
    * @brief Volume integrals and maxima of the vertex fields in one pass, with
-   *        the gradient of recoverGradient(); trace and stress are written.
+   *        the gradient of recoverGradient(); trace, stress and, for the
+   *        elastic fluids, polymer, effective (where allocated) and the
+   *        relaxation time of the modes are written. The trace, the Weissenberg
+   *        number and relaxation are those of the first mode, the slowest.
    */
   struct Diagnose
   {
@@ -784,6 +779,7 @@
       Rheology model;
       bool elastic;
       RealView gradient, shearRate, viscosity, relaxation, size, psi, trace, stress, volume;
+      RealView polymer, effective;
 
       KOKKOS_INLINE_FUNCTION void init(value_type& v) const
       {
@@ -807,22 +803,43 @@
         Real power = 0, energy = 0, tr = 3, norm = 0;
         if (elastic)
         {
-          Real s[6];
-          for (int k = 0; k < 6; ++k)
-            s[k] = psi(i + k * nodes);
-          const Tensor c = conformation(s);
+          Real T[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+          for (int m = 0; m < model.tensors(); ++m)
+          {
+            Real s[6];
+            for (int k = 0; k < 6; ++k)
+              s[k] = psi(i + (6 * m + k) * nodes);
+            const Tensor c = conformation(s);
+            const Real modulus = model.elasticity(m);
+            const Real stretch = c.a[0][0] + c.a[1][1] + c.a[2][2];
+            for (int a = 0; a < 3; ++a)
+            {
+              for (int b = 0; b < 3; ++b)
+                T[a][b] += modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0)));
+            }
+            energy += 0.5 * modulus * (stretch - 3 - (s[0] + s[1] + s[2]));
+            if (m == 0)
+              tr = stretch;
+          }
           for (int a = 0; a < 3; ++a)
           {
             for (int b = 0; b < 3; ++b)
             {
-              const Real t = model.modulus * (c.a[a][b] - (a == b ? Real(1) : Real(0)));
-              power +=
-                t * 0.5 * (gradient(9 * i + 3 * a + b) + gradient(9 * i + 3 * b + a));
-              norm += t * t;
+              const Real rate =
+                0.5 * (gradient(9 * i + 3 * a + b) + gradient(9 * i + 3 * b + a));
+              power += T[a][b] * rate;
+              norm += T[a][b] * T[a][b];
             }
           }
-          tr = c.a[0][0] + c.a[1][1] + c.a[2][2];
-          energy = 0.5 * model.modulus * (tr - 3 - (s[0] + s[1] + s[2]));
+          for (int a = 0; a < 3; ++a)
+            polymer(i + a * nodes) = T[a][a];
+          polymer(i + 3 * nodes) = T[0][1];
+          polymer(i + 4 * nodes) = T[0][2];
+          polymer(i + 5 * nodes) = T[1][2];
+          if (effective.extent(0) > 0)
+            effective(i) = model.etaPlasma + (gd > 1e-6 ? power / (gd * gd) : Real(0));
+          if (model.modes > 0)
+            relaxation(i) = model.modeRelaxation(0, tr - 3);
           const Real wi = relaxation(i) * gd;
           v.weissenberg = v.weissenberg > wi ? v.weissenberg : wi;
           v.trace = v.trace > tr ? v.trace : tr;
@@ -845,7 +862,7 @@
     Diagnose::value_type v;
     ::Kokkos::parallel_reduce("Flow::diagnose", ::Kokkos::RangePolicy<Exec>(0, d.nodes),
       Diagnose{d.nodes, model, elastic, d.gradient, d.shearRate, d.viscosity, d.relaxation,
-        d.size, d.psi, d.trace, d.stress, d.volume},
+        d.size, d.psi, d.trace, d.stress, d.volume, d.polymer, d.effective},
       v);
     Diagnostics res;
     res.solventDissipation = v.dissipation;
@@ -1024,6 +1041,7 @@
       std::vector<char> interior; ///< 1 off the wall.
       std::vector<char> region;   ///< 1 in the sphere of the key region.
       std::vector<int> offsets, incident, cellVertices; ///< As FlowData, on the host.
+      std::vector<Real> wallArea; ///< Area of the wall at a vertex, a third of its faces.
   };
 
   /**
@@ -1039,13 +1057,14 @@
    * @param region Centre and radius of the key region, mesh units.
    * @param tracers Whether the tracers are carried.
    * @param scalarStress Whether tau_s is computed.
+   * @param modes Conformation tensors of a vertex: more than one for PTT.
    * @return The host data, or nothing (with a message) on a mesh that is not
    *         an atrium.
    */
   template <class Mesh, class ScalarSpace, class VectorSpace>
   std::optional<FlowMesh> setupFlow(FlowData& nodal, const Mesh& host, const ScalarSpace& qh,
     const VectorSpace& vh, Real scale, const std::array<Real, 4>& region, bool tracers,
-    bool scalarStress)
+    bool scalarStress, int modes = 1)
   {
     using Rodin::Index;
     using Rodin::Geometry::Attribute;
@@ -1126,7 +1145,7 @@
     res.offsets = offsets;
     res.incident = incident;
     res.cellVertices = cv;
-    // Cell across each face, for the walk of advect(): faces are matched by
+    // Cell across each face, for the walk of locateFeet(): faces are matched by
     // their sorted vertices; the unmatched ones are on the boundary.
     if (nodes >= (size_t(1) << 21))
     {
@@ -1262,7 +1281,28 @@
     }
     nodal.veinNormal =
       upload("Flow::veinNormal", veinNormal.data(), veinNormal.size());
-    nodal.psiIn = RealView("Flow::psiIn", 6 * nodes);
+    res.wallArea.assign(nodes, 0);
+    for (Index f = 0; f < host.getFaceCount(); ++f)
+    {
+      const auto attribute = host.getAttribute(2, f);
+      if (!host.isBoundary(f) || !attribute || *attribute != wall)
+        continue;
+      const auto& key = host.getConnectivity().getPolytope(2, f);
+      Real a[3], b[3];
+      for (int k = 0; k < 3; ++k)
+      {
+        a[k] = x[dof[key(1)] + k * nodes] - x[dof[key(0)] + k * nodes];
+        b[k] = x[dof[key(2)] + k * nodes] - x[dof[key(0)] + k * nodes];
+      }
+      const Real n[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0]};
+      const Real twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+      for (std::uint8_t c = 0; c < 3; ++c)
+        res.wallArea[dof[key(c)]] += twice / 6;
+    }
+    nodal.psiComponents = 6 * modes;
+    const size_t components = 6 * static_cast<size_t>(modes);
+    nodal.psiIn = RealView("Flow::psiIn", components * nodes);
     nodal.sizeIn = RealView("Flow::sizeIn", nodes);
     if (tracers && region[3] > 0)
     {
@@ -1285,18 +1325,23 @@
     nodal.gradient = RealView("Flow::gradient", 9 * nodes);
     nodal.shearRate = RealView("Flow::shearRate", nodes);
     nodal.sizeAdvected = RealView("Flow::sizeAdvected", nodes);
-    nodal.psiAdvected = RealView("Flow::psiAdvected", 6 * nodes);
+    nodal.psiAdvected = RealView("Flow::psiAdvected", components * nodes);
     nodal.sizePredicted = RealView("Flow::sizePredicted", nodes);
-    nodal.psiPredicted = RealView("Flow::psiPredicted", 6 * nodes);
+    nodal.psiPredicted = RealView("Flow::psiPredicted", components * nodes);
     nodal.relaxation = RealView("Flow::relaxation", nodes);
     nodal.size = RealView("Flow::size", nodes);
-    nodal.psi = RealView("Flow::psi", 6 * nodes);
+    nodal.psi = RealView("Flow::psi", components * nodes);
     nodal.trace = RealView("Flow::trace", nodes);
     nodal.stress = RealView("Flow::stress", nodes);
+    nodal.polymer = RealView("Flow::polymer", 6 * nodes);
+    nodal.footCell = IntView("Flow::footCell", nodes);
+    nodal.footState = IntView("Flow::footState", nodes);
+    nodal.footWeights = RealView("Flow::footWeights", 4 * nodes);
     if (tracers)
     {
       nodal.tracer = RealView("Flow::tracer", 3 * nodes);
       nodal.tracerAdvected = RealView("Flow::tracerAdvected", 3 * nodes);
+      nodal.tracerIn = RealView("Flow::tracerIn", 3 * nodes);
     }
     if (tracers || scalarStress)
       nodal.scalarStress = RealView("Flow::scalarStress", nodes);
