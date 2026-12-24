@@ -1181,8 +1181,11 @@ namespace Rodin::Examples::Heart
 
     m_flowSolver.setTolerances(1e-10, 1e-8, 1e-10, 50, 10000)
       .setStateUpdate([this](const PETSc::Math::Vector& x) {
-        m_u.getSolution().setData(x, 0);
-        m_p.getSolution().setData(x, m_uh.getSize());
+        // The state holds one contiguous block per process, field after field.
+        auto& u = m_u.getSolution();
+        auto& p = m_p.getSolution();
+        u.setData(x, m_flow.getFieldOffset(0, u.getData()));
+        p.setData(x, m_flow.getFieldOffset(1, p.getData()));
       });
   }
 
