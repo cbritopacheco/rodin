@@ -1373,6 +1373,11 @@ namespace Rodin::Examples::Heart
       inletSlope.over(m_cfg.inlet).setOrder(FluxOrder);
       outletSlope.over(outletSet).setOrder(FluxOrder);
 
+      // The viscosity declares no degree. The residual takes the order of its
+      // tangent, 2 K; the inferred one is K and spoils the convergence of Newton.
+      auto viscousResidual = Integral(mu * symU, symV);
+      viscousResidual.setOrder(4);
+
       auto body =
         /*
          * =========================
@@ -1479,7 +1484,7 @@ namespace Rodin::Examples::Heart
          * Viscous residual:
          *   2 mu(uState) D(uState) : D(v)
          */
-        + 2.0 * Integral(mu * symU, symV)
+        + 2.0 * viscousResidual
 
         /*
          * Pressure/divergence residual.
