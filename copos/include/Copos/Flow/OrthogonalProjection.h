@@ -68,6 +68,28 @@ namespace Rodin::Examples::Heart
       }
 
       /**
+       * @brief Pi_h[f] with a written order for the load.
+       *
+       * A callable, or a VectorFunction made of expressions, declares no order.
+       * The load then takes the degree of the test function, one point for P1,
+       * and the projection changes the functions of its own space.
+       *
+       * @param f Function to project.
+       * @param order Quadrature order of (f, w), test function included.
+       * @return This projection.
+       */
+      template <class Expression>
+      OrthogonalProjection& project(const Expression& f, size_t order)
+      {
+        auto load = Variational::Integral(f, m_test);
+        load.setOrder(order);
+        m_problem = Variational::Integral(m_trial, m_test) - load;
+        m_problem.solve(m_ksp);
+        m_projection.setData(m_trial.getSolution().getData());
+        return *this;
+      }
+
+      /**
        * @brief Pi_h[f] in a weighted product: (w pi, v) = (w f, v) for all v.
        * @param weight Weight w > 0, such as the radius of an axisymmetric form.
        * @param f Function to project.

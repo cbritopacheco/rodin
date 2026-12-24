@@ -71,24 +71,43 @@ namespace Copos::Flow
       void advance(const Rodin::Geometry::MeshBase& mesh, const Residual& residual,
         const Parameter& parameter, Rodin::Real dt)
       {
+        advance(mesh, Rodin::Variational::RealFunction(Rodin::Real(1)), residual,
+          parameter, dt);
+      }
+
+      /**
+       * @brief Same, in a weighted product.
+       *
+       * The form of an axisymmetric flow carries the radius. Its projections are
+       * orthogonal in that product, and @f$\bar r@f$ has to be the mean in it.
+       *
+       * @param[in] weight Positive scalar function, with a polynomial order.
+       */
+      template <class Weight, class Residual, class Parameter>
+      void advance(const Rodin::Geometry::MeshBase& mesh, const Weight& weight,
+        const Residual& residual, const Parameter& parameter, Rodin::Real dt)
+      {
         const size_t dim = mesh.getSpaceDimension();
         for (auto cell = mesh.getCell(); cell; ++cell)
         {
           const auto order = residual.getOrder(*cell);
-          assert(order);
-          const auto& qf = Rodin::QF::QuadratureFormula::get(*order, cell->getGeometry());
+          const auto weightOrder = weight.getOrder(*cell);
+          assert(order && weightOrder);
+          const auto& qf =
+            Rodin::QF::QuadratureFormula::get(*order + *weightOrder, cell->getGeometry());
           const auto& quadrature = cell->getQuadrature(qf);
           Value mean{};
           Rodin::Real volume = 0;
           for (size_t q = 0; q < quadrature.getSize(); ++q)
           {
             const Rodin::Variational::IntegrationPoint ip(quadrature, q);
-            const Rodin::Real weight =
-              qf.getWeight(q) * quadrature.getPoint(q).getDistortion();
+            const auto& point = quadrature.getPoint(q);
+            const Rodin::Real measure =
+              weight.getValue(point) * qf.getWeight(q) * point.getDistortion();
             const Rodin::Math::SpatialVector<Rodin::Real> value = residual.getValue(ip);
-            volume += weight;
+            volume += measure;
             for (std::uint8_t c = 0; c < dim; ++c)
-              mean[c] += weight * value(c);
+              mean[c] += measure * value(c);
           }
           const Rodin::Index index = cell->getIndex();
           auto& subscale = m_values[index];

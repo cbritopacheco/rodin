@@ -90,6 +90,7 @@
 
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/SubscaleFunction.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -455,20 +456,31 @@ namespace Rodin::Examples::ViscoelasticFluids
       };
 
       /**
+       * @brief Hands the subscales of the step just solved to the next one, in the
+       *        product weighted with the radius.
+       *
+       * It runs before the history advances, because every term keeps the
+       * convecting velocity and the parameters of its step. The convective
+       * subscale is stored per cell, see ConvectiveSubscale.h. The projections that
+       * BDF2 extrapolates are left to solveFlow.
+       */
+      void advanceSubscales();
+
+      /**
        * @brief Projects split terms b, Pi_h[sqrt(alpha) b], in the product
        *        weighted with the radius.
        *
        * The step adds (r (sqrt(alpha^{n+1}) b^{n+1} - Pi_h[sqrt(alpha^n) b^n]),
        * sqrt(alpha^{n+1}) b). The projection does not increase the weighted
        * norm, so the energy dt/2 (r alpha^n b^n, b^n) that one step stores
-       * bounds what the next one receives. It has to run before the parameters
-       * are updated for the terms of step n, and after it for the iterate.
+       * bounds what the next one receives. This needs the parameters and the
+       * advecting velocity u^n of the step that solved b.
        *
-       * @param iterate True for the iterate (u^k, p^k, psi^k), which starts at
-       *        the extrapolation of BDF2; false for step n.
+       * @param pressure Pressure of the iterate (u^k, psi^k): the solution of the
+       *        step, or its extrapolation when BDF2 starts a step.
        * @param terms Bits of SplitTerm to project. The others are kept.
        */
-      void projectSplitTerms(bool iterate, unsigned terms);
+      void projectSplitTerms(const ScalarGridFunctionType& pressure, unsigned terms);
 
       bool solveFlow();
       void computeWallShear();
@@ -485,7 +497,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real tau1At(const Rodin::Geometry::Point& p) const;
       Real alpha3At(const Rodin::Geometry::Point& p) const;
 
-      void updateStabilization();
+      /// @brief The parameters (P0) of the new step, at u^n.
+      void updateParameters();
 
       Real lambda0() const;
 
@@ -569,13 +582,15 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       // ---- VMS, split OSS --------------------------------------------------
       CellGridFunctionType m_tauK;
+
+      /// @brief Of grad p, 1/(rho/dt + rho/tau_1), see updateParameters.
+      CellGridFunctionType m_alphaP;
       CellGridFunctionType m_alpha1;
       CellGridFunctionType m_alpha2;
       CellGridFunctionType m_alpha3;
       CellGridFunctionType m_alphaPsi;
       Heart::OrthogonalProjection<VectorFESType> m_piConv;
-      Heart::OrthogonalProjection<VectorFESType> m_sub;
-      VectorGridFunctionType m_subOld;
+      Copos::Flow::ConvectiveSubscale m_subscale;
       Heart::OrthogonalProjection<ScalarFESType> m_piDiv;
       Heart::OrthogonalProjection<VectorFESType> m_piGradP;
       Heart::OrthogonalProjection<VectorFESType> m_piDivSigma;

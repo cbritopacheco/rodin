@@ -11,7 +11,7 @@
  *        log-conformation; see the header.
  *
  * Run (from the build directory):
- *   mpirun -n 5 ./copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/ArterialLesionAxi_viscous_logarithmic_implicit \
+ *   mpirun -n 5 ./copos/bin/ArterialLesionAxi_viscous_logarithmic_implicit \
  *     -al_mesh ../resources/examples/viscoelastic_fluids/S75_axi_medium.mesh \
  *     -al_re 300 -al_wo 4 -al_amplitude 0.5 -al_wi 1
  *
@@ -70,6 +70,9 @@ namespace Rodin::Examples::ViscoelasticFluids
   namespace
   {
     constexpr int RootRank = 0;
+
+    /// @brief Order of the projections: the radius times two linear functions.
+    constexpr size_t MassOrder = 3;
 
     void setPrefixedDefault(
       const std::string& prefix, const char* suffix, const char* value)
@@ -348,13 +351,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_wTrial(m_vh),
       m_wTest(m_vh),
       m_tauK(m_ch),
+      m_alphaP(m_ch),
       m_alpha1(m_ch),
       m_alpha2(m_ch),
       m_alpha3(m_ch),
       m_alphaPsi(m_ch),
       m_piConv(m_vh, "al_proj_"),
-      m_sub(m_vh, "al_proj_"),
-      m_subOld(m_vh),
+      m_subscale(m_mesh),
       m_piDiv(m_sh, "al_proj_"),
       m_piGradP(m_vh, "al_proj_"),
       m_piDivSigma(m_vh, "al_proj_"),
@@ -918,13 +921,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_pN = Real(0);
     m_pNm1 = Real(0);
     m_pIt = Real(0);
-    m_subOld = zeroVector;
-    // The fluid starts at rest: the split terms have stored nothing yet.
-    m_alpha1 = Real(0);
-    m_alpha2 = Real(0);
-    m_alpha3 = Real(0);
-    m_alphaPsi = Real(0);
-    m_sub.get() = zeroVector;
+    // The fluid starts at rest: the subscales and the projections stay at zero.
     m_psiOld = zeroTensor;
     m_psiIt = zeroTensor;
     m_psiNm1 = zeroTensor;
@@ -1036,7 +1033,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_meanVelocity * ramp(m_t) * m_inflow.velocity(y, m_t), 0.0 }};
     });
 
+    // The streamline of S1 is u^n on both sides, also with BDF2.
+    const auto streamU = Mult(Jacobian(m_u), m_uOld);
     const auto streamV = Mult(Jacobian(m_v), m_uOld);
+    const Copos::Flow::SubscaleFunction subscale(m_subscale, dim);
     const auto X = tensor(m_chi);
     const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
@@ -1113,11 +1113,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       + Integral(knownT, m_chiT)
 
       // ---- S1, momentum ---------------------------------------------------
-      + rho * rho * Integral(r * (m_tauK * convU), streamV) -
+      + rho * rho * Integral(r * (m_tauK * streamU), streamV) -
       rho * rho *
-        Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get())), streamV) +
-      m_cfg.pressureScale * Integral(r * (m_alpha1 * Grad(m_p)), Grad(m_q)) -
-      m_cfg.pressureScale * Integral(r * (Sqrt(m_alpha1) * m_piGradP.get()), Grad(m_q)) +
+        Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * subscale)), streamV) +
+      m_cfg.pressureScale * Integral(r * (m_alphaP * Grad(m_p)), Grad(m_q)) -
+      m_cfg.pressureScale * Integral(r * (Sqrt(m_alphaP) * m_piGradP.get()), Grad(m_q)) +
       chiScale * m_cfg.stressDivScale * s *
         Integral(r * (m_alpha1 * law.divExpDerivative(m_psi)), divergence(m_chi)) -
       chiScale * m_cfg.stressDivScale * s *
@@ -1202,7 +1202,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_meanVelocity * ramp(m_t) * m_inflow.velocity(y, m_t), 0.0 }};
     });
 
+    // The streamline of S1 is u^n on both sides, also with BDF2.
+    const auto streamU = Mult(Jacobian(m_u), m_uOld);
     const auto streamV = Mult(Jacobian(m_v), m_uOld);
+    const Copos::Flow::SubscaleFunction subscale(m_subscale, dim);
     const auto divU = Div(m_u) + invR * ur;
     const auto divV = Div(m_v) + invR * vr;
 
@@ -1215,11 +1218,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       + Integral(r * Div(m_u), m_q) + Integral(ur, m_q)
       + m_cfg.pressurePenalty * Integral(r * m_p, m_q)
 
-      + rho * rho * Integral(r * (m_tauK * convU), streamV) -
+      + rho * rho * Integral(r * (m_tauK * streamU), streamV) -
       rho * rho *
-        Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get())), streamV) +
-      m_cfg.pressureScale * Integral(r * (m_alpha1 * Grad(m_p)), Grad(m_q)) -
-      m_cfg.pressureScale * Integral(r * (Sqrt(m_alpha1) * m_piGradP.get()), Grad(m_q))
+        Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * subscale)), streamV) +
+      m_cfg.pressureScale * Integral(r * (m_alphaP * Grad(m_p)), Grad(m_q)) -
+      m_cfg.pressureScale * Integral(r * (Sqrt(m_alphaP) * m_piGradP.get()), Grad(m_q))
 
       + Integral(r * (m_alpha2 * divU), divV) -
       Integral(r * (Sqrt(m_alpha2) * m_piDiv.get()), divV)
@@ -1248,21 +1251,17 @@ namespace Rodin::Examples::ViscoelasticFluids
       etaS * Dot(m_symRec1, normal) + Component(sigma, 1) * nx + Component(sigma, 2) * ny);
     const auto wallStress = traction - Dot(traction, normal) * normal;
 
+    // Twice the degree of the recovery. The traction, a VectorFunction of
+    // expressions, declares none, and the load would take one point.
+    auto load = BoundaryIntegral(Dot(wallStress, m_wssTest));
+    load.over(m_wallSet).setOrder(2);
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_wallSet) +
-      reg * Integral(Dot(m_wssTrial, m_wssTest)) -
-      BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_wallSet);
+      reg * Integral(Dot(m_wssTrial, m_wssTest)) - load;
   }
 
-  void ArterialLesionAxiViscousLogImplicit::updateStabilization()
+  void ArterialLesionAxiViscousLogImplicit::updateParameters()
   {
-    // Before the update: the split terms of step n take the parameters of step n.
-    // Those that BDF2 extrapolates are projected in solveFlow.
-    const unsigned extrapolated =
-      m_cfg.timeOrder == 2 ? static_cast<unsigned>(m_cfg.bdf2Extrapolate) : 0u;
-    projectSplitTerms(false, ~extrapolated);
-
-    const size_t dim = m_mesh.getSpaceDimension();
     const Real rho = m_cfg.rho;
     const Real dt = m_dt;
     const Real vms = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
@@ -1270,7 +1269,15 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     m_tauK.project(RealFunction([this, rho, dt, vms](const Point& p) {
       return vms / (rho / dt + rho / tau1At(p)); }));
-    m_alpha1.project(RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
+    // The projection of grad p is that of the last step, which leaves
+    // alphaP dt d(grad p)/dt in the continuity equation. Without the inertia this is
+    // not small when dt < tau_1, and the error of the pressure does not decay with dt.
+    // div sigma enters the constitutive equation, which has its own time derivative:
+    // there the inertia does not lower the error.
+    m_alphaP.project(RealFunction(
+      [this, rho, dt](const Point& p) { return 1.0 / (rho / dt + rho / tau1At(p)); }));
+    m_alpha1.project(
+      RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
     m_alpha2.project(RealFunction([this, rho, gradDiv](const Point& p) {
       const Real h = cellSize(p);
       return gradDiv * rho * h * h / (4.0 * tau1At(p)); }));
@@ -1284,58 +1291,52 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_alphaPsi.project(RealFunction([this, k, s](const Point& p) {
         return 2.0 * k * k * s * m_cfg.stressScale * alpha3At(p); }));
     }
+  }
 
-    m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
-    m_sub.project(VectorFunction(dim,
-      [this, rho, dt, dim](const Point& p) -> Math::SpatialVector<Real> {
-        const auto conv = Mult(Jacobian(m_uOld), m_uOld).getValue(p);
-        const auto proj = m_piConv.get().getValue(p);
-        const auto old = m_subOld.getValue(p);
-        const Real tau = m_tauK.getValue(p);
-        Math::SpatialVector<Real> out(dim);
-        for (Index c = 0; c < static_cast<Index>(dim); ++c)
-          out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
-        return out;
-      }));
+  void ArterialLesionAxiViscousLogImplicit::advanceSubscales()
+  {
+    const Real rho = m_cfg.rho;
+    const size_t D = m_mesh.getDimension();
+    m_subscale.advance(
+      m_mesh, m_radius, Mult(Jacobian(m_uIt), m_uOld) - m_piConv.get(),
+      [&](Index cell) { return rho * m_tauK[m_ch.getGlobalIndex({D, cell}, 0)]; }, m_dt);
+    m_piConv.project(m_radius, Mult(Jacobian(m_uIt), m_uIt), MassOrder);
+    const unsigned extrapolated =
+      m_cfg.timeOrder == 2 ? static_cast<unsigned>(m_cfg.bdf2Extrapolate) : 0u;
+    projectSplitTerms(m_p.getSolution(), ~extrapolated);
   }
 
   void ArterialLesionAxiViscousLogImplicit::projectSplitTerms(
-    bool iterate, unsigned terms)
+    const ScalarGridFunctionType& pressure, unsigned terms)
   {
-    // The radius times two functions of degree one.
-    constexpr size_t MassOrder = 3;
     const auto& r = m_radius;
-    const VectorGridFunctionType& u = iterate ? m_uIt : m_uOld;
-    const ScalarGridFunctionType& p = iterate ? m_pIt : m_p.getSolution();
     if (terms & SplitDivergence)
-      m_piDiv.project(
-        r, Sqrt(m_alpha2) * (Div(u) + inverseRadius() * Dot(u, unit(1))), MassOrder);
+      m_piDiv.project(r,
+        Sqrt(m_alpha2) * (Div(m_uIt) + inverseRadius() * Dot(m_uIt, unit(1))), MassOrder);
     if (terms & SplitPressure)
-      m_piGradP.project(r, Sqrt(m_alpha1) * Grad(p), MassOrder);
+      m_piGradP.project(r, Sqrt(m_alphaP) * Grad(pressure), MassOrder);
     if (isGeneralizedNewtonian())
       return;
 
-    const VectorGridFunctionType& psi = iterate ? m_psiIt : m_psiOld;
-    const ScalarGridFunctionType& psiT = iterate ? m_psiTIt : m_psiTOld;
     if (terms & SplitStress)
     {
       const auto& ob = m_cfg.oldroydB;
       const Real l0 = lambda0();
       const Real s = ob.etaP / l0;
       const LogModel model{ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda)};
-      const LogConformation law(psi, u, model, m_psiRevision, &psiT);
-      m_piDivSigma.project(r, Sqrt(m_alpha1) * (s * law.divExp(psi)), MassOrder);
+      const LogConformation law(m_psiIt, m_uIt, model, m_psiRevision, &m_psiTIt);
+      m_piDivSigma.project(r, Sqrt(m_alpha1) * (s * law.divExp(m_psiIt)), MassOrder);
     }
     if (terms & SplitStrain)
     {
-      const auto twoEps = Jacobian(u) + Transpose(Jacobian(u));
+      const auto twoEps = Jacobian(m_uIt) + Transpose(Jacobian(m_uIt));
       m_piEps.project(r, Sqrt(m_alpha3) * voigt(0.5 * twoEps), MassOrder);
     }
-    // The advecting velocity of the S3 psi terms is u^n on both sides.
     if (terms & SplitAdvection)
-      m_piAdvPsi.project(r, Sqrt(m_alphaPsi) * Mult(Jacobian(psi), m_uOld), MassOrder);
+      m_piAdvPsi.project(
+        r, Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiIt), m_uOld), MassOrder);
     if (terms & SplitHoopAdvection)
-      m_piAdvPsiT.project(r, Sqrt(m_alphaPsi) * Dot(m_uOld, Grad(psiT)), MassOrder);
+      m_piAdvPsiT.project(r, Sqrt(m_alphaPsi) * Dot(m_uOld, Grad(m_psiTIt)), MassOrder);
   }
 
   bool ArterialLesionAxiViscousLogImplicit::solveFlow()
@@ -1350,8 +1351,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     };
 
     const auto vmsStart = CoronaryClock::now();
-    phase("VMS: updating the stabilisation (alphas and projections)");
-    updateStabilization();
+    phase("VMS: updating the parameters of the stabilisation");
+    updateParameters();
     m_timing.vms = secondsSince(vmsStart);
 
     ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
@@ -1370,7 +1371,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         m_uIt.setData(m_uAdv.getData());
         combine(2.0, m_pN.getData(), -1.0, m_pNm1.getData(), m_pIt.getData());
-        projectSplitTerms(true, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
+        projectSplitTerms(m_pIt, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
       }
       const auto assemblyStart = CoronaryClock::now();
       m_flowGN.assemble();
@@ -1392,9 +1393,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_psiIncrement = 0.0;
 
       m_uIt.setData(m_u.getSolution().getData());
+      const auto subscaleStart = CoronaryClock::now();
+      advanceSubscales();
+      m_timing.vms += secondsSince(subscaleStart);
       advanceHistory();
-      if (m_cfg.useVMS)
-        m_subOld.setData(m_sub.get().getData());
       m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
       m_stress = 0.0;
       const Real guard =
@@ -1442,7 +1444,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         // The split terms at the extrapolation (u*, p*, psi*).
         const auto projStart = CoronaryClock::now();
-        projectSplitTerms(true, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
+        projectSplitTerms(m_pIt, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
         m_timing.vms += secondsSince(projStart);
       }
       const auto assemblyStart = CoronaryClock::now();
@@ -1514,14 +1516,15 @@ namespace Rodin::Examples::ViscoelasticFluids
       Alert::Warning() << "[log] Newton stopped after " << m_conformationIts
                        << " iterations with max|dpsi| = " << m_psiIncrement << Alert::Raise;
 
+    const auto subscaleStart = CoronaryClock::now();
+    advanceSubscales();
+    m_timing.vms += secondsSince(subscaleStart);
     advanceHistory();
     m_u.getSolution().setData(m_uIt.getData());
     m_psi.getSolution().setData(m_psiIt.getData());
     m_psiT.getSolution().setData(m_psiTIt.getData());
     ++m_psiRevision;
     updateConformation();
-    if (m_cfg.useVMS)
-      m_subOld.setData(m_sub.get().getData());
 
     m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
     m_stress = std::max({ std::abs(m_sigma.max()), std::abs(m_sigma.min()),

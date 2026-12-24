@@ -30,6 +30,8 @@ copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
 copos_benchmark(OrthogonalProjectionTest SUBJECT flow PETSC SOURCES
   flow/OrthogonalProjectionTest.cpp)
+copos_benchmark(ConvectiveSubscaleTest SUBJECT flow SOURCES
+  flow/ConvectiveSubscaleTest.cpp)
 copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
@@ -78,21 +80,39 @@ if (TARGET test_viscoelastic_implicit)
   set_tests_properties(ViscoelasticChannelControl
     PROPERTIES PASS_REGULAR_EXPRESSION "Order of sigma L2 is")
 
-  # The energy of a vortex in a closed box. In the control the split terms are
-  # projected with the parameters of the new step, and the energy grows.
+  # A pulsatile channel with two time steps shorter than tau_1. In the control the
+  # parameter of the pressure gradient has no inertia, and its error does not decay.
+  set(PRESSURE_STUDY test_viscoelastic_implicit -vt_study time -vt_wo 5 -vt_n 4
+    -vt_steps0 20 -vt_levels 2 -vt_order_slack 0.1)
+  add_test(NAME ViscoelasticPressureTest COMMAND ${PRESSURE_STUDY})
+  add_test(NAME ViscoelasticPressureControl
+    COMMAND ${PRESSURE_STUDY} -vt_pressure_inertia 0)
+  set_tests_properties(ViscoelasticPressureTest ViscoelasticPressureControl
+    PROPERTIES LABELS "copos;arteries")
+  set_tests_properties(ViscoelasticPressureControl
+    PROPERTIES PASS_REGULAR_EXPRESSION "Order of p L2 is")
+
+  # The energy of a vortex in a closed box. In the first control the split terms
+  # are projected with the parameters of the new step, and the energy grows. In the
+  # second one the advection of psi is projected with the new velocity.
   add_test(NAME ViscoelasticEnergyTest
     COMMAND test_viscoelastic_implicit -vt_study energy)
   add_test(NAME ViscoelasticEnergyControl
     COMMAND test_viscoelastic_implicit -vt_study energy -vt_own_parameters 0)
+  add_test(NAME ViscoelasticEnergyVelocityControl
+    COMMAND test_viscoelastic_implicit -vt_study energy -vt_own_velocity 0)
   set_tests_properties(ViscoelasticEnergyTest ViscoelasticEnergyControl
-    PROPERTIES LABELS "copos;energy")
+    ViscoelasticEnergyVelocityControl PROPERTIES LABELS "copos;energy")
   set_tests_properties(ViscoelasticEnergyControl
     PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
+  set_tests_properties(ViscoelasticEnergyVelocityControl
+    PROPERTIES PASS_REGULAR_EXPRESSION "A TERM GIVES MORE THAN IT KEPT")
 endif()
 
 # These programs are small too.
 foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelControl
-    ViscoelasticEnergyTest ViscoelasticEnergyControl)
+    ViscoelasticPressureTest ViscoelasticPressureControl ViscoelasticEnergyTest
+    ViscoelasticEnergyControl ViscoelasticEnergyVelocityControl)
   if (TEST ${name})
     set_tests_properties(${name} PROPERTIES
       ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
