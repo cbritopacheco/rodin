@@ -1719,34 +1719,29 @@ namespace Rodin::Examples::Heart
     const auto normal = BoundaryNormal(m_mesh);
     const auto& uSol = m_u.getSolution();
 
-    const auto jacRow0 = VectorFunction(Component(Jacobian(uSol), 0, 0),
-      Component(Jacobian(uSol), 0, 1), Component(Jacobian(uSol), 0, 2));
-    const auto jacRow1 = VectorFunction(Component(Jacobian(uSol), 1, 0),
-      Component(Jacobian(uSol), 1, 1), Component(Jacobian(uSol), 1, 2));
-    const auto jacRow2 = VectorFunction(Component(Jacobian(uSol), 2, 0),
-      Component(Jacobian(uSol), 2, 1), Component(Jacobian(uSol), 2, 2));
-
     VelocityGridFunctionType gradRec0(m_uh);
     VelocityGridFunctionType gradRec1(m_uh);
     VelocityGridFunctionType gradRec2(m_uh);
 
     // Same mass matrix, three right-hand sides: the member problem + KSP keep
     // the matrix and its preconditioner across steps and across the three
-    // solves here (see setupProjectionSolvers()).
-    m_gradRecProj =
-      Integral(m_gradRecTrial, m_gradRecTest) - Integral(jacRow0, m_gradRecTest);
-    m_gradRecProj.solve(m_gradRecKSP);
-    gradRec0.setData(m_gradRecTrial.getSolution().getData());
-
-    m_gradRecProj =
-      Integral(m_gradRecTrial, m_gradRecTest) - Integral(jacRow1, m_gradRecTest);
-    m_gradRecProj.solve(m_gradRecKSP);
-    gradRec1.setData(m_gradRecTrial.getSolution().getData());
-
-    m_gradRecProj =
-      Integral(m_gradRecTrial, m_gradRecTest) - Integral(jacRow2, m_gradRecTest);
-    m_gradRecProj.solve(m_gradRecKSP);
-    gradRec2.setData(m_gradRecTrial.getSolution().getData());
+    // solves here (see setupProjectionSolvers()). A vector of components
+    // declares no polynomial degree, so the order is given: 1 of the gradient
+    // plus 2 of the test function. The inferred one leaves errors of 60 % in
+    // the gradient (WallRecoveryTest).
+    const auto recoverRow = [&](size_t i, VelocityGridFunctionType& row) {
+      const auto jac = Jacobian(uSol);
+      auto load = Integral(
+        VectorFunction(Component(jac, i, 0), Component(jac, i, 1), Component(jac, i, 2)),
+        m_gradRecTest);
+      load.setOrder(3);
+      m_gradRecProj = Integral(m_gradRecTrial, m_gradRecTest) - load;
+      m_gradRecProj.solve(m_gradRecKSP);
+      row.setData(m_gradRecTrial.getSolution().getData());
+    };
+    recoverRow(0, gradRec0);
+    recoverRow(1, gradRec1);
+    recoverRow(2, gradRec2);
 
     // (grad u . n)_i = gradRec_i . n is the wall-normal directional derivative.
     const auto gradUn0 = Dot(gradRec0, normal);

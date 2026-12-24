@@ -1150,15 +1150,18 @@ namespace Rodin::Examples::Heart
       return;
     }
 
-    projectVector(VectorFunction(Component(Jacobian(uSol), 0, 0),
-                    Component(Jacobian(uSol), 0, 1), Component(Jacobian(uSol), 0, 2)),
-      m_gradRec0);
-    projectVector(VectorFunction(Component(Jacobian(uSol), 1, 0),
-                    Component(Jacobian(uSol), 1, 1), Component(Jacobian(uSol), 1, 2)),
-      m_gradRec1);
-    projectVector(VectorFunction(Component(Jacobian(uSol), 2, 0),
-                    Component(Jacobian(uSol), 2, 1), Component(Jacobian(uSol), 2, 2)),
-      m_gradRec2);
+    // A vector of components declares no polynomial degree, so the order is
+    // given: K - 1 of the gradient plus K of the test function. For K = 2 the
+    // inferred one leaves errors of 60 % in the gradient (WallRecoveryTest).
+    const auto recoverRow = [&](size_t i, VectorGridFunctionType& row) {
+      const auto jac = Jacobian(uSol);
+      projectVector(
+        VectorFunction(Component(jac, i, 0), Component(jac, i, 1), Component(jac, i, 2)),
+        row, 2 * K - 1);
+    };
+    recoverRow(0, m_gradRec0);
+    recoverRow(1, m_gradRec1);
+    recoverRow(2, m_gradRec2);
 
     m_wssProjection.assemble();
     m_wssProjection.solve(m_wssKSP);
