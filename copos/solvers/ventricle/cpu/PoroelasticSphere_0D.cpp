@@ -213,8 +213,10 @@ namespace
       .setDampingFactor(1.0);
   }
 
-  /// Healthy hand-off budget (p_ar, p~) of the 3D drivers: two cycles with the
-  /// lumped conductance Q_target / (p_ar(0) - 4.6 kPa).
+  /**
+   * Healthy hand-off budget (p_ar, p~) of the 3D drivers: two cycles with the
+   * lumped conductance Q_target / (p_ar(0) - 4.6 kPa).
+   */
   std::pair<Real, Real> healthyBudget(Real qTarget, Real dt, const Factors& base)
   {
     Real qA = 0.0, qT = 0.0;
@@ -259,8 +261,10 @@ namespace
     Factors factors = base;
     for (const char* key : {"Kar", "viscosity", "h0", "stiffness", "C0", "K",
            "contractility", "Rd", "Rp", "Cp", "Cd", "Gven", "preload"})
+    {
       if (opt.has(key))
         factors[key] = (factors.count(key) ? factors[key] : Real(1)) * opt.num(key, 1.0);
+    }
     Scenario scenario = Scenario::make(opt.scenario);
     scenario.bloodViscosity *=
       factors.count("viscosity") ? factors["viscosity"] : Real(1);
@@ -284,10 +288,11 @@ namespace
     if (wave)
       shape = opt.has("wave") ? Wave::fromFile(opt.str("wave", "")) : Wave::restingLCA();
 
-    const WRMSTable wrms(scenario.blood());
+    Rodin::Optional<WRMSTable> wrms; // Used by the compartment only.
     Compartment bed;
     if (comp)
     {
+      wrms.emplace(scenario.blood());
       // Bed calibrated once on the healthy budget, whatever the scenario.
       const Real q0 = opt.num("qtarget", 90.0) / mLmin;
       const auto [parCal, pfCal] = healthyBudget(q0, dt, base);
@@ -331,20 +336,23 @@ namespace
         qInLag = qTissueLag = qMean * shape((i + 1) * dt);
       const auto rep = model.step(dt);
       if (!rep.converged)
+      {
         throw std::runtime_error("0D step " + std::to_string(i) +
           " did not converge (t = " + std::to_string(model.getState().t) + ").");
+      }
       const auto& s = model.getState();
       const Real pext = prop ? alpha * s.pv : (frozen ? pPfix - s.lambdaBar : s.pf);
       Real qCor = s.qArterial; // Inflow drawn from the aorta.
       if (comp)
       {
-        bed.update(wrms, s.par, pext, dt);
+        bed.update(*wrms, s.par, pext, dt);
         qInLag = bed.Q;
         qTissueLag = bed.qv;
         qCor = bed.Q;
       }
       const Real V = volume(s.y);
       if (out)
+      {
         out << s.t << ',' << s.y << ',' << s.yEpi << ',' << s.thickness << ',' << s.phi
             << ',' << s.pv << ',' << s.par << ',' << s.pd << ',' << s.ec << ',' << s.kc
             << ',' << s.tauc << ',' << s.w << ',' << V << ',' << (V - Vprev) / dt << ','
@@ -353,14 +361,19 @@ namespace
             << s.poreViscosity << ',' << qCor << ',' << bed.ptm << ','
             << (comp ? bed.ptm + pext : 0.0) << ',' << pext << ',' << bed.chiA << ','
             << bed.chiV << '\n';
+      }
       Vprev = V;
       const int cyc = i / spc;
       if (cyc == opt.cycles - 2)
+      {
         prev.push_back({s.t, V, s.pv, s.par, in.pAt(s.t), s.pf, s.pP, s.phi, s.thickness,
           s.qArterial, s.qVenous, s.poreViscosity, qCor, bed.ptm});
+      }
       if (cyc == opt.cycles - 1)
+      {
         last.push_back({s.t, V, s.pv, s.par, in.pAt(s.t), s.pf, s.pP, s.phi, s.thickness,
           s.qArterial, s.qVenous, s.poreViscosity, qCor, bed.ptm});
+      }
     }
 
     // Last-cycle metrics. Systole: from the onset of contraction (p_v rises
@@ -375,12 +388,14 @@ namespace
     const int n = static_cast<int>(last.size());
     int kEjEnd = -1, kEjStart = -1;
     for (int k = 0; k < n; ++k)
+    {
       if (last[k].pv > last[k].par)
       {
         if (kEjStart < 0)
           kEjStart = k;
         kEjEnd = k;
       }
+    }
     Real pvPeak = -1e300;
     for (const auto& x : last)
       pvPeak = std::max(pvPeak, x.pv);

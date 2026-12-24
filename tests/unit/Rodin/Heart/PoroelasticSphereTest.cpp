@@ -1,3 +1,9 @@
+/*
+ *          Copyright Carlos BRITO PACHECO 2021 - 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -680,9 +686,11 @@ TEST(PoroelasticSphereTest, ExampleSetupCompletesThreeCyclesWithPhysicalState)
     minPf = std::min(minPf, s.pf);
     maxPf = std::max(maxPf, s.pf);
     if (step == 0) // Backward Euler start.
+    {
       firstStepBalance =
         std::abs(Vw0 * (s.phi - phiOld) / dt - (s.qArterial - s.qVenous)) /
         std::max<Real>(std::abs(s.qArterial), 1e-12);
+    }
   }
 
   const auto& state = model.getState();
@@ -772,6 +780,52 @@ TEST(PoroelasticSphereTest, InitializeEvaluatesExplicitQuantities)
   EXPECT_NEAR(s.pf, 0.5 * initial.pv, 1e-9);
   EXPECT_NEAR(s.qArterial, cardiacInput.gammaAr * (initial.par - s.pf), 1e-18);
   EXPECT_GT(s.poreViscosity, cardiacInput.poreViscosity.etaInf);
+}
+
+/// @brief Verifies the explicit quantities belong to the accepted unknowns, and that a step stopping on the residual evaluates the model once per residual.
+TEST(PoroelasticSphereTest, AcceptedResidualProvidesExplicitQuantities)
+{
+  auto cardiacInput = makeExampleCardiacInput();
+  size_t evaluations = 0; // Each evaluation reads the atrial pressure once.
+  const auto atrialPressure = cardiacInput.pAt;
+  cardiacInput.pAt = [&](Real t) {
+    ++evaluations;
+    return atrialPressure(t);
+  };
+  Heart::PoroelasticSphere::Numerics::DynamicSystem<PassiveLaw, Model::Input> sys(
+    cardiacInput);
+
+  using Reason = Model::Report::ConvergenceReason;
+  const Real dt = 1e-3;
+  // A loose step tolerance accepts an update made after the last residual.
+  for (const Real stepTolerance : {0.0, 1e-2})
+  {
+    Model model(cardiacInput);
+    model.setStepTolerance(stepTolerance);
+    model.initialize(makeExampleInitialState(cardiacInput));
+    size_t updated = 0;
+    for (int step = 0; step < 300; ++step)
+    {
+      const auto sn = model.getState();
+      const auto snm1 = model.getHistory().nm1;
+      evaluations = 0;
+      const auto report = model.step(dt);
+      ASSERT_TRUE(report.converged) << "step " << step;
+      const size_t extra = report.reason == Reason::StepTolerance ? 1 : 0;
+      updated += extra;
+      EXPECT_EQ(evaluations, report.iterations + 1 + extra) << "step " << step;
+
+      Model::EvalData data;
+      sys.buildEvalData(model.getUnknowns(), sn, snm1, sn.t + dt, dt, data);
+      const auto& s = model.getState();
+      EXPECT_EQ(s.pf, data.pf) << "step " << step;
+      EXPECT_EQ(s.lambdaBar, data.lambdaBar) << "step " << step;
+      EXPECT_EQ(s.thickness, data.thickness) << "step " << step;
+      EXPECT_EQ(s.qArterial, data.qArterial) << "step " << step;
+      EXPECT_EQ(s.qVenous, data.qVenous) << "step " << step;
+    }
+    EXPECT_EQ(updated > 0, stepTolerance > 0.0);
+  }
 }
 
 /// @brief Verifies that every accepted step with the default tolerances satisfies the blood-volume balances.
@@ -946,8 +1000,10 @@ TEST(PoroelasticSphereTest, EveryScaledJacobianRowMatchesFiniteDifference)
       const Real scale = analytical.row(i).cwiseAbs().maxCoeff();
       ASSERT_GT(scale, 0.0);
       for (Index j = 0; j < Vars::NumberOfVariables; ++j)
+      {
         EXPECT_NEAR(analytical(i, j) / scale, differences(i, j) / scale, 1e-6)
           << "row " << i << " col " << j;
+      }
     }
   }
 }

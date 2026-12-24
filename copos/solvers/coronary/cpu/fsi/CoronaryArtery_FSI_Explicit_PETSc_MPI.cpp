@@ -65,7 +65,6 @@
 #include <Rodin/MPI/Geometry/Mesh.h>
 #include <Rodin/MPI/Geometry/Sharder.h>
 #include <Rodin/Math/RootFinding/NewtonRaphson.h>
-#include <Rodin/Math/RungeKutta/RK4.h>
 #include <Rodin/PETSc.h>
 #include <Rodin/Solid.h>
 #include <Rodin/Solver.h>
@@ -171,29 +170,8 @@ namespace
       {15, {6.e-4, 0.0125, 3e-4, 0.0025}},
     };
 
-    /// @brief Pressure-drop threshold for the Poiseuille fallback.
-    Real pressureDropTolerance = 1.0e-12;
-
-    /// @brief Minimum shear-rate bracket.
-    Real minShearRate = 1.0e-8;
-
-    /// @brief Number of RK4 substeps for the WRMS flow integral.
-    int integralSteps = 100;
-
     /// @brief Maximum bracketing expansions for outlet scalar solves.
     int maxBracketIterations = 100;
-
-    /// @brief Wall shear root solver absolute tolerance.
-    Real shearAbsoluteTolerance = 1.0e-12;
-
-    /// @brief Wall shear root solver relative tolerance.
-    Real shearRelativeTolerance = 1.0e-10;
-
-    /// @brief Wall shear root solver step tolerance.
-    Real shearStepTolerance = 1.0e-12;
-
-    /// @brief Wall shear root solver maximum iterations.
-    int shearMaxIterations = 50;
 
     /// @brief Flow inversion root solver absolute tolerance.
     Real flowAbsoluteTolerance = 1.0e-10;
@@ -903,118 +881,17 @@ namespace
     const Real radiusD = law.geometricParam.at(tag).Rd;
     const Real lengthD = law.geometricParam.at(tag).Ld;
 
+    struct
+    {
+      Real mu_0, mu_Inf, lambda, n, yasuda;
+    } const blood{cy.mu0, cy.muInf, cy.lambda, cy.n, cy.yasuda};
+
     auto flowLaw = [&](Real dp, Real L, Real radius) -> std::pair<Real, Real> {
-      const Real mu0 = cy.mu0;
-      const Real muInf = cy.muInf;
-      const Real lambda = cy.lambda;
-      const Real n = cy.n;
-      const Real yasuda = cy.yasuda;
-      const Real delta = mu0 - muInf;
-
-      const Real sgn = (dp >= 0.0) ? 1.0 : -1.0;
-      const Real adp = std::abs(dp);
-
-      const Real R0 = 8.0 * mu0 * L / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
-
-      if (adp < law.pressureDropTolerance)
-        return {dp / R0, 1.0 / R0};
-
-      const Real tauW = radius * adp / (2.0 * L);
-
-      auto mu = [&](Real g) -> Real {
-        return muInf +
-          delta * std::pow(1.0 + std::pow(lambda * g, yasuda), (n - 1.0) / yasuda);
-      };
-
-      auto dmu = [&](Real g) -> Real {
-        const Real base = 1.0 + std::pow(lambda * g, yasuda);
-
-        return delta * (n - 1.0) * std::pow(base, (n - 1.0 - yasuda) / yasuda) *
-          std::pow(lambda, yasuda) * std::pow(g, yasuda - 1.0);
-      };
-
-      auto tauMinusTauW = [&](Real g) -> std::pair<Real, Real> {
-        const Real m = mu(g);
-        const Real dm = dmu(g);
-        return {g * m - tauW, m + g * dm};
-      };
-
-      Math::RootFinding::NewtonRaphson<Real> rootFinder(law.shearAbsoluteTolerance,
-        law.shearRelativeTolerance, law.shearStepTolerance, law.shearMaxIterations);
-
-      Real gHi = std::max<Real>(tauW / muInf, law.minShearRate);
-
-      for (int k = 0; k < law.maxBracketIterations && tauMinusTauW(gHi).first < 0.0; ++k)
-        gHi *= 2.0;
-
-      if (tauMinusTauW(gHi).first < 0.0)
-      {
-        std::cerr << "Warning: failed to bracket wall shear rate. "
-                  << "Using Poiseuille fallback.\n";
-        return {dp / R0, 1.0 / R0};
-      }
-
-      const auto gammaRoot =
-        rootFinder.solve(tauMinusTauW, 0.5 * gHi, law.shearStepTolerance, gHi);
-
-      if (!gammaRoot)
-      {
-        std::cerr << "Warning: failed to solve wall shear rate. "
-                  << "Using Poiseuille fallback.\n";
-        return {dp / R0, 1.0 / R0};
-      }
-
-      const Real gammaW = *gammaRoot;
-
-      auto integrand = [&](Real g) -> Real {
-        if (g <= 0.0)
-          return 0.0;
-
-        const Real m = mu(g);
-        const Real dm = dmu(g);
-        const Real dtau = m + g * dm;
-
-        return std::pow(g, 3.0) * m * m * dtau;
-      };
-
-      Math::RungeKutta::RK4 integrator;
-
-      const int steps = law.integralSteps;
-      const Real h = gammaW / static_cast<Real>(steps);
-
-      Real I = 0.0;
-
-      auto rhs = [&](Real g, Real y) -> Real {
-        (void)y;
-        return integrand(g);
-      };
-
-      for (int i = 0; i < steps; ++i)
-      {
-        const Real g = static_cast<Real>(i) * h;
-        integrator.step(I, g, h, I, rhs);
-      }
-
-      if (I <= 0.0 || !std::isfinite(I))
-      {
-        std::cerr << "Warning: invalid WRMS integral. " << "Using Poiseuille fallback.\n";
-        return {dp / R0, 1.0 / R0};
-      }
-
-      const Real qAbs =
-        std::numbers::pi_v<Real> * std::pow(radius, 3.0) * I / std::pow(tauW, 3.0);
-
-      const Real dqAbs =
-        (std::numbers::pi_v<Real> * std::pow(radius, 3.0) * gammaW - 3.0 * qAbs) / adp;
-
-      if (!std::isfinite(qAbs) || !std::isfinite(dqAbs) || dqAbs <= 0.0)
-      {
-        std::cerr << "Warning: invalid WRMS flow derivative. "
-                  << "Using Poiseuille fallback.\n";
-        return {dp / R0, 1.0 / R0};
-      }
-
-      return {sgn * qAbs, dqAbs};
+      // Poiseuille resistance at rest, for a tube without length or radius.
+      const Real atRest =
+        8.0 * cy.mu0 * L / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
+      return Heart::CCMLC2014::Physics::Rheology::CarreauYasuda::flowLaw(
+        dp, L, radius, atRest, blood);
     };
 
     auto solvePressureDropForFlow = [&](Real targetQ, Real L, Real radius,

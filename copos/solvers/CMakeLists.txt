@@ -25,9 +25,11 @@ foreach(variant Explicit_PETSc_Seq Explicit_P1P1_PETSc_Seq)
     coronary/cpu/fsi/CoronaryArtery_FSI_${variant}.cpp)
 endforeach()
 
-# Poroelastic wall in closed loop with the 0D ventricle, and its radial model.
+# Poroelastic wall in closed loop with the 0D ventricle, and its radial models.
 copos_program(PoroelasticWall_Radial SOURCES
   coronary/cpu/poroelastic/PoroelasticWall_Radial.cpp)
+copos_program(PoroelasticWall_Layers SOURCES
+  coronary/cpu/poroelastic/PoroelasticWall_Layers.cpp)
 copos_program(CoronaryArtery_Explicit_PoroElastic PETSC SOURCES
   coronary/cpu/poroelastic/CoronaryArtery_Explicit_PoroElastic.cpp)
 foreach(variant Explicit Monolithic)

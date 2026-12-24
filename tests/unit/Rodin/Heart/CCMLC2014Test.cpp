@@ -959,6 +959,33 @@ TEST(CCMLC2014Test, CrossBranchFlowAndNewtonianLimit)
   EXPECT_NEAR(zero.second / conductance, 1, 1e-12);
 }
 
+/// @brief Checks that a vanishing pressure drop gives Poiseuille's law with the viscosity at rest, silently.
+TEST(CCMLC2014Test, VanishingDropReachesTheNewtonianLimit)
+{
+  using namespace Heart::CCMLC2014::Physics::Rheology;
+  Model::Input input;
+  input.mu_0 = 0.05;
+  input.mu_Inf = 0.004;
+  input.lambda = 3;
+  input.n = 0.6;
+  input.yasuda = 1.2;
+  constexpr Real length = 0.1;
+  constexpr Real radius = 0.004;
+  const Real conductance =
+    std::numbers::pi_v<Real> * std::pow(radius, 4) / (8 * input.mu_0 * length);
+  // The wall shear rate, R dp / (2 L mu_0), is 8e-13 1/s.
+  constexpr Real pressure = 2e-12;
+  ::testing::internal::CaptureStderr();
+  for (const auto& [flow, derivative] :
+    {Cross::flowLaw(pressure, length, radius, 1e8, input),
+      CarreauYasuda::flowLaw(pressure, length, radius, 1e8, input)})
+  {
+    EXPECT_NEAR(flow / (conductance * pressure), 1, 1e-12);
+    EXPECT_NEAR(derivative / conductance, 1, 1e-12);
+  }
+  EXPECT_EQ(::testing::internal::GetCapturedStderr(), "");
+}
+
 /// @brief Checks both Quemada pressure regimes and the near-zero linear fallback.
 TEST(CCMLC2014Test, QuemadaBranchFlowDerivativeAcrossPressureRegimes)
 {
@@ -1376,8 +1403,10 @@ TEST(CCMLC2014Test, EveryScaledJacobianRowMatchesFiniteDifference)
       const Real scale = analytical.row(i).cwiseAbs().maxCoeff();
       ASSERT_GT(scale, 0.0);
       for (Index j = 0; j < CCMLC2014Vars::NumberOfVariables; ++j)
+      {
         EXPECT_NEAR(analytical(i, j) / scale, differences(i, j) / scale, 1e-6)
           << "row " << i << " col " << j;
+      }
     }
   }
 }

@@ -19,6 +19,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Copos/Ventricle/PoroelasticLV.h"
@@ -31,8 +32,10 @@ namespace Rodin::Examples::Heart::ZeroD
   constexpr Real mmHg = 133.322;
   constexpr Real mLmin = 6.0e7; // m^3/s -> mL/min.
 
-  /// Apparent viscosity mu_ap(nominal wall shear rate) of Carreau-Yasuda tube
-  /// flow (Weissenberg-Rabinowitsch-Mooney-Schofield), as in the 3D drivers.
+  /**
+   * Apparent viscosity mu_ap(nominal wall shear rate) of Carreau-Yasuda tube
+   * flow (Weissenberg-Rabinowitsch-Mooney-Schofield), as in the 3D drivers.
+   */
   struct WRMSTable
   {
     std::vector<Real> logGamma, logMu;
@@ -40,12 +43,11 @@ namespace Rodin::Examples::Heart::ZeroD
     explicit WRMSTable(const BloodRheology& cy)
     {
       const Real delta = cy.mu0 - cy.muInf;
-      auto mu = [&](Real g) { return cy(g); };
-      auto dmu = [&](Real g) {
-        const Real base = 1.0 + std::pow(cy.lambda * g, cy.yasuda);
-        return delta * (cy.n - 1.0) *
-          std::pow(base, (cy.n - 1.0 - cy.yasuda) / cy.yasuda) *
-          std::pow(cy.lambda, cy.yasuda) * std::pow(g, cy.yasuda - 1.0);
+      // Viscosity mu(g) and its logarithmic derivative g mu'(g).
+      auto viscosity = [&](Real g) {
+        const Real x = std::pow(cy.lambda * g, cy.yasuda);
+        const Real excess = delta * std::pow(1.0 + x, (cy.n - 1.0) / cy.yasuda);
+        return std::pair{cy.muInf + excess, (cy.n - 1.0) * excess * x / (1.0 + x)};
       };
       auto shearAt = [&](Real tauW) {
         Real lo = std::log(1e-14),
@@ -54,9 +56,10 @@ namespace Rodin::Examples::Heart::ZeroD
         for (int it = 0; it < 200; ++it)
         {
           const Real g = std::exp(s);
-          const Real f = mu(g) * g - tauW;
+          const auto [mu, slope] = viscosity(g);
+          const Real f = mu * g - tauW;
           (f < 0.0 ? lo : hi) = s;
-          const Real df = (mu(g) + g * dmu(g)) * g;
+          const Real df = (mu + slope) * g;
           Real sNext = (std::abs(df) > 0.0) ? s - f / df : 0.5 * (lo + hi);
           if (!(sNext > lo && sNext < hi))
             sNext = 0.5 * (lo + hi);
@@ -73,8 +76,8 @@ namespace Rodin::Examples::Heart::ZeroD
         auto f = [&](Real g) {
           if (g <= 0.0)
             return Real(0);
-          const Real mg = mu(g);
-          return g * g * g * mg * mg * (mg + g * dmu(g));
+          const auto [mu, slope] = viscosity(g);
+          return g * g * g * mu * mu * (mu + slope);
         };
         Real sum = f(0.0) + f(gammaW);
         for (int i = 1; i < m; ++i)
@@ -157,8 +160,10 @@ namespace Rodin::Examples::Heart::ZeroD
     if (name == "physiological")
       return {};
     if (name == "paper")
+    {
       return {{"contractility", 1.0 / 1.9}, {"Rd", 1.0 / 0.47}, {"Rp", 1.0 / 0.47},
         {"Cp", 1.0 / 1.6}, {"Kar", 1.0 / 6.0}};
+    }
     throw std::runtime_error("calibration must be paper or physiological.");
   }
 

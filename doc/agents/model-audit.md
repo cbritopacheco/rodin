@@ -284,10 +284,13 @@ calibration=physiological`, `dt = 1e-3`:
   not from the mitral flow computed in 3D.
 - The cavity volume uses the mid-surface radius.
 
-**Performance candidate, not implemented.** In a one-cycle profile of the 0D
-driver, 81 % of the instructions belong to the quadrature of the Cross flow law
-(`Rheology::Cross::flowLaw`, dominated by `std::pow`). Tabulating it once, as the
-outlets already do with `WRMSTable`, would accelerate the sweeps.
+**Performance.** The quadrature of the Cross flow law took 81 % of the
+instructions of the 0D driver. `Rheology::tubeFlow` now applies Simpson's rule
+with one evaluation of the law per node, instead of RK4, which repeats it: the
+same weights and the same flow to rounding. Three cycles of `CCMLC2014_0D` call
+`std::pow` 3.4 million times instead of 31.7 million. The law is not tabulated:
+a table would change the results. `copos/benchmarks/ventricle/CirculationTest.cpp`
+checks the kernel against closed forms.
 
 **Not verified**
 

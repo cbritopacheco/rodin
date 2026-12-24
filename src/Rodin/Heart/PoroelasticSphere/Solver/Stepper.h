@@ -127,8 +127,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             auto& solutionIncrement = m_system.getSolution();
             solutionIncrement.setZero();
 
-            EvalData evalData;
-            buildEvalData(*m_xCurrent, evalData);
+            const EvalData& evalData = evaluate(*m_xCurrent);
             m_dynamicSystem.evaluateResidual(evalData, rightHandSide);
             rightHandSide = -rightHandSide;
             m_dynamicSystem.evaluateJacobian(evalData, operatorMatrix, m_dt);
@@ -187,18 +186,28 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             m_history = history;
             m_time = time;
             m_dt = dt;
+            m_xEvaluated.reset();
           }
 
           /**
            * @brief Evaluates the intermediate data at an unknown vector for
            * the current step data.
+           *
+           * The last evaluation is kept: a solve that stops on the residual
+           * accepts the vector where that residual was taken.
+           *
            * @param x Unknown vector.
-           * @param evalData Output evaluation data.
+           * @return Evaluation data at @p x.
            */
-          void buildEvalData(const DenseVector& x, EvalData& evalData) const
+          const EvalData& evaluate(const DenseVector& x)
           {
-            m_dynamicSystem.buildEvalData(
-              x, m_history.n, m_history.nm1, m_time, m_dt, evalData);
+            if (!m_xEvaluated || *m_xEvaluated != x)
+            {
+              m_dynamicSystem.buildEvalData(
+                x, m_history.n, m_history.nm1, m_time, m_dt, m_evalData);
+              m_xEvaluated = x;
+            }
+            return m_evalData;
           }
 
         private:
@@ -210,6 +219,9 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
           History m_history;
           Scalar m_time = 0.0;
           Scalar m_dt = 0.0;
+
+          EvalData m_evalData;
+          Optional<DenseVector> m_xEvaluated; ///< Where m_evalData was taken.
       };
 
       /**
@@ -444,8 +456,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
       // step data of the problem.
       void updateExplicitQuantities()
       {
-        EvalData evalData;
-        m_problem.buildEvalData(m_x, evalData);
+        const EvalData& evalData = m_problem.evaluate(m_x);
         m_state.lambdaBar = evalData.lambdaBar;
         m_state.pf = evalData.pf;
         m_state.pP = evalData.pP;
