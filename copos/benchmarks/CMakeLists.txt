@@ -3,15 +3,25 @@
 #
 #   ctest --test-dir <build>/copos -L copos
 
-# copos_benchmark(<name> SUBJECT <subject> [PETSC] [MPI] SOURCES <source>...)
+# copos_benchmark(<name> SUBJECT <subject> [PETSC] [MPI] [PROCESSES <n>...]
+#   SOURCES <source>...)
+#
+# PROCESSES adds one more run for each given number of processes.
 function(copos_benchmark name)
-  cmake_parse_arguments(ARG "PETSC;MPI" "SUBJECT" "SOURCES" ${ARGN})
+  cmake_parse_arguments(ARG "PETSC;MPI" "SUBJECT" "PROCESSES;SOURCES" ${ARGN})
   copos_program(${name} ${ARGN})
   if (TARGET ${name})
     target_link_libraries(${name} PUBLIC GTest::gtest)
     add_test(NAME ${name} COMMAND ${name})
+    set(tests ${name})
+    foreach(np ${ARG_PROCESSES})
+      add_test(NAME ${name}_np${np}
+        COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np}
+          $<TARGET_FILE:${name}>)
+      list(APPEND tests ${name}_np${np})
+    endforeach()
     # The problems are small: threads only make them wait for each other.
-    set_tests_properties(${name} PROPERTIES LABELS "copos;${ARG_SUBJECT}"
+    set_tests_properties(${tests} PROPERTIES LABELS "copos;${ARG_SUBJECT}"
       ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
   endif()
 endfunction()
@@ -24,6 +34,9 @@ copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
+copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
+copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
+  SOURCES fsi/SubscaleRecursionTest.cpp)
 copos_benchmark(ScalarTransportTest SUBJECT transport SOURCES
   transport/ScalarTransportTest.cpp)
 copos_benchmark(ResidenceTimeTest SUBJECT transport

@@ -10,15 +10,22 @@ Entries state what was measured and what was not.
 | --- | --- | --- |
 | `PETSc/PDEs/{Seq,MPI}_BDF1_ALE_FSI_Monolithic` | Monolithic, backward Euler | Reference |
 | `PETSc/PDEs/Seq_BDF1_ALE_FSI` | Semi-implicit projection, Dirichlet--Neumann (Fernández, Gerbeau, Grandmont) | Fluid on \(\Omega^{n+1}\), solid on reference |
-| `Heart/CoronaryArtery_FSI_Explicit_*` | Robin--Robin with lagged traction (Burman, Durst, Fernández, Guzmán, Ruz) | Fluid on \(\Omega^{n+1}\), solid on reference |
-| `Heart/CoronaryArtery_FSI_PETSc_MPI` | Monolithic, Carreau--Yasuda | Reference |
+| `fsi/CoronaryArtery_FSI_Explicit_*` | Robin--Robin with lagged traction (Burman, Durst, Fernández, Guzmán, Ruz) | Fluid on \(\Omega^{n+1}\), solid on reference |
+| `fsi/CoronaryArtery_FSI_PETSc_MPI` | Monolithic, Carreau--Yasuda | Reference |
+| `poroelastic/CoronaryArtery_Explicit_PoroElastic*` | Robin--Robin, prestressed wall, lumped circulation | Fluid on \(\Omega^{n+1}\), solid on reference |
+| `poroelastic/CoronaryArtery_Monolithic_PoroElastic_MPI` | Newton--GMRES on the interface, same models | Fluid on \(\Omega^{n+1}\), solid on reference |
 
-Paths are relative to `examples/`. Shared pieces:
+`fsi` and `poroelastic` are in `copos/solvers/coronary/cpu/`, `PETSc` in
+`examples/` and `Copos` in `copos/include/`. Shared pieces:
 
 - `PETSc/PDEs/ReferenceALEFluid.h`: pulled-back fluid and its exact tangent.
 - `PETSc/PDEs/MeshStepGeometry.h`: exact geometric conservation law on a moved mesh.
-- `Heart/CoronaryArtery/FlowIntegrator.h`: velocity block in one cell integrator.
-- `Heart/CoronaryArtery/SplitSubscales.h`: orthogonal subscales on a moving mesh.
+- `Copos/Flow/FlowIntegrator.h`: velocity block in one cell integrator.
+- `Copos/Flow/SplitSubscales.h`: orthogonal subscales on a moving mesh.
+- `Copos/Flow/MeshTransport.h`: mesh velocity averaged over the step, for the
+  boundary terms that balance the convective flux.
+- `Copos/Flow/PressureTraction.h`: traction with the load of a pressure, for the
+  start of the coupling.
 
 ## Rules established
 
@@ -27,7 +34,9 @@ Paths are relative to `examples/`. Shared pieces:
    does not vanish when the coupling converges.
 2. Exchange the variational reaction, not a nodal projection of
    \(\sigma n\). With Robin data the reaction is
-   \(\lambda^{k}=\lambda^{k-1}+\alpha(u^{k}-\dot d^{k})\).
+   \(\lambda^{k}=\lambda^{k-1}+\alpha(u^{k}-\dot d^{k})\). A traction that is
+   integrated again comes from a load through the mass matrix of the interface. A
+   division by the lumped area changes the load.
 3. The geometric conservation law needs the mesh flux averaged over the step.
    Lagging \(\operatorname{div}w\) on \(\Omega^{n+1}\) is first order only.
 4. A callable declares no polynomial degree. In a bilinear form the automatic
@@ -42,8 +51,10 @@ Paths are relative to `examples/`. Shared pieces:
    space discards it; store it per cell. The load of a step uses \(\tilde u^n\).
 8. The lagged projections of the split terms carry \(\sqrt\tau\) on both sides, so
    the energy telescopes.
-9. A neo-Hookean tube has a limit pressure close to \(\mu h/R\). Check it before
-   blaming the solver for a failed inflation.
+9. A stabilization with a lagged projection needs the inertia \(\rho/\Delta t\) in its
+   parameter. Without it the pressure relaxes over \(\tau_1\), not over the step.
+10. A neo-Hookean tube has a limit pressure close to \(\mu h/R\). Check it before
+    blaming the solver for a failed inflation.
 
 ## Mandatory Jacobian check
 
@@ -92,6 +103,78 @@ Known limits:
 - The coronary monolithic driver changed scheme: backward Euler replaces Newmark,
   the Oseen mode is gone, and the default wall is the one of the explicit driver.
 
+## Review of the poroelastic drivers
+
+Synthetic tubes again, with the default options. The fluid step of the three
+drivers is now the one of `OseenStep` and `SplitSubscales`. Before, it took the
+change of volume from the divergence at the new time, projected the subscale onto
+the velocity space, loaded the step with the new subscale and stabilized the whole
+pressure gradient.
+
+| Quantity | Before | After |
+| --- | --- | --- |
+| Uniform flow on a moving mesh, acceleration, \(\Delta t=0.02\) | 7.0e-2, order 1.03 | 3.5e-14 |
+| Robin pair with a callable coefficient at \(u=w\) | 2.0e-2 | 3.1e-16 |
+| Pressure of an accelerated plug, 40 and 80 steps | 0.0732, 0.0542 | 0.0116, 0.0058 |
+| Load of the traction at the hand-off, relative defect on a moved cube | 0.16 | 5.0e-13 |
+| Explicit, inlet flow at step 1 (mL/min) | -105.8 | 4e-11 |
+| The same on a mesh with 1.5 and 2 times the divisions | -59.9, -35.9 | 3e-11, 1e-11 |
+| Explicit, slip in 20 steps, largest and root mean square (m/s) | 2.8e-2, 9.4e-3 | 4.6e-3, 2.5e-3 |
+| Explicit, largest displacement in 20 steps (m) | 8.33e-5 | 8.07e-5 |
+| Explicit, 2 processes | blows up | equal to 1e-6 |
+| Monolithic, largest displacement in 20 steps (m) | 7.45e-5 | 8.07e-5 |
+| Monolithic, inlet flow at steps 1 and 20 (mL/min) | 2.0, -61.6 | 4e-12, -62.7 |
+| Monolithic, pressure drop and inertia at step 6 (Pa) | 9, 348 | 418, 318 |
+| Monolithic, 2 processes | 25 Pa at step 1 instead of 1.07e4, fails at step 3 | equal to 1e-11 |
+
+The fluid and the wall are in equilibrium at the hand-off, so the first flow must be
+zero. Three errors moved it in the explicit drivers. The common quadrature order of
+the Robin pair takes it from -105.8 to -79.1 mL/min, the fluid step to -48.5 and the
+traction with the load of the pressure to zero.
+
+The monolithic driver divided the reaction of the fluid by the lumped area of the
+nodes and integrated the result again. The load of the wall is now the reaction. The
+two couplings give the same largest displacement to 0.03 %; they differed by 11 %.
+
+Errors in time, against the same driver in its new form with a quarter of the step
+and a tenth of the pressure stabilization (root mean square over 20 ms). The
+middle column has the new drivers with the parameter \(\tau_1/\rho\) of the pressure.
+
+| Error | Before | \(\tau_1/\rho\) | Rule 9 |
+| --- | --- | --- | --- |
+| Explicit, pressure drop (Pa) | 237 | 240 | 161 |
+| Explicit, inlet flow (mL/min) | 38.1 | 10.0 | 11.1 |
+| Explicit, inlet flow, a quarter of the step | 15.5 | 2.9 | 0.1 |
+| Monolithic, pressure drop (Pa) | 225 | 233 | 127 |
+| Monolithic, inlet flow (mL/min) | 4.7 | 4.8 | 5.2 |
+| Monolithic, inlet flow, a quarter of the step | 1.5 | 0.9 | 0.03 |
+
+The rows with a quarter of the step have the step of their reference: their last two
+columns measure the stabilization alone. A reference with \(\tau_1/\rho\) and a hundredth of the
+stabilization gives the same errors to 10 Pa and 0.05 mL/min. At the default step
+rule 9 improves the pressure and does not improve the flows. The ramp of the
+prestress counts steps, so a run with a quarter of the step needs
+`-coronary_prestress_ramp_steps 40` in place of the default 10.
+
+The solid tangent of the three drivers is exact: the mismatch is 2.3e-6 and 2.3e-8
+with the two values of the check. The options of the distributed drivers have the
+prefix `coronary_solid_`.
+
+The parameter of rule 9 is shared by `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`.
+Its errors against the same kind of reference, with \(\tau_1/\rho\) and with rule 9:
+
+| Error | \(\tau_1/\rho\) | Rule 9 |
+| --- | --- | --- |
+| Pressure drop (Pa) | 121 | 108 |
+| Inlet flow (mL/min) | 10.3 | 12.7 |
+| Velocity (m/s) | 2.4e-2 | 2.0e-2 |
+| Pressure drop, a quarter of the step | 75 | 31 |
+| Inlet flow, a quarter of the step | 5.7 | 0.6 |
+| Velocity, a quarter of the step | 1.2e-2 | 2.4e-3 |
+
+The element length is now \(|K|^{1/3}\) in the poroelastic drivers instead of the
+longest edge.
+
 ## Open items
 
 1. Run every driver on the real meshes and compare pressures and flows.
@@ -100,7 +183,6 @@ Known limits:
 3. `Assembly/OpenMP`: sorting the triplets of a PETSc matrix takes 15 % of the
    instructions of a monolithic run on a small mesh. Consider a fixed pattern.
 4. `Atrium.cpp` uses \(-\rho\operatorname{div}w\) on \(\Omega^{n+1}\) in the branch
-   `model/AtriumFSI-VMS`; see rule 3. The poroelastic and Kokkos variants were
-   not reviewed.
+   `model/AtriumFSI-VMS`; see rule 3. The Kokkos variants were not reviewed.
 5. `ProteinTest.cpp` lags \(\sqrt{\tau_c}\) in one factor of the grad-div load.
 6. Parallel version of the explicit interface exchange, which needs one process.

@@ -76,6 +76,8 @@
 
 #include "Rodin/Heart/CCMLC2014.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/MeshTransport.h"
+#include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -1011,11 +1013,6 @@ int main(int argc, char** argv)
   setPETScDefault("-pc_type", "lu");
   setPETScDefault("-pc_factor_mat_solver_type", "mumps");
 
-  // The trace mass matrix is semidefinite away from the interface.
-  setPETScDefault("-coronary_trace_ksp_type", "cg");
-  setPETScDefault("-coronary_trace_pc_type", "jacobi");
-  setPETScDefault("-coronary_trace_ksp_rtol", "1e-12");
-
   boost::mpi::environment env(argc, argv);
   boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
   Rodin::Context::MPI context(env, world);
@@ -1321,13 +1318,14 @@ int main(int argc, char** argv)
     // solid displacement, which is the mesh velocity on the interface.
     const auto& interfaceSolidVelocity = meshVelocity;
 
-    const auto transportLag = uOld - meshVelocity;
+    // Velocity relative to the mesh, averaged over the step as in the cells.
+    const auto transport = uOld - Copos::Flow::meshTransport(meshVelocity, dt);
     const auto duNormal = Dot(u, normalFluid) * normalFluid;
 
     const auto duTangential = u - duNormal;
 
-    const auto outletBeta = Copos::Flow::entering(transportLag, normalFluid);
-    const auto inletBeta = Copos::Flow::entering(transportLag, normalFluid);
+    const auto outletBeta = Copos::Flow::entering(transport, normalFluid);
+    const auto inletBeta = Copos::Flow::entering(transport, normalFluid);
     const auto outletBackflow =
       0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * outletBeta;
     const auto inletBackflow =
@@ -1346,19 +1344,9 @@ int main(int argc, char** argv)
 
     // Robin and convective stabilization coefficient on the interface,
     //   alpha - (rho / 2) (u^n - w) . n,
-    // with the transport velocity of the exact geometric conservation law, so
-    // that it cancels the boundary flux of the convective term.
-    const RealFunction interfaceCoefficient([&](const Point& x) {
-      const auto gradient = Jacobian(meshVelocity).getValue(x);
-      const Examples::ALE::MeshStepGeometry step(gradient, dt);
-      const auto transport = step.getTransport(meshVelocity.getValue(x));
-      const auto velocity = uOld.getValue(x);
-      const auto normal = normalFluid.getValue(x);
-      Real flux = 0;
-      for (Index i = 0; i < static_cast<Index>(dim); ++i)
-        flux += (velocity(i) - transport(i)) * normal(i);
-      return robinAlpha - 0.5 * cfg.fluidDensity * flux;
-    });
+    // which cancels the boundary flux of the convective term.
+    const auto interfaceCoefficient =
+      robinAlpha - 0.5 * cfg.fluidDensity * Dot(transport, normalFluid);
 
     // The reaction is cubic in the velocity through the transport flux.
     auto interfaceReaction = BoundaryIntegral(interfaceCoefficient * Dot(u, v));
@@ -1593,19 +1581,9 @@ int main(int argc, char** argv)
       // Pressurized fluid start.
       pOld = model.getState().par;
       pCur = model.getState().par;
-      // L2 projection of the pressure load onto the trace space, so that the
-      // solid receives exactly the load of the static equilibrium. The system
-      // is singular away from the interface and consistent there.
-      PETSc::Variational::TrialFunction trace(uh);
-      PETSc::Variational::TestFunction traceTest(uh);
-      Problem projectTraction(trace, traceTest);
-      projectTraction = BoundaryIntegral(trace, traceTest).over(BoundaryFluid::FSI) -
-        BoundaryIntegral(p0 * normalFluid, traceTest).over(BoundaryFluid::FSI);
-      projectTraction.assemble();
-      Solver::KSP traceSolver(projectTraction);
-      traceSolver.setPrefix("coronary_trace_");
-      traceSolver.solve();
-      interfaceTraction.setData(trace.getSolution().getData());
+      // The solid receives exactly the load of the static equilibrium.
+      Copos::Flow::setPressureTraction(interfaceTraction, p0, normalFluid,
+        RealFunction(1.0), BoundaryFluid::FSI);
     }
 
     // Interface flux functional q_flux = \int_Gamma (u . n) for the RCR/0D
