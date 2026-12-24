@@ -1,0 +1,2 @@
+date,commit,cpu,np,steps,newton,vms,asm,ksp,total,asmPerNewton,speedupVsBase,dp,maxSigma,note
+2026-12-24,4a07b382,Intel(R) Xeon(R) Processor @ 2.10GHz,2,3,12,0.86,30.73,11.39,44.33,2.561,1.46,162.124,0.103094,revision 2026-12-24; base a5a5683e

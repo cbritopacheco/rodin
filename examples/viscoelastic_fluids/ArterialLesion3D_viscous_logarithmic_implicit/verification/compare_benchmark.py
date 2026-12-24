@@ -78,7 +78,7 @@ def main():
     if args.history:
         new = not os.path.exists(args.history)
         with open(args.history, "a", newline="") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             if new:
                 w.writerow(["date", "commit", "cpu", "np", "steps", "newton", "vms", "asm", "ksp", "total",
                             "asmPerNewton", "speedupVsBase", "dp", "maxSigma", "note"])
