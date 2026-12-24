@@ -93,7 +93,7 @@ defaults the diagnostics agree to 6 digits.
 | `coronary_solid_` | wall Newton (SNES) | LU, MUMPS |
 | `coronary_ale_` | harmonic ALE lift | CG + GAMG, rtol 1e-10 |
 | `coronary_aux_` | contact weight, transmural xi | CG + GAMG |
-| `coronary_mass_` | L2 projections | CG + Jacobi |
+| `coronary_mass_` | gradient recovery, load of the monolithic wall | CG + Jacobi |
 | `split_subscales_` | projections of the subscales | CG + Jacobi, rtol 1e-10 |
 | `pressure_traction_` | traction of the hand-off | CG + Jacobi, rtol 1e-12 |
 

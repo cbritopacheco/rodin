@@ -48,7 +48,7 @@
  *   coronary_solid_  Newton of the wall (SNES) (default LU / MUMPS)
  *   coronary_ale_    harmonic ALE lift          (default CG + GAMG)
  *   coronary_aux_    contact / transmural fields (default CG + GAMG)
- *   coronary_mass_   L2 projections            (default CG + Jacobi)
+ *   coronary_mass_   gradient and wall load    (default CG + Jacobi)
  *
  *   mpirun -n 50 ./CoronaryArtery_Explicit_PoroElastic_MPI -coronary_scenario healthy
  *
@@ -1143,7 +1143,7 @@ int main(int argc, char** argv)
   setPETScDefault("-pc_type", "lu");
   setPETScDefault("-pc_factor_mat_solver_type", "mumps");
 
-  // Mass-matrix projections (VMS subscales, gradient recovery) are SPD.
+  // Mass matrices of the recovered gradient and of the load of the wall.
   setPETScDefault("-coronary_mass_ksp_type", "cg");
   setPETScDefault("-coronary_mass_pc_type", "jacobi");
   setPETScDefault("-coronary_mass_ksp_rtol", "1e-10");
@@ -2223,18 +2223,16 @@ int main(int argc, char** argv)
     };
     PETSc::Variational::GridFunction interfaceVelocity(uh);
     PETSc::Variational::GridFunction interfaceReaction(uh);
-    PETSc::Variational::GridFunction tangentTraction(dh);
     interfaceVelocity = zero;
     interfaceReaction = zero;
-    tangentTraction = zero;
 
-    // Lumped reference area of the solid interface nodes (Lagrangian, fixed).
-    PETSc::Variational::TestFunction wT(dh);
-    LinearForm<DisplacementFES, ::Vec> solidInterfaceWeight(wT);
-    solidInterfaceWeight = BoundaryIntegral(onesVec, wT).over(BoundarySolid::FSI);
-    solidInterfaceWeight.assemble();
-    LinearForm<DisplacementFES, ::Vec> tangentLoad(wT);
-    tangentLoad = BoundaryIntegral(tangentTraction, wT).over(BoundarySolid::FSI);
+    // Traction field whose load on the solid interface is a given vector. The
+    // system is singular away from the interface and consistent there.
+    PETSc::Variational::TrialFunction trace(dh);
+    PETSc::Variational::TestFunction traceTest(dh);
+    Problem loadToTraction(trace, traceTest);
+    loadToTraction = BoundaryIntegral(trace, traceTest).over(BoundarySolid::FSI);
+    loadToTraction.assemble();
 
     // Solid vectors (layout of the solid linear system = dh).
     ::Vec solidTemplate = solid.getLinearSystem().getVector();
@@ -2489,32 +2487,24 @@ int main(int argc, char** argv)
           fluidKrylovIts += static_cast<size_t>(its);
           return reason > 0;
         };
-        // Solid traction (per reference area) from the fluid reaction on Gamma:
-        //   r = A_N x - b_N (or A_N dx), f_s = -r (scattered), t_s = f_s / m_s.
-        auto reactionToTraction = [&](::Vec x, bool homogeneous, auto& t) {
+        // Load of the solid on the interface, opposite to the reaction A_N x - b_N
+        // of the fluid (A_N x for a tangent). The fixed nodes take none: they may
+        // lie outside the support of the trace system.
+        auto getInterfaceLoad = [&](::Vec x, bool homogeneous, ::Vec load) {
           MatMult(AN, x, fluidRhs);
           if (!homogeneous)
             VecAXPY(fluidRhs, -1.0, bN);
-          ::Vec reac = vecOf(interfaceReaction);
-          VecSet(reac, 0.0);
-          VecScatterBegin(blockScatter, fluidRhs, reac, INSERT_VALUES, SCATTER_FORWARD);
-          VecScatterEnd(blockScatter, fluidRhs, reac, INSERT_VALUES, SCATTER_FORWARD);
-          ::Vec ts = vecOf(t);
-          VecSet(ts, 0.0);
-          VecScatterBegin(interfaceScatter, reac, ts, INSERT_VALUES, SCATTER_REVERSE);
-          VecScatterEnd(interfaceScatter, reac, ts, INSERT_VALUES, SCATTER_REVERSE);
-          PetscInt n = 0;
-          VecGetLocalSize(ts, &n);
-          PetscScalar* a = nullptr;
-          const PetscScalar* m = nullptr;
-          VecGetArray(ts, &a);
-          VecGetArrayRead(solidInterfaceWeight.getVector(), &m);
-          for (PetscInt i = 0; i < n; ++i)
-            a[i] =
-              (std::abs(PetscRealPart(m[i])) > 1.0e-30) ? -a[i] / m[i] : PetscScalar(0);
-          VecRestoreArrayRead(solidInterfaceWeight.getVector(), &m);
-          VecRestoreArray(ts, &a);
-          t *= Real(1.0);
+          ::Vec reaction = vecOf(interfaceReaction);
+          VecSet(reaction, 0.0);
+          VecScatterBegin(
+            blockScatter, fluidRhs, reaction, INSERT_VALUES, SCATTER_FORWARD);
+          VecScatterEnd(blockScatter, fluidRhs, reaction, INSERT_VALUES, SCATTER_FORWARD);
+          VecSet(load, 0.0);
+          VecScatterBegin(
+            interfaceScatter, reaction, load, INSERT_VALUES, SCATTER_REVERSE);
+          VecScatterEnd(interfaceScatter, reaction, load, INSERT_VALUES, SCATTER_REVERSE);
+          VecScale(load, -1.0);
+          VecPointwiseMult(load, load, solidFreeMask);
         };
         // interfaceVelocity <- (s - sRef)/dt on Gamma (solid vectors s, sRef).
         auto setInterfaceVelocity = [&](::Vec s, ::Vec sRef) {
@@ -2534,10 +2524,7 @@ int main(int argc, char** argv)
           setInterfaceVelocity(z, solidZero); // du|_Gamma = z/dt
           if (!fluidSolve(true, fluidTangent))
             tangentFailed = true;
-          reactionToTraction(fluidTangent, true, tangentTraction);
-          tangentLoad.assemble(); // int_Gamma dt_s . w
-          VecCopy(tangentLoad.getVector(), solidWork);
-          VecPointwiseMult(solidWork, solidWork, solidFreeMask);
+          getInterfaceLoad(fluidTangent, true, solidWork);
           KSPSolve(kspSolid.getHandle(), solidWork, solidTangentDisp);
           VecWAXPY(y, -1.0, solidTangentDisp, z); // y = z - dS z
           return PETSC_SUCCESS;
@@ -2559,7 +2546,10 @@ int main(int argc, char** argv)
             break;
           }
           // S: solid loaded by the fluid reaction.
-          reactionToTraction(fluidState, false, solidTraction);
+          getInterfaceLoad(
+            fluidState, false, loadToTraction.getLinearSystem().getVector());
+          solveWith(loadToTraction, "coronary_mass_");
+          solidTraction.setData(trace.getSolution().getData());
           snes.solve();
           if (!snes.converged())
           {
