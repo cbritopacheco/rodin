@@ -63,9 +63,8 @@
 
 #include "Rodin/Heart/CCMLC2014.h"
 
-// Projected-VMS convective stabilization (lagged Oseen), shared with the
-// working CoupledLV0DCoronary3D fluid solver.
-#include "CoronaryArtery/VMSConvectionIntegrator.h"
+// Orthogonal subscales and the moving-mesh Oseen step in one cell integrator.
+#include "CoronaryArtery/SplitSubscales.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -1438,6 +1437,11 @@ int main(int argc, char** argv)
   setPETScDefault("-pc_type", "lu");
   setPETScDefault("-pc_factor_mat_solver_type", "mumps");
 
+  // The trace mass matrix is semidefinite away from the interface.
+  setPETScDefault("-coronary_trace_ksp_type", "cg");
+  setPETScDefault("-coronary_trace_pc_type", "jacobi");
+  setPETScDefault("-coronary_trace_ksp_rtol", "1e-12");
+
   // Sequential build: no boost::mpi environment / communicator / context.
   // PETSc runs in serial (PETSC_COMM_SELF) and isRoot is trivially true.
   const bool isRoot = true;
@@ -1529,10 +1533,10 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction one(ph);
 
     // ALE problem
-    PETSc::Variational::GridFunction aleDisp(uh); // full mesh displacement (this step)
+    PETSc::Variational::GridFunction aleDisp(dfh); // full mesh displacement (this step)
     PETSc::Variational::GridFunction aleDispOld(
-      uh); // full mesh displacement (previous step)
-    PETSc::Variational::GridFunction meshVelocity(uh); // (aleDisp - aleDispOld) / dt
+      dfh); // full mesh displacement (previous step)
+    PETSc::Variational::GridFunction meshVelocity(dfh); // (aleDisp - aleDispOld) / dt
 
     // Solid / mesh-motion state.
     PETSc::Variational::GridFunction dState(dh); // total solid displacement (current)
@@ -1547,13 +1551,11 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction solidVelocityOld(dh);
     PETSc::Variational::GridFunction solidAccelerationOld(dh);
 
-    PETSc::Variational::GridFunction fluidTraction(dfh);
-    // Interface transfer fields: projected natively on the fluid FSI
-    // faces after each fluid solve; the solid samples only P1 VALUES
-    // cross-mesh (gradient evaluation at hand-built face Points is
-    // unreliable on the Local mesh).
-    PETSc::Variational::GridFunction tractionTransfer(dfh);
-    PETSc::Variational::GridFunction uWall(dfh);
+    PETSc::Variational::GridFunction fluidTraction(dfh); // output only
+    // Traction of the fluid on the wall per current area, lambda = -sigma_f n_f,
+    // in the trace of the velocity space. Only its FSI entries are used.
+    PETSc::Variational::GridFunction interfaceTraction(uh);
+    PETSc::Variational::GridFunction interfaceTractionNew(uh);
 
     auto zero = VectorFunction(dim, [&](const Point&) {
       Math::SpatialVector<Real> value(dim);
@@ -1578,8 +1580,8 @@ int main(int argc, char** argv)
     aleDispOld = zero;
     meshVelocity = zero;
     fluidTraction = zero;
-    tractionTransfer = zero;
-    uWall = zero;
+    interfaceTraction = zero;
+    interfaceTractionNew = zero;
 
     uOld.setName("FluidVelocity");
     pOld.setName("FluidPressure");
@@ -1728,7 +1730,10 @@ int main(int argc, char** argv)
                     << "  (gamma * sqrt(rho_s E_eq), gamma = " << cfg.robinGamma
                     << ", E_eq = " << solidYoungEquiv << " Pa)" << Alert::Raise;
     }
-    const Real robinVelocityCoeff = robinAlpha * solidVelocityCoeff;
+    // Both sides of the interface use one velocity: the backward difference that
+    // moves the fluid boundary, or the Newmark velocity on request.
+    const Real robinVelocityCoeff =
+      robinAlpha * (cfg.meshConsistentInterfaceVelocity ? 1.0 / dt : solidVelocityCoeff);
 
     const auto& cy = cfg.viscosity;
     const Real gammaReg = cy.gammaRegularization;
@@ -1746,30 +1751,6 @@ int main(int argc, char** argv)
     uCur = zero;
     pCur = 0.0;
 
-    // Fluid Cauchy traction on Gamma_FSI (current config):
-    //   tractionFSI = p n - mu(grad u + grad u^T) n = -sigma_f n_f,
-    // i.e. the traction the fluid exerts on the wall (p>0 pushes outward).
-    const auto gradUfsi = Jacobian(uCur);
-    const auto strainRateFsi = gradUfsi + Transpose(gradUfsi);
-    const auto symUfsi = 0.5 * strainRateFsi;
-    const auto shearFsi = Sqrt(gammaReg * gammaReg + 2.0 * Dot(symUfsi, symUfsi));
-    const auto muFsi = cy.muInf +
-      deltaMu * Pow(1.0 + Pow(cy.lambda * shearFsi, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
-
-    // PHYSICAL (unscaled) fluid traction t_f = -sigma_f n_f: the fluid's OWN
-    // lagged Robin datum sigma_f^{lag} n and the traction output field.  The
-    // traction-scale knobs must NOT appear here: scaling the fluid-side datum
-    // moves the fluid fixed point to (1 - scale) sigma_f n = alpha (u_s - u),
-    // i.e. it violates kinematic continuity whenever scale != 1.
-    const auto tractionFSI =
-      (1.0 * pCur) * normalFluid - (1.0 * muFsi) * Mult(strainRateFsi, normalFluid);
-
-    // Wall load = the FULL fluid traction transferred across the interface,
-    // nothing else.  The solid feels only sigma_f n_f from the fluid (pressure
-    // + viscous); there is NO separately-imposed follower-pressure level.  The
-    // traction is projected onto the FSI faces (tractionTransfer) and pulled
-    // back to the reference solid surface by J_a in fluidStress below.
-
     // Areal stretch J_a = A_t/A_0 at the CURRENT iterate dIter: pulls
     // per-current-area interface data back to the reference solid surface.
     auto arealStretchAt = [&](const Point& xs) -> Real {
@@ -1784,9 +1765,9 @@ int main(int argc, char** argv)
         Math::SpatialPoint x0 = X0, x1 = X1, x2 = X2;
         for (Index c = 0; c < 3; ++c)
         {
-          x0(c) += dIter[dh.getGlobalIndex({0, verts[0]}, c)];
-          x1(c) += dIter[dh.getGlobalIndex({0, verts[1]}, c)];
-          x2(c) += dIter[dh.getGlobalIndex({0, verts[2]}, c)];
+          x0(c) += std::as_const(dIter)[dh.getGlobalIndex({0, verts[0]}, c)];
+          x1(c) += std::as_const(dIter)[dh.getGlobalIndex({0, verts[1]}, c)];
+          x2(c) += std::as_const(dIter)[dh.getGlobalIndex({0, verts[2]}, c)];
         }
 
         const auto triArea = [](const Math::SpatialPoint& a, const Math::SpatialPoint& b,
@@ -1807,35 +1788,6 @@ int main(int argc, char** argv)
       return stretch;
     };
     const auto arealStretch = RealFunction(arealStretchAt);
-
-    auto fluidStress = VectorFunction(dim, [&](const Point& xs) {
-      const Point xf = forwardSolidPointToFluid(xs, meshFluid, interfaceMap);
-
-      Math::SpatialVector<Real> value(dim);
-      value.setZero();
-      const auto force = tractionTransfer(xf);
-      for (Index i = 0; i < static_cast<Index>(dim); ++i)
-        value(i) = force(i);
-
-      if (!isFiniteVec(value))
-      {
-        static bool reported = false;
-        if (!reported)
-        {
-          reported = true;
-          const auto& pc = xs.getPhysicalCoordinates();
-          Alert::Warning() << "fluidStress: non-finite cross-mesh traction sample at xs=("
-                           << pc.transpose() << "); using zero there (warned once)."
-                           << Alert::Raise;
-        }
-        value.setZero();
-        return value;
-      }
-
-      // Pull the current-config traction back to the reference configuration.
-      value *= arealStretchAt(xs);
-      return value;
-    });
 
     // ----------------------------------------------------------------------
     // Fluid Oseen / BDF1-ALE problem
@@ -1886,22 +1838,9 @@ int main(int argc, char** argv)
     });
 
     const auto transportLag = uOld - meshVelocity;
-    const auto convU = Mult(Jacobian(u), transportLag);
-    // Conservative two-mesh BDF1 mass split requires the FULL geometric
-    // term -rho(div w)(u.v); with the 1/2 factor below the coefficient is
-    // (1/2)div(u^n) - div(w)  (Temam part + geometric companion).
-    const auto divGeomTemam = Div(uOld) - 2.0 * Div(meshVelocity);
-
     const auto duNormal = Dot(u, normalFluid) * normalFluid;
 
     const auto duTangential = u - duNormal;
-
-    const auto symU = 0.5 * (Jacobian(u) + Transpose(Jacobian(u)));
-    const auto symV = 0.5 * (Jacobian(v) + Transpose(Jacobian(v)));
-    const auto symLag = 0.5 * (Jacobian(uOld) + Transpose(Jacobian(uOld)));
-    const auto shearLag = Sqrt(gammaReg * gammaReg + 2.0 * Dot(symLag, symLag));
-    const auto muLag = cy.muInf +
-      deltaMu * Pow(1.0 + Pow(cy.lambda * shearLag, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
 
     const auto outletBeta = Max(-Dot(transportLag, normalFluid), 0.0);
     const auto inletBeta = Max(Dot(transportLag, normalFluid), 0.0);
@@ -1910,152 +1849,39 @@ int main(int argc, char** argv)
     const auto inletBackflow =
       0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity * inletBeta;
 
-    // ----------------------------------------------------------------------
-    // Projected-VMS convective stabilization (lagged Oseen), ported from the
-    // working CoupledLV0DCoronary3D fluid.  Adds streamline-oriented
-    // dissipation along the ALE transport velocity uConv = u^n - w without
-    // isotropic viscosity:
-    //
-    //   + int_K tau rho^2 ((grad u) uConv) . ((grad v) uConv)
-    //   - int_K rho (tau rho Pi[(grad uConv) uConv] + u'/dt) . ((grad v) uConv)
-    //
-    // with the dynamic subscale
-    //   u' = tau rho (1/dt u'^n - ((grad uConv)uConv - Pi[(grad uConv)uConv])).
-    //
-    // tau folds cfg.vmsScale, so vmsScale == 0 zeroes tau and the whole VMS
-    // contribution (the cheap projection solves still run, harmlessly).  The
-    // frozen velocity is the SAME ALE transport velocity used by the Oseen
-    // convection term above, so the stabilization is consistent on the moving
-    // mesh.
-    // ----------------------------------------------------------------------
     using namespace Rodin::Examples::Heart;
 
-    // ALE convecting velocity u^n - w as a grid function (refreshed each
-    // coupling iterate, since the mesh velocity w changes with the iterate).
-    PETSc::Variational::GridFunction uConv(uh);
-    uConv = uOld;
-
-    // P1 scalar tau and P2 vector projection/subscale fields (P2 = velocity
-    // space uh, matching CoupledLV0DCoronary3D's VMSFES).
-    PressureFES tauFes(std::integral_constant<size_t, 1>{}, meshFluid);
-    PETSc::Variational::TrialFunction vmsTau(tauFes);
-    PETSc::Variational::TestFunction vmsTauTest(tauFes);
-
-    // Grad-div (continuity) parameter tau_C = rho*tau2, projected onto P1.
-    PETSc::Variational::TrialFunction vmsTauC(tauFes);
-    PETSc::Variational::TestFunction vmsTauCTest(tauFes);
-
-    PETSc::Variational::TrialFunction vmsUp(uh); // Pi[(grad uConv) uConv]
-    PETSc::Variational::TestFunction vmsVp(uh);
-    PETSc::Variational::TrialFunction vmsSub(uh); // dynamic subscale u'^{n+1}
-    PETSc::Variational::GridFunction vmsSubOld(uh); // subscale history u'^n
-    vmsSubOld = zero;
-
-    // Orthogonal grad-div (p~) IMEX fields (Codina/Principe stable split):
-    //   tauC      = tau_C^{n+1} = rho tau2          (P1; bilinear coeff, LHS)
-    //   sqrtTauC  = sqrt(tau_C^{n+1})               (P1; linear coeff, LHS tau)
-    //   sqrtTauCOld = sqrt(tau_C^n)                 (P1; lagged, for pi~)
-    //   piTilde   = Pi( sqrt(tau_C^n) div u^n )     (P1; standard L2, RHS)
-    // The stabilization assembled is
-    //   + int tau_C^{n+1} (div u^{n+1})(div v)
-    //   - int sqrt(tau_C^{n+1}) piTilde (div v),
-    // i.e. tau^{n+1} implicit (LHS), the projection lagged to time n (RHS),
-    // with the symmetric sqrt(tau) weighting that gives the telescopic energy
-    // bound (temporal stability).  tau is a coefficient, never an unknown.
-    PETSc::Variational::TrialFunction vmsSqrtTauC(tauFes);
-    PETSc::Variational::GridFunction vmsSqrtTauCOld(tauFes);
-    vmsSqrtTauCOld = 0.0;
-    PETSc::Variational::TrialFunction vmsPiTilde(tauFes);
-
-    // Frozen convective acceleration (grad uConv) uConv.
-    const auto vmsConvectionTarget = Mult(Jacobian(uConv), uConv);
-
-    // Shared stabilization parameter tau1 (Codina), with c1 = 4, c2 = 2,
-    // k = 2 (P2), h_K = |K|^{1/d}, nu = mu0/rho:
-    //   tau1 = ( c1 k^4 nu / h^2 + c2 k |u| / h )^-1.
-    // A representative low-shear viscosity mu0 is used (conservative).
-    auto tau1At = [&](const Point& pp) -> Real {
-      const auto uc = uConv.getValue(pp);
-      const Real nu = cy.mu0 / cfg.fluidDensity;
-      const Real hK =
-        std::pow(pp.getPolytope().getMeasure(), 1.0 / pp.getPolytope().getDimension());
-      const Real k = 2.0;
-      const Real speed = std::sqrt(Math::dot(uc, uc));
-      return 1.0 / (4.0 * std::pow(k, 4.0) * nu / (hK * hK) + 2.0 * k * speed / hK);
+    SplitSubscalesParameters flowParameters;
+    flowParameters.density = cfg.fluidDensity;
+    flowParameters.timeStep = dt;
+    flowParameters.convectionScale = cfg.vmsScale;
+    flowParameters.divergenceScale = cfg.gradDivScale;
+    // Carreau-Yasuda law of the squared shear rate.
+    flowParameters.viscosity = [&](Real squaredShear) -> Real {
+      const Real shear = std::sqrt(gammaReg * gammaReg + squaredShear);
+      return cy.muInf +
+        deltaMu *
+        std::pow(1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
     };
+    SplitSubscales<decltype(uOld), decltype(pOld), decltype(meshVelocity)> subscales(
+      flowParameters, ph, dfh);
+    const OseenStep oseenStep(uOld, meshVelocity, subscales);
 
-    // Convective subscale parameter tau_K = vmsScale/(rho/dt + rho/tau1)
-    //   = vmsScale (1/rho)(1/dt + 1/tau1)^-1.
-    RealFunction vmsTauFn = [&, tau1At](const Point& pp) -> Real {
-      const Real tau1 = tau1At(pp);
-      return cfg.vmsScale * (1.0 / (cfg.fluidDensity / dt + cfg.fluidDensity / tau1));
-    };
-
-    // Dynamic subscale update (L2-projected into vmsSub).
-    auto vmsSubUpdate =
-      VectorFunction(dim, [&](const Point& pp) -> Math::SpatialVector<Real> {
-        const auto conv = vmsConvectionTarget.getValue(pp);
-        const auto proj = vmsUp.getSolution().getValue(pp);
-        const auto old = vmsSubOld.getValue(pp);
-        const Real tau = vmsTau.getSolution().getValue(pp);
-
-        Math::SpatialVector<Real> out(dim);
-        for (Index c = 0; c < static_cast<Index>(dim); ++c)
-          out(c) = tau * cfg.fluidDensity * (1.0 / dt * old(c) - (conv(c) - proj(c)));
-        return out;
-      });
-
-    // L2 projections (mass matrices reassembled each iterate as uConv moves).
-    Problem vmsL2Conv(vmsUp, vmsVp);
-    vmsL2Conv = Integral(vmsUp, vmsVp) - Integral(vmsConvectionTarget, vmsVp);
-
-    Problem vmsTauProj(vmsTau, vmsTauTest);
-    vmsTauProj = Integral(vmsTau, vmsTauTest) - Integral(vmsTauFn, vmsTauTest);
-
-    Problem vmsSubProj(vmsSub, vmsVp);
-    vmsSubProj = Integral(vmsSub, vmsVp) - Integral(vmsSubUpdate, vmsVp);
-
-    // Grad-div / pressure-subscale parameter tau_C = gradDivScale * rho * tau2,
-    //   tau2 = (h/k^2)^2 / (c1 tau1),  c1 = 4, k = 2.
-    // The pressure subscale is p~ = -tau_C P^perp(div u).  gradDivScale folds
-    // into tau_C, so gradDivScale == 0 zeroes the div-u stabilization.
-    // Plain helper (callable lambda) so both the tau_C and sqrt(tau_C)
-    // RealFunctions evaluate the SAME expression without invoking a
-    // RealFunction as a callable.
-    auto rhoTau2At = [&, tau1At](const Point& pp) -> Real {
-      const Real tau1 = tau1At(pp);
-      const Real hK =
-        std::pow(pp.getPolytope().getMeasure(), 1.0 / pp.getPolytope().getDimension());
-      const Real k = 2.0, c1 = 4.0;
-      const Real lref = hK / (k * k); // h / k^2
-      const Real tau2 = (lref * lref) / (c1 * tau1);
-      return cfg.gradDivScale * cfg.fluidDensity * tau2;
-    };
-    // sqrt(tau_C) = sqrt(gradDivScale rho tau2) >= 0 is the ONLY tau field we
-    // project.  The bilinear coefficient tau_C^{n+1} is then formed as the
-    // POINTWISE SQUARE of this projected sqrt-field (vmsTauC = vmsSqrtTauC.^2,
-    // computed in the loop via VecPointwiseMult).  This guarantees the
-    // discrete identity tau_C = (sqrt(tau_C))^2, so the implicit bilinear
-    //   int (sqrt tau)^2 (div u)(div v)
-    // and the lagged linear  int (sqrt tau) pi~ (div v)  use a CONSISTENT
-    // sqrt(tau) -- which is exactly what the IMEX telescopic energy bound
-    // requires (projecting tau and sqrt(tau) separately would NOT satisfy
-    // tau = (sqrt tau)^2 and would break the bound).
-    RealFunction sqrtRhoTau2Fn = [rhoTau2At](const Point& pp) -> Real {
-      return std::sqrt(std::max<Real>(0.0, rhoTau2At(pp)));
-    };
-
-    // sqrt(tau_C^{n+1}) (current).
-    Problem vmsSqrtTauCProj(vmsSqrtTauC, vmsTauCTest);
-    vmsSqrtTauCProj =
-      Integral(vmsSqrtTauC, vmsTauCTest) - Integral(sqrtRhoTau2Fn, vmsTauCTest);
-
-    // pi~^n = Pi( sqrt(tau_C^n) div u^n ): STANDARD L2 projection of the
-    // sqrt(tau)-weighted divergence of the PREVIOUS-step velocity (uOld) with
-    // the PREVIOUS-step sqrt(tau) (vmsSqrtTauCOld).  Fully lagged (time n).
-    Problem vmsPiTildeProj(vmsPiTilde, vmsTauCTest);
-    vmsPiTildeProj = Integral(vmsPiTilde, vmsTauCTest) -
-      Integral(vmsSqrtTauCOld * Div(uOld), vmsTauCTest);
+    // Robin and convective stabilization coefficient on the interface,
+    //   alpha - (rho / 2) (u^n - w) . n,
+    // with the transport velocity of the exact geometric conservation law, so
+    // that it cancels the boundary flux of the convective term.
+    const RealFunction interfaceCoefficient([&](const Point& x) {
+      const auto gradient = Jacobian(meshVelocity).getValue(x);
+      const Examples::ALE::MeshStepGeometry step(gradient, dt);
+      const auto transport = step.getTransport(meshVelocity.getValue(x));
+      const auto velocity = uOld.getValue(x);
+      const auto normal = normalFluid.getValue(x);
+      Real flux = 0;
+      for (Index i = 0; i < static_cast<Index>(dim); ++i)
+        flux += (velocity(i) - transport(i)) * normal(i);
+      return robinAlpha - 0.5 * cfg.fluidDensity * flux;
+    });
 
     // Per-outlet implicit local resistance Z = scale * R_lag * A, where
     //   R_lag = LAGGED RCR proximal resistance slope (dp_out/dQ at the previous
@@ -2090,28 +1916,18 @@ int main(int argc, char** argv)
     auto zFn4 = RealFunction([&](const Point&) { return outletZ[4]; });
     auto zFn5 = RealFunction([&](const Point&) { return outletZ[5]; });
 
-    // BDF1 mass split: (rho/dt)[(u,v)_{n+1} - (u^n,v)_n]; the implicit part
-    // lives in 'flow', the explicit u^n part is 'massOld', assembled on the
-    // PREVIOUS configuration and injected into the RHS at solve time.
+    // The reaction is cubic in the velocity through the transport flux.
+    auto interfaceReaction = BoundaryIntegral(interfaceCoefficient * Dot(u, v));
+    auto interfaceLoad =
+      BoundaryIntegral(robinAlpha * interfaceSolidVelocity - interfaceTraction, v);
+    interfaceReaction.over(BoundaryFluid::FSI).setOrder(6);
+    interfaceLoad.over(BoundaryFluid::FSI).setOrder(4);
+
+    // Inertia, convection, viscosity and velocity stabilization live in one pair
+    // of cell integrators; see OseenStep.
     Problem flow(u, p, v, q);
-    flow = (cfg.fluidDensity / dt) * Integral(u, v) +
-      cfg.fluidDensity * Integral(Dot(convU, v)) +
-      0.5 * cfg.fluidDensity * Integral(divGeomTemam * Dot(u, v)) +
-      // Projected-VMS convective stabilization (bilinear + subtracted
-      // linear); tau folds cfg.vmsScale so both vanish when vmsScale == 0.
-      VMSConvectionBilinearIntegrator(
-        u, v, uConv, vmsTau.getSolution(), cfg.fluidDensity) -
-      VMSConvectionLinearIntegrator(v, vmsSub.getSolution(), uConv, vmsUp.getSolution(),
-        vmsTau.getSolution(), cfg.fluidDensity, dt) +
-      // Orthogonal grad-div / pressure subscale p~, STABLE IMEX split:
-      //   + int tau_C^{n+1} (div u^{n+1})(div v)          [implicit, LHS]
-      //   - int sqrt(tau_C^{n+1}) pi~^n (div v)           [lagged, RHS]
-      // with pi~^n = Pi( sqrt(tau_C^n) div u^n ).  tau_C folds
-      // cfg.gradDivScale so both vanish when gradDivScale == 0.
-      VMSGradDivBilinearIntegrator(u, v, vmsTauC.getSolution()) -
-      VMSGradDivLinearIntegrator(v, vmsPiTilde.getSolution(), vmsSqrtTauC.getSolution()) +
-      2.0 * Integral(muLag * symU, symV) - Integral(p, Div(v)) + Integral(Div(u), q) +
-      cfg.pressurePenalty * Integral(p, q) +
+    flow = FlowBilinearIntegrator(oseenStep, u, v) - FlowLinearIntegrator(oseenStep, v) -
+      Integral(p, Div(v)) + Integral(Div(u), q) + cfg.pressurePenalty * Integral(p, q) +
       BoundaryIntegral(inletBackflow * Dot(u, v)).over(BoundaryFluid::Inlet) +
       BoundaryIntegral(outletBackflow * Dot(u, v))
         .over(BoundaryFluid::Outlets[0], BoundaryFluid::Outlets[1],
@@ -2159,28 +1975,22 @@ int main(int argc, char** argv)
       cfg.inletTangentialDamping *
         BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet)
       // Robin-Robin transmission (fluid side), Burman et al. (2025):
-      //   sigma_f n + alpha u = alpha d_dot_s + lambda^{k-1},
-      // with lambda^{k-1} = tractionFSI at the PREVIOUS correction (= the
-      // previous time step at the first correction, i.e. lambda^{n-1} in
-      // the loose kappa = 0 scheme).  Enters with PLUS (a minus sign would
-      // impose a traction-free wall and diverge).
-      + robinAlpha * BoundaryIntegral(u, v).over(BoundaryFluid::FSI) -
-      robinAlpha * BoundaryIntegral(interfaceSolidVelocity, v).over(BoundaryFluid::FSI) +
-      BoundaryIntegral(tractionFSI, v).over(BoundaryFluid::FSI)
-      // Interface convective stabilization (Burman et al. 2025, eq. 13):
-      // -(rho/2) (transportLag.n)(u.v) on Sigma; controls the convective
-      // energy on the moving wall (omitting it -> added-mass growth).
-      - 0.5 * cfg.fluidDensity *
-        BoundaryIntegral(Dot(transportLag, normalFluid) * Dot(u, v))
-          .over(BoundaryFluid::FSI)
+      //   sigma_f n + alpha u = alpha d_dot_s - lambda^{k-1},
+      // where lambda^{k-1} is the traction of the previous correction, or of
+      // the previous step at the first one. The coefficient includes their
+      // interface convective stabilization, eq. (13).
+      + interfaceReaction -
+      interfaceLoad
       // Strong no-slip on the cap rings: the one-element FSI band touching
       // the inlet/outlet caps is pinned to zero, consistent with the solid
       // ring clamp.
       + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
 
-    PETSc::Variational::TestFunction vMass(uh);
-    LinearForm<VelocityFES, ::Vec> massOld(vMass);
-    massOld = (cfg.fluidDensity / dt) * Integral(uOld, vMass);
+    // Traction update of the Robin condition. It is the variational reaction of
+    // the fluid: it needs no velocity gradient and the solid receives exactly
+    // the force that the fluid loses.
+    const auto tractionUpdate =
+      interfaceTraction + robinAlpha * (uCur - interfaceSolidVelocity);
 
     // ALE Dirichlet datum: solid displacement iterate sampled cross-mesh.
     auto interfaceSolidDisplacement = VectorFunction(dim, [&](const Point& xf) {
@@ -2211,8 +2021,8 @@ int main(int argc, char** argv)
     // Harmonic ALE lift (reference config).  Must be RE-ASSEMBLED on every
     // coupling iterate: assemble() bakes the FSI Dirichlet values (dIter)
     // into the system; KSP::solve() alone does not re-evaluate BCs.
-    PETSc::Variational::TrialFunction dMove(uh);
-    PETSc::Variational::TestFunction vMove(uh);
+    PETSc::Variational::TrialFunction dMove(dfh);
+    PETSc::Variational::TestFunction vMove(dfh);
 
     // Jacobian/element-size stiffening weight w(x) = (aleRefSize/h_K)^power:
     // small near-wall elements get a larger weight -> move more rigidly, so
@@ -2234,52 +2044,48 @@ int main(int argc, char** argv)
           BoundaryFluid::Outlets[2], BoundaryFluid::Outlets[3], BoundaryFluid::Outlets[4],
           BoundaryFluid::Outlets[5], BoundaryFluid::FSIRing);
 
-    // Solid Robin data, per reference area:
-    //   J_a [ rVC (dState - dPred) + alpha vPred - alpha u_f^{k-1} ],
-    // with u_f sampled from the projected uWall (latest fluid iterate).
-    auto robinInterfaceData =
-      VectorFunction(
-        dim, [&](const Point& xs) {
-          const Point xf = forwardSolidPointToFluid(xs, meshFluid, interfaceMap);
-          const Real Ja = arealStretchAt(xs);
+    // Lagged solid Robin data, per reference area:
+    //   J_a [ alpha (d_dot - c d^{n+1}) - alpha u_f^{k-1} - lambda^{k-1} ],
+    // sampled on the matching fluid face, where c d^{n+1} is the part of the
+    // interface velocity that depends on the unknown. That part is integrated
+    // with the same form as the tangent, so both use one quadrature.
+    auto robinInterfaceData = VectorFunction(dim, [&](const Point& xs) {
+      const Point xf = forwardSolidPointToFluid(xs, meshFluid, interfaceMap);
+      const Real Ja = arealStretchAt(xs);
+      const auto velocity = uCur(xf);
+      const auto traction = interfaceTraction(xf);
 
-          Math::SpatialVector<Real> value(dim);
-          value.setZero();
+      Math::SpatialVector<Real> value(dim);
+      if (cfg.meshConsistentInterfaceVelocity)
+      {
+        const auto previous = dOld(xs);
+        for (Index i = 0; i < static_cast<Index>(dim); ++i)
+          value(i) = -robinVelocityCoeff * previous(i);
+      }
+      else
+      {
+        const auto predictor = dPred(xs);
+        const auto velocityPredictor = vPred(xs);
+        for (Index i = 0; i < static_cast<Index>(dim); ++i)
+        {
+          value(i) =
+            robinAlpha * velocityPredictor(i) - robinVelocityCoeff * predictor(i);
+        }
+      }
+      for (Index i = 0; i < static_cast<Index>(dim); ++i)
+        value(i) = Ja * (value(i) - robinAlpha * velocity(i) - traction(i));
+      return value;
+    });
 
-          // Guarded cross-mesh fluid velocity sample (see fluidStress note).
-          Math::SpatialVector<Real> uf(dim);
-          uf.setZero();
-          {
-            const auto ufRaw = uWall(xf);
-            for (Index i = 0; i < static_cast<Index>(dim); ++i)
-              uf(i) = ufRaw(i);
-            if (!isFiniteVec(uf))
-            {
-              static bool reported = false;
-              if (!reported)
-              {
-                reported = true;
-                const auto& pc = xs.getPhysicalCoordinates();
-                Alert::Warning()
-                  << "robinInterfaceData: non-finite cross-mesh velocity sample "
-                  << "at xs=(" << pc.transpose() << "); using zero there (warned once)."
-                  << Alert::Raise;
-              }
-              uf.setZero();
-            }
-          }
-          const auto vp = vPred(xs);
-          const auto dS = dState(xs);
-          const auto dP = dPred(xs);
-          for (Index i = 0; i < static_cast<Index>(dim); ++i)
-          {
-            value(i) = Ja *
-              (robinVelocityCoeff * (dS(i) - dP(i)) + robinAlpha * vp(i) -
-                robinAlpha * uf(i));
-          }
-
-          return value;
-        });
+    // Callables declare no polynomial degree. The automatic order would then
+    // count the unknown in the tangent but not in the residual, and the tangent
+    // would not be its derivative. J_a is constant on a face.
+    auto robinTangent = BoundaryIntegral(arealStretch * Dot(d, w));
+    auto robinResidual = BoundaryIntegral(arealStretch * Dot(dState, w));
+    auto robinLoad = BoundaryIntegral(robinInterfaceData, w);
+    robinTangent.over(BoundarySolid::FSI).setOrder(2);
+    robinResidual.over(BoundarySolid::FSI).setOrder(2);
+    robinLoad.over(BoundarySolid::FSI).setOrder(3);
 
     // ----------------------------------------------------------------------
     // Solid Newmark / NeoHookean problem (nonlinear: SNES on the increment
@@ -2344,15 +2150,9 @@ int main(int argc, char** argv)
             BoundarySolid::Contact[10])
 
       // Robin-Robin transmission (solid side), per current area (J_a):
-      //   sigma_s n_s + alpha d_dot = alpha u_f^{lag} + t_f^{lag},
-      //   d_dot = vPred + solidVelocityCoeff (dState - dPred)  (Newmark).
-      + robinVelocityCoeff *
-        BoundaryIntegral(arealStretch * Dot(d, w)).over(BoundarySolid::FSI) +
-      BoundaryIntegral(robinInterfaceData, w).over(BoundarySolid::FSI)
-      // Neumann load: the traction exerted by the fluid on the solid is
-      //   t_f = sigma_f n_s = -sigma_f n_f = fluidStress  (p>0 pushes the
-      // wall OUTWARD).
-      - BoundaryIntegral(fluidStress, w).over(BoundarySolid::FSI);
+      //   sigma_s n_s + alpha d_dot = alpha u_f^{lag} + lambda^{lag}.
+      + robinVelocityCoeff * robinTangent + robinVelocityCoeff * robinResidual +
+      robinLoad;
 
     solid.assemble();
     Solver::KSP kspSolid(solid);
@@ -2363,6 +2163,11 @@ int main(int argc, char** argv)
       dState = dOld;
       dState += etaState;
     });
+
+    // The lift matrix belongs to the reference mesh and never changes: it is
+    // factorized once and each lift only updates the boundary data.
+    ale.assemble();
+    Solver::KSP aleSolver(ale);
 
     // ----------------------------------------------------------------------
     // Quasi-static wall prestress (cfg.prestressSteps > 0): ramp a uniform
@@ -2441,11 +2246,11 @@ int main(int argc, char** argv)
       dOld.setData(dState.getData());
       dIter.setData(dState.getData());
       restoreMeshToReference(meshFluid, referenceVertices);
-      ale.assemble();
-      Solver::KSP(ale).solve();
+      ale.assemble(AssemblyTarget::RHS);
+      aleSolver.solve();
       aleDisp.setData(dMove.getSolution().getData());
       aleDispOld.setData(aleDisp.getData());
-      moveMeshWithVertexDisplacement(meshFluid, referenceVertices, uh, aleDisp);
+      moveMeshWithVertexDisplacement(meshFluid, referenceVertices, dfh, aleDisp);
 
       // Pressurized fluid start: seed the fluid pressure at the SAME partial
       // prestress level (prestressFraction*par) so the transferred wall
@@ -2454,7 +2259,20 @@ int main(int argc, char** argv)
       // takes it from here up to the full par.
       pOld = p0;
       pCur = p0;
-      tractionTransfer.project(Region::Faces, tractionFSI, BoundaryFluid::FSI);
+
+      // L2 projection of the pressure load onto the trace space, so that the
+      // solid receives exactly the load of the static equilibrium. The system
+      // is singular away from the interface and consistent there.
+      PETSc::Variational::TrialFunction trace(uh);
+      PETSc::Variational::TestFunction traceTest(uh);
+      Problem projectTraction(trace, traceTest);
+      projectTraction = BoundaryIntegral(trace, traceTest).over(BoundaryFluid::FSI) -
+        BoundaryIntegral(p0 * normalFluid, traceTest).over(BoundaryFluid::FSI);
+      projectTraction.assemble();
+      Solver::KSP traceSolver(projectTraction);
+      traceSolver.setPrefix("coronary_trace_");
+      traceSolver.solve();
+      interfaceTraction.setData(trace.getSolution().getData());
     }
 
     // Interface flux functional q_flux = \int_Gamma (u . n) for the RCR/0D
@@ -2477,6 +2295,8 @@ int main(int argc, char** argv)
     //   (needed when the added-mass effect destabilizes the loose scheme).
     // ======================================================================
 
+    using FlowSolver = decltype(Solver::KSP(flow));
+    Optional<FlowSolver> flowSolver;
     for (size_t step = 1; step <= cfg.nsteps; ++step)
     {
       const auto rep = model.step(dt);
@@ -2603,23 +2423,11 @@ int main(int argc, char** argv)
       Real lastRel = 0.0; // final relative interface change (coupling)
       size_t couplesDone = 0; // coupling iterates actually performed
 
-      // Omega^n and u^n are fixed within the step: assemble massOld once.
-      moveMeshWithVertexDisplacement(meshFluid, referenceVertices, uh, aleDispOld);
-      massOld.assemble();
-
       {
         for (size_t couple = 1; couple <= cfg.couplingIterations; ++couple)
         {
-          // Solid Newmark / NeoHookean solve on the reference mesh.  For a
-          // genuine Picard FSI sub-iteration (couplingIterations > 1) the solid
-          // must be RE-ASSEMBLED so the lagged interface data (fluidStress and
-          // robinInterfaceData, which read the previous iterate's fluid solve)
-          // are refreshed -- assemble() bakes the linear-form RHS, snes.solve()
-          // alone does NOT re-read it (same reason the ALE/flow are re-assembled
-          // below).  Iterate 1 uses the pre-loop assembly, so the default loose
-          // single-pass scheme (couplingIterations == 1) is unchanged.
-          if (couple > 1)
-            solid.assemble();
+          // Solid Newmark solve on the reference mesh. The nonlinear solver
+          // evaluates the residual with the latest interface data.
           snes.solve();
           if (!snes.converged())
           {
@@ -2675,8 +2483,8 @@ int main(int argc, char** argv)
           restoreMeshToReference(meshFluid, referenceVertices);
           // Re-assemble on the reference mesh so the FSI DirichletBC picks up
           // the CURRENT solid displacement iterate 'dIter' (see note above).
-          ale.assemble();
-          Solver::KSP(ale).solve();
+          ale.assemble(AssemblyTarget::RHS);
+          aleSolver.solve();
           aleDisp.setData(dMove.getSolution().getData());
 
           // Guard: if the ALE lift is non-finite (mesh about to tangle from too
@@ -2708,65 +2516,19 @@ int main(int argc, char** argv)
           meshVelocity -= aleDispOld;
           meshVelocity *= 1.0 / dt;
 
-          moveMeshWithVertexDisplacement(meshFluid, referenceVertices, uh, aleDisp);
+          moveMeshWithVertexDisplacement(meshFluid, referenceVertices, dfh, aleDisp);
 
-          // Refresh the ALE convecting velocity uConv = u^n - w and re-project
-          // the VMS fields (projected convection, tau, dynamic subscale) on the
-          // just-moved mesh, so the stabilization is consistent with the Oseen
-          // convection assembled below.  Order matters: up -> tau -> subscale
-          // (the subscale update reads both up and tau).
-          uConv = uOld;
-          uConv -= meshVelocity;
-          vmsL2Conv.assemble();
-          Solver::KSP(vmsL2Conv).solve();
-          vmsTauProj.assemble();
-          Solver::KSP(vmsTauProj).solve();
-          vmsSubProj.assemble();
-          Solver::KSP(vmsSubProj).solve();
-          // Orthogonal grad-div IMEX projections.  Project sqrt(tau_C^{n+1})
-          // and form the bilinear coefficient as its EXACT pointwise square
-          // tau_C = (sqrt tau_C)^2 (so the two are consistent).  Then the
-          // lagged pi~^n = Pi( sqrt(tau_C^n) div u^n ) (depends only on time-n
-          // data: uOld, vmsSqrtTauCOld; re-projected on the moved mesh).
-          vmsSqrtTauCProj.assemble();
-          Solver::KSP(vmsSqrtTauCProj).solve();
-          VecPointwiseMult(vmsTauC.getSolution().getData(),
-            vmsSqrtTauC.getSolution().getData(), vmsSqrtTauC.getSolution().getData());
-          vmsPiTildeProj.assemble();
-          Solver::KSP(vmsPiTildeProj).solve();
-
+          subscales.setTransport(uOld, meshVelocity);
           flow.assemble().setFieldSplits();
-
-          // Inject (rho/dt)(u^n, v)|_{Omega^n} into the velocity block.
-          {
-            ::Vec b = flow.getLinearSystem().getVector();
-            const PetscInt vOff =
-              static_cast<PetscInt>(flow.getTestOffsets()[0]); // velocity block
-            const ::Vec& mOld = massOld.getVector();
-            PetscInt lo = 0, hi = 0;
-            VecGetOwnershipRange(mOld, &lo, &hi);
-            const PetscScalar* arr = nullptr;
-            VecGetArrayRead(mOld, &arr);
-            for (PetscInt i = lo; i < hi; ++i)
-            {
-              if (arr[i - lo] != PetscScalar(0))
-                VecSetValue(b, vOff + i, arr[i - lo], ADD_VALUES);
-            }
-            VecRestoreArrayRead(mOld, &arr);
-            VecAssemblyBegin(b);
-            VecAssemblyEnd(b);
-          }
-
-          Solver::KSP(flow).solve();
+          if (!flowSolver)
+            flowSolver.emplace(flow);
+          flowSolver->solve();
           uCur.setData(u.getSolution().getData());
           pCur.setData(p.getSolution().getData());
 
-          fluidTraction.project(Region::Faces, tractionFSI, BoundaryFluid::FSI);
-          // Native projections consumed by the NEXT solid solve (lagged
-          // Robin-Robin data): the FULL transferred fluid traction + wall
-          // velocity.
-          tractionTransfer.project(Region::Faces, tractionFSI, BoundaryFluid::FSI);
-          uWall.project(Region::Faces, uCur, BoundaryFluid::FSI);
+          // Lagged data of the next solid and fluid solves.
+          interfaceTractionNew.project(Region::Faces, tractionUpdate, BoundaryFluid::FSI);
+          interfaceTraction.setData(interfaceTractionNew.getData());
         }
       }
 
@@ -2797,24 +2559,13 @@ int main(int argc, char** argv)
       }
 
       // ---- Interface power (Robin-Robin energy consistency) -------------
-      // E_Gamma = int_FSI (sigma_f . n_f) . (u_f - d_dot_s) dGamma, the rate
-      // of work the fluid does against the kinematic mismatch on Gamma_FSI.
-      // For an exactly energy-conserving (and conservatively-coupled) FSI this
-      // is 0; with the loose Robin-Robin scheme AND the NON-conservative
-      // cross-mesh NODAL transfer it is nonzero.  Comparing it between the
-      // P2/P1 and P1/P1 cases isolates how much of that energy comes from the
-      // interpolation.  sigma_f . n_f = -tractionFSI = muFsi(grad u+grad u^T)n
-      // - p n.  Computed as two integrals to avoid GridFunction-Function
-      // arithmetic inside the expression.
-      const auto sigmaFn = muFsi * Mult(strainRateFsi, normalFluid) - pCur * normalFluid;
-      flux = BoundaryIntegral(Dot(sigmaFn, uCur), qFlux).over(BoundaryFluid::FSI);
+      // E_Gamma = int_FSI (sigma_f n_f) . (u_f - d_dot_s), the rate of work done
+      // against the kinematic mismatch. It vanishes when the coupling converges.
+      flux =
+        BoundaryIntegral(Dot(interfaceTraction, interfaceSolidVelocity - uCur), qFlux)
+          .over(BoundaryFluid::FSI);
       flux.assemble();
-      const Real ePowerFluid = flux(one);
-      flux = BoundaryIntegral(Dot(sigmaFn, interfaceSolidVelocity), qFlux)
-               .over(BoundaryFluid::FSI);
-      flux.assemble();
-      const Real ePowerSolid = flux(one);
-      const Real eInterface = ePowerFluid - ePowerSolid;
+      const Real eInterface = flux(one);
 
       // ---- Startup/stability diagnostics --------------------------------
       // p range: a strongly NEGATIVE interior pressure means the wall is
@@ -2859,17 +2610,16 @@ int main(int argc, char** argv)
         outletZ[i] = cfg.outletResistanceScale * R * outletArea[i];
       }
 
+      // Advance the subscale and the projections on the mesh of this step.
+      subscales.advance(uOld, uCur, pCur, meshVelocity);
+      fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
+
       // Commit the step-(n+1) state.
       uOld.setData(uCur.getData());
       pOld.setData(pCur.getData());
       dOld.setData(dState.getData());
       solidVelocityOld.setData(solidVelocity.getData());
       solidAccelerationOld.setData(solidAcceleration.getData());
-      // Carry the dynamic VMS subscale u'^{n+1} -> u'^n for the next step.
-      vmsSubOld.setData(vmsSub.getSolution().getData());
-      // Carry sqrt(tau_C^{n+1}) -> sqrt(tau_C^n) for the lagged pi~ projection.
-      vmsSqrtTauCOld.setData(vmsSqrtTauC.getSolution().getData());
-
       aleDispOld.setData(aleDisp.getData());
 
       xdmf_fluid.write(s.t).flush();

@@ -51,6 +51,26 @@ set_tests_properties(RodinManufacturedPETScReferenceALEFluidTest PROPERTIES
 )
 rodin_suppress_external_mpi_lsan_for_test(RodinManufacturedPETScReferenceALEFluidTest)
 
+add_executable(RodinManufacturedPETScStabilizedFlowTest StabilizedFlowTest.cpp)
+target_include_directories(RodinManufacturedPETScStabilizedFlowTest
+  PRIVATE
+  ${PROJECT_SOURCE_DIR}/examples/Heart/CoronaryArtery)
+target_link_libraries(RodinManufacturedPETScStabilizedFlowTest
+  PUBLIC
+  GTest::gtest
+  Rodin::Geometry
+  Rodin::Variational
+  Rodin::Solver
+  Rodin::PETSc)
+add_test(
+  NAME RodinManufacturedPETScStabilizedFlowTest
+  COMMAND $<TARGET_FILE:RodinManufacturedPETScStabilizedFlowTest>
+)
+set_tests_properties(RodinManufacturedPETScStabilizedFlowTest PROPERTIES
+  LABELS "manufactured;petsc"
+)
+rodin_suppress_external_mpi_lsan_for_test(RodinManufacturedPETScStabilizedFlowTest)
+
 if (RODIN_USE_MPI)
   add_subdirectory(MPI)
 endif()
