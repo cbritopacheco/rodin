@@ -10,7 +10,10 @@ pressures give to it. With the outward flows q_in and q_out of the csv,
 
 where F is the kinetic energy that leaves through the open boundaries, because
 viscosity, subscales, wall and inlet damping only take energy away. Without the
-damping of the entering fluid the left side exceeds W.
+damping of the entering fluid the left side exceeds W. The fluid can give work
+back, and W may then fall or be negative, so the difference between both sides is
+printed relative to the largest |W| so far, plus one: it is their quotient while
+W grows.
 The check runs the solver as it is, so it also sees an error that a benchmark
 with a copy of the formulation would miss. The solver must write the velocity
 in every step:
@@ -99,7 +102,7 @@ def main():
     parser.add_argument("--pressures", nargs=2, default=["pIn", "pv"],
                         metavar=("INLET", "OUTLET"), help="columns of the csv")
     parser.add_argument("--tolerance", type=float, default=1e-3,
-                        help="allowed excess, relative to the work")
+                        help="allowed excess, relative to the largest work so far")
     args = parser.parse_args()
 
     def only(pattern):
@@ -127,7 +130,7 @@ def main():
         sys.exit(f"{len(rows)} steps but {len(fields)} velocities: write every step")
 
     inlet, outlet = args.pressures
-    work, left, time = 0.0, 0.0, 0.0
+    work, scale, left, time = 0.0, 0.0, 0.0, 0.0
     u_old = np.zeros_like(points)
     ratios = []
     print(f"{'t':>10} {'kinetic':>12} {'left':>12} {'work':>12} {'used/work':>10}")
@@ -142,9 +145,14 @@ def main():
         left += dt * 0.5 * args.density * leaving_energy(
             facets, normals, u_old[:, :u.shape[1]], u)
         u_old = u
-        ratios.append((kinetic + left) / work)
+        scale = max(scale, abs(work))
+        excess = kinetic + left - work
+        if excess == 0:  # also a fluid at rest that has received no work
+            ratios.append(1.0)
+        else:
+            ratios.append(1 + excess / scale if scale > 0 else np.inf)
         print(f"{time:10.5g} {kinetic:12.5e} {left:12.5e} {work:12.5e} {ratios[-1]:10.4f}")
-    worst = max(ratios)
+    worst = np.max(ratios)  # it keeps a value that is not a number
     print(f"energy used, at most: {worst:.4f} of the work")
     if not worst < 1 + args.tolerance:
         print("GAINS ENERGY")

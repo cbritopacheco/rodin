@@ -43,6 +43,7 @@
 #include <array>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -56,6 +57,7 @@
 #include "Copos/Transport/AdvectionDiffusion.h"
 
 #include "../Box.h"
+#include "../Maximum.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -255,7 +257,7 @@ namespace
       GridFunction<ScalarFES, Math::Vector<Real>> difference{vh};
       difference = [&](const Point& p) { return value(p, time); };
       difference -= c;
-      return difference.getData().template lpNorm<Eigen::Infinity>();
+      return Copos::Benchmarks::getLargest(difference.getData());
     }
 
     Real getMass() const
@@ -595,6 +597,9 @@ namespace
     // With the mass matrix L L^T the norm of c in L2 is that of L^T c.
     const Eigen::MatrixXd scaled =
       mass.matrixU() * mass.matrixL().solve(propagator.transpose()).transpose();
+    // Eigen does not decompose a matrix that is not finite, and does not tell.
+    if (!scaled.allFinite())
+      return std::numeric_limits<Real>::quiet_NaN();
     return scaled.jacobiSvd().singularValues()(0);
   }
 
@@ -634,13 +639,25 @@ namespace
       const auto rough = [sample](const Point& p, int i) {
         return 25 * std::sin(1000 * std::sin(13 * p(0) + 78 * p(1) + 5 * i + sample));
       };
-      worst[0] = std::max(worst[0], getAmplification(4, rough, 1, bounded));
-      worst[1] = std::max(worst[1], getAmplification(4, rough, 1, whole));
+      worst[0] = Maximum{}(worst[0], getAmplification(4, rough, 1, bounded));
+      worst[1] = Maximum{}(worst[1], getAmplification(4, rough, 1, whole));
     }
     std::cout << "energy, rough velocities: " << worst[0] << ", whole residual "
               << worst[1] << std::endl;
     EXPECT_LT(worst[0], 1 + Rounding);
     EXPECT_GT(worst[1], 1);
+  }
+
+  // Without this a scheme that divides by zero would look stable.
+  TEST(Copos_ScalarTransport, NormThatIsNotANumberFails)
+  {
+    const Real undefined = std::numeric_limits<Real>::quiet_NaN();
+    const auto velocity = [&](const Point&, int) { return undefined; };
+    const Real ratio = getAmplification(4, velocity, 1, {.skewInResidual = false});
+    EXPECT_FALSE(Maximum{}(0, ratio) < 1 + Rounding);
+    EXPECT_FALSE(Maximum{}(ratio, 0) > 1);
+    EXPECT_FALSE(Copos::Benchmarks::getLargest(Math::Vector<Real>{{undefined, 0}}) < 1);
+    EXPECT_FALSE(Copos::Benchmarks::getLargest(Math::Vector<Real>{{0, undefined}}) < 1);
   }
 
   /// @brief Overshoot and undershoot of a front carried across the mesh.
@@ -661,9 +678,11 @@ namespace
     for (int i = 0; i < 60; ++i)
       problem.step(problem.impose(front, {getFace(0, false), getFace(1, false)}));
     const auto& values = problem.c.getData();
-    std::cout << "front, C = " << crosswind << ": overshoot " << values.maxCoeff() - 1
-              << ", undershoot " << -values.minCoeff() << std::endl;
-    return {values.maxCoeff() - 1, -values.minCoeff()};
+    const Real over = values.maxCoeff<Eigen::PropagateNaN>() - 1;
+    const Real under = -values.minCoeff<Eigen::PropagateNaN>();
+    std::cout << "front, C = " << crosswind << ": overshoot " << over << ", undershoot "
+              << under << std::endl;
+    return {over, under};
   }
 
   TEST(Copos_ScalarTransport, CrosswindDampsASteepFront)
@@ -690,7 +709,7 @@ namespace
         const Math::SpatialVector<Real> gradient = Grad(problem.c).getValue(ip);
         const Math::SpatialVector<Real> flux =
           problem.getCrosswind(ip.getPoint()) * gradient;
-        along = std::max(along, std::abs(Math::dot(flux, problem.a.getValue(ip))));
+        along = Maximum{}(along, std::abs(Math::dot(flux, problem.a.getValue(ip))));
         return Math::dot(flux, flux);
       };
       fluxes.push_back(std::sqrt(integrate(problem.mesh, ErrorOrder, getSquare)));

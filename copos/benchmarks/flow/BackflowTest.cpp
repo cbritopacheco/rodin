@@ -32,6 +32,7 @@
 #include <Rodin/Geometry.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 
 using namespace Rodin;
@@ -189,7 +190,8 @@ namespace
     damping.assemble();
 
     const Math::SparseMatrix<Real> sum = flux.getOperator() + damping.getOperator();
-    return sum.coeffs().abs().maxCoeff() / flux.getOperator().coeffs().abs().maxCoeff();
+    return Copos::Benchmarks::getLargest(sum.coeffs()) /
+      Copos::Benchmarks::getLargest(flux.getOperator().coeffs());
   }
 
   TEST(Copos_Backflow, NoModeKeepsEnteringEnergy)

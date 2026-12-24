@@ -32,6 +32,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Transport/ResidenceTime.h"
 
@@ -126,7 +127,7 @@ namespace
         Solver::SparseLU(problem).solve();
         history = a.getSolution();
       }
-      return (history.getData() - steady.getData()).template lpNorm<Eigen::Infinity>();
+      return Copos::Benchmarks::getLargest(history.getData() - steady.getData());
     }
   };
 
@@ -179,8 +180,8 @@ namespace
     problem = form(a, b);
     problem.assemble();
     const auto& system = problem.getLinearSystem();
-    return (system.getOperator() * stream.steady.getData() - system.getVector())
-      .template lpNorm<Eigen::Infinity>();
+    return Copos::Benchmarks::getLargest(
+      system.getOperator() * stream.steady.getData() - system.getVector());
   }
 
   TEST(Copos_ResidenceTime, OutletCarriesItsOwnAgeBack)

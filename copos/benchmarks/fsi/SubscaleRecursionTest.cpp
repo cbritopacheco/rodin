@@ -42,6 +42,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -54,6 +55,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -180,15 +182,29 @@ namespace
       std::cout << name << ' ' << defect << '\n';
   }
 
+  using Copos::Benchmarks::Maximum;
+
   /// @brief Largest value of a function of the local cells, on all processes.
   template <class MeshType, class Function>
   Real getMaximum(const MeshType& mesh, const Function& f)
   {
     Real value = 0;
     for (auto cell = mesh.getCell(); cell; ++cell)
-      value = std::max(value, static_cast<Real>(f(*cell)));
-    return boost::mpi::all_reduce(
-      context->getCommunicator(), value, boost::mpi::maximum<Real>());
+      value = Maximum{}(value, static_cast<Real>(f(*cell)));
+    return boost::mpi::all_reduce(context->getCommunicator(), value, Maximum{});
+  }
+
+  // One cell of one process is enough to fail a test.
+  TEST(Copos_SubscaleRecursion, CellThatIsNotANumberFails)
+  {
+    const auto mesh = makeDistributedMesh();
+    const bool last =
+      context->getCommunicator().rank() == context->getCommunicator().size() - 1;
+    const Real maximum = getMaximum(mesh, [&](const Polytope& cell) {
+      return last && cell.getIndex() == 1 ? std::numeric_limits<Real>::quiet_NaN() : 0;
+    });
+    EXPECT_FALSE(maximum < Tolerance);
+    EXPECT_FALSE(maximum > 0);
   }
 
   TEST(Copos_SubscaleRecursion, ExactRecursion)
@@ -216,7 +232,7 @@ namespace
       for (size_t c = 0; c < D; ++c)
       {
         const Real exact = -response * static_cast<Real>(c + 1) * decay;
-        value = std::max(
+        value = Maximum{}(
           value, std::abs(subscales.getSubscale(cell.getIndex())[c] / exact - 1));
       }
       return value;
@@ -242,7 +258,7 @@ namespace
         const auto twin = whole.mesh.getCell(map.at(cell.getIndex()));
         const auto actual = evaluate(flow, cell);
         const auto expected = evaluate(whole, *twin);
-        scale = std::max(scale, expected.norm());
+        scale = Maximum{}(scale, expected.norm());
         return (actual - expected).norm();
       });
       EXPECT_GT(scale, 0);

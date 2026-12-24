@@ -50,6 +50,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/SplitSubscales.h"
 
@@ -79,24 +80,24 @@ namespace
 
   struct Case
   {
-      Real viscosity = 1e-6;
-      Real timeStep = 0.1;
-      size_t steps = 200;
+    Real viscosity = 1e-6;
+    Real timeStep = 0.1;
+    size_t steps = 200;
 
-      /// @brief Multiplier of the three stabilization terms.
-      Real stabilization = 1;
+    /// @brief Multiplier of the three stabilization terms.
+    Real stabilization = 1;
 
-      /// @brief Removes the skew-symmetric term when zero.
-      Real temam = 1;
+    /// @brief Removes the skew-symmetric term when zero.
+    Real temam = 1;
 
-      /// @brief Largest displacement of the interior mesh nodes.
-      Real meshAmplitude = 0;
+    /// @brief Largest displacement of the interior mesh nodes.
+    Real meshAmplitude = 0;
 
-      /// @brief Opens the left and right sides under this pressure amplitude.
-      Real pressure = 0;
+    /// @brief Opens the left and right sides under this pressure amplitude.
+    Real pressure = 0;
 
-      /// @brief Damps the leaving flux at the left side, not the entering one.
-      bool reversedInlet = false;
+    /// @brief Damps the leaving flux at the left side, not the entering one.
+    bool reversedInlet = false;
 
     /// @brief Projects with the parameters of the next step, not of this one.
     bool updateBeforeProjecting = false;
@@ -104,41 +105,47 @@ namespace
 
   struct History
   {
-      /// @brief Total energy of each step, the initial one first.
-      std::vector<Real> total;
+    /// @brief Total energy of each step, the initial one first.
+    std::vector<Real> total;
 
-      /// @brief Kinetic energy of the resolved velocity.
-      std::vector<Real> kinetic;
+    /// @brief Kinetic energy of the resolved velocity.
+    std::vector<Real> kinetic;
 
-      /// @brief Accumulated work of the boundary pressure.
-      std::vector<Real> work;
+    /// @brief Accumulated work of the boundary pressure.
+    std::vector<Real> work;
 
-      /// @brief Smallest cell measure met, relative to the first mesh.
-      Real smallestCell = 1;
+    /// @brief Smallest cell measure met, relative to the first mesh.
+    Real smallestCell = 1;
 
-      /// @brief Largest relative increase of the total energy in one step.
-      Real getLargestGrowth() const
+    /// @brief Largest relative increase of the total energy in one step.
+    Real getLargestGrowth() const
+    {
+      Real growth = -1;
+      for (size_t i = 1; i < total.size(); ++i)
       {
-        Real growth = -1;
-        for (size_t i = 1; i < total.size(); ++i)
-          growth = std::max(growth, (total[i] - total[i - 1]) / total.front());
-        return growth;
+        growth = Copos::Benchmarks::Maximum{}(
+          growth, (total[i] - total[i - 1]) / total.front());
       }
+      return growth;
+    }
 
-      /// @brief Largest kinetic energy.
-      Real getPeak() const
-      {
-        return *std::max_element(kinetic.begin(), kinetic.end());
-      }
+    /// @brief Largest kinetic energy.
+    Real getPeak() const
+    {
+      Real peak = 0;
+      for (const Real value : kinetic)
+        peak = Copos::Benchmarks::Maximum{}(peak, value);
+      return peak;
+    }
 
-      /// @brief Largest excess of the kinetic energy over the work received.
-      Real getLargestExcess() const
-      {
-        Real excess = 0;
-        for (size_t i = 0; i < kinetic.size(); ++i)
-          excess = std::max(excess, kinetic[i] - work[i]);
-        return excess;
-      }
+    /// @brief Largest excess of the kinetic energy over the work received.
+    Real getLargestExcess() const
+    {
+      Real excess = 0;
+      for (size_t i = 0; i < kinetic.size(); ++i)
+        excess = Copos::Benchmarks::Maximum{}(excess, kinetic[i] - work[i]);
+      return excess;
+    }
   };
 
   template <class Field>
@@ -368,14 +375,8 @@ namespace
       history.work.push_back(history.work.back() - dt * PetscRealPart(power));
       history.total.push_back(energy);
       history.kinetic.push_back(kinetic(uOld));
-      // A comparison with a value that is not a number would pass unnoticed.
-      if (!std::isfinite(energy + history.kinetic.back() + history.work.back()))
-      {
-        history.total.back() = std::numeric_limits<Real>::infinity();
-        history.kinetic.back() = std::numeric_limits<Real>::infinity();
-        history.work.back() = 0;
-      }
-      if (history.kinetic.back() > 1e6)
+      // The history keeps a value that is not a number, and no test passes with it.
+      if (!(history.kinetic.back() < 1e6))
         break;
     }
     return history;
@@ -436,8 +437,26 @@ namespace
   // blow up, so the amplitude is larger there.
   TEST(Copos_StabilizedFlowEnergy, OpenBoxKeepsLessThanThePressureGives)
   {
-    EXPECT_LE(run<1>({.steps = 60, .pressure = 4}).getLargestExcess(), 0);
-    EXPECT_LE(run<2>({.steps = 45, .pressure = 1}).getLargestExcess(), 0);
+    const History linear = run<1>({.steps = 60, .pressure = 4});
+    EXPECT_EQ(linear.kinetic.size(), 61);
+    EXPECT_LE(linear.getLargestExcess(), 0);
+    const History quadratic = run<2>({.steps = 45, .pressure = 1});
+    EXPECT_EQ(quadratic.kinetic.size(), 46);
+    EXPECT_LE(quadratic.getLargestExcess(), 0);
+  }
+
+  // Without this a run that fails at one step would look stable.
+  TEST(Copos_StabilizedFlowEnergy, RunThatIsNotANumberFails)
+  {
+    constexpr Real Undefined = std::numeric_limits<Real>::quiet_NaN();
+    for (const auto& values :
+      {std::vector<Real>{1, Undefined}, std::vector<Real>{Undefined, 1, 0.5}})
+    {
+      const History history{values, values, std::vector<Real>(values.size(), 2)};
+      EXPECT_FALSE(history.getLargestGrowth() < 0);
+      EXPECT_FALSE(history.getLargestExcess() <= 0);
+      EXPECT_FALSE(history.getPeak() > BlowUp);
+    }
   }
 
   TEST(Copos_StabilizedFlowEnergy, DampingTheLeavingFluxBlowsUp)

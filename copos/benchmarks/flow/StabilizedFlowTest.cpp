@@ -32,6 +32,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Flow/VMSConvectionIntegrator.h"
 
@@ -509,7 +510,7 @@ namespace
       f.p = p.getSolution() - traction;
       PetscReal norm = 0;
       VecNorm(f.p.getData(), NORM_INFINITY, &norm);
-      error = std::max(error, static_cast<Real>(norm));
+      error = Copos::Benchmarks::Maximum{}(error, static_cast<Real>(norm));
     }
     return error;
   }

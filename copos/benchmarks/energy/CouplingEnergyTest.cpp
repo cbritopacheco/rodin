@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -50,6 +51,8 @@
 #include <Rodin/Solid.h>
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
+
+#include "../Maximum.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -410,7 +413,7 @@ namespace
   {
     Real peak = 0;
     for (const Real value : energy)
-      peak = std::isfinite(value) ? std::max(peak, value / energy.front()) : INFINITY;
+      peak = Copos::Benchmarks::Maximum{}(peak, value / energy.front());
     return peak;
   }
 
@@ -419,7 +422,10 @@ namespace
   {
     Real growth = -INFINITY;
     for (size_t i = 1; i < energy.size(); ++i)
-      growth = std::max(growth, (energy[i] - energy[i - 1]) / energy.front());
+    {
+      growth = Copos::Benchmarks::Maximum{}(
+        growth, (energy[i] - energy[i - 1]) / energy.front());
+    }
     return growth;
   }
 
@@ -467,6 +473,18 @@ namespace
       const auto energy =
         run({.timeStep = 0.01, .robinScale = 10, .scheme = scheme, .loadOrder = 1});
       EXPECT_GT(getPeak(energy), 1.5);
+    }
+  }
+
+  // Without this a run that fails at one step would look stable.
+  TEST(Copos_CouplingEnergy, RunThatIsNotANumberFails)
+  {
+    constexpr Real Undefined = std::numeric_limits<Real>::quiet_NaN();
+    for (const auto& energy : {std::vector<Real>{1, Undefined},
+           std::vector<Real>{Undefined, 1, 0.5}, std::vector<Real>{1, Undefined, 0.5}})
+    {
+      EXPECT_FALSE(getLargestGrowth(energy) < 0);
+      EXPECT_FALSE(getPeak(energy) <= 1);
     }
   }
 

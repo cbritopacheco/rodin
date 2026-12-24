@@ -41,6 +41,8 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Maximum.h"
+
 using namespace Rodin;
 using namespace Rodin::Geometry;
 using namespace Rodin::Variational;
@@ -96,7 +98,7 @@ namespace
     Solver::CG solver(recovery);
     solver.setTolerance(1.0e-14);
     solver.solve();
-    return (row.getSolution().getData() - exact.getData()).cwiseAbs().maxCoeff();
+    return Copos::Benchmarks::getLargest(row.getSolution().getData() - exact.getData());
   }
 
   /**
@@ -140,7 +142,8 @@ namespace
     Solver::CG solver(recovery);
     solver.setTolerance(1.0e-14);
     solver.solve();
-    return (stress.getSolution().getData() - exact.getData()).cwiseAbs().maxCoeff();
+    return Copos::Benchmarks::getLargest(
+      stress.getSolution().getData() - exact.getData());
   }
 
   TEST(WallRecovery, ReproducesTheGradientOfItsSpace)
