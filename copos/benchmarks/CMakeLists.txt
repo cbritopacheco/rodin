@@ -16,6 +16,8 @@ endfunction()
 
 copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
+copos_benchmark(ScalarTransportTest SUBJECT transport SOURCES
+  transport/ScalarTransportTest.cpp)
 
 # Pointwise kernel of the log-conformation against 60-digit differences of the
 # definitions. It needs Eigen and Boost.Multiprecision only.
