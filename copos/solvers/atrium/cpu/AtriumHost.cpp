@@ -645,7 +645,10 @@ namespace Rodin::Examples::Heart
     // Temam correction of the transport, one per species. It is a discrete
     // correction and not part of the strong residual, so it stays out of the
     // SUPG and crosswind residuals below, exactly as the momentum equation
-    // keeps its own Temam term out of the VMS residual.
+    // keeps its own Temam term out of the VMS residual. It acts on the
+    // difference to the inlet value: the discrete divergence is not zero, and
+    // the correction of the whole field would not keep a field equal to that
+    // value. Only fibrinogen enters with a value other than zero.
     const auto divU = Div(m_uOld);
 
     // The SUPG history cancels the SUPG mass once a species is steady, so it
@@ -662,7 +665,8 @@ namespace Rodin::Examples::Heart
 
       + (1.0 / dt) * Integral(m_fg, m_vfg) - (1.0 / dt) * Integral(m_fgCur, m_vfg) +
       Dfg * Integral(Grad(m_fg), Grad(m_vfg)) + Integral(Dot(m_uOld, Grad(m_fg)), m_vfg) +
-      temam * Integral(divU * m_fg, m_vfg) + keff * Integral(m_thCur * m_fg, m_vfg)
+      temam * Integral(divU * m_fg, m_vfg) - temam * fg0 * Integral(divU, m_vfg) +
+      keff * Integral(m_thCur * m_fg, m_vfg)
 
       + (1.0 / dt) * Integral(m_fn, m_vfn) - (1.0 / dt) * Integral(m_fnCur, m_vfn) +
       Dfn * Integral(Grad(m_fn), Grad(m_vfn)) + Integral(Dot(m_uOld, Grad(m_fn)), m_vfn) +
