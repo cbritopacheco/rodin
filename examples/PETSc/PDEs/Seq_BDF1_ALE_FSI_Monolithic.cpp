@@ -11,76 +11,62 @@
  * This example is the monolithic counterpart of the staggered
  * Seq_BDF1_ALE_FSI.cpp example.
  *
- * The model is intentionally small.  The computational mesh is a single
- * conforming strip split into a fluid subdomain and a solid subdomain:
+ * The computational mesh is a single conforming strip split into a fluid
+ * subdomain and a solid subdomain:
  *
  *   fluid:  [0, L] x [0,   Hf]
  *   solid:  [0, L] x [Hf, Hf + Hs]
  *
- * The interface is the internal facet set y = Hf.  The mesh carries cell
- * attributes Fluid/Solid and a facet attribute FSI on the common interface.
+ * # Unknowns
  *
- * Unknowns per Newton step are corrections:
+ *   u    one continuous velocity: fluid velocity below y = Hf, solid velocity
+ *        above it
+ *   p    fluid pressure
+ *   eta  displacement increment d^{n+1} - d^n: solid motion above y = Hf, ALE
+ *        extension below it
  *
- *   du       fluid velocity correction
- *   dp       fluid pressure correction
- *   dlambda  pressure gauge correction
- *   deta     displacement increment correction
+ * # Formulation
  *
- * The nonlinear state is:
+ * Every integral is taken on the undeformed mesh. The mesh coordinates never
+ * change during a solve; they are moved only to write the output and are then
+ * restored. Find (u, p, eta) such that for all (v, q, z)
  *
- *   uState      fluid velocity at t^{n+1}
- *   pState      pressure at t^{n+1}
- *   lambdaState pressure gauge variable
- *   etaState    displacement increment d^{n+1} - d^n
- *   dState      total displacement d^n + etaState
+ *   ALE fluid residual (u, p, d; v, q)      in the fluid, ReferenceALEFluid.h
+ *   + rhoS ((u - u^n) / dt + alpha u, v) + (P(d), grad v)      in the solid
+ *   + (eta / dt - u, z)                                        in the solid
+ *   + epsALE (grad eta, grad z)                                in the fluid
+ *   = 0.
  *
- * The monolithic FSI kinematic constraint is imposed at correction level by
+ * Interface conditions:
  *
- *   du = deta / dt  on Gamma_FSI.
+ * - Kinematic. The velocity space is continuous, so the fluid velocity on the
+ *   interface equals the solid velocity eta / dt.
+ * - Dynamic. Fluid and solid momentum share the test function v. The interface
+ *   rows therefore add both internal forces with the same weight, which is
+ *   the equality of the physical tractions.
  *
- * This uses Rodin's affine identification boundary condition:
+ * Eliminating the interface velocity through u = eta / dt while testing the
+ * solid with z would instead weight the fluid traction by 1 / dt.
  *
- *   DirichletBC(du,
- *               (1.0 / dt) * deta,
- *               (1.0 / dt) * etaState - uState)
- *     .on(Boundary::FSI)
+ * The ALE extension also reaches the interface rows of z. The coefficient
+ * epsALE keeps this from acting as a constraint on the solid motion. Fluid
+ * interior rows contain only the extension, so its scale does not alter the
+ * mesh motion.
  *
- * which is the affine Newton row
+ * # Newton tangent
  *
- *   du - deta / dt = etaState / dt - uState.
+ * The tangent is exact, including every shape derivative. Check it with
  *
- * This is the exact correction equation for the nonlinear kinematic residual
- * uState - etaState / dt = 0 on Gamma_FSI.
+ *   ./PETSc_Seq_BDF1_ALE_FSI_Monolithic -fsi_nx 3 -fsi_fluid_ny 2 -fsi_solid_ny 1 \
+ *     -fsi_Nt 2 -fsi_T 0.02 -snes_test_jacobian
  *
- * Notes:
+ * # Remaining approximation
  *
- * 1. This example assumes Integral(...).over(Attribute) and solid form
- *    restrictions such as solidTangent.over(Volume::Solid) are available.
- *    The solid integrators evaluate the current displacement through Rodin's
- *    Jacobian(GridFunction) infrastructure, so the state can be PETSc-backed.
+ * The pressure space is global. The inactive-region regularization removes its
+ * null rows in the solid part.
  *
- * 2. DirichletBC identification is attribute-driven here: without `.on(...)`
- *    it scans the exterior boundary, while `.on(Boundary::FSI)` selects the
- *    tagged internal interface facets.
- *
- * 3. Velocity and pressure spaces below are global on the full mesh while their
- *    physical equations are restricted to the fluid.  The small inactive-region
- *    regularization terms avoid null rows in the solid part.  A cleaner future
- *    implementation should use subdomain-restricted spaces.
- *
- * 4. This is a moving-mesh ALE example: the mesh coordinates are reset to the
- *    reference strip, moved by the current total displacement dState, and
- *    flushed before solving and before XDMF output.  By default the geometry is
- *    frozen during a Newton solve, because the hand Jacobian below does not
- *    include shape derivatives of quadrature weights, basis gradients, or
- *    normals with respect to the mesh displacement.  Passing
- *    `-fsi_move_mesh_during_newton true` updates the mesh on every SNES state
- *    update, but then the method is intentionally a quasi-Newton method unless
- *    those geometric derivative terms are added.
- *
- *    In post-processing, do not warp the transient mesh again by the
- *    displacement field unless you intentionally want an exaggerated view.
+ * In post-processing, do not warp the transient mesh again by the displacement
+ * field unless you want an exaggerated view.
  */
 
 #include <algorithm>
@@ -100,6 +86,8 @@
 #include <Rodin/Solid.h>
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
+
+#include "ReferenceALEFluid.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -344,7 +332,6 @@ int main(int argc, char** argv)
     PetscReal solidDensityOpt = 5.0e-1;
     PetscReal solidRayleighAlphaOpt = 5.0e-2;
     PetscReal inactiveOpt = 1e-8;
-    PetscBool moveMeshDuringNewtonOpt = PETSC_FALSE;
 
     PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_nx", &nxOpt, PETSC_NULLPTR);
     PetscOptionsGetInt(
@@ -374,8 +361,6 @@ int main(int argc, char** argv)
       &solidRayleighAlphaOpt, PETSC_NULLPTR);
     PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_inactive_regularization",
       &inactiveOpt, PETSC_NULLPTR);
-    PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, "-fsi_move_mesh_during_newton",
-      &moveMeshDuringNewtonOpt, PETSC_NULLPTR);
 
     const size_t nx = static_cast<size_t>(std::max<PetscInt>(3, nxOpt));
     const size_t nfy = static_cast<size_t>(std::max<PetscInt>(2, fluidNyOpt));
@@ -390,40 +375,33 @@ int main(int argc, char** argv)
 
     LocalMesh mesh = makeFSIMesh(nx, nfy, nsy, L, Hf, Hs);
     const size_t dim = mesh.getSpaceDimension();
-    const bool moveMeshDuringNewton = (moveMeshDuringNewtonOpt == PETSC_TRUE);
 
     std::vector<Math::SpatialPoint> referenceVertices;
     saveReferenceVertices(mesh, referenceVertices);
 
-  /* Global spaces.
-   *
-   * Velocity/pressure are regularized in the inactive solid region below.
-   * Displacement is physical in the solid and ALE mesh displacement in the
-   * fluid.
-   */
+    /* Global spaces.
+     *
+     * Velocity and displacement use the same space: the solid relation
+     * eta = dt u then holds without a projection error.
+     */
     H1 uh(std::integral_constant<size_t, 2>{}, mesh, dim);
     H1 ph(std::integral_constant<size_t, 1>{}, mesh);
-    P0g lh(mesh);
     H1 dh(std::integral_constant<size_t, 2>{}, mesh, dim);
 
     PETSc::Variational::TrialFunction du(uh);
     PETSc::Variational::TrialFunction dp(ph);
-    PETSc::Variational::TrialFunction dlambda(lh);
     PETSc::Variational::TrialFunction deta(dh);
 
     PETSc::Variational::TestFunction v(uh);
     PETSc::Variational::TestFunction q(ph);
-    PETSc::Variational::TestFunction m(lh);
     PETSc::Variational::TestFunction z(dh);
 
     du.setName("du");
     dp.setName("dp");
-    dlambda.setName("dlambda");
     deta.setName("deta");
 
     PETSc::Variational::GridFunction uState(uh);
     PETSc::Variational::GridFunction pState(ph);
-    PETSc::Variational::GridFunction lambdaState(lh);
     PETSc::Variational::GridFunction etaState(dh);
     PETSc::Variational::GridFunction dState(dh);
 
@@ -431,24 +409,27 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction pOld(ph);
     PETSc::Variational::GridFunction etaOld(dh);
     PETSc::Variational::GridFunction dOld(dh);
+    PETSc::Variational::GridFunction dReference(dh);
 
     PETSc::Variational::GridFunction meshVelocity(dh);
     PETSc::Variational::GridFunction inletVelocity(uh);
 
-    auto moveMeshToCurrentDisplacement = [&]() {
+    // The solver works on the reference mesh; only the output sees it deformed.
+    const auto writeDeformed = [&](const auto& write) {
       moveMeshWithVertexDisplacement(mesh, referenceVertices, dh, dState);
+      write();
+      dReference = Zero(dim);
+      moveMeshWithVertexDisplacement(mesh, referenceVertices, dh, dReference);
     };
 
     uState.setName("FluidVelocity");
     pState.setName("FluidPressure");
-    lambdaState.setName("PressureGauge");
     etaState.setName("DisplacementIncrement");
     dState.setName("Displacement");
     meshVelocity.setName("ALEMeshVelocity");
 
     uState = Zero(dim);
     pState = 0.0;
-    lambdaState = 0.0;
     etaState = Zero(dim);
     dState = Zero(dim);
     uOld = Zero(dim);
@@ -480,108 +461,84 @@ int main(int argc, char** argv)
 
     Solid::NeoHookean law(solidLambda, solidMu);
 
-    auto ivw = Solid::InternalVirtualWork(law, dState);
+    Solid::InternalVirtualWorkTangent solidTangent(law, deta, v, dState);
+    Solid::InternalVirtualWorkResidual solidInternal(law, v, dState);
 
+    const Examples::ALE::ReferenceFluidState fluid{std::cref(uState), std::cref(uOld),
+      std::cref(pState), std::cref(dState), std::cref(dOld), rhoF, muF, dt};
+
+    Examples::ALE::ReferenceFluidTangent fluidVU(
+      fluid, Examples::ALE::Field::Velocity, du, v);
+    Examples::ALE::ReferenceFluidTangent fluidVP(
+      fluid, Examples::ALE::Field::Pressure, dp, v);
+    Examples::ALE::ReferenceFluidTangent fluidVD(
+      fluid, Examples::ALE::Field::Displacement, deta, v);
+    Examples::ALE::ReferenceFluidTangent fluidQU(
+      fluid, Examples::ALE::Field::Velocity, du, q);
+    Examples::ALE::ReferenceFluidTangent fluidQD(
+      fluid, Examples::ALE::Field::Displacement, deta, q);
+    Examples::ALE::ReferenceFluidResidual fluidV(fluid, v);
+    Examples::ALE::ReferenceFluidResidual fluidQ(fluid, q);
+
+    /* Backflow stabilization rho / 2 max(-u.n, 0) u.v on the outlet.
+     *
+     * The mesh is fixed on the outlet, so its reference and current normal
+     * fluxes coincide and the mesh velocity vanishes there.
+     */
     auto n = BoundaryNormal(mesh);
+    const auto backflow = Max(-Dot(uState, n), 0.0);
+    RealFunction isBackflow(
+      [&](const Point& x) -> Real { return Dot(uState, n).getValue(x) < 0 ? 1.0 : 0.0; });
 
-  /* Fully nonlinear BDF1 ALE Navier--Stokes fluid block.
-   *
-   * The ALE transport field is
-   *
-   *   beta(u, eta) = u - eta / dt,
-   *
-   * where eta is the displacement increment from t^n to t^{n+1}.  Therefore
-   * the Newton correction of the transport field is
-   *
-   *   delta beta = du - deta / dt.
-   *
-   * The convective residual is written in skew-symmetric ALE form:
-   *
-   *   rho (beta . grad) u + 0.5 rho div(beta) u.
-   *
-   * Its Newton tangent is
-   *
-   *   rho (beta . grad) du
-   * + rho (delta beta . grad) u
-   * + 0.5 rho div(beta) du
-   * + 0.5 rho div(delta beta) u.
-   */
-    const auto meshVelocityState = (1.0 / dt) * etaState;
-    const auto transportVelocity = uState - meshVelocityState;
+    /* Relative weight of the ALE extension in the displacement rows.
+     *
+     * The interface rows balance it against the solid mass, which scales as
+     * h^2 / dt. The value makes the resulting kinematic error negligible with
+     * respect to the Newton tolerance and stays above roundoff.
+     */
+    constexpr Real aleScale = 1e-10;
 
-    const auto convState = Mult(Jacobian(uState), transportVelocity);
-    const auto convTangentVelocity = Mult(Jacobian(du), transportVelocity);
-    const auto convTangentTransportU = Mult(Jacobian(uState), du);
-    const auto convTangentTransportEta = Mult(Jacobian(uState), deta);
+    const Real solidInertia = rhoS / dt + solidRayleighAlpha * rhoS;
 
-  /* Div does not currently have a deduction guide for Sum expressions such as
-   * Div(uState - etaState / dt), so write the divergence algebraically.
-  */
-    const auto divTransport = Div(uState) - (1.0 / dt) * Div(etaState);
-    const auto beta = Max(-Dot(transportVelocity, n), 0.0);
-
-    Problem fsi(du, dp, dlambda, deta, v, q, m, z);
+    Problem fsi(du, dp, deta, v, q, z);
 
     fsi =
-      /* Fully nonlinear ALE Navier--Stokes tangent over fluid cells. */
-      (rhoF / dt) * Integral(du, v).over(Volume::Fluid) +
-      rhoF * Integral(Dot(convTangentVelocity, v)).over(Volume::Fluid) +
-      rhoF * Integral(Dot(convTangentTransportU, v)).over(Volume::Fluid) -
-      (rhoF / dt) * Integral(Dot(convTangentTransportEta, v)).over(Volume::Fluid) +
-      0.5 * rhoF * Integral(divTransport * Dot(du, v)).over(Volume::Fluid) +
-      0.5 * rhoF * Integral(Dot(Div(du) * uState, v)).over(Volume::Fluid) -
-      (0.5 * rhoF / dt) * Integral(Dot(Div(deta) * uState, v)).over(Volume::Fluid) +
-      muF * Integral(Jacobian(du), Jacobian(v)).over(Volume::Fluid) -
-      Integral(dp, Div(v)).over(Volume::Fluid) +
-      Integral(Div(du), q).over(Volume::Fluid) +
-      Integral(dlambda, q).over(Volume::Fluid) + Integral(dp, m).over(Volume::Fluid) +
-      BoundaryIntegral(0.5 * rhoF * beta * Dot(du, v)).over(Boundary::Outlet) +
-      1e-10 * Integral(dp, q).over(Volume::Fluid) +
-      1e-10 * Integral(dlambda, m)
+      /* ALE Navier--Stokes on the reference fluid domain. */
+      fluidVU.over(Volume::Fluid) + fluidVP.over(Volume::Fluid) +
+      fluidVD.over(Volume::Fluid) + fluidQU.over(Volume::Fluid) +
+      fluidQD.over(Volume::Fluid) + fluidV.over(Volume::Fluid) +
+      fluidQ.over(Volume::Fluid) +
+      BoundaryIntegral(0.5 * rhoF * backflow * Dot(du, v)).over(Boundary::Outlet) -
+      BoundaryIntegral(0.5 * rhoF * isBackflow * Dot(Dot(du, n) * uState, v))
+        .over(Boundary::Outlet) +
+      BoundaryIntegral(0.5 * rhoF * Dot(backflow * uState, v)).over(Boundary::Outlet)
 
-      /* Fully nonlinear ALE Navier--Stokes residual over fluid cells. */
-      + (rhoF / dt) * Integral(uState - uOld, v).over(Volume::Fluid) +
-      rhoF * Integral(Dot(convState, v)).over(Volume::Fluid) +
-      0.5 * rhoF * Integral(Dot(divTransport * uState, v)).over(Volume::Fluid) +
-      muF * Integral(Jacobian(uState), Jacobian(v)).over(Volume::Fluid) -
-      Integral(pState, Div(v)).over(Volume::Fluid) +
-      Integral(Div(uState), q).over(Volume::Fluid) +
-      Integral(lambdaState, q).over(Volume::Fluid) +
-      Integral(pState, m).over(Volume::Fluid) +
-      BoundaryIntegral(0.5 * rhoF * Dot(beta * uState, v)).over(Boundary::Outlet) +
-      1e-10 * Integral(pState, q).over(Volume::Fluid) +
-      1e-10 * Integral(lambdaState, m)
+      /* Solid momentum, tested with the same function as the fluid momentum. */
+      + solidInertia * Integral(du, v).over(Volume::Solid) +
+      solidTangent.over(Volume::Solid) +
+      solidInertia * Integral(uState, v).over(Volume::Solid) -
+      (rhoS / dt) * Integral(uOld, v).over(Volume::Solid) +
+      solidInternal.over(Volume::Solid)
 
-      /* Harmonic ALE displacement in the fluid. */
-      + Integral(Jacobian(deta), Jacobian(z)).over(Volume::Fluid) +
-      Integral(Jacobian(etaState), Jacobian(z)).over(Volume::Fluid)
+      /* Solid kinematics and ALE extension. */
+      + (1.0 / dt) * Integral(deta, z).over(Volume::Solid) -
+      Integral(du, z).over(Volume::Solid) +
+      (1.0 / dt) * Integral(etaState, z).over(Volume::Solid) -
+      Integral(uState, z).over(Volume::Solid) +
+      aleScale * Integral(Jacobian(deta), Jacobian(z)).over(Volume::Fluid) +
+      aleScale * Integral(Jacobian(etaState), Jacobian(z)).over(Volume::Fluid)
 
-      /* Solid BDF1/Newmark-like displacement increment equation. */
-      + (rhoS / (dt * dt)) * Integral(deta, z).over(Volume::Solid) +
-      (solidRayleighAlpha * rhoS / dt) * Integral(deta, z).over(Volume::Solid) +
-      ivw.Tangent(deta, z).over(Volume::Solid)
-
-      + (rhoS / (dt * dt)) * Integral(etaState - etaOld, z).over(Volume::Solid) +
-      (solidRayleighAlpha * rhoS / dt) * Integral(etaState, z).over(Volume::Solid) +
-      ivw.Residual(z).over(Volume::Solid)
-
-      /* Temporary inactive-region regularization for globally-defined fluid
-       * variables.  Replace by subdomain-restricted spaces when available.
-       */
-      + inactive * Integral(du, v).over(Volume::Solid) +
-      inactive * Integral(uState, v).over(Volume::Solid) +
-      inactive * Integral(dp, q).over(Volume::Solid) +
+      /* Inactive pressure in the solid. */
+      + inactive * Integral(dp, q).over(Volume::Solid) +
       inactive * Integral(pState, q).over(Volume::Solid)
 
-      /* Boundary and interface constraints. */
+      /* Essential conditions of the corrections. */
       + DirichletBC(du, inletVelocity - uState).on(Boundary::Inlet) +
-      DirichletBC(du, -uState).on(Boundary::FluidWall) +
+      DirichletBC(du, -uState)
+        .on(Boundary::FluidWall, Boundary::SolidClampLeft, Boundary::SolidClampRight) +
       DirichletBC(deta, -etaState)
-        .on(Boundary::Inlet, Boundary::Outlet, Boundary::FluidWall) +
-      DirichletBC(deta, -etaState)
-        .on(Boundary::SolidClampLeft, Boundary::SolidClampRight) +
-      DirichletBC(du, (1.0 / dt) * deta, (1.0 / dt) * etaState - uState)
-        .on(Boundary::FSI);
+        .on(Boundary::Inlet, Boundary::Outlet, Boundary::FluidWall,
+          Boundary::SolidClampLeft, Boundary::SolidClampRight);
 
     fsi.assemble().setFieldSplits();
 
@@ -591,20 +548,12 @@ int main(int argc, char** argv)
     snes.setTolerances(1e-10, 1e-8, 1e-10, 30, 10000);
 
     snes.setStateUpdate([&](const PETSc::Math::Vector& state) {
-      const size_t uOffset = 0;
-      const size_t pOffset = uOffset + uh.getSize();
-      const size_t lambdaOffset = pOffset + ph.getSize();
-      const size_t etaOffset = lambdaOffset + lh.getSize();
-
-      uState.setData(state, uOffset);
-      pState.setData(state, pOffset);
-      lambdaState.setData(state, lambdaOffset);
-      etaState.setData(state, etaOffset);
+      uState.setData(state, fsi.getFieldOffset(0, uState.getData()));
+      pState.setData(state, fsi.getFieldOffset(1, pState.getData()));
+      etaState.setData(state, fsi.getFieldOffset(2, etaState.getData()));
 
       dState = dOld + etaState;
       meshVelocity = (1.0 / dt) * etaState;
-      if (moveMeshDuringNewton)
-        moveMeshToCurrentDisplacement();
     });
 
     Real t = 0.0;
@@ -626,19 +575,12 @@ int main(int argc, char** argv)
         return value;
       });
 
-    /* Initial Newton guess.
-     *
-     * Use etaState = dt * uOld as a simple interface-consistent warm start.
-     * The affine FSI correction row below still drives the nonlinear
-     * kinematic residual to zero if this guess is not exact.
-     */
+      // Initial Newton guess: repeat the previous displacement increment.
       uState = uOld;
       pState = pOld;
-      lambdaState = 0.0;
-      etaState = dt * uOld;
+      etaState = etaOld;
       dState = dOld + etaState;
       meshVelocity = (1.0 / dt) * etaState;
-      moveMeshToCurrentDisplacement();
 
       Alert::Info() << "Monolithic BDF1 ALE FSI step " << step << " / " << Nt
                     << Alert::Raise;
@@ -656,8 +598,7 @@ int main(int argc, char** argv)
       etaOld.setData(etaState.getData());
       dOld.setData(dState.getData());
 
-      moveMeshToCurrentDisplacement();
-      xdmf.write(t).flush();
+      writeDeformed([&]() { xdmf.write(t).flush(); });
       xdmf.flush();
     }
   }
