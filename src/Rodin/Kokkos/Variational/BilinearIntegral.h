@@ -1015,37 +1015,41 @@ namespace Rodin::Kokkos::Variational
             for (Index q0 = begin; q0 < end; q0 += size)
             {
               const Index count = end - q0 < size ? end - q0 : size;
-              // The points and the values of the previous group are no longer read.
-              team.team_barrier();
-              for (Index c = rank; c < count; c += threads)
+              // A single group keeps its values for the later passes.
+              if (first == 0 || groups > 1)
               {
-                new (points + c) PointType(
-                  polytope, quadrature.getReference(polytope, q0 + c), Shape{});
-                weights[c] = quadrature.getWeight(q0 + c) * points[c].getDistortion();
+                // The points and the values of the previous group are no longer read.
+                team.team_barrier();
+                for (Index c = rank; c < count; c += threads)
+                {
+                  new (points + c) PointType(
+                    polytope, quadrature.getReference(polytope, q0 + c), Shape{});
+                  weights[c] = quadrature.getWeight(q0 + c) * points[c].getDistortion();
+                }
+                team.team_barrier();
+                // Separate loops keep the lanes of a warp on the same basis.
+                for (Index i = rank; i < count * nte; i += threads)
+                {
+                  const Index c = i / nte;
+                  const Index te = i - c * nte;
+                  const auto basis =
+                    Rodin::Kokkos::Variational::bindBasis(test, points[c]);
+                  phi[c * TestCapacity + te] =
+                    Rodin::Kokkos::Variational::getStored<Diagonal>(
+                      basis.getBasis(te / testComponents, te % testComponents));
+                }
+                for (Index i = rank; i < count * ntr; i += threads)
+                {
+                  const Index c = i / ntr;
+                  const Index tr = i - c * ntr;
+                  const auto basis =
+                    Rodin::Kokkos::Variational::bindBasis(trial, points[c]);
+                  psi[c * TrialCapacity + tr] =
+                    Rodin::Kokkos::Variational::getStored<Diagonal>(
+                      basis.getBasis(tr / trialComponents, tr % trialComponents));
+                }
+                team.team_barrier();
               }
-              team.team_barrier();
-              // Separate loops keep the lanes of a warp on the same basis.
-              for (Index i = rank; i < count * nte; i += threads)
-              {
-                const Index c = i / nte;
-                const Index te = i - c * nte;
-                const auto basis =
-                  Rodin::Kokkos::Variational::bindBasis(test, points[c]);
-                phi[c * TestCapacity + te] =
-                  Rodin::Kokkos::Variational::getStored<Diagonal>(
-                    basis.getBasis(te / testComponents, te % testComponents));
-              }
-              for (Index i = rank; i < count * ntr; i += threads)
-              {
-                const Index c = i / ntr;
-                const Index tr = i - c * ntr;
-                const auto basis =
-                  Rodin::Kokkos::Variational::bindBasis(trial, points[c]);
-                psi[c * TrialCapacity + tr] =
-                  Rodin::Kokkos::Variational::getStored<Diagonal>(
-                    basis.getBasis(tr / trialComponents, tr % trialComponents));
-              }
-              team.team_barrier();
               RODIN_KOKKOS_UNROLL
               for (Index j = 0; j < E; ++j)
               {

@@ -120,7 +120,9 @@ namespace Rodin::Kokkos::Internal
   template <class Execution, class View>
   View clone(const Execution& execution, const View& source)
   {
-    View result(::Kokkos::view_alloc(execution, source.label()), source.extent(0));
+    View result(
+      ::Kokkos::view_alloc(execution, ::Kokkos::WithoutInitializing, source.label()),
+      source.extent(0));
     ::Kokkos::deep_copy(execution, result, source);
     execution.fence("Rodin resident copy");
     return result;
