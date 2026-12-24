@@ -20,7 +20,12 @@
  *   its part orthogonal to P1, the order of the velocity falls to one.
  * - The pulsatile flow of a plane channel (Womersley), order two in space and
  *   one in time. Control: half of the inertia, which does not converge.
- * - The steady parabola, whose discrete flow rate is that of its interpolant.
+ * - The steady parabola, whose discrete flow rate is that of its interpolant up
+ *   to one percent of the error.
+ *
+ * These orders do not see the skew term of the convection, the dynamic part of
+ * the subscale nor the projection of the divergence: without them the errors
+ * change by less than a fifth. StabilizedFlowTest checks those terms.
  */
 
 #include <array>
@@ -154,15 +159,15 @@ namespace
       }};
   }
 
-  /// @brief Errors at t = 1/2.
-  Errors solvePulse(const std::vector<std::array<size_t, 2>>& resolutions,
-    const Scheme& scheme = {})
+  /// @brief Errors at t = 1/2 for the given cells along and across, and steps.
+  Errors solvePulse(
+    const std::vector<std::array<size_t, 3>>& resolutions, const Scheme& scheme = {})
   {
     Errors errors;
-    for (const auto& [n, steps] : resolutions)
+    for (const auto& [length, n, steps] : resolutions)
     {
-      const auto exact = makePulsatileChannel(Real(4) / n);
-      FixedMeshFlow<2> flow(exact, makeChannelMesh(n), 0.5 / steps, scheme);
+      const auto exact = makePulsatileChannel(Real(length) / n);
+      FixedMeshFlow<2> flow(exact, makeChannelMesh(n, length), 0.5 / steps, scheme);
       advanceChannel(flow, steps);
       errors.add(flow);
     }
@@ -171,7 +176,7 @@ namespace
 
   TEST(Copos_ExactFlow, PulsatileChannelInSpace)
   {
-    const Errors errors = solvePulse({{8, 8}, {16, 32}, {32, 128}});
+    const Errors errors = solvePulse({{2, 8, 8}, {4, 16, 32}, {8, 32, 128}});
     for (Real order : getOrders("pulse, velocity", errors.velocity))
       EXPECT_GT(order, 1.8);
     for (Real order : getOrders("pulse, pressure", errors.pressure))
@@ -180,7 +185,7 @@ namespace
 
   TEST(Copos_ExactFlow, PulsatileChannelInTime)
   {
-    const std::vector<std::array<size_t, 2>> steps{{64, 8}, {64, 16}, {64, 32}};
+    const std::vector<std::array<size_t, 3>> steps{{4, 64, 8}, {4, 64, 16}, {4, 64, 32}};
     const Errors errors = solvePulse(steps);
     for (Real order : getOrders("time, velocity", errors.velocity))
       EXPECT_NEAR(order, 1, 0.1);
@@ -227,8 +232,9 @@ namespace
       const Real reference = getRate(
         [&](const IntegrationPoint& ip) { return exact.velocity(ip.getPoint(), 0)(0); });
       errors.push_back(1 - rate / reference);
+      // The nodal interpolant of the parabola carries 1 - 1/n^2 of its flow rate.
+      EXPECT_NEAR(errors.back() * n * n, 1, 0.01);
     }
-    // The nodal interpolant of the parabola carries 1 - 1/n^2 of its flow rate.
     for (Real order : getOrders("flow rate", errors))
       EXPECT_NEAR(order, 2, 0.05);
   }
@@ -238,9 +244,9 @@ namespace
    *
    * Disabled: it fails on the present SplitSubscales. The projections of the
    * components share one solution vector as the starting guess of the solver.
-   * Where one load is 1e5 times smaller than the residual of that guess, PETSc
-   * stops at once with KSP_DIVERGED_DTOL and the component takes the values of
-   * the previous one: the error jumps from 1e-6 to 4e-3 in the second step. The
+   * Where the residual of that guess is above 1e4 times the load, PETSc stops at
+   * once with KSP_DIVERGED_DTOL and the component takes the values of the
+   * previous one: the error jumps from 1e-6 to 4e-3 in the second step. The
    * test passes with -split_subscales_ksp_divtol 1e30.
    */
   TEST(Copos_ExactFlow, DISABLED_SteadyPressureStaysAffine)

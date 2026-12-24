@@ -227,15 +227,20 @@ namespace Copos::Benchmarks
   };
 
   /**
-   * @brief Mesh of a channel of height one and four cells of length.
+   * @brief Mesh of a channel of height one.
    *
-   * The flow does not change along the channel, so the length can shrink with
-   * the cells, and a fine mesh across the channel stays small.
+   * The velocity does not change along the channel, so a few cells of length
+   * measure it on any mesh. The pressure does: its error in space needs a channel
+   * of fixed length, because the pressure itself shrinks with the length.
    *
    * @param[in] n Cells across the channel.
+   * @param[in] length Cells along the channel.
    * @return The mesh.
    */
-  inline MeshType makeChannelMesh(size_t n) { return makeBox<2>({4, n}, Real(1) / n); }
+  inline MeshType makeChannelMesh(size_t n, size_t length = 4)
+  {
+    return makeBox<2>({length, n}, Real(1) / n);
+  }
 
   /**
    * @brief Advances the flow of a channel between two walls at rest.
