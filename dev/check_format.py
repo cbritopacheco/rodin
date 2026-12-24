@@ -36,7 +36,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
 
 # Only these trees are subject to formatting.
-CODE_PATHS = ["src", "examples", "tests", "dev"]
+CODE_PATHS = ["src", "examples", "copos", "tests", "dev"]
 
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 

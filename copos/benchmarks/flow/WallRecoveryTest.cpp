@@ -61,8 +61,8 @@ namespace
     LocalMesh mesh;
     mesh = mesh.UniformGrid(Polytope::Type::Tetrahedron, {Vertices, Vertices, Vertices});
     mesh.scale(1.0 / (Vertices - 1));
-    for (const auto& [from, to] : {std::pair<size_t, size_t>{3, 0}, {3, 2}, {3, 1}, {2, 3},
-           {2, 1}, {2, 0}, {1, 0}, {0, 3}, {3, 3}})
+    for (const auto& [from, to] : {std::pair<size_t, size_t>{3, 0}, {3, 2}, {3, 1},
+           {2, 3}, {2, 1}, {2, 0}, {1, 0}, {0, 3}, {3, 3}})
     {
       mesh.getConnectivity().compute(from, to);
     }
@@ -70,9 +70,13 @@ namespace
     H1 fes(std::integral_constant<size_t, K>{}, mesh, 3);
     GridFunction exact(fes);
     if constexpr (K == 1)
+    {
       exact = VectorFunction(1.0 + 2.0 * F::x - F::y, 3.0 * F::z + F::x, F::y - 2.0 * F::z);
+    }
     else
+    {
       exact = VectorFunction(F::x * F::x - F::y, 3.0 * F::z * F::y + F::x, 1.0 - F::y * F::z);
+    }
 
     // One everywhere, written as the power law of the solvers: no degree.
     const auto viscosity =
@@ -85,8 +89,9 @@ namespace
       traction.setOrder(*order);
 
     Problem recovery(stress, v);
-    recovery = BoundaryIntegral(Dot(stress, v)) + Regularization * Integral(Dot(stress, v)) -
-      traction - Regularization * Integral(Dot(exact, v));
+    recovery = BoundaryIntegral(Dot(stress, v)) +
+      Regularization * Integral(Dot(stress, v)) - traction -
+      Regularization * Integral(Dot(exact, v));
     recovery.assemble();
     Solver::CG solver(recovery);
     solver.setTolerance(1.0e-14);
