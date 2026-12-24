@@ -14,16 +14,17 @@ Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle`.
 
 ## Energía: ¿explota el esquema estabilizado?
 
-`StabilizedFlowEnergyTest` corre el paso estabilizado de los solvers (P1/P1 y P2/P1) con viscosidad 10⁻⁶ y Courant de
-hasta unos 12 sobre un cuadrado de 12 × 12 × 2 celdas. $E$ reúne energía cinética, subescala y términos retrasados. En
-las pruebas de energía un resultado que no es un número también falla, y hay una prueba que lo exige.
+`StabilizedFlowEnergyTest` corre el paso estabilizado de los solvers (P1/P1 y P2/P1) con viscosidad 10⁻⁶ y Courant
+inicial de 2 (Δt 0,1), 20 (Δt 1) y más con los pasos largos, sobre un cuadrado de 12 × 12 × 2 celdas. $E$ reúne energía
+cinética, subescala y términos retrasados. En las pruebas de energía un resultado que no es un número también falla, y hay
+una prueba que lo exige.
 
 | caso | esquema de los solvers | control |
 |---|---|---|
-| caja cerrada, Δt 0,1 y 1 | $E$ baja en cada paso | sin término antisimétrico: energía cinética × 10⁵ en 30 pasos |
-| caja cerrada, Δt 3, 10 y 100 | $E$ baja en cada paso | proyectar con los parámetros del paso nuevo: crece un 3,4, 7,2 y 2,1 % en un paso |
+| caja cerrada, Δt 0,1 y 1 | $E$ baja en cada paso | sin término antisimétrico ni la estabilización que lo tapa (P2): energía cinética × 10⁵ en 30 pasos |
+| caja cerrada, Δt 3, 10 y 100 | $E$ baja en cada paso | proyectar con los parámetros del paso nuevo, sin subescala convectiva: crece un 3,4, 7,2 y 2,1 % en un paso |
 | malla móvil, celdas hasta 0,45 de su tamaño | $E$ baja en cada paso | el mismo que el primero: × 7·10³ |
-| entrada y salida con presión que se invierte | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale: energía 175 veces el trabajo en 60 pasos (P1), 10⁶ veces en 39 (P2) |
+| entrada y salida con presión que se invierte | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale: energía 2·10³ veces el trabajo en 60 pasos (P1), 3·10⁴ veces en 39 (P2) |
 
 `CouplingEnergyTest` suelta una pared elástica deformada sobre un canal de fluido de la misma densidad, 200 pasos, con
 Δt = 0,2, 0,05 y 0,01 y el parámetro Robin × 0,1, 1 y 10.
@@ -31,7 +32,7 @@ las pruebas de energía un resultado que no es un número también falla, y hay 
 | caso | resultado |
 |---|---|
 | Robin-Robin, pared con punto medio | $E$ baja en cada paso: es el teorema |
-| Robin-Robin, pared con Newmark (los solvers) | $E$ nunca supera la inicial; un paso aislado puede ganar hasta un 5 % |
+| Robin-Robin, pared con Newmark (los solvers) | $E$ nunca supera la inicial; de 9 a 81 de los 200 pasos ganan, un 5 % como mucho |
 | control: carga de interfaz con un punto de cuadratura | $E$ llega a 1,8 (Newmark) y 2,3 (punto medio) veces la inicial |
 | control: Dirichlet-Neumann explícito | 10¹² en unos 20 pasos |
 
@@ -64,8 +65,9 @@ de la aurícula en cada `ctest`, si Python tiene `h5py`.
 | `Atrium` P1, un ciclo con Δt 0,01 s | 13 %; el resto lo gastan las impedancias |
 | `Atrium` P1, sumando cada disipación | 97 %; el balance cierra a 10⁻⁶ |
 
-`LeftAtrium2D_viscous_logarithmic` es semi-implícito y no tiene ley de energía. Con Δt 0,02 s resiste hasta ±650 Pa y falla
-con ±700 Pa; con ±1000 Pa falla también con 0,01 s.
+`LeftAtrium2D_viscous_logarithmic` es semi-implícito y no tiene ley de energía. Con Δt 0,02 s resiste ±600 Pa y explota
+entre ±625 y ±700 Pa según la malla; con 0,01 s resiste ±700 Pa. Con ±1000 Pa los cuatro solvers planos se detienen por su
+límite de velocidad de 1 m/s (`maxVelocity`), no porque exploten.
 
 Los drivers de coronarias no escriben lo necesario. Su balance se midió a mano, con copias instrumentadas, sobre un tubo
 sintético y 40 a 200 pasos de 1 ms. Cubre el fluido, no la energía que pueda crear el acoplamiento explícito.
@@ -102,8 +104,8 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 |---|---|---|
 | `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
-| `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo: un flujo uniforme lo sigue siendo | volúmenes geométricos en lugar de los del paso |
-| `AtriumFSI_{membrane,wall}` | membrana y pared de la aurícula en dispositivo | — |
+| `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo (solo si se compila con Kokkos): un flujo uniforme lo sigue siendo | volúmenes geométricos en lugar de los del paso |
+| `AtriumFSI_{membrane,wall}` | leyes de la membrana y de la pared de la aurícula, en CPU | — |
 
 ## Fluidos viscoelásticos
 
@@ -135,8 +137,9 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 ## Qué cubre cada solver
 
 Hay dos clases de prueba. Las que usan una cabecera de `include/Copos` o el propio programa comprueban **el código** del
-solver. `WallRecoveryTest`, `CouplingEnergyTest` y `ScalarTransportTest` arman su propio problema: comprueban **la
-fórmula**, y que el solver la use se ve leyéndolo.
+solver. `WallRecoveryTest`, `CouplingEnergyTest`, `ScalarTransportTest` y las `Viscoelastic*` arman su propio
+problema (las últimas, una copia del paso plano implícito): comprueban **la fórmula**, y que el solver la use se ve
+leyéndolo.
 
 | solver | pruebas | sin cubrir |
 |---|---|---|
@@ -146,9 +149,9 @@ fórmula**, y que el solver la use se ve leyéndolo.
 | fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
-| `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy` | la geometría real |
+| `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy` | la ecuación del esfuerzo de `…_viscous` y `…_logarithmic`, salvo su energía; la geometría real |
 | `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `ViscoelasticEnergyTest`, `lesion_energy.py` | la forma axisimétrica y BDF2 solo se midieron a mano |
 | `ArterialLesion3D` | `LogConformationTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
-| `Atrium`, CPU y dispositivo | las de flujo, `solver_energy.py`; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la comparación de los dos caminos se hace a mano; GPU real |
+| `Atrium`, CPU y dispositivo | las de flujo; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía, el modo Newton y la comparación de los dos caminos se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
-| `ProteinTest`, `Pathlines3D` | — | sin prueba propia |
+| `ProteinTest`, `Pathlines3D`, `KokkosAtriumRemesh` | — | sin prueba propia |

@@ -238,7 +238,10 @@ def main():
     print(f"energy created, at most: {excess:.2e} of the work, "
           f"{max(-np.min(history[:, 2]) / scale, 0.0):.2e} in one step; "
           f"taken by the scheme at the end: {history[-1, 1] / history[-1, 0]:.4f}")
-    if not excess < args.tolerance:
+    if np.isnan(excess):
+        print("NOT A NUMBER")
+        return 1
+    if excess >= args.tolerance:
         print("GAINS ENERGY")
         return 1
     return 0

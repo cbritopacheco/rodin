@@ -129,10 +129,12 @@ def main(arguments=None):
     with open(only("*.csv")[0]) as table:
         rows = list(csv.DictReader(table))
     fields = only("*.velocity.r0.*.h5")
-    # The first field is the initial state when there is one more than rows.
+    # The first field is the initial state when there is one more than rows. Any
+    # other number means steps without output, or fields of an earlier run.
+    if len(fields) - len(rows) not in (0, 1):
+        sys.exit(f"{len(rows)} steps but {len(fields)} velocities: "
+                 "write every step, in an empty directory")
     fields = fields[len(fields) - len(rows):]
-    if len(fields) != len(rows):
-        sys.exit(f"{len(rows)} steps but {len(fields)} velocities: write every step")
 
     inlet, outlet = args.pressures
     work, scale, left, time = 0.0, 0.0, 0.0, 0.0
@@ -159,7 +161,10 @@ def main(arguments=None):
         print(f"{time:10.5g} {kinetic:12.5e} {left:12.5e} {work:12.5e} {ratios[-1]:10.4f}")
     worst = np.max(ratios)  # it keeps a value that is not a number
     print(f"energy used, at most: {worst:.4f} of the work")
-    if not worst < 1 + args.tolerance:
+    if np.isnan(worst):
+        print("NOT A NUMBER")
+        return 1
+    if worst >= 1 + args.tolerance:
         print("GAINS ENERGY")
         return 1
     return 0

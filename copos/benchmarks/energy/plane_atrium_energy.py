@@ -59,6 +59,13 @@ def write_wave(name, amplitude, samples=40):
             wave.write(f"{PERIOD * i / samples:.10g} {pressure:.10g}\n")
 
 
+def count_steps(directory):
+    """Rows of the csv that the solver wrote."""
+    name = next(name for name in os.listdir(directory) if name.endswith(".csv"))
+    with open(os.path.join(directory, name), encoding="utf-8") as table:
+        return sum(1 for _ in table) - 1
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
@@ -83,6 +90,8 @@ def main():
     verdict = solver_energy.main([directory, "--pressures", "pPV", "pMV"])
     if code != 0:
         print(f"the solver stopped with code {code}: see {log}")
+    elif count_steps(directory) != round(PERIOD / TIME_STEP):
+        sys.exit(f"the solver ended before one cycle: see {log}")
     return code or verdict
 
 

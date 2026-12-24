@@ -49,8 +49,8 @@ De lo barato a lo caro. Un cambio pasa los niveles que toca su término, y todos
 | V5 procesos | ¿1 = 2 = 3 procesos? | diferencia al nivel del solver | desplazamientos globales |
 | V6 dispositivo | ¿CPU = GPU? | misma forma, misma cuadratura, mismas cifras | — |
 
-Las pruebas de COPOS corren con `ctest --test-dir <build>/copos -L copos`; las del ventrículo 0D y del fluido-estructura
-monolítico están en `tests/` y corren con las de la biblioteca. Los comandos y la tabla de qué cubre a cada solver están
+Las pruebas de COPOS corren con `ctest --test-dir <build>/copos -L copos`; los jacobianos del ventrículo 0D y el
+fluido-estructura monolítico se prueban en `tests/`, con las de la biblioteca. Los comandos y la tabla de qué cubre a cada solver están
 en [benchmarks/README.md](benchmarks/README.md).
 
 ### Diferencias finitas, bien hechas
@@ -78,14 +78,14 @@ Es la prueba principal de todo esquema estabilizado. Se hace en tres pasos.
 2. **Separar lo que tiene signo de lo que no.** La viscosidad y el término de entrada solo disipan, y cada proyección
    retrasada recibe como mucho lo que guardó el paso anterior. El cruce de la subescala con la proyección de la
    convección, $\rho(\xi^n,s^{n+1})$, no tiene signo: el esquema no tiene cota demostrada y por eso hay que **medir**.
-3. **Someterlo** donde es más difícil, durante cientos de pasos:
+3. **Someterlo** donde es más difícil, durante decenas o cientos de pasos:
 
 | caso | qué se exige | control que debe explotar |
 |---|---|---|
 | caja cerrada, sin fuerzas | $E^{n+1}\le E^n$ en cada paso | sin el término antisimétrico |
 | malla que se mueve | lo mismo, con la celda más pequeña registrada | el mismo |
 | frontera abierta con flujo que se invierte | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale en lugar del que entra |
-| pared elástica acoplada | la energía de fluido, pared e interfaz no crece | intercambio Dirichlet-Neumann explícito |
+| pared elástica acoplada | la energía de fluido, pared e interfaz nunca supera la inicial | intercambio Dirichlet-Neumann explícito |
 | fluido viscoelástico, λ y viscosidad extremas | $E^{n+1}\le E^n$ en cada paso | proyectar con los parámetros del paso nuevo |
 | **solver completo**, presión que se invierte | energía cinética más la que salió ≤ trabajo de la presión | sin amortiguar lo que entra |
 | escalar transportado | $\|c\|$ no crece con $a\cdot n=0$ | sin el término antisimétrico |
@@ -115,7 +115,8 @@ acompañado de V3.
   entra aporta energía sin cota, así que se amortigua $\max(-a\cdot n,0)$ en **toda** frontera con presión impuesta,
   entradas incluidas: `Copos::Flow::entering`. La convección, su mitad antisimétrica y la amortiguación usan **la misma
   velocidad**; en un paso de Newton, la del iterado, con su derivada (`Copos::Flow::enteringTangent`).
-- *Subescalas.* Son ortogonales al espacio de elementos finitos: proyectarlas sobre él las borra. Se guardan por celda.
+- *Subescalas.* Son ortogonales al espacio de elementos finitos: proyectarlas sobre él las borra. Se guardan por
+  celda; en `ArterialLesion3D`, por punto de cuadratura.
 - *Proyecciones retrasadas.* El término es $\sqrt{\tau^{n+1}}\,\Pi[\sqrt{\tau^n}\,b^n]$: se proyecta **antes** de actualizar los
   parámetros, y un término con velocidad convectiva se proyecta con la de su propio paso. Proyectar no aumenta una
   norma, así que un paso nunca recibe más de lo que guardó el anterior. Con $\tau\,\Pi[b^n]$ el viscoelástico ganaba
@@ -144,7 +145,7 @@ acompañado de V3.
   eligen entonces órdenes distintos y dos términos que debían cancelarse no lo hacen. Se fija `setOrder` en los dos.
   Medido en la interfaz fluido-pared: con un punto de menos la energía llega a 2,3 veces la inicial.
 - Tampoco lo declara un `VectorFunction` hecho de expresiones, aunque cada una lo tenga, ni `voigt()`. Rodin integra
-  entonces la carga con el grado de la función de prueba. Daba hasta un 17 % de error en el esfuerzo de pared y un 66 % en
+  entonces la carga con el grado de la función de prueba. Daba hasta un 17 % de error en el esfuerzo de pared y un 60 % en
   el gradiente recuperado: órdenes 2K y 2K−1, siempre escritos.
 - El residuo y su tangente llevan el mismo orden, o la tangente no es la derivada del residuo.
 - No se ensamblan integrales multiplicadas por cero, ni una sola `Integral` para dos incógnitas.
@@ -154,8 +155,9 @@ acompañado de V3.
 - Derivadas de la exponencial en forma cerrada (`LogConformation.h`), incluida la segunda en la tangente de
   $\nabla\cdot e^\psi$. Las diferencias finitas de autovalores fallan con $\psi$ grande.
 - Límites obligatorios: ε = 0 da Oldroyd-B; λ → 0 da un fluido newtoniano de viscosidad η_s + η_p.
-- El acoplamiento semi-implícito (una iteración) no tiene ley de energía. Con Δt = 0,02 s resiste ±650 Pa y falla con
-  ±700 Pa; con ±1000 Pa falla también con 0,01 s. Para flujo fuerte se usa el solver implícito.
+- El acoplamiento semi-implícito (una iteración) no tiene ley de energía. Con Δt = 0,02 s resiste ±600 Pa y explota entre
+  ±625 y ±700 Pa según la malla; con 0,01 s resiste ±700 Pa. Para flujo fuerte se usa el solver implícito, que resiste
+  ±700 Pa con 0,02 s.
 
 **Sistemas 0D**
 
@@ -201,7 +203,7 @@ acompañado de V3.
 | varios ensayos a la vez van lentísimos | Open MPI los fija al mismo núcleo | `OMPI_MCA_hwloc_base_binding_policy=none` |
 | `mpirun` se niega como root | protección de Open MPI | `OMPI_ALLOW_RUN_AS_ROOT=1`, `OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1` |
 | el compilador muere sin error propio | memoria: un driver grande usa de 3 a 5 GB | dos compilaciones a la vez como mucho en 15 GB |
-| el driver no lee la malla | puntero de Git LFS | `git lfs pull`, o `-DRODIN_INSTALL_RESOURCES=OFF` |
+| el driver no lee la malla, o CMake se detiene | puntero de Git LFS | `git lfs pull`; solo para compilar sin mallas, `-DRODIN_INSTALL_RESOURCES=OFF` |
 | un merge limpio pierde una corrección | el archivo se dividió o movió en un lado | buscar por nombre cada función del otro lado |
 | el jacobiano pasa con cualquier error | dirección demasiado pequeña | perturbación apreciable y control |
 | `origin/<rama>` parece antigua | referencia local sin actualizar | `git ls-remote` |
@@ -239,6 +241,8 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | El modo Newton amortiguaba lo que entra con la velocidad del paso anterior, en tres solvers | balance de energía del programa entero: 31 de 40 pasos la ganaban | un balance por cada opción, no solo por la de fábrica |
 | Una prueba pasaba con un resultado que no era un número | inyectar un NaN | los máximos se toman con `benchmarks/Maximum.h` o `np.max`; `std::max(a, NaN)` devuelve `a` |
 | Cinco pruebas de energía recién escritas no se ejecutaban, sin aviso | leer la lista de `ctest -N`, no solo «100 % passed» | contar las pruebas: una que se omite en silencio no protege |
+| Una corrección llegó a cinco de los doce programas que tenían la misma función copiada | revisión del código ya unido | antes de corregir una copia, reunirlas en `include/Copos` (`MassSolver.h`) |
+| Un límite de velocidad fijo parecía una explosión del esquema | repetir el caso con los cuatro solvers: paraban todos en el mismo paso | leer por qué se detuvo un programa antes de decir que explotó |
 | Un control dejó de fallar al mejorar el esquema o al declarar un orden | la suite completa tras el merge | un control fija sus órdenes de forma explícita; si deja de fallar se busca un caso más duro, no se quita |
 | Un solver directo resolvía cada paso con los factores del primero y decía haber convergido | comparar LU con el iterativo | mirar la solución, no el mensaje |
 | Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
