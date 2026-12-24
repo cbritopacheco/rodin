@@ -75,8 +75,9 @@ Es la prueba principal de todo esquema estabilizado. Se hace en tres pasos.
    Un fluido viscoelástico suma su energía elástica,
    $\frac{\eta_p}{2\lambda}\int\mathrm{tr}(c-\log c-I)$, y un cuadrado más por cada término que estabiliza el esfuerzo.
 
-2. **Separar lo que tiene signo de lo que no.** La viscosidad, la subescala y el término de entrada solo disipan. Las
-   proyecciones retrasadas y la variación de $\tau$ en el tiempo no tienen signo garantizado: por eso hay que **medir**.
+2. **Separar lo que tiene signo de lo que no.** La viscosidad y el término de entrada solo disipan, y cada proyección
+   retrasada recibe como mucho lo que guardó el paso anterior. El cruce de la subescala con la proyección de la
+   convección, $\rho(\xi^n,s^{n+1})$, no tiene signo: el esquema no tiene cota demostrada y por eso hay que **medir**.
 3. **Someterlo** donde es más difícil, durante cientos de pasos:
 
 | caso | qué se exige | control que debe explotar |
@@ -89,8 +90,14 @@ Es la prueba principal de todo esquema estabilizado. Se hace en tres pasos.
 | **solver completo**, presión que se invierte | energía cinética más la que salió ≤ trabajo de la presión | sin amortiguar lo que entra |
 | escalar transportado | $\|c\|$ no crece con $a\cdot n=0$ | sin el término antisimétrico |
 
-La fila «solver completo» se mide sobre la salida del propio programa con `benchmarks/energy/solver_energy.py`, sin copiar su
-formulación. Es obligatoria para un solver que tenga su propio paso de flujo.
+La fila «solver completo» se mide sobre la salida del propio programa con `benchmarks/energy/solver_energy.py` (o
+`lesion_energy.py`), sin copiar su formulación. Es obligatoria para un solver que tenga su propio paso de flujo, y **cada
+opción que cambia el paso cuenta como otro solver**: el modo Newton ganaba energía donde el normal no.
+
+Esa medida es necesaria, no suficiente: lo que el solver disipa tapa una ganancia menor. Las impedancias de la aurícula
+escondían una del 5 % del trabajo. Cuando importa, se suma también cada disipación y se exige que el balance cierre a
+redondeo. Dos regímenes separan un esquema bueno de uno malo donde el caso normal no lo hace: viscosidad cien veces menor
+(el esquema anterior usaba hasta 1,6 veces el trabajo; el actual, 0,98) y $\Delta t\gg\tau$.
 
 **Lo que la energía no ve.** Medido: usar la subescala de un paso antes o tomar la divergencia de la malla nueva no hace
 explotar la energía. Se detectan con la recursión de la subescala y el flujo uniforme sobre malla móvil. La
@@ -106,14 +113,17 @@ acompañado de V3.
 
 - *Fronteras abiertas.* Con la normal hacia fuera, la convección deja $\frac{\rho}{2}\int_\Gamma (a\cdot n)|u|^2$. Lo que
   entra aporta energía sin cota, así que se amortigua $\max(-a\cdot n,0)$ en **toda** frontera con presión impuesta,
-  entradas incluidas: `Copos::Flow::entering`.
+  entradas incluidas: `Copos::Flow::entering`. La convección, su mitad antisimétrica y la amortiguación usan **la misma
+  velocidad**; en un paso de Newton, la del iterado, con su derivada (`Copos::Flow::enteringTangent`).
 - *Subescalas.* Son ortogonales al espacio de elementos finitos: proyectarlas sobre él las borra. Se guardan por celda.
 - *Proyecciones retrasadas.* El término es $\sqrt{\tau^{n+1}}\,\Pi[\sqrt{\tau^n}\,b^n]$: se proyecta **antes** de actualizar los
-  parámetros. Proyectar no aumenta una norma, así que un paso nunca recibe más de lo que guardó el anterior. Con
-  $\tau\,\Pi[b^n]$ el viscoelástico ganaba hasta un 137 % en un paso. En una forma axisimétrica el producto de la
-  proyección lleva el radio.
+  parámetros, y un término con velocidad convectiva se proyecta con la de su propio paso. Proyectar no aumenta una
+  norma, así que un paso nunca recibe más de lo que guardó el anterior. Con $\tau\,\Pi[b^n]$ el viscoelástico ganaba
+  hasta un 137 % en un paso. En una forma axisimétrica el producto de la proyección lleva el radio.
 - *Parámetro de la presión.* Si se resta una proyección retrasada, $\tau_p$ incluye la inercia,
-  $1/(\rho/\Delta t+\rho/\tau_1)$. Sin ella la presión de un flujo que acelera baja de orden 1 a 0,43.
+  $1/(\rho/\Delta t+\rho/\tau_1)$. Sin ella la presión de un flujo que acelera baja de orden 1 a 0,43, y en un canal
+  pulsátil viscoelástico su error crece al acortar el paso. El término de $\nabla\cdot\sigma$ conserva $\tau_1/\rho$: con
+  inercia su error sube.
 - *Par P1/P1.* Resta la proyección del gradiente de presión, o una presión lineal deja de ser solución y el orden de la
   velocidad cae de 2 a 1.
 
@@ -130,12 +140,13 @@ acompañado de V3.
 
 **Cuadratura**
 
-- Una función que se da como código no declara grado. La forma bilineal y la lineal eligen entonces órdenes distintos y
-  dos términos que debían cancelarse no lo hacen. Se fija `setOrder` en los dos. Medido en la interfaz fluido-pared: con
-  un punto de menos la energía llega a 2,3 veces la inicial.
-- Tampoco declaran grado una ley de potencia ni un vector armado con componentes de `Jacobian`. Rodin integra entonces la
-  carga con el grado de la función de prueba. En P2 eso daba un 17 % de error en el esfuerzo de pared y hasta un 66 % en
+- Una función que se da como código no declara grado (un radio, una ley de viscosidad). La forma bilineal y la lineal
+  eligen entonces órdenes distintos y dos términos que debían cancelarse no lo hacen. Se fija `setOrder` en los dos.
+  Medido en la interfaz fluido-pared: con un punto de menos la energía llega a 2,3 veces la inicial.
+- Tampoco lo declara un `VectorFunction` hecho de expresiones, aunque cada una lo tenga, ni `voigt()`. Rodin integra
+  entonces la carga con el grado de la función de prueba. Daba hasta un 17 % de error en el esfuerzo de pared y un 66 % en
   el gradiente recuperado: órdenes 2K y 2K−1, siempre escritos.
+- El residuo y su tangente llevan el mismo orden, o la tangente no es la derivada del residuo.
 - No se ensamblan integrales multiplicadas por cero, ni una sola `Integral` para dos incógnitas.
 
 **Log-conformación**
@@ -143,8 +154,8 @@ acompañado de V3.
 - Derivadas de la exponencial en forma cerrada (`LogConformation.h`), incluida la segunda en la tangente de
   $\nabla\cdot e^\psi$. Las diferencias finitas de autovalores fallan con $\psi$ grande.
 - Límites obligatorios: ε = 0 da Oldroyd-B; λ → 0 da un fluido newtoniano de viscosidad η_s + η_p.
-- El acoplamiento semi-implícito (una iteración) no tiene ley de energía. Con 600 Pa y Δt = 0,02 s explota; con 0,01 s no.
-  Si el primer paso cambia ψ en más de 3, se baja Δt o se usa el solver implícito, que con 0,02 s no explota.
+- El acoplamiento semi-implícito (una iteración) no tiene ley de energía. Con Δt = 0,02 s resiste ±650 Pa y falla con
+  ±700 Pa; con ±1000 Pa falla también con 0,01 s. Para flujo fuerte se usa el solver implícito.
 
 **Sistemas 0D**
 
@@ -155,14 +166,17 @@ acompañado de V3.
 
 - Se verifica el operador (convección, difusión, reacción lineal genérica, estabilización) con soluciones
   manufacturadas. Sus constantes y términos de reacción están congelados.
-- El término antisimétrico actúa sobre $c-c_{in}$. Dentro del residuo de SUPG da orden 2 aunque $\nabla\cdot a\ne0$, pero la
-  norma de $c-c_{in}$ puede crecer; fuera, no crece nunca y el orden 2 pide $\nabla\cdot a\approx0$. Cada solver dice cuál usa.
+- El término antisimétrico, en los solvers que lo tienen, actúa sobre $c-c_{in}$: sobre $c$, un escalar uniforme deja de
+  serlo donde la divergencia discreta no es cero (en `Atrium` iba de 0,26 a 2,15 veces su valor). Dentro del residuo de
+  SUPG da orden 2 aunque $\nabla\cdot a\ne0$, pero la norma de $c-c_{in}$ puede crecer; fuera, no crece nunca y el orden 2
+  pide $\nabla\cdot a\approx0$.
 - La historia de BDF y su término SUPG se integran con el orden de la masa: con un punto por celda queda un error
   multiplicado por $1/\Delta t$, que no baja al acortar el paso.
 
 **Paralelo y dispositivo**
 
-- Los campos de un bloque se leen con `Problem::getFieldOffset`. Los desplazamientos globales solo valen con un proceso.
+- Los campos de un bloque se leen con `Problem::getFieldOffset`, también el estado de SNES en cada iteración. Los
+  desplazamientos globales solo valen con un proceso.
 - `getDOFs()` puede devolver un búfer compartido: se copia antes de pedir otro.
 - CPU y GPU fijan el mismo orden de cuadratura término a término.
 
@@ -190,7 +204,7 @@ acompañado de V3.
 | el jacobiano pasa con cualquier error | dirección demasiado pequeña | perturbación apreciable y control |
 | `origin/<rama>` parece antigua | referencia local sin actualizar | `git ls-remote` |
 | «terminado, código 0» y no hay resultado | el código es el del último comando | buscar en el registro la línea de éxito |
-| un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁴ veces menor «diverge» en la iteración 0 | partir de cero o `-<prefijo>ksp_divtol 1e30` |
+| un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁵ veces menor «diverge» en la iteración 0 | partir de cero o `-<prefijo>ksp_divtol 1e30` |
 | una prueba pequeña tarda 20 veces más | un hilo por núcleo en cada proceso | `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` |
 
 ## 8. Registro de errores y lecciones
@@ -217,9 +231,13 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Esfuerzo de pared P2 distinto en CPU y en dispositivo | comparar los dos caminos con P2, no solo con P1 | dos caminos que coinciden en P1 pueden diferir en P2 |
 | Una prueba de transporte aceptaba factores equivocados en los coeficientes | alterar la fórmula y ver que seguía pasando | el orden no ve constantes: comparar también valores |
 | Un orden de la presión salía alto porque el dominio encogía con la malla | dividir el error por el tamaño de la solución | dominio fijo en todo estudio de orden |
-| Proyecciones tomadas con los parámetros del paso siguiente, también en `SplitSubscales` | energía de cada paso con sus propios parámetros: crecía 4 % en un paso | se proyecta antes de actualizar; la prueba mide la energía que el paso guardó, no la que recibe el siguiente |
-| Amortiguación de entrada integrada con orden 2K | entrada por entrada de la matriz contra el flujo exacto | `entering` declara su orden y la integral toma 3K |
-| Un control de energía dejó de explotar al mejorar el esquema | la suite completa tras el merge | si un control deja de fallar, se busca un caso más duro; no se quita |
+| Proyecciones tomadas con los parámetros del paso siguiente, también en `SplitSubscales` | energía de cada paso con sus propios parámetros: con Δt ≥ 3 crecía hasta un 2,8 % en un paso | se proyecta antes de actualizar; la prueba mide la energía que el paso guardó, no la que recibe el siguiente |
+| El control de esa prueba cambiaba tres cosas a la vez y exageraba el defecto | repetir la medida con el código antiguo | el control es exactamente la fórmula antigua y nada más |
+| Amortiguación de entrada integrada con orden 2K, y otra vez en malla móvil tras corregirla | entrada por entrada de la matriz contra el flujo exacto | `entering` y `meshTransport` declaran su orden; una corrección se prueba en cada forma de llamarla |
+| El modo Newton amortiguaba lo que entra con la velocidad del paso anterior, en tres solvers | balance de energía del programa entero: 31 de 40 pasos la ganaban | un balance por cada opción, no solo por la de fábrica |
+| Una prueba pasaba con un resultado que no era un número | inyectar un NaN | los máximos se toman con `benchmarks/Maximum.h` o `np.max`; `std::max(a, NaN)` devuelve `a` |
+| Un control dejó de fallar al mejorar el esquema o al declarar un orden | la suite completa tras el merge | un control fija sus órdenes de forma explícita; si deja de fallar se busca un caso más duro, no se quita |
+| Un solver directo resolvía cada paso con los factores del primero y decía haber convergido | comparar LU con el iterativo | mirar la solución, no el mensaje |
 | Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
 
 ## 9. Congelado

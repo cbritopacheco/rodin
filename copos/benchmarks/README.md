@@ -15,12 +15,14 @@ Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle`.
 ## Energía: ¿explota el esquema estabilizado?
 
 `StabilizedFlowEnergyTest` corre el paso estabilizado de los solvers (P1/P1 y P2/P1) con viscosidad 10⁻⁶ y Courant de
-hasta unos 12 sobre un cuadrado de 12 × 12 × 2 celdas. $E$ reúne energía cinética, subescala y términos retrasados.
+hasta unos 12 sobre un cuadrado de 12 × 12 × 2 celdas. $E$ reúne energía cinética, subescala y términos retrasados. En
+las pruebas de energía un resultado que no es un número también falla, y hay una prueba que lo exige.
 
 | caso | esquema de los solvers | control |
 |---|---|---|
 | caja cerrada, Δt 0,1 y 1 | $E$ baja en cada paso | sin término antisimétrico: energía cinética × 10⁵ en 30 pasos |
-| malla móvil, celdas hasta 0,45 de su tamaño | $E$ baja en cada paso | el mismo: × 7·10³ |
+| caja cerrada, Δt 3, 10 y 100 | $E$ baja en cada paso | proyectar con los parámetros del paso nuevo: crece un 3,4, 7,2 y 2,1 % en un paso |
+| malla móvil, celdas hasta 0,45 de su tamaño | $E$ baja en cada paso | el mismo que el primero: × 7·10³ |
 | entrada y salida con presión que se invierte | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale: energía 175 veces el trabajo en 60 pasos (P1), 10⁶ veces en 39 (P2) |
 
 `CouplingEnergyTest` suelta una pared elástica deformada sobre un canal de fluido de la misma densidad, 200 pasos, con
@@ -34,30 +36,50 @@ hasta unos 12 sobre un cuadrado de 12 × 12 × 2 celdas. $E$ reúne energía cin
 | control: Dirichlet-Neumann explícito | 10¹² en unos 20 pasos |
 
 `ViscoelasticEnergyTest` deja decaer un vórtice en una caja cerrada con un fluido de Oldroyd-B: λ de 0,2 a 20, viscosidad
-de 10⁻² a 100, casi todo polímero en la mayoría. $E$ suma la energía cinética, la elástica
-$\frac{\eta_p}{2\lambda}\mathrm{tr}(c-\log c-I)$ y lo que guardan los términos retrasados.
+de 10⁻² a 100, casi todo polímero en la mayoría. $E$ suma la energía cinética, la de la subescala, la elástica
+$\frac{\eta_p}{2\lambda}\mathrm{tr}(c-\log c-I)$ y lo que guardan los términos retrasados. Además se exige que cada término
+reciba como mucho lo que guardó el paso anterior (medido: 0,97).
 
 | proyección retrasada | casos en que $E$ crece | mayor aumento en un paso |
 |---|---|---|
 | $\sqrt{\alpha^{n+1}}\,\Pi[\sqrt{\alpha^n}\,b^n]$ (los solvers) | 0 de 6 | ninguno |
-| control: parámetros del paso nuevo dentro de Π | 4 de 6 | 109 % de la energía inicial |
+| control: parámetros del paso nuevo dentro de Π | 4 de 6 | 73 % de la energía inicial |
+| control: velocidad nueva en la proyección de la advección | 0 de 6, pero en 3 un término da hasta 2,9 veces lo que guardó | ninguno |
 
 En un barrido más amplio, hecho a mano, la fórmula anterior $\alpha\,\Pi[b^n]$ ganaba energía en 11 de 36 casos (hasta
 137 % en un paso) y la actual en ninguno, tampoco con la malla deformada.
 
-`solver_energy.py` no es una prueba de `ctest`: toma la salida de un **solver completo** que escribe la velocidad en cada
-paso y compara la energía cinética, más la que salió por las fronteras, con el trabajo de las presiones. Necesita
-`h5py`. Es exacta con P1.
+### El solver completo
+
+`solver_energy.py` toma la salida de un programa que escribe la velocidad en cada paso y compara la energía cinética, más
+la que salió por las fronteras, con el trabajo de las presiones. Necesita `h5py` y un solo proceso; es exacta con P1 y
+dice poco con P2, porque solo lee los vértices. Las pruebas `PlaneAtrium*Energy` corren con ella los cuatro solvers planos
+de la aurícula en cada `ctest`, si Python tiene `h5py`.
 
 | solver, desde el reposo | energía usada, como máximo |
 |---|---|
-| `LeftAtrium2D`, `…_viscous` y `…_viscous_logarithmic_implicit`; presión de ±600 Pa que se invierte, Δt 0,02 s | 90 a 92 % del trabajo |
-| `LeftAtrium2D_viscous_logarithmic`, lo mismo con Δt 0,01 s | 94 % |
-| control: `LeftAtrium2D` sin amortiguar lo que entra | 118 %, y sigue creciendo |
-| `Atrium` P1, 40 pasos de 1 ms y 80 pasos de 10 ms | 26 % y 12 % |
+| los cuatro `LeftAtrium2D*`; presión de ±600 Pa que se invierte, Δt 0,02 s | 89 a 92 % del trabajo |
+| control: `LeftAtrium2D` sin amortiguar lo que entra (`PlaneAtriumEnergyControl`) | más del 100 %, y sigue creciendo |
+| `LeftAtrium2D` con la viscosidad dividida por 100, ±600 y ±2000 Pa (copia instrumentada) | 98 %; el esquema anterior, hasta 165 % |
+| `Atrium` P1, un ciclo con Δt 0,01 s | 13 %; el resto lo gastan las impedancias |
+| `Atrium` P1, sumando cada disipación | 97 %; el balance cierra a 10⁻⁶ |
 
-`LeftAtrium2D_viscous_logarithmic` es semi-implícito y no tiene ley de energía: con Δt 0,02 s explota en el paso 4. Con sus
-proyecciones anteriores resistía ese caso, con esfuerzos de 138 Pa donde lo normal es 0,3, y explotaba con ±1000 Pa.
+`LeftAtrium2D_viscous_logarithmic` es semi-implícito y no tiene ley de energía. Con Δt 0,02 s resiste hasta ±650 Pa y falla
+con ±700 Pa; con ±1000 Pa falla también con 0,01 s.
+
+Los drivers de coronarias no escriben lo necesario. Su balance se midió a mano, con copias instrumentadas, sobre un tubo
+sintético y 40 a 200 pasos de 1 ms. Cubre el fluido, no la energía que pueda crear el acoplamiento explícito.
+
+| solver | energía usada | pasos que la ganan |
+|---|---|---|
+| poroelásticos explícito y monolítico, fluido-estructura P1/P1 | 99,95 a 99,96 % | ninguno |
+| control: el poroelástico explícito sin amortiguar lo que entra | 100,3 % | 178 de 200 |
+| fluido-estructura monolítico | 99,4 % | ninguno; antes de corregir su Newton, 31 de 40 |
+| `CoronaryArtery`, Oseen y Newton | 99,8 % | ninguno |
+
+`lesion_energy.py` hace lo mismo con los tres solvers de lesión arterial: caudal impuesto, energía elástica, radio y BDF2.
+Ninguno crea energía; el esquema se queda con entre el 1 y el 31 % del trabajo según el caso. Con `-al_fluid cy` no es un
+balance, porque supone viscosidad constante. No se ha probado con un solver que gane energía.
 
 Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la divergencia de la malla nueva. Las cubren
 `SubscaleRecursionTest` y `MovingMeshTest`.
@@ -66,12 +88,13 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 
 | prueba | demuestra | control que falla |
 |---|---|---|
-| `BackflowTest` | la amortiguación cancela justo la energía que entra, para cada modo de P1 y P2 | la fórmula con el signo de la entrada cambiado; cuadratura de orden 2K |
+| `BackflowTest` | la amortiguación cancela justo la energía que entra, para cada modo de P1 y P2, también en malla móvil; su derivada de Newton | la fórmula con el signo de la entrada cambiado; cuadratura de orden 2K; en Newton, la velocidad del paso anterior |
 | `StabilizedFlowTest` | integradores tabulados = formas; balance de energía en malla móvil; recursión de la subescala; presión de orden 1 al acelerar | $\tau_p$ sin inercia: orden 0,43 |
-| `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge |
+| `ConvectiveSubscaleTest` | la subescala de cada celda: su media con radio, su recursión y el orden que declara | media sin el radio; sin memoria; función sin orden |
+| `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille; una presión lineal es exacta en P1/P1 | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge |
 | `GeneralizedNewtonianTest` | perfil exacto de un fluido que se adelgaza al cortar, orden 2 | exponente 1 % mayor: el error se estanca |
 | `WallRecoveryTest` | esfuerzo de pared (P1 y P2) y gradiente recuperado (P2) exactos en su espacio | orden de cuadratura inferido |
-| `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor | sin el radio; con el criterio de divergencia de PETSc |
+| `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor; conserva una función del espacio dada como código | sin el radio; con el criterio de divergencia de PETSc; sin declarar el orden |
 
 ## Malla móvil y fluido-estructura
 
@@ -86,9 +109,10 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 
 | prueba | demuestra | control que falla |
 |---|---|---|
-| `LogConformationTest` | derivadas puntuales de $e^\psi$ frente a diferencias en 60 dígitos | diferencias en doble precisión |
+| `LogConformationTest` | derivadas puntuales de $e^\psi$ frente a diferencias en 60 dígitos | diferencias en doble precisión; una derivada que no es un número |
 | `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo | derivada de $e^\psi$ congelada |
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
+| `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
 | `test_kolmogorov_viscoelastic` | flujo de Kolmogorov; se corre a mano | — |
 
 ## Transporte de un escalar
@@ -97,7 +121,7 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 
 | prueba | demuestra | control que falla |
 |---|---|---|
-| `ScalarTransportTest` | orden 2 en espacio (2D y 3D) y 1 en tiempo; norma que no crece; coeficientes comparados por valor | término antisimétrico fuera del residuo de SUPG con $\nabla\cdot a\ne0$: orden 1; sin él: la norma crece |
+| `ScalarTransportTest` | orden 2 en espacio (2D y 3D) y 1 en tiempo; norma que no crece; coeficientes comparados por valor | término antisimétrico fuera del residuo de SUPG con $\nabla\cdot a\ne0$: orden 1; sin él: la norma crece; historia integrada con un punto: un escalar uniforme deja de serlo |
 | `ResidenceTimeTest` | la edad exacta de una corriente uniforme se conserva a redondeo | historia integrada con un punto: la edad deja de ser exacta |
 
 ## Ventrículo 0D
@@ -118,12 +142,13 @@ fórmula**, y que el solver la use se ve leyéndolo.
 |---|---|---|
 | ventrículo 0D | `CirculationTest`, las de `tests/unit` | — |
 | `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial); los dos se comparan entre sí | la pared por capas no tiene prueba automática |
-| `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest` | su paso de flujo, que es propio: orden y energía del solver completo |
-| fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest` | la geometría real |
-| fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría | orden de convergencia |
+| `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
+| fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
+| fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
-| viscoelásticos planos y axisimétrico | las de su tabla, `ViscoelasticEnergyTest`, `solver_energy.py` | — |
-| `ArterialLesion3D` | `LogConformationTest`, `ResidenceTimeTest` | su energía: guarda las subescalas en los puntos de cuadratura |
-| `Atrium`, CPU y dispositivo | `BackflowTest`, `WallRecoveryTest`, `solver_energy.py`; los dos caminos coinciden hasta 10⁻¹³ en P1 y P2 | orden de su paso de flujo; GPU real |
+| `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy` | la geometría real |
+| `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `ViscoelasticEnergyTest`, `lesion_energy.py` | la forma axisimétrica y BDF2 solo se midieron a mano |
+| `ArterialLesion3D` | `LogConformationTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
+| `Atrium`, CPU y dispositivo | las de flujo, `solver_energy.py`; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la comparación de los dos caminos se hace a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
 | `ProteinTest`, `Pathlines3D` | — | sin prueba propia |

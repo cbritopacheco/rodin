@@ -29,7 +29,14 @@
  *          sorts in MiB, the assembly default when 0),
  *          -atrium_pc_reuse (keep the flow
  *          preconditioner between solves, on by default),
- *          -atrium_pc_refresh_ratio (iteration growth that rebuilds it).
+ *          -atrium_pc_refresh_ratio (iteration growth that rebuilds it),
+ *          -atrium_vms (split subscales, on by default),
+ *          -atrium_pspg_scale (pressure stabilization, by default 1 with
+ *          velocity of degree 1, which needs it, and 0 with degree 2).
+ *
+ * The solver of the scalars has the prefix atrium_species_. A direct solver of
+ * the flow with velocity of degree 2 has no pressure block to factor: it needs
+ * -pc_factor_mat_solver_type mumps.
  */
 #include <cassert>
 #include <iostream>
