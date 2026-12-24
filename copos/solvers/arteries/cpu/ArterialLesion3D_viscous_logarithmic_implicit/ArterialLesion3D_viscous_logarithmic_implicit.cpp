@@ -81,6 +81,7 @@
 #endif
 
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
@@ -2533,7 +2534,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uAdv, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
     VectorFunction inletVelocity(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
       const auto& x = p.getPhysicalCoordinates();
@@ -2689,7 +2690,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     };
     // Outlet (Config::outletConformationInflow): where u*.n < 0, the upwind
     // term k_a |u*.n|_- (E - E^n) : chi, E linearised as above.
-    const auto inflowOut = Max(-Dot(m_uAdv, normal), 0.0);
+    const auto inflowOut = Copos::Flow::entering(m_uAdv, normal);
     const auto outlet = m_cfg.labels.outlet;
     const auto outletKnown = PointwiseTensor([this, at](const Point& p) -> Eigen::Matrix3d {
       const LogPoint& q = logPointAt(at, p, LogDexp);
@@ -2763,7 +2764,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uAdv, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
     VectorFunction inletVelocity(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
       const auto& x = p.getPhysicalCoordinates();
@@ -3101,7 +3102,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         withOrder(Integral(tauP * knownJN(1), m_chiO)));
     };
     // Outlet (Config::outletConformationInflow): the upwind term of setupFlow.
-    const auto inflowOut = Max(-Dot(m_uAdv, normal), 0.0);
+    const auto inflowOut = Copos::Flow::entering(m_uAdv, normal);
     const auto outlet = m_cfg.labels.outlet;
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
@@ -3415,7 +3416,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uAdv, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
     VectorFunction inletVelocity(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
       const auto& x = p.getPhysicalCoordinates();
@@ -3481,7 +3482,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       return tau(p) * (1.0 + m_ageHist.getValue(p) / massStep()); };
     const auto adv = Dot(m_uOld, Grad(m_age));
     const auto advTest = Dot(m_uOld, Grad(m_ageTest));
-    const auto inflowOut = Max(-Dot(m_uOld, normal), 0.0);
+    const auto inflowOut = Copos::Flow::entering(m_uOld, normal);
     m_ageProblem =
         Integral(massFn * m_age, m_ageTest)
       + Integral(adv, m_ageTest)
@@ -3585,7 +3586,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
 
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uAdv, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
 
     // Time-dependent data enter through these, so the form is assigned once
     // and only reassembled.
@@ -3730,7 +3731,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     //    entering fluid carries the conformation of step n there; it vanishes
     //    identically while the outlet is an outflow.
     //  - Skew (Config::psiSkewAdvection): + (1/2)(div u*) psi : chi.
-    const auto inflowOut = Max(-Dot(m_uAdv, normal), 0.0);
+    const auto inflowOut = Copos::Flow::entering(m_uAdv, normal);
     const auto outlet = m_cfg.labels.outlet;
     const auto withSkew = [&](const auto& form) {
       if (m_cfg.psiSkewAdvection)

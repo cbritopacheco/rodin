@@ -44,6 +44,7 @@
 #endif
 
 #include "ArterialLesionAxi_viscous_logarithmic_implicit.h"
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
@@ -1497,7 +1498,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto temam = (r * Div(m_uAdv) + Dot(m_uAdv, unit(1))) * Dot(m_u, m_v);
 
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uAdv, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
     const Real axisGamma = m_cfg.axisPenalty * eta0 / m_cfg.diameter;
 
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
@@ -1676,7 +1677,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto temam = (r * Div(m_uAdv) + Dot(m_uAdv, unit(1))) * Dot(m_u, m_v);
 
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uAdv, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
     const Real axisGamma = m_cfg.axisPenalty * eta0 / m_cfg.diameter;
 
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };

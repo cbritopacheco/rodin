@@ -36,6 +36,7 @@
 #ifdef RODIN_EXAMPLES_ATRIUM_DEVICE
 #include "AtriumDevice.h"
 #endif
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
@@ -574,9 +575,9 @@ namespace Rodin::Examples::Heart
     // is a cubic, unbounded energy source, which this term cancels.
     // max(+u.n, 0) would add to the branch that is already dissipative.
     const auto inletBackflow =
-      0.5 * rho * m_cfg.inletBackflowStabilization * Max(-Dot(m_uOld, normal), 0.0);
+      0.5 * rho * m_cfg.inletBackflowStabilization * Copos::Flow::entering(m_uOld, normal);
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uOld, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uOld, normal);
 
     // Time-dependent scalars enter through these, so the form is assigned once
     // and only reassembled.

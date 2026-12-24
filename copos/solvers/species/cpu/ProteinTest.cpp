@@ -85,6 +85,7 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Species/ThrombosisModel.h"
 #include "Copos/Flow/VMSConvectionIntegrator.h"
 
@@ -642,8 +643,8 @@ int main(int argc, char** argv)
   // identically zero. What kept this from showing here is the inlet
   // impedance, which supplies a bound of its own -- and therefore also sets
   // the inflow rate.
-  const auto inletBeta = Max(-Dot(uOld, normal), 0.0);
-  const auto outletBeta = Max(-Dot(uOld, normal), 0.0);
+  const auto inletBeta = Copos::Flow::entering(uOld, normal);
+  const auto outletBeta = Copos::Flow::entering(uOld, normal);
   const auto inletBackflow = 0.5 * cfg.rho * inletBeta;
   const auto outletBackflow = 0.5 * cfg.rho * outletBeta;
 

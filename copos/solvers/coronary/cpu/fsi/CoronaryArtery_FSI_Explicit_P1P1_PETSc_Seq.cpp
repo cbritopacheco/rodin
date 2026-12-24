@@ -80,6 +80,8 @@
 
 #include "Rodin/Heart/CCMLC2014.h"
 
+// Entering flux at the open boundaries.
+#include "Copos/Flow/Backflow.h"
 // Orthogonal subscales and the moving-mesh Oseen step in one cell integrator.
 #include "Copos/Flow/SplitSubscales.h"
 // Position-graded Yeoh law (transmural intima/media/adventitia profile).
@@ -2068,8 +2070,8 @@ int main(int argc, char** argv)
 
     const auto duTangential = u - duNormal;
 
-    const auto outletBeta = Max(-Dot(transportLag, normalFluid), 0.0);
-    const auto inletBeta = Max(Dot(transportLag, normalFluid), 0.0);
+    const auto outletBeta = Copos::Flow::entering(transportLag, normalFluid);
+    const auto inletBeta = Copos::Flow::entering(transportLag, normalFluid);
     const auto outletBackflow =
       0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * outletBeta;
     const auto inletBackflow =

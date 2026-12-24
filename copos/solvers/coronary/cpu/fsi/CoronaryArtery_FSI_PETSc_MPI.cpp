@@ -106,6 +106,7 @@
 
 #include "Rodin/Heart/CCMLC2014.h"
 
+#include "Copos/Flow/Backflow.h"
 #include "PETSc/PDEs/ReferenceALEFluid.h"
 
 using namespace Rodin;
@@ -860,9 +861,9 @@ int main(int argc, char** argv)
     // Backflow stabilization with the lagged flux. The caps are fixed, so the
     // mesh velocity vanishes there and the reference normal is the current one.
     const auto outletBackflow = 0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity *
-      Max(-Dot(uOld, normal), 0.0);
+      Copos::Flow::entering(uOld, normal);
     const auto inletBackflow = 0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity *
-      Max(Dot(uOld, normal), 0.0);
+      Copos::Flow::entering(uOld, normal);
 
     // The kinematic rows carry the units of the momentum rows. On the interface
     // they compete with the harmonic extension, whose relative weight is the

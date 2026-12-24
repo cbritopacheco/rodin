@@ -48,6 +48,7 @@
 #endif
 
 #include "ArterialLesion2D_viscous_logarithmic_implicit.h"
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
@@ -958,7 +959,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto temam = Div(m_uOld) * Dot(m_u, m_v);
 
     const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Max(-Dot(m_uOld, normal), 0.0);
+      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uOld, normal);
 
     // Time-dependent data enter through these, so the form is assigned once
     // and only reassembled.

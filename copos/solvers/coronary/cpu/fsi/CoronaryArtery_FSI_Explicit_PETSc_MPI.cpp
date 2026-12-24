@@ -76,6 +76,7 @@
 #endif
 
 #include "Rodin/Heart/CCMLC2014.h"
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 using namespace Rodin;
@@ -1448,8 +1449,8 @@ int main(int argc, char** argv)
 
     const auto duTangential = u - duNormal;
 
-    const auto outletBeta = Max(-Dot(transportLag, normalFluid), 0.0);
-    const auto inletBeta = Max(Dot(transportLag, normalFluid), 0.0);
+    const auto outletBeta = Copos::Flow::entering(transportLag, normalFluid);
+    const auto inletBeta = Copos::Flow::entering(transportLag, normalFluid);
     const auto outletBackflow =
       0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * outletBeta;
     const auto inletBackflow =

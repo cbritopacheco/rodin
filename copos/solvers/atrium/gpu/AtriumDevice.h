@@ -15,6 +15,8 @@
 
 #include "Atrium.h"
 
+#include "Copos/Flow/Backflow.h"
+
 namespace Rodin::Examples::Heart
 {
 #if defined(KOKKOS_ENABLE_CUDA)
@@ -899,9 +901,9 @@ namespace Rodin::Examples::Heart
 
         // max(-u.n, 0) on every pressure boundary, inlets included, as on the host.
         const auto inletBackflow =
-          (0.5 * rho * m_cfg.inletBackflowStabilization) * Max(-Dot(m_uOld, normal), 0.0);
+          (0.5 * rho * m_cfg.inletBackflowStabilization) * Copos::Flow::entering(m_uOld, normal);
         const auto outletBackflow = (0.5 * rho * m_cfg.outletBackflowStabilization) *
-          Max(-Dot(m_uOld, normal), 0.0);
+          Copos::Flow::entering(m_uOld, normal);
 
         // The coefficients tau and mu are not polynomial, so the quadrature
         // order of the terms carrying them is a policy, and the device

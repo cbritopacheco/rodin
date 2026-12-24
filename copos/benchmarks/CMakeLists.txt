@@ -14,6 +14,7 @@ function(copos_benchmark name)
   endif()
 endfunction()
 
+copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
 
 # Pointwise kernel of the log-conformation against 60-digit differences of the

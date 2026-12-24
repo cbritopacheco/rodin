@@ -42,6 +42,7 @@
 #include <Rodin/Alert/NewLine.h>
 #include <Rodin/Variational/ForwardDecls.h>
 
+#include "Copos/Flow/Backflow.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "CoupledLV0DCoronary3D.h"
 
@@ -1280,7 +1281,7 @@ namespace Rodin::Examples::Heart
 
     const auto oseenTemamJacobian = divLag * Dot(m_u, m_v);
 
-    const auto outletBeta = Max(-Dot(m_uOld, normal), 0.0);
+    const auto outletBeta = Copos::Flow::entering(m_uOld, normal);
     // The incoming-kinetic-energy branch is max(-u.n, 0) on every pressure
     // boundary, inlets included. With the outward normal, taking v = u in the
     // convective pair leaves (rho/2) int_G (u^n.n)|u|^2 on the left, so
@@ -1289,7 +1290,7 @@ namespace Rodin::Examples::Heart
     // that is already dissipative and vanishes identically over a whole
     // filling phase; the inlet impedance then supplies the only bound, and
     // with it sets the inflow rate.
-    const auto inletBeta = Max(-Dot(m_uOld, normal), 0.0);
+    const auto inletBeta = Copos::Flow::entering(m_uOld, normal);
     const auto outletBackflowDamping =
       0.5 * m_cfg.outletBackflowStabilization * m_cfg.rho * outletBeta;
     const auto inletBackflowDamping =
