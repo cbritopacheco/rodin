@@ -14,10 +14,13 @@
  *   integrated on the old mesh.
  * - The subscale obeys its evolution equation and is not lost by projection.
  * - The lagged pressure stabilization vanishes for affine pressures.
+ * - The pressure of an accelerated flow converges with the time step.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iostream>
 
 #include <gtest/gtest.h>
 
@@ -435,6 +438,96 @@ namespace
     PetscReal norm = 0;
     VecNorm(residual.getVector(), NORM_INFINITY, &norm);
     EXPECT_LT(norm, 1e-9);
+  }
+
+  /**
+   * @brief Largest pressure error of an accelerated plug flow.
+   *
+   * The traction @f$P(t)(1-x)n@f$ with @f$P=\sin 2\pi t@f$ accelerates a square
+   * of fluid between two slip walls. The fields @f$u=(U,0)@f$ and
+   * @f$p=P(1-x)@f$ solve the discrete equations but for the pressure
+   * stabilization, since the pressure gradient and its lagged projection differ.
+   *
+   * @param[in] steps Number of steps over one half of the period.
+   * @param[in] inertial Whether the parameter of the subscales is used, or the one
+   * of the steady equations.
+   */
+  Real getPlugPressureError(int steps, bool inertial)
+  {
+    const Real timeStep = 0.5 / steps;
+    Fixture<2, 1> f(false);
+    auto parameters = Fixture<2, 1>::getParameters(1);
+    parameters.timeStep = timeStep;
+    Fixture<2, 1>::Subscales subscales(parameters, f.ph, f.dh);
+    f.uOld = VectorFunction(0.0, 0.0);
+    f.w = VectorFunction(0.0, 0.0);
+
+    const Heart::OseenStep step(f.uOld, f.w, subscales);
+    const auto normal = BoundaryNormal(f.mesh);
+    Real amplitude = 0;
+    const RealFunction traction([&](const Point& x) { return amplitude * (1 - x(0)); });
+    const RealFunction wall([](const Point& x) {
+      return std::min(x(1), 1 - x(1)) < 1e-10 ? 1e6 : 0.0;
+    });
+    // 1 / tau = density / timeStep + (the same of the steady equations)
+    const RealFunction ratio([&](const Point& x) {
+      const Real tau = subscales.getConvectionParameter(x.getPolytope().getIndex());
+      return inertial ? 1 : 1 / (1 - tau * Density / timeStep);
+    });
+    const RealFunction weight([&](const Point& x) {
+      return subscales.getSqrtPressureParameter(x.getPolytope().getIndex());
+    });
+
+    PETSc::Variational::TrialFunction u(f.uh);
+    PETSc::Variational::TrialFunction p(f.ph);
+    PETSc::Variational::TestFunction v(f.uh);
+    PETSc::Variational::TestFunction q(f.ph);
+    auto wallReaction = BoundaryIntegral(wall * Dot(Dot(u, normal) * normal, v));
+    auto load = BoundaryIntegral(traction * Dot(v, normal));
+    wallReaction.setOrder(2);
+    load.setOrder(2);
+    Problem flow(u, p, v, q);
+    flow = Heart::FlowBilinearIntegrator(step, u, v) -
+      Heart::FlowLinearIntegrator(step, v) - Integral(p, Div(v)) + Integral(Div(u), q) +
+      Integral(ratio * weight * weight * Grad(p), Grad(q)) -
+      Integral(ratio * weight * subscales.getPressureGradient(), Grad(q)) +
+      wallReaction + load;
+
+    Real error = 0;
+    for (int n = 1; n <= steps; ++n)
+    {
+      amplitude = std::sin(2 * M_PI * n * timeStep);
+      subscales.setTransport(f.uOld, f.w);
+      flow.assemble();
+      Solver::KSP solver(flow);
+      ::PC preconditioner = PETSC_NULLPTR;
+      KSPGetPC(solver.getHandle(), &preconditioner);
+      PCSetType(preconditioner, PCLU);
+      solver.setType(KSPPREONLY);
+      solver.solve();
+      subscales.advance(f.uOld, u.getSolution(), p.getSolution(), f.w);
+      f.uOld.setData(u.getSolution().getData());
+      f.p = p.getSolution() - traction;
+      PetscReal norm = 0;
+      VecNorm(f.p.getData(), NORM_INFINITY, &norm);
+      error = std::max(error, static_cast<Real>(norm));
+    }
+    return error;
+  }
+
+  TEST(Rodin_Manufactured_PETSc_StabilizedFlow, AcceleratedPlug)
+  {
+    const Real coarse = getPlugPressureError(40, true);
+    const Real fine = getPlugPressureError(80, true);
+    EXPECT_NEAR(std::log2(coarse / fine), 1, 0.15);
+    // Negative control: the pressure of the lagged projection relaxes over the
+    // time of the steady parameter, which does not follow the step.
+    const Real steadyCoarse = getPlugPressureError(40, false);
+    const Real steadyFine = getPlugPressureError(80, false);
+    EXPECT_LT(std::log2(steadyCoarse / steadyFine), 0.6);
+    EXPECT_GT(steadyFine, 5 * fine);
+    std::cout << "with inertia " << coarse << ' ' << fine << ", steady " << steadyCoarse
+              << ' ' << steadyFine << '\n';
   }
 }
 

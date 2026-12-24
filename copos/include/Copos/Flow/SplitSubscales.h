@@ -53,8 +53,13 @@
  *   \tau_1=\Bigl(\frac{4k^4\mu}{\rho h^2}+\frac{2k|a|}{h}\Bigr)^{-1},\quad
  *   \tau_s=\frac{s_s}{\rho/\Delta t+\rho/\tau_1},\quad
  *   \tau_c=\frac{s_c\rho h^2}{4k^4\tau_1},\quad
- *   \tau_p=\frac{s_p\tau_1}{\rho} .
+ *   \tau_p=\frac{s_p}{\rho/\Delta t+\rho/\tau_1} .
  * @f]
+ *
+ * The inertia in @f$\tau_p@f$ bounds the lag of @f$\zeta^n@f$. A pressure gradient
+ * that changes in time leaves a mass defect
+ * @f$\tau_p\,\Delta t\,\partial_t\nabla p@f$, and the pressure pays it back over
+ * @f$\Delta t@f$: without the inertia its error does not decay with order one.
  */
 
 #include <array>
@@ -208,11 +213,11 @@ namespace Rodin::Examples::Heart
           const Real k4 = k * k * k * k;
           const Real rate = 4 * k4 * mu / (data.density * h * h) + 2 * k * speed / h;
           auto& cell = m_cells[it->getIndex()];
-          cell.convection =
-            data.convectionScale / (data.density / data.timeStep + data.density * rate);
+          const Real response = 1 / (data.density / data.timeStep + data.density * rate);
+          cell.convection = data.convectionScale * response;
           cell.sqrtDivergence =
             std::sqrt(data.divergenceScale * data.density * h * h * rate / (4 * k4));
-          cell.sqrtPressure = std::sqrt(data.pressureScale / (data.density * rate));
+          cell.sqrtPressure = std::sqrt(data.pressureScale * response);
         }
       }
 
