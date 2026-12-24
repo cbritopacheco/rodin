@@ -502,6 +502,13 @@ namespace Rodin::Examples::Heart
     configureMassSolver(m_vectorProjectionKSP, "atrium_vproj_");
     configureMassSolver(m_wssKSP, "atrium_wss_");
 
+    // The options without a prefix are those of the flow, whose field split
+    // does not know the three species.
+    setPrefixedDefault("atrium_species_", "ksp_type", "gmres");
+    setPrefixedDefault("atrium_species_", "ksp_rtol", "1e-10");
+    setPrefixedDefault("atrium_species_", "pc_type", "bjacobi");
+    m_speciesKSP.setPrefix("atrium_species_");
+
     m_u.setName("velocity");
     m_p.setName("pressure");
     m_thCur.setName("thrombin");
