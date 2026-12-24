@@ -134,10 +134,10 @@ refinar (0,7 %, 1,2 % y 1,6 % en tres mallas): el máximo está en la esquina y 
 
 ### Rendimiento
 
-- **Almacenes por punto del driver 3D:** una tabla por polítopo sustituye a los dos mapas hash. Las búsquedas bajan de
-  438 y 487 muestras del perfil a 102 y 123, sobre unas 10 000: un 3,5 % del tiempo de proceso. Con 2 procesos la
-  diferencia queda dentro de la dispersión. Mismo CSV, byte a byte, en la tubería de verificación y en 9 variantes de
-  formulación y fluido en la malla de control.
+- **Almacenes por punto del driver 3D:** una tabla por polítopo sustituye a los dos mapas hash. Las búsquedas bajan
+  del 3,8–4,9 % al 1,0–1,5 % de las muestras del perfil, en cuatro pares de ejecuciones de un paso con un proceso. En el
+  tiempo total con 2 procesos la diferencia queda dentro de la dispersión. Mismo CSV, byte a byte, en la tubería de
+  verificación y en 9 variantes de formulación y fluido en la malla de control.
 - **Una subescala leída donde no se guardó** valía cero sin aviso; ahora el programa se detiene. Con la regla cambiada a
   propósito, el driver anterior terminaba con una caída de presión un 7 % distinta.
 - **Axisimétrico:** sin mejora de tiempo medible.
