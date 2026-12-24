@@ -24,6 +24,8 @@ Entries state what was measured and what was not.
 - `Copos/Flow/SplitSubscales.h`: orthogonal subscales on a moving mesh.
 - `Copos/Flow/MeshTransport.h`: mesh velocity averaged over the step, for the
   boundary terms that balance the convective flux.
+- `Copos/Flow/PressureTraction.h`: traction with the load of a pressure, for the
+  start of the coupling.
 
 ## Rules established
 
@@ -32,7 +34,9 @@ Entries state what was measured and what was not.
    does not vanish when the coupling converges.
 2. Exchange the variational reaction, not a nodal projection of
    \(\sigma n\). With Robin data the reaction is
-   \(\lambda^{k}=\lambda^{k-1}+\alpha(u^{k}-\dot d^{k})\).
+   \(\lambda^{k}=\lambda^{k-1}+\alpha(u^{k}-\dot d^{k})\). A traction that is
+   integrated again comes from a load through the mass matrix of the interface. A
+   division by the lumped area changes the load.
 3. The geometric conservation law needs the mesh flux averaged over the step.
    Lagging \(\operatorname{div}w\) on \(\Omega^{n+1}\) is first order only.
 4. A callable declares no polynomial degree. In a bilinear form the automatic
@@ -112,41 +116,61 @@ pressure gradient.
 | Uniform flow on a moving mesh, acceleration, \(\Delta t=0.02\) | 7.0e-2, order 1.03 | 3.5e-14 |
 | Robin pair with a callable coefficient at \(u=w\) | 2.0e-2 | 3.1e-16 |
 | Pressure of an accelerated plug, 40 and 80 steps | 0.0732, 0.0542 | 0.0116, 0.0058 |
-| Explicit, inlet flow at step 1 (mL/min) | -105.8 | -48.5 |
-| The same on a mesh with 1.5 and 2 times the divisions | -59.9, -35.9 | -26.5, -16.1 |
-| Explicit, slip at steps 1 and 20 (m/s) | 2.8e-2, 1.7e-3 | 1.7e-2, 3.5e-5 |
-| Explicit, largest displacement in 20 steps (m) | 8.33e-5 | 8.06e-5 |
+| Load of the traction at the hand-off, relative defect on a moved cube | 0.16 | 5.0e-13 |
+| Explicit, inlet flow at step 1 (mL/min) | -105.8 | 4e-11 |
+| The same on a mesh with 1.5 and 2 times the divisions | -59.9, -35.9 | 3e-11, 1e-11 |
+| Explicit, slip in 20 steps, largest and root mean square (m/s) | 2.8e-2, 9.4e-3 | 4.6e-3, 2.5e-3 |
+| Explicit, largest displacement in 20 steps (m) | 8.33e-5 | 8.07e-5 |
 | Explicit, 2 processes | blows up | equal to 1e-6 |
-| Monolithic, flow at step 20 (mL/min) | -61.6 | -61.9 |
-| Monolithic, pressure drop and inertia at step 6 (Pa) | 9, 348 | 424, 296 |
+| Monolithic, largest displacement in 20 steps (m) | 7.45e-5 | 8.07e-5 |
+| Monolithic, inlet flow at steps 1 and 20 (mL/min) | 2.0, -61.6 | 4e-12, -62.7 |
+| Monolithic, pressure drop and inertia at step 6 (Pa) | 9, 348 | 418, 318 |
 | Monolithic, 2 processes | no first step in 100 s | equal to 1e-11 |
 
-The quadrature order of the Robin load alone moves the first inlet flow of the
-explicit driver from -105.8 to -79.1 mL/min and the last slip from 1.7e-3 to
-2.7e-4 m/s.
+The fluid and the wall are in equilibrium at the hand-off, so the first flow must be
+zero. Three errors moved it in the explicit drivers. The common quadrature order of
+the Robin pair takes it from -105.8 to -79.1 mL/min, the fluid step to -48.5 and the
+traction with the load of the pressure to zero.
+
+The monolithic driver divided the reaction of the fluid by the lumped area of the
+nodes and integrated the result again. The load of the wall is now the reaction. The
+two couplings give the same largest displacement to 0.03 %; they differed by 11 %.
 
 Errors in time, against the same driver in its new form with a quarter of the step
 and a tenth of the pressure stabilization (root mean square over 20 ms). The
-middle column has the new step with the parameter \(\tau_1/\rho\) of the pressure.
+middle column has the new drivers with the parameter \(\tau_1/\rho\) of the pressure.
 
 | Error | Before | \(\tau_1/\rho\) | Rule 9 |
 | --- | --- | --- | --- |
-| Explicit, inlet flow (mL/min) | 29.4 | 14.1 | 17.1 |
-| Explicit, a quarter of the step | 12.6 | 8.0 | 1.1 |
-| Monolithic, pressure drop (Pa) | 228 | 253 | 126 |
-| Monolithic, inlet flow (mL/min) | 3.4 | 4.5 | 4.8 |
+| Explicit, pressure drop (Pa) | 237 | 240 | 161 |
+| Explicit, inlet flow (mL/min) | 38.1 | 10.0 | 11.1 |
+| Explicit, inlet flow, a quarter of the step | 15.5 | 2.9 | 0.1 |
+| Monolithic, pressure drop (Pa) | 225 | 233 | 127 |
+| Monolithic, inlet flow (mL/min) | 4.7 | 4.8 | 5.2 |
+| Monolithic, inlet flow, a quarter of the step | 1.5 | 0.9 | 0.03 |
 
-The second row has the step of its reference: it measures the effect of the
-stabilization alone. At the default step rule 9 does not improve the flows, and
-the monolithic flow is slightly worse than before the review.
+The rows with a quarter of the step have the step of their reference: their last two
+columns measure the stabilization alone. A reference with \(\tau_1/\rho\) and a hundredth of the
+stabilization gives the same errors to 10 Pa and 0.05 mL/min. At the default step
+rule 9 improves the pressure and does not improve the flows. The ramp of the
+prestress counts steps, so a run with a quarter of the step needs
+`-coronary_prestress_ramp_steps 40` in place of the default 10.
 
 The solid tangent of the three drivers is exact: the mismatch is 2.3e-6 and 2.3e-8
 with the two values of the check. The options of the distributed drivers have the
 prefix `coronary_solid_`.
 
 The parameter of rule 9 is shared by `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`.
-In ten steps its displacement changes by 0.1 %, its pressure by 0.8 % and its
-velocity by up to 45 % of the maximum, during the start.
+Its errors against the same kind of reference, with \(\tau_1/\rho\) and with rule 9:
+
+| Error | \(\tau_1/\rho\) | Rule 9 |
+| --- | --- | --- |
+| Pressure drop (Pa) | 121 | 108 |
+| Inlet flow (mL/min) | 10.3 | 12.7 |
+| Velocity (m/s) | 2.4e-2 | 2.0e-2 |
+| Pressure drop, a quarter of the step | 75 | 31 |
+| Inlet flow, a quarter of the step | 5.7 | 0.6 |
+| Velocity, a quarter of the step | 1.2e-2 | 2.4e-3 |
 
 The element length is now \(|K|^{1/3}\) in the poroelastic drivers instead of the
 longest edge.
@@ -162,9 +186,3 @@ longest edge.
    `model/AtriumFSI-VMS`; see rule 3. The Kokkos variants were not reviewed.
 5. `ProteinTest.cpp` lags \(\sqrt{\tau_c}\) in one factor of the grad-div load.
 6. Parallel version of the explicit interface exchange, which needs one process.
-7. The monolithic poroelastic driver divides the reaction of the fluid by the
-   lumped area of its nodes and integrates it again on the solid; see rule 2.
-   Its solid keeps Robin terms with a zero coefficient.
-8. The explicit poroelastic drivers start with an inlet flow of -48.5 mL/min where
-   the monolithic one has 1.8. It decays with the mesh size. Its cause was not
-   analysed.
