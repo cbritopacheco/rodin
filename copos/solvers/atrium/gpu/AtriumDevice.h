@@ -1088,10 +1088,10 @@ namespace Rodin::Examples::Heart
           cellFunction(m_subscale[1]), cellFunction(m_subscale[2]));
 
         // max(-u.n, 0) on every pressure boundary, inlets included, as on the host.
-        const auto inletBackflow =
-          (0.5 * rho * m_cfg.inletBackflowStabilization) * Copos::Flow::entering(m_uOld, normal);
+        const auto inletBackflow = (0.5 * rho * m_cfg.inletBackflowStabilization) *
+          Copos::Flow::entering(m_uLin, normal);
         const auto outletBackflow = (0.5 * rho * m_cfg.outletBackflowStabilization) *
-          Copos::Flow::entering(m_uOld, normal);
+          Copos::Flow::entering(m_uLin, normal);
 
         // The coefficients read from an array or raised to a power declare no
         // order. The host path assembles these terms with the order of
@@ -1115,7 +1115,7 @@ namespace Rodin::Examples::Heart
           Integral((rho / dt) * m_uOld, m_v)
 
           + Integral(rho * Jacobian(m_u) * m_uLin, m_v) +
-          Integral((0.5 * rho) * Div(m_uOld) * m_u, m_v)
+          Integral((0.5 * rho) * Div(m_uLin) * m_u, m_v)
 
           // Dynamic orthogonal subscale: the unresolved convection
           // (grad u) u^n - xi^n is implicit, the load carries its projection
@@ -1147,6 +1147,24 @@ namespace Rodin::Examples::Heart
         {
           m_flow += Integral(rho * Jacobian(m_uLin) * m_u, m_v);
           m_flow -= Integral(rho * Jacobian(m_uLin) * m_uLin, m_v);
+          m_flow += Integral((0.5 * rho) * Div(m_u), Dot(m_uLin, m_v));
+          m_flow -= Integral((0.5 * rho) * Div(m_uLin) * m_uLin, m_v);
+
+          const auto flux = Dot(m_uLin, normal);
+          const auto enters = Max(-flux, 0.0) / Sqrt(flux * flux + 1e-30);
+          const auto addBackflow = [&](Real scale, const auto& tags) {
+            const Real factor = 0.5 * rho * scale;
+            auto derivative =
+              BoundaryIntegral(factor * enters * Dot(normal, m_u), Dot(m_uLin, m_v));
+            auto value = BoundaryIntegral(
+              factor * Copos::Flow::entering(m_uLin, normal) * m_uLin, m_v);
+            derivative.over(tags).setOrder(3 * K);
+            value.over(tags).setOrder(3 * K);
+            m_flow -= derivative;
+            m_flow -= value;
+          };
+          addBackflow(m_cfg.inletBackflowStabilization, m_inlets);
+          addBackflow(m_cfg.outletBackflowStabilization, m_cfg.outlet);
         }
 
         // Same term as addPressureStabilization(), for the equal-order pair.

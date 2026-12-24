@@ -230,13 +230,14 @@ namespace Rodin::Examples::Heart
         /**
          * @brief Solves the convective term by Newton passes at each step.
          *
-         * Each pass linearises rho (u . grad) u about the previous iterate,
-         * the first one being the velocity of the previous step. The
-         * viscosity, the stabilisation parameters, the projections, the
-         * Temam term and the backflow terms are evaluated at the velocity of
-         * the previous step in every pass, so that the convective term is
-         * the sole nonlinearity of a step. Disabled, one pass is solved with
-         * the convecting velocity of the previous step (Oseen).
+         * Each pass linearises rho (u . grad) u and its Temam term about the
+         * previous iterate, the first one being the velocity of the previous
+         * step, and takes the entering speed of the backflow terms from that
+         * iterate. The three need the same convecting velocity: only then the
+         * convection gives no energy to the fluid. The viscosity, the
+         * stabilisation parameters and the projections are evaluated at the
+         * velocity of the previous step in every pass. Disabled, one pass is
+         * solved with the convecting velocity of the previous step (Oseen).
          */
         bool newton = false;
 

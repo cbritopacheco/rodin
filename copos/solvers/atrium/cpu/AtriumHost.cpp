@@ -520,11 +520,12 @@ namespace Rodin::Examples::Heart
     // inlets included. With the outward normal, v = u in the convective pair
     // leaves (rho/2) int_G (u^n.n)|u|^2 on the left: where fluid enters this
     // is a cubic, unbounded energy source, which this term cancels.
-    // max(+u.n, 0) would add to the branch that is already dissipative.
-    const auto inletBackflow =
-      0.5 * rho * m_cfg.inletBackflowStabilization * Copos::Flow::entering(m_uOld, normal);
-    const auto outletBackflow =
-      0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uOld, normal);
+    // max(+u.n, 0) would add to the branch that is already dissipative. The
+    // cancellation needs the velocity that convects: u^n, or the iterate.
+    const auto inletBackflow = 0.5 * rho * m_cfg.inletBackflowStabilization *
+      Copos::Flow::entering(m_uLin, normal);
+    const auto outletBackflow = 0.5 * rho * m_cfg.outletBackflowStabilization *
+      Copos::Flow::entering(m_uLin, normal);
 
     // Time-dependent scalars enter through these, so the form is assigned once
     // and only reassembled.
@@ -561,15 +562,38 @@ namespace Rodin::Examples::Heart
     if (m_cfg.template getPressureScale<K>() > 0)
       addPressureStabilization(m_flow, m_subscales, m_p, m_q);
 
-    // Newton linearisation of rho (u . grad) u about the iterate u^k. The step
-    // holds rho (u^n . grad) u, so its convecting velocity is moved to u^k; the
-    // rest is rho (u . grad) u^k on the left and rho (u^k . grad) u^k on the
-    // right.
+    // Newton linearisation of rho ((u . grad) u + (div u) u / 2) about the
+    // iterate u^k. The step holds both terms with the convecting velocity u^n,
+    // which is moved to u^k; the rest is the derivative with respect to the
+    // convecting velocity on the left and its value at u^k on the right. The two
+    // terms leave a flux through the boundary only if they share that velocity.
     if (m_cfg.newton)
     {
+      const auto divergence = Div(m_uLin) - Div(m_uOld);
       m_flow += rho * Integral(Dot(Mult(Jacobian(m_u), m_uLin - m_uOld), m_v));
       m_flow += rho * Integral(Dot(Mult(Jacobian(m_uLin), m_u), m_v));
       m_flow -= rho * Integral(Dot(Mult(Jacobian(m_uLin), m_uLin), m_v));
+      m_flow += 0.5 * rho * Integral(divergence * Dot(m_u, m_v));
+      m_flow += 0.5 * rho * Integral(Div(m_u), Dot(m_uLin, m_v));
+      m_flow -= 0.5 * rho * Integral(Div(m_uLin) * Dot(m_uLin, m_v));
+
+      // Same for the backflow terms. The derivative of max(-u . n, 0) is
+      // -(u . n) where the iterate enters and zero elsewhere.
+      const auto flux = Dot(m_uLin, normal);
+      const auto enters = Max(-flux, 0.0) / Sqrt(flux * flux + 1e-30);
+      const auto addBackflow = [&](Real scale, const auto& tags) {
+        const Real factor = 0.5 * rho * scale;
+        auto derivative =
+          BoundaryIntegral(factor * enters * Dot(m_u, normal), Dot(m_uLin, m_v));
+        auto value = BoundaryIntegral(
+          factor * Copos::Flow::entering(m_uLin, normal) * Dot(m_uLin, m_v));
+        derivative.over(tags).setOrder(3 * K);
+        value.over(tags).setOrder(3 * K);
+        m_flow -= derivative;
+        m_flow -= value;
+      };
+      addBackflow(m_cfg.inletBackflowStabilization, m_inletSet);
+      addBackflow(m_cfg.outletBackflowStabilization, m_cfg.outlet);
     }
   }
 
