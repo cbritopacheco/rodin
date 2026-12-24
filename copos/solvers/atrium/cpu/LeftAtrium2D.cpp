@@ -585,12 +585,11 @@ namespace Rodin::Examples::Heart
     // source. That is the term that has to be cancelled, and
     // + (rho beta/2) int max(-u^n.n, 0)(u.v) is what cancels it.
     //
-    // Reading max(+u^n.n, 0) at the inlets, as Atrium does, arms the branch
-    // that is already dissipative and leaves the dangerous one untouched: over
-    // the whole filling phase that term is identically zero. Atrium survives it
-    // because its inletImpedance = 1e3 Pa s/m supplies a bound of its own;
-    // setting that to 0 here, which the 30 Pa driving head demanded, removed
-    // the only thing holding the inlet jets down.
+    // Reading max(+u^n.n, 0) at the inlets arms the branch that is already
+    // dissipative and leaves the dangerous one untouched: over the whole
+    // filling phase that term is identically zero. Only an inletImpedance would
+    // then bound the inlet jets, and here it is 0, as the 30 Pa driving head
+    // demands.
     //
     // beta = 1 is the directional do-nothing condition and is what makes the
     // estimate unconditional. It also reinterprets the prescribed p: the
