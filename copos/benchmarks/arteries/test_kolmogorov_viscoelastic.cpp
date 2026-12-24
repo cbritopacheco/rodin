@@ -1042,7 +1042,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       VectorTrialFunctionType m_psi;
       VectorTestFunctionType m_chi;
       VectorGridFunctionType m_psiOld, m_psiIt;
-      std::uint64_t m_psiRevision = 0;
+      Copos::Flow::Planar::LogRevision m_psiRevision;
       ScalarGridFunctionType m_trace, m_vorticity;
 
       CellGridFunctionType m_tauK, m_alpha1, m_alpha2, m_alpha3, m_alphaPsi;

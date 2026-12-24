@@ -18,10 +18,14 @@
 #ifndef COPOS_FLOW_PLANARLOGCONFORMATION_H
 #define COPOS_FLOW_PLANARLOGCONFORMATION_H
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <cassert>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <Rodin/Variational.h>
 
@@ -274,11 +278,46 @@ namespace Copos::Flow::Planar
   };
 
   /**
+   * @brief Names a state of the fields of the law.
+   *
+   * A value never repeats in the process, not even in another object, so what
+   * was stored for one state is never taken for another.
+   */
+  class LogRevision
+  {
+    public:
+      /// @brief A new state.
+      LogRevision()
+        : m_value(next())
+      {}
+
+      /// @brief The fields have changed.
+      /// @return This object, with the name of the new state.
+      LogRevision& operator++()
+      {
+        m_value = next();
+        return *this;
+      }
+
+      /// @return True if both name the same state.
+      bool operator==(const LogRevision&) const = default;
+
+    private:
+      static std::uint64_t next()
+      {
+        static std::atomic<std::uint64_t> last{0};
+        return ++last;
+      }
+
+      std::uint64_t m_value;
+  };
+
+  /**
    * @brief Coefficients of the psi equation at the fields (psi, t, u).
    *
    * An object refers to the fields, so a form built with it is assembled at
-   * their current values. The caller changes `revision` each time one of them
-   * changes, since the coefficients of the last points are kept.
+   * their current values. The caller advances `revision` each time one of them
+   * changes, since the coefficients of a state are kept.
    *
    * @tparam Psi In-plane log-conformation, in Voigt order.
    * @tparam Velocity Type of the velocity.
@@ -289,7 +328,7 @@ namespace Copos::Flow::Planar
   {
     public:
       LogConformation(const Psi& psi, const Velocity& u, const LogModel& model,
-        const std::uint64_t& revision, const Hoop* hoop = nullptr)
+        const LogRevision& revision, const Hoop* hoop = nullptr)
         : m_psi(&psi),
           m_u(&u),
           m_hoop(hoop),
@@ -300,17 +339,16 @@ namespace Copos::Flow::Planar
       /**
        * @brief The coefficients at a point, with at least the parts in `need`.
        *
-       * The form language evaluates a coefficient once per basis function, so
-       * the last points are kept and the eigenproblem is solved once.
+       * An assembly goes over the mesh once per term, and over the points of a
+       * cell once per basis function. The points of the whole mesh are kept,
+       * about 1 kB each, so that a state is evaluated once and not once per
+       * term.
        */
       const PlanarLogPoint& at(const Rodin::Geometry::Point& p, std::uint8_t need) const
       {
         struct Entry
         {
-            const void* field = nullptr;
-            std::uint64_t revision = 0;
-            Rodin::Index cell = 0;
-            double r0 = 0.0;
+          double r0 = 0.0;
             double r1 = 0.0;
             std::uint8_t have = 0;
             Eigen::Matrix2d P;
@@ -318,36 +356,42 @@ namespace Copos::Flow::Planar
             PlanarLogPoint value;
         };
 
-        // More than the points of a cell under any rule used here.
-        constexpr std::size_t Kept = 16;
-        thread_local std::array<Entry, Kept> cache;
-        thread_local std::size_t next = 0;
+        struct Polytope
+        {
+          const void* field = nullptr;
+          LogRevision revision;
+          std::vector<Entry> points;
+        };
 
-        const Rodin::Index cell = p.getPolytope().getIndex();
+        // By dimension and index: a face and a cell can share the index.
+        thread_local std::array<std::vector<Polytope>, 3> polytopes;
+
         const auto& rc = p.getReferenceCoordinates();
-        Entry* entry = nullptr;
-        for (auto& e : cache)
+        const double r0 = rc(0);
+        const double r1 = rc.size() > 1 ? rc(1) : 0.0;
+        auto& row = polytopes[p.getPolytope().getDimension()];
+        const Rodin::Index index = p.getPolytope().getIndex();
+        if (index >= row.size())
+          row.resize(index + 1);
+        auto& [field, revision, points] = row[index];
+        if (field != m_psi || revision != *m_revision)
         {
-          if (e.field == m_psi && e.revision == *m_revision && e.cell == cell &&
-            e.r0 == rc(0) && e.r1 == rc(1))
-          {
-            entry = &e;
-            break;
-          }
+          field = m_psi;
+          revision = *m_revision;
+          points.clear();
         }
-        if (!entry)
+
+        auto entry = std::ranges::find_if(
+          points, [r0, r1](const Entry& e) { return e.r0 == r0 && e.r1 == r1; });
+        if (entry == points.end())
         {
-          entry = &cache[next];
-          next = (next + 1) % Kept;
-          entry->field = m_psi;
-          entry->revision = *m_revision;
-          entry->cell = cell;
-          entry->r0 = rc(0);
-          entry->r1 = rc(1);
-          entry->have = 0;
+          entry = points.emplace(points.end());
+          entry->r0 = r0;
+          entry->r1 = r1;
           entry->P = unpack(m_psi->getValue(p));
           entry->value.setHoop(hoop(p), m_model);
         }
+        assert(entry->P == unpack(m_psi->getValue(p)));
 
         const std::uint8_t missing = need & ~entry->have;
         if (!missing)
@@ -507,7 +551,7 @@ namespace Copos::Flow::Planar
       const Velocity* m_u;
       const Hoop* m_hoop;
       LogModel m_model;
-      const std::uint64_t* m_revision;
+      const LogRevision* m_revision;
   };
 }
 

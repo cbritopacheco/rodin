@@ -89,6 +89,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Flow/PlanarLogConformation.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -557,7 +558,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       ScalarGridFunctionType m_psiTIt;
       ScalarGridFunctionType m_psiTNm1;
       ScalarGridFunctionType m_psiTHist;
-      std::uint64_t m_psiRevision = 0;
+      Copos::Flow::Planar::LogRevision m_psiRevision;
+
       /// @brief sigma_P (Voigt) and sigma_t at the nodes.
       VectorGridFunctionType m_sigma;
       ScalarGridFunctionType m_sigmaT;

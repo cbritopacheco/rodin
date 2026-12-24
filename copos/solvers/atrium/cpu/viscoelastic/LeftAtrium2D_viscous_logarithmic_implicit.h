@@ -67,6 +67,7 @@
 
 #include "Copos/Species/ThrombosisModel.h"
 #include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Flow/PlanarLogConformation.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -491,7 +492,8 @@ namespace Rodin::Examples::Heart
       VectorGridFunctionType m_psiIt;
       /// @brief Bumped whenever (u^k, psi^k) or (u^n, psi^n) change; keys the
       ///        cache of the pointwise log-conformation data.
-      std::uint64_t m_psiRevision = 0;
+      Copos::Flow::Planar::LogRevision m_psiRevision;
+
       /// @brief sigma = (eta_p/lambda0)(exp(psi) - I) at the nodes (Voigt), for
       ///        output and the wall traction (updateConformation).
       VectorGridFunctionType m_sigma;

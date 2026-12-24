@@ -92,7 +92,7 @@ namespace
        * @brief One counter for all flows: a new one may take the address of
        * the last, whose coefficients are kept.
        */
-      static inline std::uint64_t revision = 0;
+    static inline LogRevision revision;
 
       Flow()
       {
