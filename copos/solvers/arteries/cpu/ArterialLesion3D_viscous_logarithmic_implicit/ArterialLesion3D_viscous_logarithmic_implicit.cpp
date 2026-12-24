@@ -94,6 +94,9 @@ namespace Rodin::Examples::ViscoelasticFluids
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
 
+  // The pointwise kernel of the psi equation.
+  using namespace Copos::Flow;
+
   using Heart::CoronaryClock;
   using Heart::KSPInfo;
   using Heart::ThreeDInfo;

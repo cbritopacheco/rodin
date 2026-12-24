@@ -45,6 +45,7 @@
 
 #include "ArterialLesionAxi_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
@@ -56,14 +57,16 @@ namespace Rodin::Examples::ViscoelasticFluids
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
 
+  // Voigt operators, with (x, r) for (x, y), and the pointwise law of the psi
+  // equation with its hoop component.
+  using namespace Copos::Flow;
+  using namespace Copos::Flow::Planar;
+
   using Heart::CoronaryClock;
   using Heart::KSPInfo;
   using Heart::ThreeDInfo;
   using Heart::secondsSince;
 
-  // The in-plane operators below are those of ArterialLesion2D (and of
-  // Heart/LeftAtrium2D_viscous_logarithmic_implicit); the hoop block psi_t is
-  // the only addition.
   namespace
   {
     constexpr int RootRank = 0;
@@ -84,29 +87,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       (void)ierr;
     }
 
-    // ---- in-plane tensors in Voigt order (xx, xr, rr) -------------------------
-
-    /// @brief E0 = e_x e_x, E1 = e_x e_r + e_r e_x, E2 = e_r e_r.
-    MatrixFunction<Math::Matrix<Real>> voigtBasis(size_t k)
-    {
-      Math::Matrix<Real> E = Math::Matrix<Real>::Zero(2, 2);
-      if (k == 0)
-        E(0, 0) = 1;
-      else if (k == 1)
-        E(0, 1) = E(1, 0) = 1;
-      else
-        E(1, 1) = 1;
-      return MatrixFunction(E);
-    }
-
-    /// @brief e_j. VectorFunction keeps a reference, hence the static storage.
-    VectorFunction<Math::Vector<Real>> unit(size_t j)
-    {
-      static const Math::Vector<Real> e[2] = {
-        Math::Vector<Real>::Unit(2, 0), Math::Vector<Real>::Unit(2, 1) };
-      return VectorFunction(e[j]);
-    }
-
     /// @brief e_r e_r: selects u_r in the axis penalty.
     MatrixFunction<Math::Matrix<Real>> radialProjector()
     {
@@ -115,471 +95,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       return MatrixFunction(P);
     }
 
-    template <class S>
-    auto tensor(const S& s)
-    {
-      return voigtBasis(0) * Component(s, 0) + voigtBasis(1) * Component(s, 1) +
-        voigtBasis(2) * Component(s, 2);
-    }
-
-    template <class M>
-    auto voigt(const M& m)
-    {
-      return VectorFunction{ Component(m, 0, 0), Component(m, 0, 1), Component(m, 1, 1) };
-    }
-
-    /// @brief (u . grad) sigma, componentwise: no swirl, no Christoffel terms.
-    template <class S, class U>
-    auto advection(const S& s, const U& u)
-    {
-      return tensor(Mult(Jacobian(s), u));
-    }
-
-    /// @brief In-plane (div sigma)_i = d sigma_ij / d x_j (stabilisation only).
-    template <class S>
-    auto divergence(const S& s)
-    {
-      const auto dx = Mult(Jacobian(s), unit(0));
-      const auto dy = Mult(Jacobian(s), unit(1));
-      return unit(0) * (Component(dx, 0) + Component(dy, 1)) +
-        unit(1) * (Component(dx, 1) + Component(dy, 2));
-    }
-
-    // ---- log-conformation ---------------------------------------------------
-
-    struct LogEig
-    {
-        Eigen::Matrix2d R;
-        Eigen::Vector2d l;
-        Eigen::Matrix2d F;
-
-        Eigen::Matrix2d exp() const
-        {
-          return R * l.array().exp().matrix().asDiagonal() * R.transpose();
-        }
-        Eigen::Matrix2d expMinus() const
-        {
-          return R * (-l).array().exp().matrix().asDiagonal() * R.transpose();
-        }
-        Eigen::Matrix2d dexp(const Eigen::Matrix2d& H) const
-        {
-          return R * F.cwiseProduct(R.transpose() * H * R) * R.transpose();
-        }
-        Eigen::Matrix2d dexpInverse(const Eigen::Matrix2d& H) const
-        {
-          return R * (R.transpose() * H * R).cwiseQuotient(F) * R.transpose();
-        }
-    };
-
-    LogEig logEig(const Eigen::Matrix2d& psi)
-    {
-      const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(psi);
-      LogEig out;
-      out.R = eig.eigenvectors();
-      out.l = eig.eigenvalues();
-      const Real e0 = std::exp(out.l(0)), e1 = std::exp(out.l(1)), d = out.l(1) - out.l(0);
-      const Real f = std::abs(d) > 1e-12 ? e0 * std::expm1(d) / d : e0 * (1.0 + 0.5 * d);
-      out.F << e0, f, f, e1;
-      return out;
-    }
-
-    template <class Voigt>
-    Eigen::Matrix2d unpack(const Voigt& v)
-    {
-      Eigen::Matrix2d m;
-      m << v(0), v(1), v(1), v(2);
-      return m;
-    }
-
-    Math::SpatialVector<Real> pack(const Eigen::Matrix2d& m)
-    {
-      return Math::SpatialVector<Real>{{ m(0, 0), m(0, 1), m(1, 1) }};
-    }
-
-    const std::array<Eigen::Matrix2d, 3>& voigtBasisEigen()
-    {
-      static const std::array<Eigen::Matrix2d, 3> B = {
-        (Eigen::Matrix2d() << 1, 0, 0, 0).finished(),
-        (Eigen::Matrix2d() << 0, 1, 1, 0).finished(),
-        (Eigen::Matrix2d() << 0, 0, 0, 1).finished() };
-      return B;
-    }
-
-    struct LogModel
-    {
-        Real lambda = 0.0;
-        Real lambda0 = 0.0;
-        Real epsilon = 0.0;   ///< sPTT
-        Real c = 0.0;         ///< 2 (1 - lambda0/lambda), on eps(u)
-    };
-
-    /// @brief f = 1 + epsilon (lambda/lambda0)(tr exp(psi_P) + e^{psi_t} - 3).
-    Real pttFactorOf(Real traceP, Real psiT, const LogModel& m)
-    {
-      return 1.0 + m.epsilon * (m.lambda / m.lambda0) * (traceP + std::exp(psiT) - 3.0);
-    }
-
-    /**
-     * @brief Everything the forms need at one quadrature point, from
-     *        (psi_P^k, psi_t^k, L_P^k = grad u^k).
-     *
-     * @details In-plane block, as in the planar driver: exp, Dexp[B_j], N_P =
-     *          -Dexp^{-1}[L T + T L^T - c eps] + (f/lambda)(I - exp(-psi_P)),
-     *          JN_j = dN_P/dpsi_j, Q_ab = dN_P/dL_ab; plus JNT = dN_P/dpsi_t
-     *          (through f). Hoop block: N_t = a(psi_t) L_t + g(psi_P, psi_t),
-     *          L_t = u_r/r, with a, da = a', g and its derivatives gT, gP_j.
-     *          All derivatives in psi by central differences, as in 2D.
-     */
-    struct LogPoint
-    {
-        Eigen::Matrix2d exp;
-        std::array<Eigen::Matrix2d, 3> D;
-        Real f = 1.0;
-        Eigen::Matrix2d N;
-        std::array<Eigen::Matrix2d, 3> JN;
-        Eigen::Matrix2d JNT;
-        std::array<std::array<Eigen::Matrix2d, 2>, 2> Q;
-        Real psiT = 0.0;
-        Real expT = 1.0;
-        Real a = 0.0;
-        Real da = 0.0;
-        Real g = 0.0;
-        Real gT = 0.0;
-        std::array<Real, 3> gP{{0.0, 0.0, 0.0}};
-        /// @brief V_m = sum_j D2exp_{psi^k}[d_j psi^k, B_m] e_j, the derivative
-        ///        in psi of div exp(psi) = sum_j Dexp_psi[d_j psi] e_j beyond
-        ///        the one carried by d_j psi, and Vk = sum_m V_m psi^k_m.
-        std::array<Eigen::Vector2d, 3> V;
-        Eigen::Vector2d Vk;
-    };
-
-    Eigen::Matrix2d nonlinearMap(const Eigen::Matrix2d& psi, Real psiT,
-      const Eigen::Matrix2d& L, const LogModel& m, Real* fOut = nullptr)
-    {
-      const LogEig e = logEig(psi);
-      const Eigen::Matrix2d T = e.exp();
-      const Eigen::Matrix2d H = L * T + T * L.transpose() - 0.5 * m.c * (L + L.transpose());
-      const Real f = pttFactorOf(T.trace(), psiT, m);
-      if (fOut)
-        *fOut = f;
-      return -e.dexpInverse(H) +
-        (f / m.lambda) * (Eigen::Matrix2d::Identity() - e.expMinus());
-    }
-
-    /// @brief g = (f/lambda)(1 - e^{-psi_t}), the relaxation of the hoop block.
-    Real hoopRelaxation(const Eigen::Matrix2d& psi, Real psiT, const LogModel& m)
-    {
-      const Real f = pttFactorOf(logEig(psi).exp().trace(), psiT, m);
-      return (f / m.lambda) * (1.0 - std::exp(-psiT));
-    }
-
-    /// @brief A 2x2 tensor field given by a callable, evaluated pointwise.
-    template <class F>
-    class PointwiseTensor final
-      : public MatrixFunctionBase<Real, PointwiseTensor<F>>
-    {
-      public:
-        using Parent = MatrixFunctionBase<Real, PointwiseTensor<F>>;
-
-        explicit PointwiseTensor(F f) : m_f(std::move(f)) {}
-        PointwiseTensor(const PointwiseTensor& other) : Parent(other), m_f(other.m_f) {}
-        PointwiseTensor(PointwiseTensor&& other) : Parent(std::move(other)), m_f(std::move(other.m_f)) {}
-
-        Math::Matrix<Real> getValue(const Point& p) const { return Math::Matrix<Real>(m_f(p)); }
-        size_t getRows() const { return 2; }
-        size_t getColumns() const { return 2; }
-        /// Not a polynomial; quadratic is enough against P1 x P1.
-        Optional<size_t> getOrder(const Geometry::Polytope&) const noexcept { return 2; }
-        PointwiseTensor* copy() const noexcept override { return new PointwiseTensor(*this); }
-
-      private:
-        F m_f;
-    };
-
-    /// @brief A scalar field given by a callable, evaluated pointwise.
-    template <class F>
-    class PointwiseScalar final
-      : public RealFunctionBase<PointwiseScalar<F>>
-    {
-      public:
-        using Parent = RealFunctionBase<PointwiseScalar<F>>;
-
-        explicit PointwiseScalar(F f, size_t order = 2) : m_f(std::move(f)), m_order(order) {}
-        PointwiseScalar(const PointwiseScalar& other) : Parent(other), m_f(other.m_f), m_order(other.m_order) {}
-        PointwiseScalar(PointwiseScalar&& other)
-          : Parent(std::move(other)), m_f(std::move(other.m_f)), m_order(other.m_order) {}
-
-        Real getValue(const Point& p) const { return m_f(p); }
-        /// Not a polynomial; quadratic is enough against P1 x P1. Order 0 is
-        /// used for a function known to be constant, so the quadrature of the
-        /// parent formulation is kept.
-        Optional<size_t> getOrder(const Geometry::Polytope&) const noexcept { return m_order; }
-        PointwiseScalar* copy() const noexcept override { return new PointwiseScalar(*this); }
-
-      private:
-        F m_f;
-        size_t m_order;
-    };
-
-    /// @brief A 2-vector field given by a callable, evaluated pointwise.
-    template <class F>
-    class PointwiseVector final
-      : public VectorFunctionBase<Real, PointwiseVector<F>>
-    {
-      public:
-        using Parent = VectorFunctionBase<Real, PointwiseVector<F>>;
-
-        explicit PointwiseVector(F f) : m_f(std::move(f)) {}
-        PointwiseVector(const PointwiseVector& other) : Parent(other), m_f(other.m_f) {}
-        PointwiseVector(PointwiseVector&& other) : Parent(std::move(other)), m_f(std::move(other.m_f)) {}
-
-        Math::Vector<Real> getValue(const Point& p) const
-        {
-          const Eigen::Vector2d v = m_f(p);
-          Math::Vector<Real> out(2);
-          out << v(0), v(1);
-          return out;
-        }
-        size_t getDimension() const { return 2; }
-        Optional<size_t> getOrder(const Geometry::Polytope&) const noexcept { return 2; }
-        PointwiseVector* copy() const noexcept override { return new PointwiseVector(*this); }
-
-      private:
-        F m_f;
-    };
-
-    template <class GF, class TF, class UF, class Pick>
-    auto vectorFromPoint(const GF& psi, const TF& psiT, const UF& u, const LogModel& m,
-      const std::uint64_t& revision, std::uint16_t need, Pick pick)
-    {
-      return PointwiseVector([&psi, &psiT, &u, m, &revision, need, pick](const Point& p) -> Eigen::Vector2d {
-        return pick(logPointAt(psi, psiT, u, m, revision, p, need)); });
-    }
-
     /// @brief 1/r, at the (interior) quadrature points.
     auto inverseRadius()
     {
       return PointwiseScalar([](const Point& p) -> Real {
         return 1.0 / std::max<Real>(p.getPhysicalCoordinates()(1), 1.0e-300); });
-    }
-
-    /// @brief The parts of a LogPoint, each computed only when a form asks
-    ///        for it: the forms are assembled one integrator at a time over
-    ///        the whole mesh, so each pass recomputes the point and should pay
-    ///        only for what it reads. psi_t, e^{psi_t}, a and da are always
-    ///        set (no eigenproblem).
-    enum LogPart : std::uint16_t
-    {
-      LogHoop = 0,    ///< psiT, expT, a, da
-      LogExp = 1,     ///< exp(psi_P)
-      LogD = 2,       ///< Dexp[B_j]
-      LogN = 4,       ///< N_P, and f
-      LogJN = 8,      ///< dN_P/dpsi_j
-      LogJNT = 16,    ///< dN_P/dpsi_t
-      LogQ = 32,      ///< Q_ab
-      LogG = 64,      ///< g
-      LogGT = 128,    ///< dg/dpsi_t
-      LogGP = 256,    ///< dg/dpsi_j
-      LogD2 = 512     ///< V_m, Vk (second derivative of exp along d_j psi^k)
-    };
-
-    /// @brief logPoint(psi_P(x), psi_t(x), grad u(x)), cached per quadrature
-    ///        point as in the planar driver; the revision is bumped whenever
-    ///        any of (psi_P, psi_t, u) changes. Only the parts in `need` are
-    ///        guaranteed.
-    ///
-    /// @details In-plane block, as in the planar driver: exp, Dexp[B_j], N_P =
-    ///          -Dexp^{-1}[L T + T L^T - c eps] + (f/lambda)(I - exp(-psi_P)),
-    ///          JN_j = dN_P/dpsi_j, Q_ab = dN_P/dL_ab; plus JNT = dN_P/dpsi_t
-    ///          (through f). Hoop block: N_t = a(psi_t) L_t + g(psi_P, psi_t),
-    ///          L_t = u_r/r, with a, da = a', g and its derivatives gT, gP_j.
-    ///          All derivatives in psi by central differences, as in 2D.
-    template <class GF, class TF, class UF>
-    const LogPoint& logPointAt(const GF& psi, const TF& psiT, const UF& u,
-      const LogModel& m, std::uint64_t revision, const Point& p, std::uint16_t need)
-    {
-      struct Entry
-      {
-        const void* field = nullptr;
-        std::uint64_t revision = 0;
-        Index cell = 0;
-        Real r0 = 0, r1 = 0;
-        std::uint16_t have = 0;
-        bool hasEig = false;
-        bool hasL = false;
-        Eigen::Matrix2d psi;
-        Eigen::Matrix2d L;
-        LogEig eig;
-        LogPoint value;
-      };
-      thread_local std::array<Entry, 16> cache;
-      thread_local size_t next = 0;
-
-      const Index cell = p.getPolytope().getIndex();
-      const auto& rc = p.getReferenceCoordinates();
-      Entry* hit = nullptr;
-      for (auto& e : cache)
-        if (e.field == &psi && e.revision == revision && e.cell == cell &&
-            e.r0 == rc(0) && e.r1 == rc(1))
-        {
-          hit = &e;
-          break;
-        }
-
-      if (!hit)
-      {
-        hit = &cache[next];
-        next = (next + 1) % cache.size();
-        hit->field = &psi;
-        hit->revision = revision;
-        hit->cell = cell;
-        hit->r0 = rc(0);
-        hit->r1 = rc(1);
-        hit->have = 0;
-        hit->hasEig = false;
-        hit->hasL = false;
-        hit->psi = unpack(psi.getValue(p));
-        // Hoop block: Dexp^{-1} on a scalar divides by e^{psi_t}, so
-        // N_t = -(2 L_t e^{psi_t} - c L_t) e^{-psi_t} + g = a L_t + g.
-        LogPoint& out = hit->value;
-        out.psiT = psiT.getValue(p);
-        out.expT = std::exp(out.psiT);
-        out.a = -2.0 + m.c / out.expT;
-        out.da = -m.c / out.expT;
-      }
-
-      Entry& e = *hit;
-      const std::uint16_t missing = need & ~e.have;
-      if (!missing)
-        return e.value;
-
-      LogPoint& out = e.value;
-      const Real pT = out.psiT;
-      const auto& B = voigtBasisEigen();
-      const Real h = 1.0e-6 *
-        std::max<Real>({ 1.0, e.psi.cwiseAbs().maxCoeff(), std::abs(pT) });
-      if ((missing & (LogN | LogJN | LogJNT)) && !e.hasL)
-      {
-        const auto J = Jacobian(u).getValue(p);
-        e.L << J(0, 0), J(0, 1), J(1, 0), J(1, 1);
-        e.hasL = true;
-      }
-      if ((missing & (LogExp | LogD | LogQ)) && !e.hasEig)
-      {
-        e.eig = logEig(e.psi);
-        e.hasEig = true;
-      }
-      if ((missing & (LogExp | LogQ)) && !(e.have & LogExp))
-      {
-        out.exp = e.eig.exp();
-        e.have |= LogExp;
-      }
-      if (missing & LogD)
-        for (size_t j = 0; j < 3; ++j)
-          out.D[j] = e.eig.dexp(B[j]);
-      if (missing & LogN)
-        out.N = nonlinearMap(e.psi, pT, e.L, m, &out.f);
-      if (missing & LogJN)
-        for (size_t j = 0; j < 3; ++j)
-          out.JN[j] = (nonlinearMap(e.psi + h * B[j], pT, e.L, m) -
-            nonlinearMap(e.psi - h * B[j], pT, e.L, m)) / (2.0 * h);
-      if (missing & LogJNT)
-        out.JNT = (nonlinearMap(e.psi, pT + h, e.L, m) - nonlinearMap(e.psi, pT - h, e.L, m)) / (2.0 * h);
-      if (missing & LogQ)
-        for (size_t a = 0; a < 2; ++a)
-          for (size_t b = 0; b < 2; ++b)
-          {
-            Eigen::Matrix2d E = Eigen::Matrix2d::Zero();
-            E(a, b) = 1.0;
-            out.Q[a][b] = -e.eig.dexpInverse(E * out.exp + out.exp * E.transpose() -
-              0.5 * m.c * (E + E.transpose()));
-          }
-      if (missing & LogG)
-        out.g = hoopRelaxation(e.psi, pT, m);
-      if (missing & LogGT)
-        out.gT = (hoopRelaxation(e.psi, pT + h, m) - hoopRelaxation(e.psi, pT - h, m)) / (2.0 * h);
-      if (missing & LogGP)
-        for (size_t j = 0; j < 3; ++j)
-          out.gP[j] = (hoopRelaxation(e.psi + h * B[j], pT, m) -
-            hoopRelaxation(e.psi - h * B[j], pT, m)) / (2.0 * h);
-      if (missing & LogD2)
-      {
-        // d_j psi^k as 2x2 tensors, from the Voigt gradient (3 x 2).
-        const auto G = Jacobian(psi).getValue(p);
-        std::array<Eigen::Matrix2d, 2> g;
-        for (size_t j = 0; j < 2; ++j)
-        {
-          g[j] << G(0, j), G(1, j), G(1, j), G(2, j);
-        }
-        out.Vk.setZero();
-        const Real pk[3] = { e.psi(0, 0), e.psi(0, 1), e.psi(1, 1) };
-        for (size_t mm = 0; mm < 3; ++mm)
-        {
-          const LogEig ep = logEig(e.psi + h * B[mm]);
-          const LogEig em = logEig(e.psi - h * B[mm]);
-          out.V[mm].setZero();
-          for (size_t j = 0; j < 2; ++j)
-          {
-            const Eigen::Matrix2d d2 = (ep.dexp(g[j]) - em.dexp(g[j])) / (2.0 * h);
-            out.V[mm] += d2.col(j);
-          }
-          out.Vk += out.V[mm] * pk[mm];
-        }
-      }
-      e.have |= need;
-      return out;
-    }
-
-    template <class GF, class TF, class UF, class Pick>
-    auto fromPoint(const GF& psi, const TF& psiT, const UF& u, const LogModel& m,
-      const std::uint64_t& revision, std::uint16_t need, Pick pick)
-    {
-      return PointwiseTensor([&psi, &psiT, &u, m, &revision, need, pick](const Point& p) -> Eigen::Matrix2d {
-        return pick(logPointAt(psi, psiT, u, m, revision, p, need)); });
-    }
-
-    template <class GF, class TF, class UF, class Pick>
-    auto scalarFromPoint(const GF& psi, const TF& psiT, const UF& u, const LogModel& m,
-      const std::uint64_t& revision, std::uint16_t need, Pick pick)
-    {
-      return PointwiseScalar([&psi, &psiT, &u, m, &revision, need, pick](const Point& p) -> Real {
-        return pick(logPointAt(psi, psiT, u, m, revision, p, need)); });
-    }
-
-    /// @brief Dexp_{psi_P(x)}[w] = sum_j w_j Dexp[B_j] for a Voigt w.
-    template <class GF, class TF, class UF, class W>
-    auto dexp(const GF& psi, const TF& psiT, const UF& u, const LogModel& m,
-      const std::uint64_t& revision, const W& w)
-    {
-      const auto D = [&](size_t j) {
-        return fromPoint(psi, psiT, u, m, revision, LogD, [j](const LogPoint& q) { return q.D[j]; });
-      };
-      return D(0) * Component(w, 0) + D(1) * Component(w, 1) + D(2) * Component(w, 2);
-    }
-
-    /// @brief JN_{psi(x)}[w] = sum_j w_j dN_P/dpsi_j.
-    template <class GF, class TF, class UF, class W>
-    auto jacobianN(const GF& psi, const TF& psiT, const UF& u, const LogModel& m,
-      const std::uint64_t& revision, const W& w)
-    {
-      const auto J = [&](size_t j) {
-        return fromPoint(psi, psiT, u, m, revision, LogJN, [j](const LogPoint& q) { return q.JN[j]; });
-      };
-      return J(0) * Component(w, 0) + J(1) * Component(w, 1) + J(2) * Component(w, 2);
-    }
-
-    /// @brief sum_ab L_ab(v) Q_ab: the exact in-plane velocity dependence.
-    template <class GF, class TF, class UF, class V>
-    auto velocityMap(const GF& psi, const TF& psiT, const UF& u, const LogModel& m,
-      const std::uint64_t& revision, const V& v)
-    {
-      const auto Q = [&](size_t a, size_t b) {
-        return fromPoint(psi, psiT, u, m, revision, LogQ, [a, b](const LogPoint& q) { return q.Q[a][b]; });
-      };
-      const auto col0 = Mult(Jacobian(v), unit(0));
-      const auto col1 = Mult(Jacobian(v), unit(1));
-      return Q(0, 0) * Component(col0, 0) + Q(1, 0) * Component(col0, 1) +
-        Q(0, 1) * Component(col1, 0) + Q(1, 1) * Component(col1, 1);
     }
 
     void configureMassSolver(Rodin::Solver::KSP& ksp, const std::string& prefix)
@@ -1246,7 +766,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real h = cellSize(p);
     const Real speed = std::sqrt(Math::dot(uc, uc));
     const Real gradNorm = Jacobian(m_uOld).getValue(p).norm();
-    const Real f = pttFactor(logEig(unpack(m_psiOld.getValue(p))).exp().trace() +
+    const Real f = pttFactor(planarExp(unpack(m_psiOld.getValue(p))).trace() +
       std::exp(m_psiTOld.getValue(p)));
     return 1.0 / (4.0 * f / (2.0 * ob.etaP) +
       0.25 * (ob.lambda * speed / (2.0 * ob.etaP * h) + ob.lambda * gradNorm / ob.etaP));
@@ -1280,7 +800,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto field = [](auto f) { return VectorFunction(size_t(3), f); };
 
     m_sigma.project(field([&](const Point& p) -> Math::SpatialVector<Real> {
-      return pack(s * (logEig(unpack(m_psiIt.getValue(p))).exp() - Eigen::Matrix2d::Identity()));
+      return pack(s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
     }));
     m_sigmaT.project(RealFunction([&](const Point& p) -> Real {
       return s * std::expm1(m_psiTIt.getValue(p));
@@ -1513,55 +1033,29 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
     // Everything pointwise is at (psi_P^k, psi_t^k, u^k).
-    const auto at = [this, model](std::uint16_t need, auto pick) {
-      return fromPoint(m_psiIt, m_psiTIt, m_uIt, model, m_psiRevision, need, pick); };
-    const auto atS = [this, model](std::uint16_t need, auto pick) {
-      return scalarFromPoint(m_psiIt, m_psiTIt, m_uIt, model, m_psiRevision, need, pick); };
-    const auto Dexp = [this, model](const auto& w) {
-      return dexp(m_psiIt, m_psiTIt, m_uIt, model, m_psiRevision, w); };
-    const auto JN = [this, model](const auto& w) {
-      return jacobianN(m_psiIt, m_psiTIt, m_uIt, model, m_psiRevision, w); };
-    const auto Gu = [this, model](const auto& v) {
-      return velocityMap(m_psiIt, m_psiTIt, m_uIt, model, m_psiRevision, v); };
-    const auto divExp = [&](const auto& psi) {
-      return Mult(Dexp(Mult(Jacobian(psi), unit(0))), unit(0)) +
-        Mult(Dexp(Mult(Jacobian(psi), unit(1))), unit(1));
-    };
-    // Newton on div exp(psi): divExp carries Dexp_{psi^k}[d_j psi]; the
-    // dependence of Dexp on psi adds sum_m V_m (psi_m - psi^k_m). Without it
-    // the Newton iterations converge only linearly once psi is large.
-    const auto atV = [this, model](auto pick) {
-      return vectorFromPoint(m_psiIt, m_psiTIt, m_uIt, model, m_psiRevision, LogD2, pick); };
-    const auto divExpCorrection = [&](const auto& psi) {
-      return atV([](const LogPoint& q) { return q.V[0]; }) * Component(psi, 0) +
-        atV([](const LogPoint& q) { return q.V[1]; }) * Component(psi, 1) +
-        atV([](const LogPoint& q) { return q.V[2]; }) * Component(psi, 2);
-    };
-    const auto divExpCorrectionKnown = atV([](const LogPoint& q) { return q.Vk; });
+    const LogConformation law(m_psiIt, m_uIt, model, m_psiRevision, &m_psiTIt);
 
     // In-plane momentum: exp(psi_P) ~ T + C at psi^k, as in 2D.
-    const auto T = Dexp(m_psi);
-    const auto Tn = at(LogExp, [](const LogPoint& q) { return q.exp; });
-    const auto C = Tn - Dexp(m_psiIt);
+    const auto T = law.dexp(m_psi);
+    const auto C = law.exp() - law.dexp(m_psiIt);
     // Hoop stress: e^{psi_t} ~ e^{psi_t^k}(1 + psi_t - psi_t^k).
-    const auto expT = atS(LogHoop, [](const LogPoint& q) { return q.expT; });
-    const auto sigmaTKnown = atS(LogHoop, [s](const LogPoint& q) {
-      return s * (q.expT * (1.0 - q.psiT) - 1.0); });
+    const auto expT = law.scalarAt(LogHoop, [](const PlanarLogPoint& q) { return q.expT; });
+    const auto sigmaTKnown = law.scalarAt(LogHoop, [s](const PlanarLogPoint& q) {
+      return s * (q.expT * (1.0 - q.psiT) - 1.0); }, LawOrder);
 
     // In-plane psi equation, Newton about (psi^k, u^k), plus dN_P/dpsi_t.
-    const auto N = at(LogN, [](const LogPoint& q) { return q.N; });
-    const auto JNT = at(LogJNT, [](const LogPoint& q) { return q.JNT; });
-    const auto known = N - JN(m_psiIt) - JNT * m_psiTIt - Gu(m_uIt)
-      - (1.0 / dtM) * tensor(m_psiHist) - advection(m_psiIt, m_uIt);
+    const auto JNT = law.tensorAt(LogNewton, [](const PlanarLogPoint& q) { return q.JNT; });
+    const auto known = law.N() - law.jacobianN(m_psiIt) - JNT * m_psiTIt -
+      law.velocityMap(m_uIt) - (1.0 / dtM) * tensor(m_psiHist) - advection(m_psiIt, m_uIt);
 
     // Hoop psi equation: r [d_t psi_t + u . grad psi_t + g] + a u_r = 0,
     // linearised about (psi^k, u^k); a L_t is bilinear in (psi_t, u).
-    const auto aT = atS(LogHoop, [](const LogPoint& q) { return q.a; });
-    const auto daT = atS(LogHoop, [](const LogPoint& q) { return q.da; });
-    const auto gV = atS(LogG, [](const LogPoint& q) { return q.g; });
-    const auto gT = atS(LogGT, [](const LogPoint& q) { return q.gT; });
+    const auto aT = law.scalarAt(LogHoop, [](const PlanarLogPoint& q) { return q.a; });
+    const auto daT = law.scalarAt(LogHoop, [](const PlanarLogPoint& q) { return q.da; });
+    const auto gV = law.scalarAt(LogNewton, [](const PlanarLogPoint& q) { return q.g; });
+    const auto gT = law.scalarAt(LogNewton, [](const PlanarLogPoint& q) { return q.gT; });
     const auto gP = [&](size_t j) {
-      return atS(LogGP, [j](const LogPoint& q) { return q.gP[j]; }); };
+      return law.scalarAt(LogNewton, [j](const PlanarLogPoint& q) { return q.gP[j]; }); };
     const auto gPsi = [&](const auto& w) {
       return gP(0) * Component(w, 0) + gP(1) * Component(w, 1) + gP(2) * Component(w, 2); };
     const auto knownT =
@@ -1588,9 +1082,9 @@ namespace Rodin::Examples::ViscoelasticFluids
       + m_cfg.pressurePenalty * Integral(r * m_p, m_q)
 
       // ---- In-plane psi equation ----------------------------------------------
-      + Integral(r * ((1.0 / dtM) * tensor(m_psi) + JN(m_psi) + advection(m_psi, m_uIt)), X)
+      + Integral(r * ((1.0 / dtM) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt)), X)
       + Integral(r * (JNT * m_psiT), X)
-      + Integral(r * (advection(m_psiIt, m_u) + Gu(m_u)), X)
+      + Integral(r * (advection(m_psiIt, m_u) + law.velocityMap(m_u)), X)
       + Integral(r * known, X)
 
       // ---- Hoop psi equation --------------------------------------------------
@@ -1606,9 +1100,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       - rho * rho * Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get())), streamV)
       + m_cfg.pressureScale * Integral(r * (m_alpha1 * Grad(m_p)), Grad(m_q))
       - m_cfg.pressureScale * Integral(r * (m_alpha1 * m_piGradP.get()), Grad(m_q))
-      + chiScale * m_cfg.stressDivScale * s * Integral(r * (m_alpha1 * divExp(m_psi)), divergence(m_chi))
-      + chiScale * m_cfg.stressDivScale * s * Integral(r * (m_alpha1 * divExpCorrection(m_psi)), divergence(m_chi))
-      - chiScale * m_cfg.stressDivScale * s * Integral(r * (m_alpha1 * divExpCorrectionKnown), divergence(m_chi))
+      + chiScale * m_cfg.stressDivScale * s *
+        Integral(r * (m_alpha1 * law.divExpDerivative(m_psi)), divergence(m_chi))
+      - chiScale * m_cfg.stressDivScale * s *
+        Integral(r * (m_alpha1 * law.divExpKnown()), divergence(m_chi))
       - chiScale * m_cfg.stressDivScale * Integral(r * (m_alpha1 * m_piDivSigma.get()), divergence(m_chi))
 
       // ---- S2, continuity (full axisymmetric divergence) -----------------------
@@ -1802,10 +1297,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real l0 = lambda0();
     const Real s = ob.etaP / l0;
     const LogModel model{ ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda) };
-    const auto Dexp = [this, model, &psiS, &psiTS, &uS](const auto& w) {
-      return dexp(psiS, psiTS, uS, model, m_psiRevision, w); };
-    m_piDivSigma.project(s * (Mult(Dexp(Mult(Jacobian(psiS), unit(0))), unit(0)) +
-      Mult(Dexp(Mult(Jacobian(psiS), unit(1))), unit(1))));
+    const LogConformation law(psiS, uS, model, m_psiRevision, &psiTS);
+    m_piDivSigma.project(s * law.divExp(psiS));
     const auto twoEpsN = Jacobian(uE) + Transpose(Jacobian(uE));
     m_piEps.project(voigt(0.5 * twoEpsN));
     // The advecting velocity of the S3 psi terms is u^n on both sides.

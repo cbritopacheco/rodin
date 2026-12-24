@@ -31,12 +31,11 @@
  * F_ij), so there is no lambda_1 = lambda_2 special case as in the Fattal-
  * Kupferman decomposition. Newton: the pointwise nonlinear map
  * N(psi; L) = -Dexp^{-1}[...] + (f/lambda)(I - exp(-psi)) is differentiated in
- * psi by central differences (3 Voigt directions, 6 extra 2x2 eigenproblems per
- * quadrature point); its dependence on grad u is linear and kept exact and
- * implicit, and the advection is linearised as u^k.grad psi + u.grad psi^k -
- * u^k.grad psi^k. Momentum sees exp(psi) ~ exp(psi^k) + Dexp[psi - psi^k] as
- * before. The iteration stops on the relative psi increment; a step above
- * newtonMaxStep in max norm is scaled down to it.
+ * psi in closed form (Copos/Flow/LogConformation.h); its dependence on grad u
+ * is linear and kept exact and implicit, and the advection is linearised as
+ * u^k.grad psi + u.grad psi^k - u^k.grad psi^k. Momentum sees exp(psi) ~
+ * exp(psi^k) + Dexp[psi - psi^k] as before. The iteration stops on the relative
+ * psi increment; a step above newtonMaxStep in max norm is scaled down to it.
  *
  * Stabilisation: S1 and S2 as before; the constitutive equation is now the psi
  * equation, which is 2x the sigma equation of the exp form in the linear

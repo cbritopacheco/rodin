@@ -6,9 +6,9 @@
  */
 /**
  * @file LogConformation.h
- * @brief The pointwise algebra of the 3D log-conformation equation and its
- *        exact derivatives, free of meshes and forms so that it is tested on
- *        its own (copos/benchmarks/arteries/LogConformationTest.cpp).
+ * @brief The pointwise algebra of the log-conformation equation and its exact
+ *        derivatives, free of meshes and forms so that it is tested on its own
+ *        (copos/benchmarks/arteries/LogConformationTest.cpp).
  *
  * With E = exp(psi), L = grad u (L_ij = d u_i/d x_j), S and W its symmetric
  * and skew parts, the psi equation d_t psi + (u.grad) psi + N(psi, L) = 0 has
@@ -33,9 +33,19 @@
  *                            + phi[l_j, l_k; l_i] S_ik H_kj ),
  *
  * phi[x, x'; y] the divided difference of phi(., y) at x, x'.
+ *
+ * Plane and axisymmetric flows are the block-diagonal case, psi = diag(P, t)
+ * and L = diag(G, L_t): P and G act in the plane, t is the hoop component, and
+ * L_t = u_r/r. In the plane t = L_t = 0, and tr E - 3 = tr exp(P) - 2. Every
+ * map above keeps the blocks, so PlanarLogPoint reads them from the 3x3 kernel.
+ * The hoop equation is split as
+ *
+ *   N_t = a(t) L_t + g(P, t),  a = c e^{-t} - 2,  g = (f/lambda)(1 - e^{-t}),
+ *
+ * because its form is weighted by r, and r L_t = u_r needs no division by r.
  */
-#ifndef EXAMPLES_VISCOELASTICFLUIDS_LOGCONFORMATION_H
-#define EXAMPLES_VISCOELASTICFLUIDS_LOGCONFORMATION_H
+#ifndef COPOS_FLOW_LOGCONFORMATION_H
+#define COPOS_FLOW_LOGCONFORMATION_H
 
 #include <algorithm>
 #include <array>
@@ -44,7 +54,7 @@
 
 #include <Eigen/Dense>
 
-namespace Rodin::Examples::ViscoelasticFluids
+namespace Copos::Flow
 {
   /// @brief E_0..2 = e_i e_i; E_3 = e_x e_y + e_y e_x, E_4 = e_x e_z + e_z
   ///        e_x, E_5 = e_y e_z + e_z e_y.
@@ -366,6 +376,116 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
     return out;
   }
+
+  /// @brief diag(P, t).
+  inline Eigen::Matrix3d planarTensor(const Eigen::Matrix2d& P, double t = 0.0)
+  {
+    Eigen::Matrix3d out = Eigen::Matrix3d::Zero();
+    out.topLeftCorner<2, 2>() = P;
+    out(2, 2) = t;
+    return out;
+  }
+
+  /// @brief exp(P) for a symmetric 2x2 P.
+  inline Eigen::Matrix2d planarExp(const Eigen::Matrix2d& P)
+  {
+    return logEig(planarTensor(P)).exp().topLeftCorner<2, 2>();
+  }
+
+  /**
+   * @brief What the forms of a plane or axisymmetric flow read at one point,
+   * P in Voigt order (xx, xy, yy). Each part is set by its function.
+   */
+  struct PlanarLogPoint
+  {
+      /// @brief Position of (xx, xy, yy) in voigtBasisEigen().
+      static constexpr std::array<std::size_t, 3> Voigt{0, 3, 1};
+
+      /// @brief Position of the hoop component in voigtBasisEigen().
+      static constexpr std::size_t Hoop = 2;
+
+      // Hoop scalars, setHoop: t, e^t, a and a'.
+      double psiT = 0.0;
+      double expT = 1.0;
+      double a = 0.0;
+      double da = 0.0;
+
+      // setDexp: exp(P) and Dexp_P[E_j].
+      Eigen::Matrix2d exp;
+      std::array<Eigen::Matrix2d, 3> D;
+
+      // setNewton: N_P and its derivatives in P_j, t and G_ab; g and its
+      // derivatives in P_j and t.
+      Eigen::Matrix2d N;
+      std::array<Eigen::Matrix2d, 3> JN;
+      Eigen::Matrix2d JNT;
+      std::array<std::array<Eigen::Matrix2d, 2>, 2> Q;
+      double g = 0.0;
+      double gT = 0.0;
+      std::array<double, 3> gP;
+
+      /**
+       * @brief setD2: V_m = sum_j D2exp_P[d_j P, E_m] e_j, the derivative of
+       * div exp(P) = sum_j Dexp_P[d_j P] e_j in P_m beyond the one
+       * carried by d_j P; Vk = sum_m V_m P_m.
+       */
+      std::array<Eigen::Vector2d, 3> V;
+      Eigen::Vector2d Vk;
+
+      void setHoop(double t, const LogModel& m)
+      {
+        psiT = t;
+        expT = std::exp(t);
+        a = m.c / expT - 2.0;
+        da = -m.c / expT;
+      }
+
+      /// @param[in] e logEig(diag(P, t)).
+      void setDexp(const LogEig& e)
+      {
+        const auto& B = voigtBasisEigen();
+        exp = e.exp().topLeftCorner<2, 2>();
+        for (std::size_t j = 0; j < 3; ++j)
+          D[j] = e.dexp(B[Voigt[j]]).topLeftCorner<2, 2>();
+      }
+
+      void setNewton(const LogEig& e, const Eigen::Matrix3d& psi, const Eigen::Matrix2d& G,
+        const LogModel& m)
+      {
+        const LogDerivatives d = logDerivatives(e, psi, planarTensor(G), m);
+        N = d.N.topLeftCorner<2, 2>();
+        g = d.N(2, 2);
+        for (std::size_t j = 0; j < 3; ++j)
+        {
+          JN[j] = d.JN[Voigt[j]].topLeftCorner<2, 2>();
+          gP[j] = d.JN[Voigt[j]](2, 2);
+        }
+        JNT = d.JN[Hoop].topLeftCorner<2, 2>();
+        gT = d.JN[Hoop](2, 2);
+        for (std::size_t i = 0; i < 2; ++i)
+        {
+          for (std::size_t j = 0; j < 2; ++j)
+            Q[i][j] = d.Q[i][j].topLeftCorner<2, 2>();
+        }
+      }
+
+      /// @param[in] dP The derivatives d_x P and d_y P.
+      void setD2(const LogEig& e, const Eigen::Matrix2d& P,
+        const std::array<Eigen::Matrix2d, 2>& dP)
+      {
+        const LogSecondDerivative d2(e);
+        const std::array<Eigen::Matrix3d, 2> x{
+          d2.rotate(planarTensor(dP[0])), d2.rotate(planarTensor(dP[1]))};
+        const std::array<double, 3> p{P(0, 0), P(0, 1), P(1, 1)};
+        Vk.setZero();
+        for (std::size_t m = 0; m < 3; ++m)
+        {
+          const Eigen::Matrix3d y = d2.rotate(voigtBasisEigen()[Voigt[m]]);
+          V[m] = d2(x[0], y).col(0).head<2>() + d2(x[1], y).col(1).head<2>();
+          Vk += p[m] * V[m];
+        }
+      }
+  };
 }
 
 #endif

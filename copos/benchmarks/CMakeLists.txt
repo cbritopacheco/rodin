@@ -22,6 +22,8 @@ copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlo
 copos_program(LogConformationTest SOURCES arteries/LogConformationTest.cpp)
 add_test(NAME LogConformationTest COMMAND LogConformationTest)
 set_tests_properties(LogConformationTest PROPERTIES LABELS "copos;arteries")
+copos_benchmark(PlanarLogConformationTest SUBJECT arteries
+  SOURCES arteries/PlanarLogConformationTest.cpp)
 
 # Convergence studies of the log-conformation solver in the plane: channel flow
 # in space and time, and the Kolmogorov flow. They are run by hand; their
