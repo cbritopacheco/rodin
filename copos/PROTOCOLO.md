@@ -246,7 +246,7 @@ Una vez al mes se traen las correcciones de las ramas de cada caso:
 3. Para cada rama de la tabla, `git log --oneline <último revisado>..origin/<rama>` y clasificar: corrección numérica,
    mejora medida, modelo nuevo, sin relación.
 4. Traer **solo** lo que traiga su prueba, o escribirla. Lo que no se pueda comprobar se anota como pendiente.
-5. Pasar `ctest -L copos` completo antes y después. Actualizar la tabla, el registro y este protocolo.
+5. Compilar con `-DRODIN_BUILD_COPOS_TESTS=ON` y pasar `ctest -L copos` completo antes y después. Actualizar la tabla, el registro y este protocolo.
 6. Una optimización como mucho, y solo si hay una que valga la pena. «Nada que cambiar» es un resultado válido.
 
 La revisión trabaja en una rama propia y no reescribe la historia de nadie.
