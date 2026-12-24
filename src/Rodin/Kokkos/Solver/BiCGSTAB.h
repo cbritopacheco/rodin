@@ -206,17 +206,23 @@ namespace Rodin::Solver
         return new BiCGSTAB(*this);
       }
 
-      /// @brief Forms the next direction from the previous step.
+      /// @brief Forms the next direction and preconditions it.
       struct Direction
       {
         /// @brief Current residual.
         WorkVector r;
 
+        /// @brief Inverse diagonal of the matrix.
+        WorkVector inverse;
+
         /// @brief Search direction, updated in place.
         WorkVector p;
 
-        /// @brief Operator applied to the preconditioned direction.
+        /// @brief Operator applied to the previous preconditioned direction.
         WorkVector v;
+
+        /// @brief Preconditioned direction output.
+        WorkVector y;
 
         /// @brief Direction recurrence coefficient.
         Real beta;
@@ -224,24 +230,38 @@ namespace Rodin::Solver
         /// @brief Previous stabilization coefficient.
         Real omega;
 
+        /// @brief Whether the direction restarts from the residual, p and v being unread.
+        bool restart;
+
         /// @param i Coefficient index.
         KOKKOS_INLINE_FUNCTION void operator()(size_t i) const
         {
-          p(i) = r(i) + beta * (p(i) - omega * v(i));
+          const Real value = restart ? r(i) : r(i) + beta * (p(i) - omega * v(i));
+          p(i) = value;
+          y(i) = inverse(i) * value;
         }
       };
 
-      /// @brief Forms the intermediate residual and reduces its squared norm.
+      /**
+       * @brief Forms the intermediate residual, preconditions it and reduces
+       * its squared norm.
+       */
       struct Intermediate
       {
         /// @brief Current residual.
         WorkVector r;
+
+        /// @brief Inverse diagonal of the matrix.
+        WorkVector inverse;
 
         /// @brief Operator applied to the preconditioned direction.
         WorkVector v;
 
         /// @brief Intermediate residual output.
         WorkVector s;
+
+        /// @brief Preconditioned intermediate residual output.
+        WorkVector z;
 
         /// @brief Direction step length.
         Real alpha;
@@ -251,11 +271,37 @@ namespace Rodin::Solver
         {
           const Real value = r(i) - alpha * v(i);
           s(i) = value;
+          z(i) = inverse(i) * value;
           norm += value * value;
         }
       };
 
-      /// @brief Updates the iterate and residual and reduces the squared norm.
+      /// @brief Reduces both products giving the stabilization coefficient.
+      struct Stabilization
+      {
+        /// @brief Intermediate residual.
+        WorkVector s;
+
+        /// @brief Operator applied to the preconditioned intermediate residual.
+        WorkVector t;
+
+        /**
+         * @param i Coefficient index.
+         * @param tt Accumulator of @f$ t \cdot t @f$.
+         * @param ts Accumulator of @f$ t \cdot s @f$.
+         */
+        KOKKOS_INLINE_FUNCTION void operator()(size_t i, Real& tt, Real& ts) const
+        {
+          const Real value = t(i);
+          tt += value * value;
+          ts += value * s(i);
+        }
+      };
+
+      /**
+       * @brief Updates the iterate and residual and reduces the squared norm
+       * and the product with the shadow residual opening the next step.
+       */
       struct Update
       {
         /// @brief Solution updated in place.
@@ -273,6 +319,9 @@ namespace Rodin::Solver
         /// @brief Operator applied to the preconditioned intermediate residual.
         WorkVector t;
 
+        /// @brief Shadow residual.
+        WorkVector shadow;
+
         /// @brief Residual output.
         WorkVector r;
 
@@ -282,13 +331,18 @@ namespace Rodin::Solver
         /// @brief Stabilization coefficient.
         Real omega;
 
-        /// @param i Coefficient index. @param norm Squared norm accumulator.
-        KOKKOS_INLINE_FUNCTION void operator()(size_t i, Real& norm) const
+        /**
+         * @param i Coefficient index.
+         * @param norm Squared norm accumulator.
+         * @param rho Accumulator of the product with the shadow residual.
+         */
+        KOKKOS_INLINE_FUNCTION void operator()(size_t i, Real& norm, Real& rho) const
         {
           x(i) += alpha * y(i) + omega * z(i);
           const Real value = s(i) - omega * t(i);
           r(i) = value;
           norm += value * value;
+          rho += shadow(i) * value;
         }
       };
 
@@ -318,8 +372,9 @@ namespace Rodin::Solver
        * @param matrix Native CSR matrix.
        * @param product SpMV descriptors retained for this solve.
        * @param rhsNorm2 Squared norm of the nonzero right-hand side.
+       * @return Squared norm of the residual.
        */
-      void residual(const ExecutionSpace& execution,
+      Real residual(const ExecutionSpace& execution,
         const typename Krylov::CrsMatrix& matrix, typename Krylov::SpMV& product,
         Real rhsNorm2)
       {
@@ -332,10 +387,18 @@ namespace Rodin::Solver
                                               : std::numeric_limits<Real>::infinity();
         m_result.converged =
           std::isfinite(m_result.error) && m_result.error <= m_tolerance;
+        return norm2;
       }
 
       /**
        * @brief Executes the right-preconditioned BiCGSTAB recurrence.
+       *
+       * Every reduction returning to the host waits for the device, so each
+       * vector update carries the preconditioning and the reductions that
+       * follow it: a step takes two products and four waiting reductions.
+       * The product @f$ \rho @f$ of the shadow and current residuals comes
+       * from the update of the previous step, or from the norm of the true
+       * residual when both vectors are equal at a restart.
        * @param execution Execution instance.
        * @param matrix Native CSR matrix.
        * @param limit Maximum number of completed steps.
@@ -354,7 +417,7 @@ namespace Rodin::Solver
         }
         if (!std::isfinite(rhsNorm2))
           return;
-        residual(execution, matrix, product, rhsNorm2);
+        Real rho = residual(execution, matrix, product, rhsNorm2);
         if (m_result.converged || !std::isfinite(m_result.error))
           return;
         ::Kokkos::deep_copy(execution, m_shadow, m_r);
@@ -363,20 +426,13 @@ namespace Rodin::Solver
         bool first = true;
         while (m_result.iterations < limit)
         {
-          const Real rho = Krylov::dot(execution, m_shadow, m_r);
           if (!std::isfinite(rho) || rho == 0)
             break;
-          if (first)
-            ::Kokkos::deep_copy(execution, m_p, m_r);
-          else
-          {
-            const Real beta = (rho / rhoOld) * (alpha / omega);
-            if (!std::isfinite(beta))
-              break;
-            ::Kokkos::parallel_for("Rodin BiCGSTAB direction", Policy(execution, 0, n),
-              Direction{m_r, m_p, m_v, beta, omega});
-          }
-          Krylov::scale(execution, m_inverse, m_p, m_y, Real(1), Real(0));
+          const Real beta = first ? Real(0) : (rho / rhoOld) * (alpha / omega);
+          if (!std::isfinite(beta))
+            break;
+          ::Kokkos::parallel_for("Rodin BiCGSTAB direction", Policy(execution, 0, n),
+            Direction{m_r, m_inverse, m_p, m_v, m_y, beta, omega, first});
           ::KokkosSparse::spmv(
             execution, &product, "N", Real(1), matrix, m_y, Real(0), m_v);
           ::Rodin::Kokkos::Internal::checkLaunches("Rodin BiCGSTAB direction product");
@@ -388,7 +444,8 @@ namespace Rodin::Solver
             break;
           Real norm2 = 0;
           ::Kokkos::parallel_reduce("Rodin BiCGSTAB intermediate",
-            Policy(execution, 0, n), Intermediate{m_r, m_v, m_s, alpha}, norm2);
+            Policy(execution, 0, n), Intermediate{m_r, m_inverse, m_v, m_s, m_z, alpha},
+            norm2);
           ::Rodin::Kokkos::Internal::checkLaunches("Rodin BiCGSTAB intermediate");
           if (!std::isfinite(norm2))
             break;
@@ -401,30 +458,33 @@ namespace Rodin::Solver
           }
           else
           {
-            Krylov::scale(execution, m_inverse, m_s, m_z, Real(1), Real(0));
             ::KokkosSparse::spmv(
               execution, &product, "N", Real(1), matrix, m_z, Real(0), m_t);
             ::Rodin::Kokkos::Internal::checkLaunches("Rodin BiCGSTAB residual product");
-            const Real tt = Krylov::dot(execution, m_t, m_t);
-            const Real ts = Krylov::dot(execution, m_t, m_s);
+            Real tt = 0, ts = 0;
+            ::Kokkos::parallel_reduce("Rodin BiCGSTAB stabilization",
+              Policy(execution, 0, n), Stabilization{m_s, m_t}, tt, ts);
             if (!std::isfinite(tt) || !std::isfinite(ts) || tt == 0)
               break;
             omega = ts / tt;
             if (!std::isfinite(omega))
               break;
+            Real rhoNext = 0;
             ::Kokkos::parallel_reduce("Rodin BiCGSTAB update", Policy(execution, 0, n),
-              Update{m_x, m_y, m_z, m_s, m_t, m_r, alpha, omega}, norm2);
+              Update{m_x, m_y, m_z, m_s, m_t, m_shadow, m_r, alpha, omega}, norm2,
+              rhoNext);
             ::Rodin::Kokkos::Internal::checkLaunches("Rodin BiCGSTAB update");
             ++m_result.iterations;
             if (std::isfinite(norm2) && std::sqrt(norm2 / rhsNorm2) > m_tolerance &&
               omega != 0)
             {
               rhoOld = rho;
+              rho = rhoNext;
               first = false;
               continue;
             }
           }
-          residual(execution, matrix, product, rhsNorm2);
+          rho = residual(execution, matrix, product, rhsNorm2);
           if (m_result.converged || !std::isfinite(m_result.error) || omega == 0)
             return;
           // A fresh shadow and direction restart from the verified residual.
