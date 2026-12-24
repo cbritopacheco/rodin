@@ -3344,8 +3344,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     // Pi[R^{n+1}], read as Pi[R^n] by the next step.
     const auto R = fromPoint(at, LogExpForm, [cT](const LogPoint& q) -> Eigen::Matrix3d {
       return q.R - cT * q.rate; });
-    m_piRD.project(voigtD(R));
-    m_piRO.project(voigtO(R));
+    // The blocks declare no order, and the load would take one point.
+    m_piRD.project(voigtD(R), psiOrder);
+    m_piRO.project(voigtO(R), psiOrder);
   }
 
   void ArterialLesion3DViscousLogImplicit::updateSubscalesPsiRB()
@@ -3465,8 +3466,9 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     // Pi[R_psi^{n+1}], read as Pi[R_psi^n] by the next step.
     const auto R = PointwiseTensor([stepPoint](const Point& p) -> Eigen::Matrix3d { return stepPoint(p).R; });
-    m_piRD.project(voigtD(R));
-    m_piRO.project(voigtO(R));
+    // The blocks declare no order, and the load would take one point.
+    m_piRD.project(voigtD(R), psiOrder);
+    m_piRO.project(voigtO(R), psiOrder);
   }
 
   void ArterialLesion3DViscousLogImplicit::setupFlowTwoField()

@@ -16,6 +16,10 @@
  * carries it too. The control is the projection without the radius, for which
  * the identity fails.
  *
+ * **Order of the load.** A callable declares none, and the load takes the degree
+ * of the test function, one point. The control shows that a function of the space
+ * then changes; with the order of the mass it stays.
+ *
  * **Small fields.** Each solve starts from the last projection. The control
  * restores the divergence test of PETSc, which takes a load a million times
  * smaller for a divergence, stops at iteration 0 and leaves the old values.
@@ -106,6 +110,29 @@ namespace
     EXPECT_LT(error, RoundOff);
   }
 
+  TEST(OrthogonalProjection, LoadWithoutOrder)
+  {
+    const auto mesh = Copos::Benchmarks::makeUnitBox<2>(Cells);
+    P1 fes(mesh);
+    OrthogonalProjection<decltype(fes)> projection(fes, "order_");
+    // In the space: its kink is on a line of the mesh.
+    const RealFunction f([](const Point& p) -> Real {
+      return std::abs(p.getPhysicalCoordinates()(0) - 0.5);
+    });
+    const auto getError = [&] {
+      return Copos::Benchmarks::integrate(
+        mesh, MassOrder, [&](const IntegrationPoint& ip) {
+          const Point& p = ip.getPoint();
+          return std::abs(projection.get().getValue(p) - f.getValue(p));
+        });
+    };
+    projection.project(f, 2);
+    EXPECT_LT(getError(), RoundOff);
+
+    projection.project(f);
+    EXPECT_GT(getError(), 1.0e-3);
+  }
+
   TEST(OrthogonalProjection, SmallFieldIsFollowed)
   {
     const auto mesh = Copos::Benchmarks::makeUnitBox<2>(Cells);
@@ -129,7 +156,7 @@ int main(int argc, char** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
   PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-  for (const char* prefix : {"weighted_", "kept_", "small_", "control_"})
+  for (const char* prefix : {"weighted_", "kept_", "order_", "small_", "control_"})
   {
     const std::string option = "-" + std::string(prefix) + "ksp_rtol";
     [[maybe_unused]] const PetscErrorCode ierr =

@@ -1095,10 +1095,13 @@ namespace Rodin::Examples::Heart
       (s *
         (Mult(Dexp(Mult(Jacobian(m_psiIt), unit(0))), unit(0)) +
           Mult(Dexp(Mult(Jacobian(m_psiIt), unit(1))), unit(1)))));
+    // voigt declares no order, and the load would take one point.
+    constexpr size_t LoadOrder = 2;
     m_piAdvSigma.project(
-      Sqrt(m_alpha3) * voigt(s * Dexp(Mult(Jacobian(m_psiIt), m_uOld))));
+      Sqrt(m_alpha3) * voigt(s * Dexp(Mult(Jacobian(m_psiIt), m_uOld))), LoadOrder);
     m_piStretch.project(Sqrt(m_alpha3) *
-      voigt(s * (stretch(expOf(m_psiIt, m_psiRevision), m_uOld) - twoEpsN)));
+        voigt(s * (stretch(expOf(m_psiIt, m_psiRevision), m_uOld) - twoEpsN)),
+      LoadOrder);
   }
 
   void LeftAtrium2DViscousLog::updateParameters()

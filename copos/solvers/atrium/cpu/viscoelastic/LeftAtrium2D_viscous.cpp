@@ -856,8 +856,11 @@ namespace Rodin::Examples::Heart
     m_piGradP.project(Sqrt(m_alphaP) * Grad(m_p.getSolution()));
     m_piDivTau.project(Sqrt(m_alpha1) * divergence(sigma));
     m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * (Jacobian(u) + Transpose(Jacobian(u)))));
-    m_piAdvTau.project(Sqrt(m_alpha3) * voigt(advection(sigma, m_uOld)));
-    m_piStretch.project(Sqrt(m_alpha3) * voigt(stretch(tensor(sigma), m_uOld)));
+    // Tensors of degree one; voigt declares none, and the load would take one point.
+    constexpr size_t LoadOrder = 2;
+    m_piAdvTau.project(Sqrt(m_alpha3) * voigt(advection(sigma, m_uOld)), LoadOrder);
+    m_piStretch.project(
+      Sqrt(m_alpha3) * voigt(stretch(tensor(sigma), m_uOld)), LoadOrder);
   }
 
   void LeftAtrium2DViscous::updateParameters()
