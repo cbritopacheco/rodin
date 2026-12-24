@@ -123,14 +123,14 @@ namespace Rodin::Examples::ALE
   template <class Velocity, class Pressure, class Displacement>
   struct ReferenceFluidState
   {
-    std::reference_wrapper<const Velocity> velocity;         ///< @f$u^{n+1}@f$.
-    std::reference_wrapper<const Velocity> velocityOld;      ///< @f$u^n@f$.
-    std::reference_wrapper<const Pressure> pressure;         ///< @f$p^{n+1}@f$.
+    std::reference_wrapper<const Velocity> velocity; ///< @f$u^{n+1}@f$.
+    std::reference_wrapper<const Velocity> velocityOld; ///< @f$u^n@f$.
+    std::reference_wrapper<const Pressure> pressure; ///< @f$p^{n+1}@f$.
     std::reference_wrapper<const Displacement> displacement; ///< @f$d^{n+1}@f$.
     std::reference_wrapper<const Displacement> displacementOld; ///< @f$d^n@f$.
-    Real density;                                               ///< Fluid density.
+    Real density; ///< Fluid density.
     ViscosityLaw viscosity; ///< Dynamic viscosity.
-    Real timeStep;  ///< Time step size.
+    Real timeStep; ///< Time step size.
   };
 
   /**
@@ -156,13 +156,13 @@ namespace Rodin::Examples::ALE
       /// @brief Fields evaluated at one quadrature point.
       struct Input
       {
-        Matrix gradU;     ///< Reference velocity gradient.
-        Matrix gradD;     ///< Current displacement gradient.
-        Matrix gradDOld;  ///< Previous displacement gradient.
-        Vector u;         ///< Current velocity.
-        Vector uOld;      ///< Previous velocity.
+        Matrix gradU; ///< Reference velocity gradient.
+        Matrix gradD; ///< Current displacement gradient.
+        Matrix gradDOld; ///< Previous displacement gradient.
+        Vector u; ///< Current velocity.
+        Vector uOld; ///< Previous velocity.
         Vector increment; ///< Displacement increment over the step.
-        Real p;           ///< Current pressure.
+        Real p; ///< Current pressure.
       };
 
       /// @brief Densities paired with @f$v@f$, @f$\nabla v@f$ and @f$q@f$.
@@ -170,7 +170,7 @@ namespace Rodin::Examples::ALE
       {
         Vector source; ///< Paired with the velocity test value.
         Matrix stress; ///< Paired with the velocity test gradient.
-        Real mass;     ///< Paired with the pressure test value.
+        Real mass; ///< Paired with the pressure test value.
       };
 
       /**

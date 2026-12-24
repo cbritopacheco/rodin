@@ -1,0 +1,290 @@
+[
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence",
+    "path": "Convergence"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence",
+    "path": "Convergence"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/Conductivity",
+    "path": "Convergence / H / Conductivity"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/Conductivity",
+    "path": "Convergence / H / Conductivity"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/Helmholtz",
+    "path": "Convergence / H / Helmholtz"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/Helmholtz",
+    "path": "Convergence / H / Helmholtz"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/LinearElasticity",
+    "path": "Convergence / H / LinearElasticity"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/LinearElasticity",
+    "path": "Convergence / H / LinearElasticity"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/NonlinearPoisson",
+    "path": "Convergence / H / NonlinearPoisson"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/NonlinearPoisson",
+    "path": "Convergence / H / NonlinearPoisson"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/P0Projection",
+    "path": "Convergence / H / P0Projection"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/P0Projection",
+    "path": "Convergence / H / P0Projection"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/Poisson",
+    "path": "Convergence / H / Poisson"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/Poisson",
+    "path": "Convergence / H / Poisson"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/ReactionDiffusion",
+    "path": "Convergence / H / ReactionDiffusion"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/ReactionDiffusion",
+    "path": "Convergence / H / ReactionDiffusion"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/h/Stokes",
+    "path": "Convergence / H / Stokes"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/h/Stokes",
+    "path": "Convergence / H / Stokes"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/hp/Conductivity",
+    "path": "Convergence / HP / Conductivity"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/hp/Conductivity",
+    "path": "Convergence / HP / Conductivity"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/hp/Helmholtz",
+    "path": "Convergence / HP / Helmholtz"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/hp/Helmholtz",
+    "path": "Convergence / HP / Helmholtz"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/hp/LinearElasticity",
+    "path": "Convergence / HP / LinearElasticity"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/hp/LinearElasticity",
+    "path": "Convergence / HP / LinearElasticity"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/hp/NonlinearPoisson",
+    "path": "Convergence / HP / NonlinearPoisson"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/hp/NonlinearPoisson",
+    "path": "Convergence / HP / NonlinearPoisson"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/hp/Poisson",
+    "path": "Convergence / HP / Poisson"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/hp/Poisson",
+    "path": "Convergence / HP / Poisson"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/hp/ReactionDiffusion",
+    "path": "Convergence / HP / ReactionDiffusion"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/hp/ReactionDiffusion",
+    "path": "Convergence / HP / ReactionDiffusion"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/hp/Stokes",
+    "path": "Convergence / HP / Stokes"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/hp/Stokes",
+    "path": "Convergence / HP / Stokes"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/isoparametric",
+    "path": "Convergence / Isoparametric"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/isoparametric",
+    "path": "Convergence / Isoparametric"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/p/Conductivity",
+    "path": "Convergence / P / Conductivity"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/p/Conductivity",
+    "path": "Convergence / P / Conductivity"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/p/Helmholtz",
+    "path": "Convergence / P / Helmholtz"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/p/Helmholtz",
+    "path": "Convergence / P / Helmholtz"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/p/LinearElasticity",
+    "path": "Convergence / P / LinearElasticity"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/p/LinearElasticity",
+    "path": "Convergence / P / LinearElasticity"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/p/NonlinearPoisson",
+    "path": "Convergence / P / NonlinearPoisson"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/p/NonlinearPoisson",
+    "path": "Convergence / P / NonlinearPoisson"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/p/Poisson",
+    "path": "Convergence / P / Poisson"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/p/Poisson",
+    "path": "Convergence / P / Poisson"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/p/ReactionDiffusion",
+    "path": "Convergence / P / ReactionDiffusion"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/p/ReactionDiffusion",
+    "path": "Convergence / P / ReactionDiffusion"
+  },
+  {
+    "multithreaded": "ON",
+    "suite": "baseline",
+    "group": "convergence/p/Stokes",
+    "path": "Convergence / P / Stokes"
+  },
+  {
+    "multithreaded": "OFF",
+    "suite": "baseline",
+    "group": "convergence/p/Stokes",
+    "path": "Convergence / P / Stokes"
+  }
+]

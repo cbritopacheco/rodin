@@ -1,3 +1,12 @@
+# copos_device_test(<name> <subject> <target>)
+#
+# Registers a check of the device solvers under the label "copos".
+function(copos_device_test name subject target)
+  add_test(NAME ${name} COMMAND ${target})
+  set_tests_properties(${name} PROPERTIES LABELS "copos;${subject}"
+    ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMP_PROC_BIND=false")
+endfunction()
+
 if (RODIN_BUILD_COPOS_TESTS)
   # Checks of PTAGX-c on the CPU. The tests compile the solver's own pieces
   # (ptagx/*.inc) with Kokkos stubbed out by a serial loop, so they need
@@ -5,23 +14,30 @@ if (RODIN_BUILD_COPOS_TESTS)
   foreach(check formulation chem film mesh residence distal e1 v24 indices)
     add_executable(TestPTAGX_${check} test_${check}.cpp)
     target_include_directories(TestPTAGX_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    add_test(NAME PTAGX_${check} COMMAND TestPTAGX_${check})
+    copos_device_test(PTAGX_${check} transport TestPTAGX_${check})
   endforeach()
 
   # Material functions and local updates of the viscoelastic blood
   # (rheology/owens.inc), on the CPU as those above.
   add_executable(TestAtriumRheology_owens test_owens.cpp)
   target_include_directories(TestAtriumRheology_owens PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  add_test(NAME AtriumRheology_owens COMMAND TestAtriumRheology_owens)
+  copos_device_test(AtriumRheology_owens flow TestAtriumRheology_owens)
 
   # Checks of the wall of the atrial FSI (fsi/*.inc), on the CPU as those above:
   # the membrane law, and the fibres and the prestress, which need Eigen.
   foreach(check membrane wall)
     add_executable(TestAtriumFSI_${check} test_${check}.cpp)
     target_include_directories(TestAtriumFSI_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    add_test(NAME AtriumFSI_${check} COMMAND TestAtriumFSI_${check})
+    copos_device_test(AtriumFSI_${check} fsi TestAtriumFSI_${check})
   endforeach()
   target_link_libraries(TestAtriumFSI_wall PRIVATE Eigen3::Eigen)
+endif()
+
+# Graded remeshing of the atrium towards the appendage, to a target cell count.
+# Needs MMG but not the device.
+if (TARGET Rodin::MMG)
+  copos_program(KokkosAtriumRemesh SOURCES atrium_remesh.cpp)
+  target_link_libraries(KokkosAtriumRemesh PUBLIC Rodin::MMG)
 endif()
 
 if (NOT RODIN_USE_KOKKOS)
@@ -56,18 +72,11 @@ if (TARGET Rodin::Kokkos::PETSc)
     # The species stage of the solver itself, with the real Kokkos, on a box.
     copos_device_program(TestPTAGXSpeciesKokkos test_species_kokkos.cpp
       Rodin::Kokkos::PETSc)
-    add_test(NAME PTAGX_species_kokkos COMMAND TestPTAGXSpeciesKokkos)
+    copos_device_test(PTAGX_species_kokkos transport TestPTAGXSpeciesKokkos)
 
     # The moving wall of the solver with the real Kokkos: the flow kernel on a
     # moving mesh, the velocity stored for the species and the wall terms.
     copos_device_program(TestAtriumFSI_ale test_ale.cpp Rodin::Kokkos::PETSc)
-    add_test(NAME AtriumFSI_ale COMMAND TestAtriumFSI_ale)
+    copos_device_test(AtriumFSI_ale fsi TestAtriumFSI_ale)
   endif()
-endif()
-
-# Graded remeshing of the atrium towards the appendage, to a target cell count.
-# Needs MMG but not the device.
-if (TARGET Rodin::MMG)
-  copos_program(KokkosAtriumRemesh SOURCES atrium_remesh.cpp)
-  target_link_libraries(KokkosAtriumRemesh PUBLIC Rodin::MMG)
 endif()

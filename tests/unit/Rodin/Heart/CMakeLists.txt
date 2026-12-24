@@ -23,7 +23,7 @@ target_link_libraries(RodinHeartPoroelasticSphereTest
   Rodin::Solver
   Rodin::Alert
 )
-gtest_discover_tests(RodinHeartPoroelasticSphereTest
+rodin_discover_tests(RodinHeartPoroelasticSphereTest
   PROPERTIES
     LABELS unit
 )

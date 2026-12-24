@@ -61,9 +61,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
   class DynamicSystem
   {
     public:
-      /**
-       * @brief Construct the dynamic system assembler.
-       */
+      /// @brief Construct the dynamic system assembler.
       explicit DynamicSystem(const Input& input)
         : m_input(input),
           m_kinematics(input),
@@ -71,9 +69,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
           m_perfusion(input)
       {}
 
-      /**
-       * @brief Build intermediate evaluation data from candidate unknowns.
-       */
+      /// @brief Build intermediate evaluation data from candidate unknowns.
       template <class DenseVector, class StateType, class EvalData>
       void buildEvalData(const DenseVector& candidateUnknowns,
         const StateType& currentState, const StateType& previousState,
@@ -106,9 +102,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         evaluateValveDiagnostics(evalData);
       }
 
-      /**
-       * @brief Evaluate the coupled 0D residual vector.
-       */
+      /// @brief Evaluate the coupled 0D residual vector.
       template <class DenseVector, class EvalData>
       void evaluateResidual(const EvalData& evalData, DenseVector& residualVector) const
       {
@@ -181,9 +175,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         }
       }
 
-      /**
-       * @brief Assemble the exact Jacobian of the coupled residual.
-       */
+      /// @brief Assemble the exact Jacobian of the coupled residual.
       template <class DenseMatrix, class EvalData>
       void evaluateJacobian(const EvalData& evalData, DenseMatrix& jacobianMatrix,
         typename DenseMatrix::Scalar) const

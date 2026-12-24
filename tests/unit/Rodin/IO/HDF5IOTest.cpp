@@ -508,7 +508,6 @@ namespace Rodin::Tests::Unit
     boost::filesystem::remove(meshH5);
   }
 
-  /// @brief Verifies XDMF mixed linear and curved cells uses mixed topology for IO HDF 5 by checking exact expected values.
   // XDMF/VTK wedges: base (0,1,2) oriented away from the top face, and the
   // Wedge_18 edge nodes (0,1) (1,2) (2,0) (3,4) (4,5) (5,3) (0,3) (1,4) (2,5)
   // followed by the quad-face centres (0,1,4,3) (1,2,5,4) (2,0,3,5).
@@ -530,8 +529,10 @@ namespace Rodin::Tests::Unit
       const size_t edges[9][2] = {
         {0, 1}, {1, 2}, {2, 0}, {3, 4}, {4, 5}, {5, 3}, {0, 3}, {1, 4}, {2, 5}};
       for (size_t k = 0; k < 9; ++k)
+      {
         EXPECT_NEAR(
           (n[6 + k] - 0.5 * (n[edges[k][0]] + n[edges[k][1]])).norm(), 0.0, 1e-14);
+      }
       const size_t faces[3][4] = {{0, 1, 4, 3}, {1, 2, 5, 4}, {2, 0, 3, 5}};
       for (size_t k = 0; k < 3; ++k)
       {
@@ -542,6 +543,7 @@ namespace Rodin::Tests::Unit
     }
   }
 
+  /// @brief Verifies XDMF mixed linear and curved cells uses mixed topology for IO HDF 5 by checking exact expected values.
   TEST(Rodin_IO_HDF5, XDMFMixedLinearAndCurvedCellsUsesMixedTopology)
   {
     const boost::filesystem::path meshH5 = "/tmp/rodin_xdmf_mixed_linear_curved.h5";

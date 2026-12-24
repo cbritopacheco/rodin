@@ -1,0 +1,2488 @@
+{
+  "native": [
+    {
+      "id": "cec6e311cdc7984c5093fbab",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHStokesStability"
+        ]
+      }
+    },
+    {
+      "id": "b0663b08f913640ec3cdf89c",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricGeometryApproximation",
+          "RodinConvergenceIsoparametricP0Projection"
+        ]
+      }
+    },
+    {
+      "id": "05c747565713bba8a3970070",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "d8787e70da2fedb16a3c87f7",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricReactionDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "267fe1b99116f96771e6c656",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricNonlinearPoisson"
+        ]
+      }
+    },
+    {
+      "id": "fe18a563ea695d537c6d7675",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricLinearElasticity"
+        ]
+      }
+    },
+    {
+      "id": "23945f0c4c8bfd1d5d1fd961",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricStokes"
+        ]
+      }
+    },
+    {
+      "id": "176ca978115e9c9fed2f2c90",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricHelmholtz"
+        ]
+      }
+    },
+    {
+      "id": "745be1d7d43f41cdc4dab4dd",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHStokesStability"
+        ]
+      }
+    },
+    {
+      "id": "b28fa29e6cb98e246e9b6786",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricGeometryApproximation",
+          "RodinConvergenceIsoparametricP0Projection"
+        ]
+      }
+    },
+    {
+      "id": "37287796972be3fa0ffdf946",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "cca85bdd682d518cc6ef2202",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricReactionDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "0995cea9310e5c798f31cd26",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricNonlinearPoisson"
+        ]
+      }
+    },
+    {
+      "id": "4b72287d660e72effc91e961",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricLinearElasticity"
+        ]
+      }
+    },
+    {
+      "id": "0e0fde485b2be155ecc6f91c",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricStokes"
+        ]
+      }
+    },
+    {
+      "id": "5c95084869df8a333b4584b8",
+      "definition": {
+        "mode": "native",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "OFF",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricHelmholtz"
+        ]
+      }
+    }
+  ],
+  "restriction": [
+    {
+      "id": "f467975095b4c9310e6600ba",
+      "definition": {
+        "mode": "mpi",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "OFF",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinMPISubMeshGridFunctionTest"
+        ]
+      }
+    },
+    {
+      "id": "b1645fc3f5e56425388a873f",
+      "definition": {
+        "mode": "mpi",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "OFF",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "OFF",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinMPISubMeshGridFunctionTest"
+        ]
+      }
+    }
+  ],
+  "petsc_h": [
+    {
+      "id": "205f1d2b7d2ee89d090844ff",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScConductivity",
+          "RodinConvergenceHPETScLinearElasticity",
+          "RodinConvergenceHPETScMPIPoisson",
+          "RodinConvergenceHPETScNonlinearPoisson",
+          "RodinConvergenceHPETScPoisson",
+          "RodinConvergenceHPETScReactionDiffusion",
+          "RodinConvergenceHPETScStokes"
+        ]
+      }
+    },
+    {
+      "id": "0d767ae890da2d2c375e2894",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScConductivity",
+          "RodinConvergenceHPETScLinearElasticity",
+          "RodinConvergenceHPETScMPIPoisson",
+          "RodinConvergenceHPETScNonlinearPoisson",
+          "RodinConvergenceHPETScPoisson",
+          "RodinConvergenceHPETScReactionDiffusion",
+          "RodinConvergenceHPETScStokes"
+        ]
+      }
+    },
+    {
+      "id": "df4970e998c4957540b98d07",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScStokesStability"
+        ]
+      }
+    },
+    {
+      "id": "01201cdfa53461ca9d8c09b2",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScStokesStability"
+        ]
+      }
+    },
+    {
+      "id": "2477f734971102b41c5aedf1",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScPoissonBoundary"
+        ]
+      }
+    },
+    {
+      "id": "107b89d3bd930a6e95490bde",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScConductivityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "53bcbf4071f17e5edc39273b",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScLinearElasticityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "856d0e3ca3d66ac22ec2ced0",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScStokesBoundary"
+        ]
+      }
+    },
+    {
+      "id": "be840f12d4c0f00c9c334e4c",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScReactionDiffusionBoundary"
+        ]
+      }
+    },
+    {
+      "id": "5d20dadf82f9c23ceb9ae124",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScNonlinearPoissonBoundary"
+        ]
+      }
+    },
+    {
+      "id": "11dd1b226a0cb28b194e395e",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScPoissonBoundary"
+        ]
+      }
+    },
+    {
+      "id": "dc0bad8fbc1939f0d83dcff2",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScConductivityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "2c1b52abb8faa1ccb56d0c54",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScLinearElasticityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "b7f7f92ed57d16dc3315a90a",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScStokesBoundary"
+        ]
+      }
+    },
+    {
+      "id": "e5eb44e4a6c45224fd2c72e8",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScReactionDiffusionBoundary"
+        ]
+      }
+    },
+    {
+      "id": "f0f499bc3edd48370e71850c",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScNonlinearPoissonBoundary"
+        ]
+      }
+    }
+  ],
+  "petsc_degree": [
+    {
+      "id": "86717bc684ae44c046c6bce0",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScPoisson",
+          "RodinConvergencePPETScPoisson"
+        ]
+      }
+    },
+    {
+      "id": "8987a1fd4fd01a054170e0c9",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScConductivity",
+          "RodinConvergencePPETScConductivity"
+        ]
+      }
+    },
+    {
+      "id": "3bcb58e265d9fc5121f662b8",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScReactionDiffusion",
+          "RodinConvergencePPETScReactionDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "bdabaec195d94d9d01185d47",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScNonlinearPoisson",
+          "RodinConvergencePPETScNonlinearPoisson"
+        ]
+      }
+    },
+    {
+      "id": "5d08b5fd2951132190ee3878",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScStokes",
+          "RodinConvergencePPETScStokes"
+        ]
+      }
+    },
+    {
+      "id": "21d42abab03da06a4d88ed19",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScLinearElasticity",
+          "RodinConvergencePPETScLinearElasticity"
+        ]
+      }
+    },
+    {
+      "id": "b0d5eff8553d17c8ec43cbe3",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScPoisson",
+          "RodinConvergencePPETScPoisson"
+        ]
+      }
+    },
+    {
+      "id": "0edd4475ab377157d4f8ba2b",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScConductivity",
+          "RodinConvergencePPETScConductivity"
+        ]
+      }
+    },
+    {
+      "id": "067136f17a61a7780604b3c8",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScReactionDiffusion",
+          "RodinConvergencePPETScReactionDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "d734befa8cf00accbcdcc1d1",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScNonlinearPoisson",
+          "RodinConvergencePPETScNonlinearPoisson"
+        ]
+      }
+    },
+    {
+      "id": "869e8f59891a69c0c264bb69",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScStokes",
+          "RodinConvergencePPETScStokes"
+        ]
+      }
+    },
+    {
+      "id": "6dea8d7f5602026262631a46",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPPETScLinearElasticity",
+          "RodinConvergencePPETScLinearElasticity"
+        ]
+      }
+    }
+  ],
+  "petsc_curved": [
+    {
+      "id": "f00cd01274871a0411acf0f3",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScReactionDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "641a1d7b91809ce8ed69b2be",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScNonlinearPoisson"
+        ]
+      }
+    },
+    {
+      "id": "b174a5a0854d5a66713e4afa",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScP0Projection"
+        ]
+      }
+    },
+    {
+      "id": "3f36a5ad5994b604518be01d",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "e25e1964d7583f4ac40d790e",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScGeometryApproximation"
+        ]
+      }
+    },
+    {
+      "id": "8e8eb6f083b68b459cd43f04",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScLinearElasticity"
+        ]
+      }
+    },
+    {
+      "id": "cb2c1f92c1d9ddc816e4c30d",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScStokes"
+        ]
+      }
+    },
+    {
+      "id": "b5c74819e133584915008e62",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScReactionDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "5f6b1ad7da809419f9338265",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScNonlinearPoisson"
+        ]
+      }
+    },
+    {
+      "id": "ba00cce29672e25c1534d683",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScP0Projection"
+        ]
+      }
+    },
+    {
+      "id": "6d567ef355cae025408d1896",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScDiffusion"
+        ]
+      }
+    },
+    {
+      "id": "aa84158323ac5a2ccfffa834",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScGeometryApproximation"
+        ]
+      }
+    },
+    {
+      "id": "0e0304a06a41c72b5b253e7c",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScLinearElasticity"
+        ]
+      }
+    },
+    {
+      "id": "19c98f3a045ee8b170835633",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScStokes"
+        ]
+      }
+    }
+  ],
+  "petsc_boundary": [
+    {
+      "id": "438dd6a7ff30a2d651b0d0f7",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScPoissonBoundary"
+        ]
+      }
+    },
+    {
+      "id": "17a4a73dabebf9d6f0c1648a",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScConductivityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "8808525d21a0a8101baf202d",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScReactionDiffusionBoundary"
+        ]
+      }
+    },
+    {
+      "id": "63d0b76bf64bb61086f74e0e",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScLinearElasticityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "bb47734fe708ed414372edb3",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScNonlinearPoissonBoundary"
+        ]
+      }
+    },
+    {
+      "id": "ba9ba6a4acf69283fe6ac0e0",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScStokesBoundary"
+        ]
+      }
+    },
+    {
+      "id": "32f6cb84c316f1290fa8cf14",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScPoissonBoundary"
+        ]
+      }
+    },
+    {
+      "id": "59752badffb6a946096c9d1b",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScConductivityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "162f27cfbb49edea3859037d",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScReactionDiffusionBoundary"
+        ]
+      }
+    },
+    {
+      "id": "7a1167de369e12bd962d43bc",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScLinearElasticityBoundary"
+        ]
+      }
+    },
+    {
+      "id": "facf21f356ff6fac2afd241a",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScNonlinearPoissonBoundary"
+        ]
+      }
+    },
+    {
+      "id": "1ac2eb3aea224f87123a79c3",
+      "definition": {
+        "mode": "petsc",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "OFF",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScStokesBoundary"
+        ]
+      }
+    }
+  ],
+  "complex": [
+    {
+      "id": "6e42c2eea96faa4e5b1f7712",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScHelmholtz",
+          "RodinConvergenceHPPETScHelmholtz",
+          "RodinConvergencePPETScHelmholtz",
+          "RodinPETScSNESStateTest",
+          "RodinPETScScalarIntegralTest",
+          "RodinVariationalIntegralTest"
+        ]
+      }
+    },
+    {
+      "id": "70c35e3086dfbc12c47a72e7",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScHelmholtz"
+        ]
+      }
+    },
+    {
+      "id": "ca5f4b29a67779d6184b592c",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScP0Projection"
+        ]
+      }
+    },
+    {
+      "id": "c0a07591b9b474deaabe1fdc",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScHelmholtzBoundary"
+        ]
+      }
+    },
+    {
+      "id": "46f966f4d0f1917d1f64f825",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScHelmholtzBoundary"
+        ]
+      }
+    },
+    {
+      "id": "f6dfe6870db09621aaab112f",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "ON",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinPETScMPIH1SubMeshRestrictionTest"
+        ]
+      }
+    },
+    {
+      "id": "fb4c82ecc3f3da5b19538971",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScHelmholtz",
+          "RodinConvergenceHPPETScHelmholtz",
+          "RodinConvergencePPETScHelmholtz",
+          "RodinPETScSNESStateTest",
+          "RodinPETScScalarIntegralTest",
+          "RodinVariationalIntegralTest"
+        ]
+      }
+    },
+    {
+      "id": "443b6e5bce92af425a82a5c3",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScHelmholtz"
+        ]
+      }
+    },
+    {
+      "id": "6efd7c8169d189b77e2bb778",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScP0Projection"
+        ]
+      }
+    },
+    {
+      "id": "62684b144bccb3c90dad68be",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceHPETScHelmholtzBoundary"
+        ]
+      }
+    },
+    {
+      "id": "a81823e706a7d9a5d5947eb0",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinConvergenceIsoparametricPETScHelmholtzBoundary"
+        ]
+      }
+    },
+    {
+      "id": "f65c822292a1b455f13ab8c2",
+      "definition": {
+        "mode": "complex",
+        "compiler": "gcc-14",
+        "runner": "ubuntu-24.04",
+        "cmake": {
+          "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+          "CMAKE_SUPPRESS_REGENERATION": "ON",
+          "RODIN_CODE_COVERAGE": "ON",
+          "RODIN_LCOV_FLAGS": "--ignore-errors gcov,gcov --ignore-errors mismatch --ignore-errors unused",
+          "RODIN_BUILD_SRC": "ON",
+          "RODIN_BUILD_UNIT_TESTS": "ON",
+          "RODIN_BUILD_MANUFACTURED_TESTS": "OFF",
+          "RODIN_BUILD_CONVERGENCE_TESTS": "ON",
+          "RODIN_BUILD_EXAMPLES": "OFF",
+          "RODIN_BUILD_BENCHMARKS": "OFF",
+          "RODIN_INSTALL_RESOURCES": "OFF",
+          "RODIN_MULTITHREADED": "OFF",
+          "RODIN_USE_MPI": "ON",
+          "RODIN_USE_PETSC": "ON",
+          "RODIN_USE_ASAN": "OFF",
+          "RODIN_USE_UBSAN": "OFF"
+        },
+        "targets": [
+          "RodinPETScMPIH1SubMeshRestrictionTest"
+        ]
+      }
+    }
+  ]
+}

@@ -488,6 +488,8 @@ manager.
 |-------------------------|------------------------------------------------|
 | RODIN_BUILD_SRC         | Build the Rodin source code                    |
 | RODIN_BUILD_EXAMPLES    | Build the examples in the `examples/` directory |
+| RODIN_BUILD_COPOS       | Build the cardiovascular solvers in `copos/`   |
+| RODIN_BUILD_COPOS_TESTS | Build the manufactured benchmarks of COPOS     |
 | RODIN_BUILD_DOC         | Build the documentation with Doxygen           |
 | RODIN_USE_MCSS          | Build the documentation with m.css             |
 | RODIN_USE_MPI           | Build with MPI support                          |

@@ -12,8 +12,8 @@ where F is the kinetic energy that leaves through the open boundaries, because
 viscosity, subscales, wall and inlet damping only take energy away. Without the
 damping of the entering fluid the left side exceeds W.
 The check runs the solver as it is, so it also sees an error that a benchmark
-with a copy of the formulation would miss. The solver must write the velocity
-in every step:
+with a copy of the formulation would miss. The solver must run
+on one process and write the velocity in every step:
 
   Atrium -atrium_output_every 1 ...       solver_energy.py DIR
   LeftAtrium2D -la2d_output_every 1 ...   solver_energy.py DIR --pressures pPV pMV
@@ -108,6 +108,8 @@ def main():
             sys.exit(f"no file {pattern} in {args.directory}")
         return found
 
+    if glob.glob(os.path.join(args.directory, "*.r1.mesh.h5")):
+        sys.exit("the output has several parts: run the solver on one process")
     with h5py.File(only("*.r0.mesh.h5")[0]) as mesh:
         points = mesh["Mesh/Geometry/Vertices"][:]
         topology = mesh["Mesh/XDMF/Topology"][:]
@@ -129,7 +131,8 @@ def main():
     inlet, outlet = args.pressures
     work, left, time = 0.0, 0.0, 0.0
     u_old = np.zeros_like(points)
-    ratios = []
+    # The balance of each step: the energy used and the work received.
+    used, received = [], []
     print(f"{'t':>10} {'kinetic':>12} {'left':>12} {'work':>12} {'used/work':>10}")
     for row, field in zip(rows, fields):
         dt = float(row["t"]) - time
@@ -142,11 +145,18 @@ def main():
         left += dt * 0.5 * args.density * leaving_energy(
             facets, normals, u_old[:, :u.shape[1]], u)
         u_old = u
-        ratios.append((kinetic + left) / work)
-        print(f"{time:10.5g} {kinetic:12.5e} {left:12.5e} {work:12.5e} {ratios[-1]:10.4f}")
-    worst = max(ratios)
-    print(f"energy used, at most: {worst:.4f} of the work")
-    if not worst < 1 + args.tolerance:
+        used.append(kinetic + left)
+        received.append(work)
+        ratio = f"{used[-1] / work:10.4f}" if work > 0 else f"{'-':>10}"
+        print(f"{time:10.5g} {kinetic:12.5e} {left:12.5e} {work:12.5e} {ratio}")
+    used, received = np.array(used), np.array(received)
+    positive = received > 0
+    if positive.any():
+        worst = (used[positive] / received[positive]).max()
+        print(f"energy used, at most: {worst:.4f} of the work")
+    # A ratio says nothing when the work is zero or negative, and a comparison
+    # with a value that is not a number is false: the law is the difference.
+    if not (used - received <= args.tolerance * np.abs(received).max()).all():
         print("GAINS ENERGY")
         return 1
     return 0

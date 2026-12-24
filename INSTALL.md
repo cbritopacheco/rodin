@@ -199,6 +199,8 @@ cmake .. -DCMAKE_PREFIX_PATH=/path/to/rodin/install
 |--------|-------------|---------|
 | `RODIN_BUILD_SRC` | Build the Rodin source code | `ON` |
 | `RODIN_BUILD_EXAMPLES` | Build the Rodin examples | `ON` |
+| `RODIN_BUILD_COPOS` | Build the cardiovascular solvers in `copos/` | same as `RODIN_BUILD_EXAMPLES` |
+| `RODIN_BUILD_COPOS_TESTS` | Build the manufactured benchmarks of COPOS | `OFF` |
 | `RODIN_BUILD_UNIT_TESTS` | Build Rodin unit tests | `OFF` |
 | `RODIN_BUILD_MANUFACTURED_TESTS` | Build manufactured solution tests | `OFF` |
 | `RODIN_BUILD_BENCHMARKS` | Build Rodin benchmarks | `OFF` |
