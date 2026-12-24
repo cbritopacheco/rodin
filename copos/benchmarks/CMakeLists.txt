@@ -47,4 +47,15 @@ if (TARGET test_viscoelastic_implicit)
     PROPERTIES LABELS "copos;arteries")
   set_tests_properties(ViscoelasticChannelControl
     PROPERTIES PASS_REGULAR_EXPRESSION "Order of sigma L2 is")
+
+  # The energy of a vortex in a closed box. In the control the split terms are
+  # projected with the parameters of the new step, and the energy grows.
+  add_test(NAME ViscoelasticEnergyTest
+    COMMAND test_viscoelastic_implicit -vt_study energy)
+  add_test(NAME ViscoelasticEnergyControl
+    COMMAND test_viscoelastic_implicit -vt_study energy -vt_own_parameters 0)
+  set_tests_properties(ViscoelasticEnergyTest ViscoelasticEnergyControl
+    PROPERTIES LABELS "copos;energy")
+  set_tests_properties(ViscoelasticEnergyControl
+    PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
 endif()

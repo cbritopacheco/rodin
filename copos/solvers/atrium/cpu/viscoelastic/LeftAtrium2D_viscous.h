@@ -27,9 +27,11 @@
  * would weight s_xy half as much and break the cancellation between
  * (sigma, eps(v)) and (eps(u), chi).
  *
- * Stabilisation, split OSS (Eqs. 51-54), P^perp[f] = f - Pi_h[f^n], with the
- * alphas (P0) and every Pi_h (OrthogonalProjection) set in updateStabilization()
- * from the fields of step n:
+ * Stabilisation, split OSS (Eqs. 51-54), with the alphas (P0) and every Pi_h
+ * (OrthogonalProjection) set in updateStabilization() from the fields of step n.
+ * alpha P^perp[f] = sqrt(alpha) (sqrt(alpha) f - Pi_h[sqrt(alpha^n) f^n]): the
+ * lagged projection carries the parameter of its own step, see
+ * projectSplitTerms(). The terms are:
  *   S1  momentum    rho^2 tau_K <(grad u)u^n - Pi - u'/dt, (grad v)u^n>  (dynamic)
  *                   + alpha1 <P^perp[grad p], grad q>   (replaces PSPG)
  *                   + alpha1 <P^perp[div sigma], div chi>
@@ -402,8 +404,20 @@ namespace Rodin::Examples::Heart
       ///        + lambda|grad u|/eta_p)]^-1, c3 = 4, c4 = 1/4, Eq. (42).
       Real alpha3At(const Rodin::Geometry::Point& p) const;
 
-      /// @brief The alphas (P0) and every Pi_h, all at step n.
+      /// @brief The parameters (P0) of the new step and the split terms of step n.
       void updateStabilization();
+
+      /**
+       * @brief Projects the split terms of step n, Pi_h[sqrt(alpha^n) b^n].
+       *
+       * The step adds (sqrt(alpha^{n+1}) b^{n+1} - Pi_h[sqrt(alpha^n) b^n],
+       * sqrt(alpha^{n+1}) b). A projection does not increase a norm, so the
+       * energy dt/2 |sqrt(alpha^n) b^n|^2 that one step stores bounds what the
+       * next one receives. With the weight outside, Pi_h[b^n], or with the
+       * parameters of the new step the energy can grow. SplitSubscales.h
+       * carries the same terms for the Newtonian solvers.
+       */
+      void projectSplitTerms();
 
       /// @brief Codina crosswind coefficient of one species.
       Real crosswind(const Rodin::Geometry::Point& p, Real cur, Real prev,

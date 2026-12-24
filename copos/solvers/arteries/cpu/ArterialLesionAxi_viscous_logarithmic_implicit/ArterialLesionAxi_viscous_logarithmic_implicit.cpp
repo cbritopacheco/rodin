@@ -916,6 +916,11 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_pNm1 = Real(0);
     m_pIt = Real(0);
     m_subOld = zeroVector;
+    // The fluid starts at rest: the split terms have stored nothing yet.
+    m_alpha1 = Real(0);
+    m_alpha2 = Real(0);
+    m_alpha3 = Real(0);
+    m_alphaPsi = Real(0);
     m_sub.get() = zeroVector;
     m_psiOld = zeroTensor;
     m_psiIt = zeroTensor;
@@ -1096,27 +1101,30 @@ namespace Rodin::Examples::ViscoelasticFluids
       + Integral(knownT, m_chiT)
 
       // ---- S1, momentum ---------------------------------------------------
-      + rho * rho * Integral(r * (m_tauK * convU), streamV)
-      - rho * rho * Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get())), streamV)
-      + m_cfg.pressureScale * Integral(r * (m_alpha1 * Grad(m_p)), Grad(m_q))
-      - m_cfg.pressureScale * Integral(r * (m_alpha1 * m_piGradP.get()), Grad(m_q))
-      + chiScale * m_cfg.stressDivScale * s *
-        Integral(r * (m_alpha1 * law.divExpDerivative(m_psi)), divergence(m_chi))
-      - chiScale * m_cfg.stressDivScale * s *
-        Integral(r * (m_alpha1 * law.divExpKnown()), divergence(m_chi))
-      - chiScale * m_cfg.stressDivScale * Integral(r * (m_alpha1 * m_piDivSigma.get()), divergence(m_chi))
+      + rho * rho * Integral(r * (m_tauK * convU), streamV) -
+      rho * rho *
+        Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get())), streamV) +
+      m_cfg.pressureScale * Integral(r * (m_alpha1 * Grad(m_p)), Grad(m_q)) -
+      m_cfg.pressureScale * Integral(r * (Sqrt(m_alpha1) * m_piGradP.get()), Grad(m_q)) +
+      chiScale * m_cfg.stressDivScale * s *
+        Integral(r * (m_alpha1 * law.divExpDerivative(m_psi)), divergence(m_chi)) -
+      chiScale * m_cfg.stressDivScale * s *
+        Integral(r * (m_alpha1 * law.divExpKnown()), divergence(m_chi)) -
+      chiScale * m_cfg.stressDivScale *
+        Integral(r * (Sqrt(m_alpha1) * m_piDivSigma.get()), divergence(m_chi))
 
       // ---- S2, continuity (full axisymmetric divergence) -----------------------
-      + Integral(r * (m_alpha2 * divU), divV)
-      - Integral(r * (m_alpha2 * m_piDiv.get()), divV)
+      + Integral(r * (m_alpha2 * divU), divV) -
+      Integral(r * (Sqrt(m_alpha2) * m_piDiv.get()), divV)
 
       // ---- S3: u-psi compatibility, and the psi advection -------------------
-      + Integral(r * (m_alpha3 * symU), symV)
-      - Integral(r * (m_alpha3 * tensor(m_piEps.get())), symV)
-      + Integral(r * (m_alphaPsi * advection(m_psi, m_uOld)), advection(m_chi, m_uOld))
-      - Integral(r * (m_alphaPsi * tensor(m_piAdvPsi.get())), advection(m_chi, m_uOld))
-      + Integral(r * (m_alphaPsi * Dot(m_uOld, Grad(m_psiT))), advT)
-      - Integral(r * (m_alphaPsi * m_piAdvPsiT.get()), advT)
+      + Integral(r * (m_alpha3 * symU), symV) -
+      Integral(r * (Sqrt(m_alpha3) * tensor(m_piEps.get())), symV) +
+      Integral(r * (m_alphaPsi * advection(m_psi, m_uOld)), advection(m_chi, m_uOld)) -
+      Integral(
+        r * (Sqrt(m_alphaPsi) * tensor(m_piAdvPsi.get())), advection(m_chi, m_uOld)) +
+      Integral(r * (m_alphaPsi * Dot(m_uOld, Grad(m_psiT))), advT) -
+      Integral(r * (Sqrt(m_alphaPsi) * m_piAdvPsiT.get()), advT)
 
       // ---- Outlet: traction p_out n and directional do-nothing ---------------
       + BoundaryIntegral(r * pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet)
@@ -1195,13 +1203,14 @@ namespace Rodin::Examples::ViscoelasticFluids
       + Integral(r * Div(m_u), m_q) + Integral(ur, m_q)
       + m_cfg.pressurePenalty * Integral(r * m_p, m_q)
 
-      + rho * rho * Integral(r * (m_tauK * convU), streamV)
-      - rho * rho * Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get())), streamV)
-      + m_cfg.pressureScale * Integral(r * (m_alpha1 * Grad(m_p)), Grad(m_q))
-      - m_cfg.pressureScale * Integral(r * (m_alpha1 * m_piGradP.get()), Grad(m_q))
+      + rho * rho * Integral(r * (m_tauK * convU), streamV) -
+      rho * rho *
+        Integral(r * (m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get())), streamV) +
+      m_cfg.pressureScale * Integral(r * (m_alpha1 * Grad(m_p)), Grad(m_q)) -
+      m_cfg.pressureScale * Integral(r * (Sqrt(m_alpha1) * m_piGradP.get()), Grad(m_q))
 
-      + Integral(r * (m_alpha2 * divU), divV)
-      - Integral(r * (m_alpha2 * m_piDiv.get()), divV)
+      + Integral(r * (m_alpha2 * divU), divV) -
+      Integral(r * (Sqrt(m_alpha2) * m_piDiv.get()), divV)
 
       + BoundaryIntegral(r * pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet)
       + BoundaryIntegral(r * outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
@@ -1235,6 +1244,12 @@ namespace Rodin::Examples::ViscoelasticFluids
 
   void ArterialLesionAxiViscousLogImplicit::updateStabilization()
   {
+    // Before the update: the split terms of step n take the parameters of step n.
+    // Those that BDF2 extrapolates are projected in solveFlow.
+    const unsigned extrapolated =
+      m_cfg.timeOrder == 2 ? static_cast<unsigned>(m_cfg.bdf2Extrapolate) : 0u;
+    projectSplitTerms(false, ~extrapolated);
+
     const size_t dim = m_mesh.getSpaceDimension();
     const Real rho = m_cfg.rho;
     const Real dt = m_dt;
@@ -1270,40 +1285,45 @@ namespace Rodin::Examples::ViscoelasticFluids
           out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
         return out;
       }));
-    // BDF2 projects in solveFlow, from the extrapolation (Config::bdf2Extrapolate).
-    if (m_cfg.timeOrder == 1)
-      projectConsistent(false, 0u);
   }
 
-  void ArterialLesionAxiViscousLogImplicit::projectConsistent(bool iterate, unsigned mask)
+  void ArterialLesionAxiViscousLogImplicit::projectSplitTerms(
+    bool iterate, unsigned terms)
   {
-    // Source of each projection: step n, or the iterate (the extrapolation
-    // (u*, p*, psi*) at the first iterate of a BDF2 step).
-    const auto pick = [iterate, mask](unsigned bit) { return iterate && (mask & bit); };
-    const VectorGridFunctionType& uDiv = pick(1u) ? m_uIt : m_uOld;
-    const ScalarGridFunctionType& pr = pick(2u) ? m_pIt : m_p.getSolution();
-    m_piDiv.project(Div(uDiv) + inverseRadius() * Dot(uDiv, unit(1)));
-    m_piGradP.project(Grad(pr));
+    // The radius times two functions of degree one.
+    constexpr size_t MassOrder = 3;
+    const auto& r = m_radius;
+    const VectorGridFunctionType& u = iterate ? m_uIt : m_uOld;
+    const ScalarGridFunctionType& p = iterate ? m_pIt : m_p.getSolution();
+    if (terms & SplitDivergence)
+      m_piDiv.project(
+        r, Sqrt(m_alpha2) * (Div(u) + inverseRadius() * Dot(u, unit(1))), MassOrder);
+    if (terms & SplitPressure)
+      m_piGradP.project(r, Sqrt(m_alpha1) * Grad(p), MassOrder);
     if (isGeneralizedNewtonian())
       return;
-    const bool sigmaIt = pick(4u);
-    const VectorGridFunctionType& psiS = sigmaIt ? m_psiIt : m_psiOld;
-    const ScalarGridFunctionType& psiTS = sigmaIt ? m_psiTIt : m_psiTOld;
-    const VectorGridFunctionType& uS = sigmaIt ? m_uIt : m_uOld;
-    const VectorGridFunctionType& uE = pick(8u) ? m_uIt : m_uOld;
-    const VectorGridFunctionType& psiA = pick(16u) ? m_psiIt : m_psiOld;
-    const ScalarGridFunctionType& psiTA = pick(32u) ? m_psiTIt : m_psiTOld;
-    const auto& ob = m_cfg.oldroydB;
-    const Real l0 = lambda0();
-    const Real s = ob.etaP / l0;
-    const LogModel model{ ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda) };
-    const LogConformation law(psiS, uS, model, m_psiRevision, &psiTS);
-    m_piDivSigma.project(s * law.divExp(psiS));
-    const auto twoEpsN = Jacobian(uE) + Transpose(Jacobian(uE));
-    m_piEps.project(voigt(0.5 * twoEpsN));
+
+    const VectorGridFunctionType& psi = iterate ? m_psiIt : m_psiOld;
+    const ScalarGridFunctionType& psiT = iterate ? m_psiTIt : m_psiTOld;
+    if (terms & SplitStress)
+    {
+      const auto& ob = m_cfg.oldroydB;
+      const Real l0 = lambda0();
+      const Real s = ob.etaP / l0;
+      const LogModel model{ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda)};
+      const LogConformation law(psi, u, model, m_psiRevision, &psiT);
+      m_piDivSigma.project(r, Sqrt(m_alpha1) * (s * law.divExp(psi)), MassOrder);
+    }
+    if (terms & SplitStrain)
+    {
+      const auto twoEps = Jacobian(u) + Transpose(Jacobian(u));
+      m_piEps.project(r, Sqrt(m_alpha3) * voigt(0.5 * twoEps), MassOrder);
+    }
     // The advecting velocity of the S3 psi terms is u^n on both sides.
-    m_piAdvPsi.project(Mult(Jacobian(psiA), m_uOld));
-    m_piAdvPsiT.project(Dot(m_uOld, Grad(psiTA)));
+    if (terms & SplitAdvection)
+      m_piAdvPsi.project(r, Sqrt(m_alphaPsi) * Mult(Jacobian(psi), m_uOld), MassOrder);
+    if (terms & SplitHoopAdvection)
+      m_piAdvPsiT.project(r, Sqrt(m_alphaPsi) * Dot(m_uOld, Grad(psiT)), MassOrder);
   }
 
   bool ArterialLesionAxiViscousLogImplicit::solveFlow()
@@ -1333,12 +1353,12 @@ namespace Rodin::Examples::ViscoelasticFluids
                      << (m_vh.getSize() + m_sh.getSize()) << " unknowns) ..." << Alert::Raise;
         std::cout.flush();
       }
-      // BDF2: the projections of the step from the extrapolation (u*, p*).
+      // BDF2: the split terms at the extrapolation (u*, p*).
       if (m_cfg.timeOrder == 2)
       {
         m_uIt.setData(m_uAdv.getData());
         combine(2.0, m_pN.getData(), -1.0, m_pNm1.getData(), m_pIt.getData());
-        projectConsistent(true, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
+        projectSplitTerms(true, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
       }
       const auto assemblyStart = CoronaryClock::now();
       m_flowGN.assemble();
@@ -1408,9 +1428,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     {
       if (m_cfg.timeOrder == 2 && k == 0)
       {
-        // The projections of the step, from the extrapolation (u*, p*, psi*).
+        // The split terms at the extrapolation (u*, p*, psi*).
         const auto projStart = CoronaryClock::now();
-        projectConsistent(true, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
+        projectSplitTerms(true, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
         m_timing.vms += secondsSince(projStart);
       }
       const auto assemblyStart = CoronaryClock::now();

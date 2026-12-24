@@ -351,8 +351,20 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief alpha3, Eq. (42), with the PTT factor at psi^n.
       Real alpha3At(const Rodin::Geometry::Point& p) const;
 
-      /// @brief The alphas (P0) and every Pi_h, all at step n.
+      /// @brief The parameters (P0) of the new step and the split terms of step n.
       void updateStabilization();
+
+      /**
+       * @brief Projects the split terms of step n, Pi_h[sqrt(alpha^n) b^n].
+       *
+       * The step adds (sqrt(alpha^{n+1}) b^{n+1} - Pi_h[sqrt(alpha^n) b^n],
+       * sqrt(alpha^{n+1}) b). A projection does not increase a norm, so the
+       * energy dt/2 |sqrt(alpha^n) b^n|^2 that one step stores bounds what the
+       * next one receives. With the weight outside, Pi_h[b^n], or with the
+       * parameters of the new step the energy can grow. SplitSubscales.h
+       * carries the same terms for the Newtonian solvers.
+       */
+      void projectSplitTerms();
 
       /// @brief lambda0 = max(k lambda, lambda0_min).
       Real lambda0() const;

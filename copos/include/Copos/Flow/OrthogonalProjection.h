@@ -63,6 +63,28 @@ namespace Rodin::Examples::Heart
         return *this;
       }
 
+      /**
+       * @brief Pi_h[f] in a weighted product: (w pi, v) = (w f, v) for all v.
+       * @param weight Weight w > 0, such as the radius of an axisymmetric form.
+       * @param f Function to project.
+       * @param order Quadrature order of both sides. If it integrates the left
+       *        one exactly, the projection does not increase the weighted norm.
+       * @return This projection.
+       */
+      template <class Weight, class Expression>
+      OrthogonalProjection& project(
+        const Weight& weight, const Expression& f, size_t order)
+      {
+        auto mass = Variational::Integral(weight * m_trial, m_test);
+        mass.setOrder(order);
+        auto load = Variational::Integral(weight * f, m_test);
+        load.setOrder(order);
+        m_problem = mass - load;
+        m_problem.solve(m_ksp);
+        m_projection.setData(m_trial.getSolution().getData());
+        return *this;
+      }
+
       /// @brief The last projection, usable inside any form.
       const GridFunctionType& get() const { return m_projection; }
 

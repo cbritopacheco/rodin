@@ -667,6 +667,10 @@ namespace Rodin::Examples::Heart
     m_uOld = zeroVector;
     m_uIt = zeroVector;
     m_subOld = zeroVector;
+    // The fluid starts at rest: the split terms have stored nothing yet.
+    m_alpha1 = Real(0);
+    m_alpha2 = Real(0);
+    m_alpha3 = Real(0);
     m_sub.get() = zeroVector;
     m_psiOld = zeroTensor;
     m_psiIt = zeroTensor;
@@ -863,25 +867,33 @@ namespace Rodin::Examples::Heart
       - Integral(fI, X)                                          //   f/(2 l0) I
 
       // ---- S1, momentum (Eqs. 52, 74) -------------------------------------
-      + rho * rho * Integral(m_tauK * convU, streamV)
-      - rho * rho * Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get()), streamV)
-      + m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q))
-      - m_cfg.pressureScale * Integral(m_alpha1 * m_piGradP.get(), Grad(m_q))
-      + m_cfg.stressDivScale * s * Integral(m_alpha1 * divExp(m_psi), divergence(m_chi))
-      - m_cfg.stressDivScale * Integral(m_alpha1 * m_piDivSigma.get(), divergence(m_chi))
+      + rho * rho * Integral(m_tauK * convU, streamV) -
+      rho * rho *
+        Integral(m_tauK * (m_piConv.get() + (1.0 / dt) * m_sub.get()), streamV) +
+      m_cfg.pressureScale * Integral(m_alpha1 * Grad(m_p), Grad(m_q)) -
+      m_cfg.pressureScale * Integral(Sqrt(m_alpha1) * m_piGradP.get(), Grad(m_q)) +
+      m_cfg.stressDivScale * s * Integral(m_alpha1 * divExp(m_psi), divergence(m_chi)) -
+      m_cfg.stressDivScale *
+        Integral(Sqrt(m_alpha1) * m_piDivSigma.get(), divergence(m_chi))
 
       // ---- S2, continuity (Eq. 53) ----------------------------------------
-      + Integral(m_alpha2 * Div(m_u), Div(m_v))
-      - Integral(m_alpha2 * m_piDiv.get(), Div(m_v))
+      + Integral(m_alpha2 * Div(m_u), Div(m_v)) -
+      Integral(Sqrt(m_alpha2) * m_piDiv.get(), Div(m_v))
 
       // ---- S3, constitutive (Eq. 54), fixed point, sigma = s (exp(psi) - I) --
-      + Integral(m_alpha3 * symU, symV)
-      - Integral(m_alpha3 * tensor(m_piEps.get()), symV)
-      + k * k * s * Integral(m_alpha3 * Dexp(Mult(Jacobian(m_psi), m_uOld)), advection(m_chi, m_uOld))
-      - k * k * Integral(m_alpha3 * tensor(m_piAdvSigma.get()), advection(m_chi, m_uOld))
-      - k * k * s * Integral(m_alpha3 * stretch(T, m_uOld), adjointStretch(X, m_uOld))
-      - k * k * Integral(m_alpha3 * (s * (stretch(C, m_uOld) - twoEpsN)), adjointStretch(X, m_uOld))
-      + k * k * Integral(m_alpha3 * tensor(m_piStretch.get()), adjointStretch(X, m_uOld))
+      + Integral(m_alpha3 * symU, symV) -
+      Integral(Sqrt(m_alpha3) * tensor(m_piEps.get()), symV) +
+      k * k * s *
+        Integral(
+          m_alpha3 * Dexp(Mult(Jacobian(m_psi), m_uOld)), advection(m_chi, m_uOld)) -
+      k * k *
+        Integral(Sqrt(m_alpha3) * tensor(m_piAdvSigma.get()), advection(m_chi, m_uOld)) -
+      k * k * s * Integral(m_alpha3 * stretch(T, m_uOld), adjointStretch(X, m_uOld)) -
+      k * k *
+        Integral(
+          m_alpha3 * (s * (stretch(C, m_uOld) - twoEpsN)), adjointStretch(X, m_uOld)) +
+      k * k *
+        Integral(Sqrt(m_alpha3) * tensor(m_piStretch.get()), adjointStretch(X, m_uOld))
 
       // ---- Boundary ----------------------------------------------------------
       + BoundaryIntegral(pInFn * Dot(m_v, normal)).over(m_inletSet) +
@@ -1050,8 +1062,30 @@ namespace Rodin::Examples::Heart
       BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_wallSet);
   }
 
+  void LeftAtrium2DViscousLog::projectSplitTerms()
+  {
+    m_piDiv.project(Sqrt(m_alpha2) * Div(m_uOld));
+    m_piGradP.project(Sqrt(m_alpha1) * Grad(m_p.getSolution()));
+    // sigma^n = s (exp(psi^n) - I), with the operators of setupFlow().
+    const Real s = m_cfg.oldroydB.etaP / lambda0();
+    const auto Dexp = [this](const auto& w) { return dexp(m_psiOld, m_psiRevision, w); };
+    const auto twoEpsN = Jacobian(m_uOld) + Transpose(Jacobian(m_uOld));
+    m_piDivSigma.project(Sqrt(m_alpha1) *
+      (s *
+        (Mult(Dexp(Mult(Jacobian(m_psiOld), unit(0))), unit(0)) +
+          Mult(Dexp(Mult(Jacobian(m_psiOld), unit(1))), unit(1)))));
+    m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEpsN));
+    m_piAdvSigma.project(
+      Sqrt(m_alpha3) * voigt(s * Dexp(Mult(Jacobian(m_psiOld), m_uOld))));
+    m_piStretch.project(Sqrt(m_alpha3) *
+      voigt(s * (stretch(expOf(m_psiOld, m_psiRevision), m_uOld) - twoEpsN)));
+  }
+
   void LeftAtrium2DViscousLog::updateStabilization()
   {
+    // Before the update: the projections of step n take the parameters of step n.
+    projectSplitTerms();
+
     const size_t dim = m_mesh.getSpaceDimension();
     const Real rho = m_cfg.rho;
     const Real dt = m_cfg.dt;
@@ -1082,17 +1116,6 @@ namespace Rodin::Examples::Heart
           out(c) = tau * rho * (old(c) / dt - (conv(c) - proj(c)));
         return out;
       }));
-    m_piDiv.project(Div(m_uOld));
-    m_piGradP.project(Grad(m_p.getSolution()));
-    // sigma^n = s (exp(psi^n) - I), with the operators of setupFlow().
-    const Real s = m_cfg.oldroydB.etaP / lambda0();
-    const auto Dexp = [this](const auto& w) { return dexp(m_psiOld, m_psiRevision, w); };
-    const auto twoEpsN = Jacobian(m_uOld) + Transpose(Jacobian(m_uOld));
-    m_piDivSigma.project(s * (Mult(Dexp(Mult(Jacobian(m_psiOld), unit(0))), unit(0)) +
-      Mult(Dexp(Mult(Jacobian(m_psiOld), unit(1))), unit(1))));
-    m_piEps.project(voigt(0.5 * twoEpsN));
-    m_piAdvSigma.project(voigt(s * Dexp(Mult(Jacobian(m_psiOld), m_uOld))));
-    m_piStretch.project(voigt(s * (stretch(expOf(m_psiOld, m_psiRevision), m_uOld) - twoEpsN)));
   }
 
   bool LeftAtrium2DViscousLog::solveFlow()

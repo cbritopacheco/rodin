@@ -441,10 +441,33 @@ namespace Rodin::Examples::ViscoelasticFluids
       ///        u* of the next step.
       void advanceHistory();
 
-      /// @brief The orthogonal projections Pi[grad p], Pi[div sigma] and, if
-      ///        strain, Pi[div u], Pi[eps(u)] and Pi[(u^n . grad) psi], at step n
-      ///        (iterate = false) or at the Newton iterate (u^k, p^k, psi^k).
-      void projectConsistent(bool iterate, unsigned mask);
+      /// @brief The split terms of the stabilization, as the bits of
+      ///        Config::bdf2Extrapolate.
+      enum SplitTerm : unsigned
+      {
+        SplitDivergence = 1u, ///< div u
+        SplitPressure = 2u, ///< grad p
+        SplitStress = 4u, ///< div sigma
+        SplitStrain = 8u, ///< eps(u)
+        SplitAdvection = 16u, ///< (u^n . grad) psi
+        SplitHoopAdvection = 32u ///< u^n . grad psi_t
+      };
+
+      /**
+       * @brief Projects split terms b, Pi_h[sqrt(alpha) b], in the product
+       *        weighted with the radius.
+       *
+       * The step adds (r (sqrt(alpha^{n+1}) b^{n+1} - Pi_h[sqrt(alpha^n) b^n]),
+       * sqrt(alpha^{n+1}) b). The projection does not increase the weighted
+       * norm, so the energy dt/2 (r alpha^n b^n, b^n) that one step stores
+       * bounds what the next one receives. It has to run before the parameters
+       * are updated for the terms of step n, and after it for the iterate.
+       *
+       * @param iterate True for the iterate (u^k, p^k, psi^k), which starts at
+       *        the extrapolation of BDF2; false for step n.
+       * @param terms Bits of SplitTerm to project. The others are kept.
+       */
+      void projectSplitTerms(bool iterate, unsigned terms);
 
       bool solveFlow();
       void computeWallShear();
