@@ -85,6 +85,7 @@
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Transport/ResidenceTime.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -2053,15 +2054,22 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     const auto adv = Dot(m_uOld, Grad(m_n));
     const auto advTest = Dot(m_uOld, Grad(m_nTest));
+    // The known part cancels the mass and the reaction once n is steady, so it
+    // takes their rule; a callable declares none and would get one point.
+    const auto withOrder = [](auto integral) {
+      constexpr size_t MassOrder = 2;
+      integral.setOrder(MassOrder);
+      return integral;
+    };
     m_structure =
         Integral(massFn * m_n, m_nTest)
       + Integral(adv, m_nTest)
       + Integral(reactionFn * m_n, m_nTest)
-      - Integral(knownFn, m_nTest)
+      - withOrder(Integral(knownFn, m_nTest))
       + Integral(tauMassFn * m_n, advTest)
       + Integral(tauFn * adv, advTest)
       + Integral(tauReactionFn * m_n, advTest)
-      - Integral(tauKnownFn, advTest)
+      - withOrder(Integral(tauKnownFn, advTest))
       + DirichletBC(m_n, inletN).on(m_cfg.labels.inlet);
   }
 
@@ -2708,12 +2716,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withoutTimeResidual(form +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(chiD, outletKnown)).over(outlet) +
-          ka * BoundaryIntegral(inflowOut * Dot(chiO, outletKnown)).over(outlet));
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(chiD, outletKnown))).over(outlet) +
+          ka * withOrder(BoundaryIntegral(inflowOut * Dot(chiO, outletKnown))).over(outlet));
       else
         withoutTimeResidual(form);
     };
@@ -3110,10 +3118,10 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withReaction(form +
-          wD * BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD)).over(outlet) -
-          wD * BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD)).over(outlet) +
-          wO * BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO)).over(outlet) -
-          wO * BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO)).over(outlet));
+          wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD))).over(outlet) -
+          wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet) +
+          wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO))).over(outlet) -
+          wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
       else
         withReaction(form);
     };
@@ -3477,24 +3485,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       const Real b = 2.0 * std::sqrt(Math::dot(uc, uc)) / cellSize(p);
       return 1.0 / std::sqrt(a * a + b * b);
     };
-    RealFunction massFn = [this](const Point&) { return 1.0 / massStep(); };
-    RealFunction tauFn = [tau](const Point& p) { return tau(p); };
-    RealFunction tauMassFn = [this, tau](const Point& p) { return tau(p) / massStep(); };
-    RealFunction knownFn = [this](const Point& p) { return 1.0 + m_ageHist.getValue(p) / massStep(); };
-    RealFunction tauKnownFn = [this, tau](const Point& p) {
-      return tau(p) * (1.0 + m_ageHist.getValue(p) / massStep()); };
-    const auto adv = Dot(m_uOld, Grad(m_age));
-    const auto advTest = Dot(m_uOld, Grad(m_ageTest));
     const auto inflowOut = Copos::Flow::entering(m_uOld, normal);
+    using namespace Copos::Transport;
     m_ageProblem =
-        Integral(massFn * m_age, m_ageTest)
-      + Integral(adv, m_ageTest)
-      - Integral(knownFn, m_ageTest)
-      + Integral(tauMassFn * m_age, advTest)
-      + Integral(tauFn * adv, advTest)
-      - Integral(tauKnownFn, advTest)
-      + BoundaryIntegral(inflowOut * m_age, m_ageTest).over(m_cfg.labels.outlet)
-      - BoundaryIntegral(inflowOut * m_ageOld, m_ageTest).over(m_cfg.labels.outlet)
+      residenceTime(m_age, m_ageTest, m_uOld, m_ageHist, [this] { return massStep(); }, tau)
+      + withResidenceOrder(BoundaryIntegral(inflowOut * m_age, m_ageTest)).over(m_cfg.labels.outlet)
+      - withResidenceOrder(BoundaryIntegral(inflowOut * m_ageOld, m_ageTest)).over(m_cfg.labels.outlet)
       + DirichletBC(m_age, Zero()).on(m_cfg.labels.inlet);
   }
 
@@ -3747,10 +3743,10 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withSkew(form
-          + wD * BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD)).over(outlet)
-          - wD * BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD)).over(outlet)
-          + wO * BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO)).over(outlet)
-          - wO * BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO)).over(outlet));
+          + wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD))).over(outlet)
+          - wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet)
+          + wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO))).over(outlet)
+          - wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
       else
         withSkew(form);
     };
