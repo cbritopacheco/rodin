@@ -16,6 +16,7 @@ endfunction()
 
 copos_benchmark(BackflowTest SUBJECT flow SOURCES flow/BackflowTest.cpp)
 copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlowTest.cpp)
+copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
 
 # Pointwise kernel of the log-conformation against 60-digit differences of the
