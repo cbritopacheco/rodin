@@ -743,6 +743,14 @@ namespace Rodin::Examples::Heart
     const auto pFg = Dot(m_uOld, Grad(m_vfg));
     const auto pFn = Dot(m_uOld, Grad(m_vfn));
 
+    // The SUPG history cancels the SUPG mass once a species is steady, so it
+    // takes its rule; tau, a callable, declares none and would give one point.
+    const auto withOrder = [](auto integral) {
+      constexpr size_t MassOrder = 2;
+      integral.setOrder(MassOrder);
+      return integral;
+    };
+
     m_species = (1.0 / dt) * Integral(m_th, m_vth) -
       (1.0 / dt) * Integral(m_thCur, m_vth) + Dth * Integral(Grad(m_th), Grad(m_vth)) +
       Integral(Dot(m_uOld, Grad(m_th)), m_vth)
@@ -763,16 +771,16 @@ namespace Rodin::Examples::Heart
 
       // SUPG. Only fibrinogen has a sink proportional to its own unknown.
       + (1.0 / dt) * Integral(tauThFn * m_th, pTh) -
-      (1.0 / dt) * Integral(tauThFn * m_thCur, pTh) +
+      (1.0 / dt) * withOrder(Integral(tauThFn * m_thCur, pTh)) +
       Integral(tauThFn * Dot(m_uOld, Grad(m_th)), pTh)
 
       + (1.0 / dt) * Integral(tauFgFn * m_fg, pFg) -
-      (1.0 / dt) * Integral(tauFgFn * m_fgCur, pFg) +
+      (1.0 / dt) * withOrder(Integral(tauFgFn * m_fgCur, pFg)) +
       Integral(tauFgFn * Dot(m_uOld, Grad(m_fg)), pFg) +
       keff * Integral(tauFgFn * m_thCur * m_fg, pFg)
 
       + (1.0 / dt) * Integral(tauFnFn * m_fn, pFn) -
-      (1.0 / dt) * Integral(tauFnFn * m_fnCur, pFn) +
+      (1.0 / dt) * withOrder(Integral(tauFnFn * m_fnCur, pFn)) +
       Integral(tauFnFn * Dot(m_uOld, Grad(m_fn)), pFn) -
       keff * Integral(tauFnFn * m_thCur * m_fg, pFn)
 
@@ -818,10 +826,13 @@ namespace Rodin::Examples::Heart
     // different normals, so tau_w has two nodal values and the projection is
     // what averages them by facet measure. Everything downstream of this --
     // |tau_w|, TAWSS, OSI, the activation weight -- is nodal.
+    // Twice the degree of the recovery. The traction, a VectorFunction of
+    // expressions, declares none, and the load would take one point.
+    auto load = BoundaryIntegral(Dot(wallStress, m_wssTest));
+    load.over(m_wallSet).setOrder(2);
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_wallSet) +
-      reg * Integral(Dot(m_wssTrial, m_wssTest)) -
-      BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_wallSet);
+      reg * Integral(Dot(m_wssTrial, m_wssTest)) - load;
   }
 
   void LeftAtrium2DViscous::advanceSubscales()

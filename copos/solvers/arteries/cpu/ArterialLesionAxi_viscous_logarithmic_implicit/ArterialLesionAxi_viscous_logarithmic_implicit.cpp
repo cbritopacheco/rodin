@@ -1251,10 +1251,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       etaS * Dot(m_symRec1, normal) + Component(sigma, 1) * nx + Component(sigma, 2) * ny);
     const auto wallStress = traction - Dot(traction, normal) * normal;
 
+    // Twice the degree of the recovery. The traction, a VectorFunction of
+    // expressions, declares none, and the load would take one point.
+    auto load = BoundaryIntegral(Dot(wallStress, m_wssTest));
+    load.over(m_wallSet).setOrder(2);
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_wallSet) +
-      reg * Integral(Dot(m_wssTrial, m_wssTest)) -
-      BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_wallSet);
+      reg * Integral(Dot(m_wssTrial, m_wssTest)) - load;
   }
 
   void ArterialLesionAxiViscousLogImplicit::updateParameters()

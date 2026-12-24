@@ -833,10 +833,13 @@ namespace Rodin::Examples::Heart
     // different normals, so tau_w has two nodal values and the projection is
     // what averages them by facet measure. Everything downstream of this --
     // |tau_w|, TAWSS, OSI, the activation weight -- is nodal.
+    // Twice the degree of the recovery. The traction, a VectorFunction of
+    // expressions, declares none, and the load would take one point.
+    auto load = BoundaryIntegral(Dot(wallStress, m_wssTest));
+    load.over(m_wallSet).setOrder(2);
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_wallSet) +
-      reg * Integral(Dot(m_wssTrial, m_wssTest)) -
-      BoundaryIntegral(Dot(wallStress, m_wssTest)).over(m_wallSet);
+      reg * Integral(Dot(m_wssTrial, m_wssTest)) - load;
   }
 
   void LeftAtrium2DViscousLogImplicit::advanceSubscales()
