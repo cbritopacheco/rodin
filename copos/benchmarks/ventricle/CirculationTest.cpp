@@ -336,9 +336,9 @@ namespace
       EXPECT_NEAR(qLaw, -exact, 1e-14 * exact);
       EXPECT_NEAR(dqLaw, exact / (n * Drop), 1e-14 * exact);
 
-      // One percent on the exponent is seen far above the tolerance.
-      const Real control = PowerLaw{1.3, 1.01 * n}.flow();
-      EXPECT_GT(std::abs(control - q), 1e-3 * exact);
+      // One percent on the exponent of the kernel is seen far above the tolerance.
+      const Real control = PowerLaw{1.3, 1.01 * n}.kernel(Drop).first;
+      EXPECT_GT(std::abs(control - exact), 1e-3 * exact);
     }
   }
 
