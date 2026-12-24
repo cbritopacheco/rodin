@@ -54,13 +54,16 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 
 #include <boost/mpi/communicator.hpp>
 #include <boost/mpi/environment.hpp>
@@ -78,6 +81,7 @@
 #endif
 
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
+#include "LogConformation.h"
 #include "CoronaryArtery/CoronaryArteryAlerts.h"
 #include "CoronaryArtery/CoronaryArteryTiming.h"
 
@@ -128,25 +132,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     constexpr size_t voigtIndex(Block b, size_t c)
     {
       return (b == Block::D ? 0 : 3) + c;
-    }
-
-    /// @brief E_0..2 = e_i e_i; E_3 = e_x e_y + e_y e_x, E_4 = e_x e_z + e_z
-    ///        e_x, E_5 = e_y e_z + e_z e_y.
-    const std::array<Eigen::Matrix3d, 6>& voigtBasisEigen()
-    {
-      static const std::array<Eigen::Matrix3d, 6> B = [] {
-        std::array<Eigen::Matrix3d, 6> b;
-        for (auto& m : b)
-          m.setZero();
-        b[0](0, 0) = 1;
-        b[1](1, 1) = 1;
-        b[2](2, 2) = 1;
-        b[3](0, 1) = b[3](1, 0) = 1;
-        b[4](0, 2) = b[4](2, 0) = 1;
-        b[5](1, 2) = b[5](2, 1) = 1;
-        return b;
-      }();
-      return B;
     }
 
     MatrixFunction<Math::Matrix<Real>> voigtBasis(size_t k)
@@ -219,49 +204,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     // ---- log-conformation ---------------------------------------------------
 
-    /// @brief Eigen-decomposition of a symmetric 3x3 psi, with exp, Dexp and
-    ///        Dexp^{-1} by Daleckii-Krein: in the eigenbasis R, R^T Dexp[H] R =
-    ///        F o (R^T H R), F_ij = (e^li - e^lj)/(li - lj), F_ii = e^li; F > 0,
-    ///        so Dexp^{-1} needs no special case for equal eigenvalues.
-    struct LogEig
-    {
-        Eigen::Matrix3d R;
-        Eigen::Vector3d l;
-        Eigen::Matrix3d F;
-
-        Eigen::Matrix3d exp() const
-        {
-          return R * l.array().exp().matrix().asDiagonal() * R.transpose();
-        }
-        Eigen::Matrix3d expMinus() const
-        {
-          return R * (-l).array().exp().matrix().asDiagonal() * R.transpose();
-        }
-        Eigen::Matrix3d dexp(const Eigen::Matrix3d& H) const
-        {
-          return R * F.cwiseProduct(R.transpose() * H * R) * R.transpose();
-        }
-        Eigen::Matrix3d dexpInverse(const Eigen::Matrix3d& H) const
-        {
-          return R * (R.transpose() * H * R).cwiseQuotient(F) * R.transpose();
-        }
-    };
-
-    LogEig logEig(const Eigen::Matrix3d& psi)
-    {
-      const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(psi);
-      LogEig out;
-      out.R = eig.eigenvectors();
-      out.l = eig.eigenvalues();
-      for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-        {
-          const Real ei = std::exp(out.l(i)), d = out.l(j) - out.l(i);
-          out.F(i, j) = (i == j) ? ei
-            : (std::abs(d) > 1e-12 ? ei * std::expm1(d) / d : ei * (1.0 + 0.5 * d));
-        }
-      return out;
-    }
+    // LogEig, logEig, LogModel, logDerivatives, LogSecondDerivative: LogConformation.h.
 
     template <class VD, class VO>
     Eigen::Matrix3d unpack(const VD& d, const VO& o)
@@ -282,21 +225,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     {
       return Math::SpatialVector<Real>{{ m(0, 1), m(0, 2), m(1, 2) }};
     }
-
-    /// @brief The constants of the psi equation.
-    struct LogModel
-    {
-        Real lambda = 0.0;
-        Real lambda0 = 0.0;
-        Real epsilon = 0.0;   ///< sPTT
-        Real c = 0.0;         ///< 2 (1 - lambda0/lambda), on eps(u)
-        /// @brief Exp form (Config::formulation "exp"): the BDF history of the
-        ///        conformation, E_hist = bdfA exp(psi^n) + bdfB exp(psi^{n-1}),
-        ///        and the mass step, d/dt E ~ (E - E_hist)/dtM.
-        Real bdfA = 1.0;
-        Real bdfB = 0.0;
-        Real dtM = 1.0;
-    };
 
     /// @brief The model at a point: lambda (= lambda0) from the Owens field
     ///        by cell when there is one, the constants otherwise.
@@ -358,7 +286,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     ///        data of the psi equation paired against the test blocks.
     ///
     /// @details With N = -Dexp^{-1}[L T + T L^T - c eps] + (f/lambda)(I -
-    ///          exp(-psi)), its FD Jacobian JN_j = dN/dpsi_j, the exact
+    ///          exp(-psi)), its Jacobian JN_j = dN/dpsi_j, the exact
     ///          (linear) velocity dependence Q_ab = -Dexp^{-1}[E_ab T + T
     ///          E_ab^T - c sym(E_ab)] and R = N - JN[psi^k] - sum_ab L^k_ab
     ///          Q_ab, the pairings against block C (0 = D, 1 = O) are
@@ -372,6 +300,17 @@ namespace Rodin::Examples::ViscoelasticFluids
         std::array<std::array<Eigen::Matrix3d, 2>, 2> A;
         std::array<std::array<Eigen::Matrix3d, 3>, 2> P;
         std::array<Eigen::Vector3d, 2> r;
+        /// @brief N(psi^k, L^k) itself.
+        Eigen::Matrix3d N;
+        /// @brief U_m = D2exp_{psi^k}[E_m, psi~^k], psi~^k the log-conformation
+        ///        subscale at the iterate ("psi_rb"): the derivative of the
+        ///        subscale stress s Dexp_psi[psi~] in psi beyond the one carried
+        ///        by psi~; Uk = sum_m U_m psi^k_m.
+        std::array<Eigen::Matrix3d, 6> U;
+        Eigen::Matrix3d Uk;
+        /// @brief DJ_m = Dexp_{psi^k}[JN_m], the derivative of the subscale
+        ///        stress carried by N(psi) in psi~ (LogStress; brings G along).
+        std::array<Eigen::Matrix3d, 6> DJ;
         /// @brief V_m = sum_j (D2exp_{psi^k}[d_j psi^k, E_m]) e_j, m = 0..5:
         ///        the derivative of div exp(psi) = sum_j Dexp_psi[d_j psi] e_j
         ///        in psi beyond the one carried by d_j psi; Vk = sum_m V_m psi^k_m.
@@ -402,29 +341,17 @@ namespace Rodin::Examples::ViscoelasticFluids
         Eigen::Matrix3d Kt;
     };
 
-    Eigen::Matrix3d nonlinearMap(
-      const Eigen::Matrix3d& psi, const Eigen::Matrix3d& L, const LogModel& m, Real* fOut = nullptr)
-    {
-      const LogEig e = logEig(psi);
-      const Eigen::Matrix3d T = e.exp();
-      const Eigen::Matrix3d H = L * T + T * L.transpose() - 0.5 * m.c * (L + L.transpose());
-      const Real f = 1.0 + m.epsilon * (m.lambda / m.lambda0) * (T.trace() - 3.0);
-      if (fOut)
-        *fOut = f;
-      return -e.dexpInverse(H) +
-        (f / m.lambda) * (Eigen::Matrix3d::Identity() - e.expMinus());
-    }
-
-    /// @brief The parts of a LogPoint. Dexp (exp and Dexp[E_j]) costs one
-    ///        eigenproblem; Newton (A, P, r) thirteen more, twelve of them for
-    ///        the FD Jacobian. The step-value store (stabilisation) reads only
-    ///        Dexp.
+    /// @brief The parts of a LogPoint, all from one eigenproblem (the
+    ///        derivatives are those of LogConformation.h, exact). The
+    ///        step-value store (stabilisation) reads only Dexp.
     enum LogPart : std::uint8_t
     {
       LogDexp = 1,
       LogNewton = 2,
       LogD2 = 4,      ///< V_m, Vk (second derivative of exp along d_j psi^k)
-      LogExpForm = 8  ///< G, W, M, K, R of the exp form
+      LogExpForm = 8, ///< G, W, M, K, R of the exp form
+      LogSubscale = 16, ///< U_m, Uk (second derivative of exp along psi~^k)
+      LogStress = 32 ///< DJ and G (needs LogNewton)
     };
 
     /// @brief exp(psi) and Dexp[E_j], from the eigen-decomposition of psi.
@@ -436,7 +363,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         out.D[j] = e.dexp(B[j]);
     }
 
-    /// @brief A, P and r; reads out.exp, so logPointDexp() comes first.
+    /// @brief N, A, P and r.
     void logPointNewton(LogPoint& out, const LogEig& e, const Eigen::Matrix3d& psi,
       const Eigen::Matrix3d& Lraw, const LogModel& m, Real w = 0.0,
       const Eigen::Vector3d& n = Eigen::Vector3d::Zero())
@@ -446,21 +373,9 @@ namespace Rodin::Examples::ViscoelasticFluids
       // rule (below) and the residual keeps the same form in terms of L.
       const Eigen::Matrix3d L = wallGradient(Lraw, w, n);
       const auto& B = voigtBasisEigen();
-      // Central differences in the six Voigt directions (twelve 3x3
-      // eigenproblems); the map is smooth in psi.
-      const Real h = 1.0e-6 * std::max<Real>(1.0, psi.cwiseAbs().maxCoeff());
-      std::array<Eigen::Matrix3d, 6> JN;
-      for (size_t j = 0; j < 6; ++j)
-        JN[j] = (nonlinearMap(psi + h * B[j], L, m) - nonlinearMap(psi - h * B[j], L, m)) / (2.0 * h);
-      std::array<std::array<Eigen::Matrix3d, 3>, 3> Q;
-      for (size_t a = 0; a < 3; ++a)
-        for (size_t b = 0; b < 3; ++b)
-        {
-          Eigen::Matrix3d E = Eigen::Matrix3d::Zero();
-          E(a, b) = 1.0;
-          Q[a][b] = -e.dexpInverse(E * out.exp + out.exp * E.transpose() -
-            0.5 * m.c * (E + E.transpose()));
-        }
+      const LogDerivatives d = logDerivatives(e, psi, L, m);
+      const auto& JN = d.JN;
+      std::array<std::array<Eigen::Matrix3d, 3>, 3> Q = d.Q;
       if (w > 0.0)
       {
         // dL'_cd/dL_ab = (1 - w) d_ca d_db + w P_ca n_b n_d, P = I - n n^T:
@@ -485,7 +400,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         Q = Qw;
       }
       // psi = sum_j psi_j E_j, psi_j = psi : E_j / |E_j|^2.
-      Eigen::Matrix3d R = nonlinearMap(psi, L, m);
+      out.N = d.N;
+      Eigen::Matrix3d R = d.N;
       for (size_t j = 0; j < 6; ++j)
         R -= (psi.cwiseProduct(B[j]).sum() / B[j].squaredNorm()) * JN[j];
       for (size_t a = 0; a < 3; ++a)
@@ -602,6 +518,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         const GF* psiNm1O = nullptr;
         /// @brief Owens: lambda by cell (nullptr: LogModel::lambda).
         const ArterialLesion3DViscousLogImplicit::CellGridFunctionType* lambda = nullptr;
+        /// @brief psi~^k at a point from its LogNewton part (LogSubscale only).
+        std::shared_ptr<
+          const std::function<Eigen::Matrix3d(const Point&, const LogPoint&)>>
+          subscale;
     };
 
     /// @brief logPoint(psi(x), grad u(x)) at every quadrature point of the
@@ -609,7 +529,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     ///        iterate changes.
     ///
     /// @details Rodin assembles integrator by integrator over the whole mesh
-    ///          so a small recency cache recomputes the twelve eigenproblems
+    ///          so a small recency cache recomputes the log data
     ///          of every point once per integrator that reads them. One store per
     ///          psi_D field (the iterate psi^k and the step value psi^n),
     ///          cleared when the revision changes; keyed by the polytope
@@ -672,7 +592,10 @@ namespace Rodin::Examples::ViscoelasticFluids
           if (!(need & ~e.have))
             return e;
 
-          // The Newton part reads exp, so it brings the Dexp part along.
+          // Every other part may read exp, so they bring the Dexp part along,
+          // and the subscale and stress parts read N and A.
+          if (need & (LogSubscale | LogStress))
+            need |= LogNewton;
           const Eigen::Matrix3d psi = unpack(s.psiD->getValue(p), s.psiO->getValue(p));
           const LogEig eig = logEig(psi);
           const LogModel md = pointModel(s.model, s.lambda, p);
@@ -725,25 +648,28 @@ namespace Rodin::Examples::ViscoelasticFluids
               for (int j = 0; j < 3; ++j)
                 gu += u(j) * g[j];
             }
-            // Central differences of Dexp in the six Voigt directions (twelve
-            // eigenproblems), shared by V_m (div exp, S1) and W_m (exp form).
-            const Real h = 1.0e-6 * std::max<Real>(1.0, psi.cwiseAbs().maxCoeff());
+            // V_m (div exp, S1) and W_m (exp form): D2exp along E_m and the
+            // gradients of psi^k.
+            const LogSecondDerivative d2(eig);
             const Real pk[6] = { psi(0, 0), psi(1, 1), psi(2, 2), psi(0, 1), psi(0, 2), psi(1, 2) };
+            std::array<Eigen::Matrix3d, 3> gr;
+            for (int j = 0; j < 3; ++j)
+              gr[j] = d2.rotate(g[j]);
+            const Eigen::Matrix3d gur = d2.rotate(gu);
             if (wantD2)
               e.value.Vk.setZero();
             for (size_t m = 0; m < 6; ++m)
             {
-              const LogEig ep = logEig(psi + h * B[m]);
-              const LogEig em = logEig(psi - h * B[m]);
+              const Eigen::Matrix3d Br = d2.rotate(B[m]);
               if (wantD2)
               {
                 e.value.V[m].setZero();
                 for (int j = 0; j < 3; ++j)
-                  e.value.V[m] += ((ep.dexp(g[j]) - em.dexp(g[j])) / (2.0 * h)).col(j);
+                  e.value.V[m] += d2(gr[j], Br).col(j);
                 e.value.Vk += pk[m] * e.value.V[m];
               }
               if (wantExp)
-                e.value.W[m] = (ep.dexp(gu) - em.dexp(gu)) / (2.0 * h);
+                e.value.W[m] = d2(gur, Br);
             }
             if (wantD2)
               e.have |= LogD2;
@@ -788,6 +714,42 @@ namespace Rodin::Examples::ViscoelasticFluids
                 e.value.Kt -= (ka / md.dtM) * pk[m] * e.value.D[m];
               e.have |= LogExpForm;
             }
+          }
+          if (need & LogStress & ~e.have)
+          {
+            // JN_m from its pairings: A[C][B](k, c) = JN_{B,c} : E_{C,k}, with
+            // |E_{D,k}|^2 = 1 and |E_{O,k}|^2 = 2.
+            const auto& A = e.value.A;
+            for (size_t B = 0; B < 2; ++B)
+              for (size_t c = 0; c < 3; ++c)
+              {
+                const Eigen::Vector3d d = A[0][B].col(c), o = 0.5 * A[1][B].col(c);
+                e.value.DJ[3 * B + c] = eig.dexp(unpack(d, o));
+              }
+            const auto GD = Jacobian(*s.psiD).getValue(p);
+            const auto GO = Jacobian(*s.psiO).getValue(p);
+            for (int j = 0; j < 3; ++j)
+            {
+              const Eigen::Vector3d d(GD(0, j), GD(1, j), GD(2, j)),
+                o(GO(0, j), GO(1, j), GO(2, j));
+              e.value.G[j] = eig.dexp(unpack(d, o));
+            }
+            e.have |= LogStress;
+          }
+          if (need & LogSubscale & ~e.have)
+          {
+            assert(s.subscale);
+            const LogSecondDerivative d2(eig);
+            const Eigen::Matrix3d y = d2.rotate((*s.subscale)(p, e.value));
+            const Real pk[6] = {
+              psi(0, 0), psi(1, 1), psi(2, 2), psi(0, 1), psi(0, 2), psi(1, 2)};
+            e.value.Uk.setZero();
+            for (size_t m = 0; m < 6; ++m)
+            {
+              e.value.U[m] = d2(d2.rotate(voigtBasisEigen()[m]), y);
+              e.value.Uk += pk[m] * e.value.U[m];
+            }
+            e.have |= LogSubscale;
           }
           return e;
         }
@@ -2635,10 +2597,13 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto testO = chiO + ma3 * m_alpha3Dyn * AO;
     // d_t E_h leaves the residual of the stress subscale (Config::
     // subscaleTimeResidual off): + alpha3' <k_a (E - E_hist)/dtM, A(chi) +
-    // eps(v)>, E linearised as in the momentum, takes it back.
-    const Real cT = m_cfg.subscaleTimeResidual ? 0.0 : 1.0;
-    const auto rateTrial = (cT * ka / dtM) * m_alpha3Dyn * (dexp<D>(at, m_psiD) + dexp<O>(at, m_psiO));
-    const auto rateKnown = cT * m_alpha3Dyn * fromPoint(at, LogExpForm, [](const LogPoint& q) { return q.Kt; });
+    // eps(v)>, E linearised as in the momentum, takes it back (withoutTimeResidual).
+    // One trial field per Integral: a sum over psi_D and psi_O would be
+    // assembled in the block of one of them (Sum asserts it, in Debug only).
+    const auto rateTrialD = (ka / dtM) * m_alpha3Dyn * dexp<D>(at, m_psiD);
+    const auto rateTrialO = (ka / dtM) * m_alpha3Dyn * dexp<O>(at, m_psiO);
+    const auto rateKnown =
+      m_alpha3Dyn * fromPoint(at, LogExpForm, [](const LogPoint& q) { return q.Kt; });
 
     // ---- Subscales of step n --------------------------------------------------
     const auto u1n = subscaleVector([](const SubscaleStore::Entry& e) { return e.u1; });
@@ -2649,56 +2614,57 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     const auto body =
       // ---- Momentum, sigma = s (exp(psi) - I) --------------------------------
-        (rho / dtM) * Integral(m_u, m_v) - (rho / dtM) * Integral(m_uHist, m_v)
-      + rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam)
+      (rho / dtM) * Integral(m_u, m_v) - (rho / dtM) * Integral(m_uHist, m_v) +
+      rho * Integral(Dot(convU, m_v)) +
+      0.5 * rho * Integral(temam)
       // (merged with the eps(v) part of the constitutive OSS, see below)
-      + withOrder(Integral(2.0 * etaS * symU + ma3 * m_alpha3Dyn * Ru, symV))
-      + withOrder(Integral(s * dexp<D>(at, m_psiD) + ma3 * m_alpha3Dyn * RpsiD, symV))
-      + withOrder(Integral(s * dexp<O>(at, m_psiO) + ma3 * m_alpha3Dyn * RpsiO, symV))
-      + s * withOrder(Integral(C, symV)) - s * Integral(I, symV)
-      - Integral(m_p, Div(m_v))
+      + withOrder(Integral(2.0 * etaS * symU + ma3 * m_alpha3Dyn * Ru, symV)) +
+      withOrder(Integral(s * dexp<D>(at, m_psiD) + ma3 * m_alpha3Dyn * RpsiD, symV)) +
+      withOrder(Integral(s * dexp<O>(at, m_psiO) + ma3 * m_alpha3Dyn * RpsiO, symV)) +
+      s * withOrder(Integral(C, symV)) - s * Integral(I, symV) -
+      Integral(m_p, Div(m_v))
 
       // ---- Continuity -----------------------------------------------------
-      + Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q)
+      + Integral(Div(m_u), m_q) +
+      m_cfg.pressurePenalty * Integral(m_p, m_q)
 
       // ---- Constitutive, exp form, Newton, with its OSS -----------------------
       // <R, chi> + <s~, A(chi) + eps(v)>, s~ = alpha3' (memS s~^n - R + Pi[R^n]);
       // the eps(v) part of the bilinear terms is in the momentum integrals.
-      + withOrder(Integral(RpsiD, testD)) + withOrder(Integral(RpsiO, testD))
-      + withOrder(Integral(RpsiD, testO)) + withOrder(Integral(RpsiO, testO))
-      + withOrder(Integral(Ru, testD)) + withOrder(Integral(Ru, testO))
-      + withOrder(Integral(Kexp, chiD)) + withOrder(Integral(Kexp, chiO))
-      + withOrder(Integral(stressKnown, AD))
-      + withOrder(Integral(stressKnown, AO))
-      + withOrder(Integral(stressKnown, symV))
-      + withOrder(Integral(rateTrial, AD)) + withOrder(Integral(rateTrial, AO))
-      + withOrder(Integral(rateTrial, symV))
-      + withOrder(Integral(rateKnown, AD)) + withOrder(Integral(rateKnown, AO))
-      + withOrder(Integral(rateKnown, symV))
+      + withOrder(Integral(RpsiD, testD)) + withOrder(Integral(RpsiO, testD)) +
+      withOrder(Integral(RpsiD, testO)) + withOrder(Integral(RpsiO, testO)) +
+      withOrder(Integral(Ru, testD)) + withOrder(Integral(Ru, testO)) +
+      withOrder(Integral(Kexp, chiD)) + withOrder(Integral(Kexp, chiO)) +
+      withOrder(Integral(stressKnown, AD)) + withOrder(Integral(stressKnown, AO)) +
+      withOrder(Integral(stressKnown, symV))
 
       // ---- Momentum, split OSS, dynamic subscales ------------------------------
       // u1: <u1, -rho (grad v) u^n>, u1 = alpha1' (rho u1^n/dt - rho P[(grad u) u^n])
-      + vms * rho * rho * Integral(m_tauK * Mult(Jacobian(m_u), uu), Jacobian(m_v))
-      - vms * rho * rho * withOrder(Integral(m_tauK * (m_piConv.get() + (memU / rho) * u1n), streamV))
+      + vms * rho * rho * Integral(m_tauK * Mult(Jacobian(m_u), uu), Jacobian(m_v)) -
+      vms * rho * rho *
+        withOrder(Integral(m_tauK * (m_piConv.get() + (memU / rho) * u1n), streamV))
       // u2: <u2, -grad q>, u2 = alpha1' (rho u2^n/dt - P[grad p])
-      + ps * Integral(m_tauK * Grad(m_p), Grad(m_q))
-      - ps * withOrder(Integral(m_tauK * (m_piGradP.get() + memU * u2n), Grad(m_q)))
+      + ps * Integral(m_tauK * Grad(m_p), Grad(m_q)) -
+      ps * withOrder(Integral(m_tauK * (m_piGradP.get() + memU * u2n), Grad(m_q)))
       // u3: <u3, div chi>, u3 = alpha1' (rho u3^n/dt + P[s div E])
-      - sd * withOrder(Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<D>(m_chiD)))
-      - sd * withOrder(Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<O>(m_chiO)))
+      - sd *
+        withOrder(
+          Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<D>(m_chiD))) -
+      sd *
+        withOrder(
+          Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<O>(m_chiO)))
 
       // ---- Continuity, OSS of div u (algebraic subscale) ----------------------
-      + Integral(m_alpha2 * Div(m_u), Div(m_v))
-      - Integral(m_alpha2 * m_piDiv.get(), Div(m_v))
-
+      + Integral(m_alpha2 * Div(m_u), Div(m_v)) -
+      Integral(m_alpha2 * m_piDiv.get(), Div(m_v))
 
       // ---- Outlet: traction p_out n and directional do-nothing ---------------
-      + BoundaryIntegral(pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet)
-      + BoundaryIntegral(outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
+      + BoundaryIntegral(pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet) +
+      BoundaryIntegral(outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
 
       // ---- Inlet: developed pulsatile profile; walls: no slip -----------------
-      + DirichletBC(m_u, inletVelocity).on(m_cfg.labels.inlet)
-      + DirichletBC(m_u, Zero(dim)).on(m_wallSet);
+      + DirichletBC(m_u, inletVelocity).on(m_cfg.labels.inlet) +
+      DirichletBC(m_u, Zero(dim)).on(m_wallSet);
 
     VectorFunction inletPsiD(size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {
       return inletLogConformation(p, false); });
@@ -2711,6 +2677,15 @@ namespace Rodin::Examples::ViscoelasticFluids
           + DirichletBC(m_psiO, inletPsiO).on(m_cfg.labels.inlet);
       else
         m_flow = form;
+    };
+    const auto withoutTimeResidual = [&](const auto& form) {
+      if (m_cfg.subscaleTimeResidual)
+        return finish(form);
+      finish(form + withOrder(Integral(rateTrialD, AD)) +
+        withOrder(Integral(rateTrialD, AO)) + withOrder(Integral(rateTrialO, AD)) +
+        withOrder(Integral(rateTrialO, AO)) + withOrder(Integral(rateTrialD, symV)) +
+        withOrder(Integral(rateTrialO, symV)) + withOrder(Integral(rateKnown, AD)) +
+        withOrder(Integral(rateKnown, AO)) + withOrder(Integral(rateKnown, symV)));
     };
     // Outlet (Config::outletConformationInflow): where u*.n < 0, the upwind
     // term k_a |u*.n|_- (E - E^n) : chi, E linearised as above.
@@ -2728,15 +2703,15 @@ namespace Rodin::Examples::ViscoelasticFluids
     });
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
-        finish(form
-          + ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD)).over(outlet)
-          + ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD)).over(outlet)
-          + ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO)).over(outlet)
-          + ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO)).over(outlet)
-          + ka * BoundaryIntegral(inflowOut * Dot(chiD, outletKnown)).over(outlet)
-          + ka * BoundaryIntegral(inflowOut * Dot(chiO, outletKnown)).over(outlet));
+        withoutTimeResidual(form +
+          ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD)).over(outlet) +
+          ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD)).over(outlet) +
+          ka * BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO)).over(outlet) +
+          ka * BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO)).over(outlet) +
+          ka * BoundaryIntegral(inflowOut * Dot(chiD, outletKnown)).over(outlet) +
+          ka * BoundaryIntegral(inflowOut * Dot(chiO, outletKnown)).over(outlet));
       else
-        finish(form);
+        withoutTimeResidual(form);
     };
     // u3 trial: s div(Dexp[psi]) (+ the D2exp part of the Newton linearisation
     // of div exp(psi)), each (trial, test) pair assembled once.
@@ -2771,8 +2746,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_formDt = dt;
     m_formMassStep = dtM;
     const auto& ob = m_cfg.oldroydB;
-    const auto etaS = PointwiseScalar([this](const Point& p) -> Real {
-      return solventViscosityAt(p); }, constantSolvent() ? size_t(0) : size_t(2));
     const Real l0 = lambda0();
     const Real s = ob.etaP / l0;                     // sigma = s (exp(psi) - I)
     const Real kB = ob.lambda / (2.0 * ob.etaP);     // tau_psi = kB alpha3
@@ -2786,7 +2759,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     constexpr Block O = Block::O;
     const Real wD = voigtWeight(D), wO = voigtWeight(O);
 
-    const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
@@ -2815,6 +2787,35 @@ namespace Rodin::Examples::ViscoelasticFluids
     // Pointwise data at the Newton point (psi^k, u^k).
     LogFields<VectorGridFunctionType> at{ &m_psiItD, &m_psiItO, &m_uIt, model, &m_psiRevision };
     at.lambda = lambdaField();
+    const Real hT = m_cfg.subscaleTimeResidual ? 1.0 : 0.0; // d_t psi_h in R_psi
+    if (m_cfg.newtonD2)
+    {
+      // psi~^k = tau' (memP psi~^n + Pi[R^n] - R^k), whose D2exp completes the
+      // Jacobian of <s Dexp_psi[psi~], eps(v)> (stressTrial). Without it Newton
+      // converges linearly, at a rate of the size of psi~.
+      at.subscale = std::make_shared<
+        const std::function<Eigen::Matrix3d(const Point&, const LogPoint&)>>(
+        [this, kB, memP, dtM, hT](const Point& p, const LogPoint& q) -> Eigen::Matrix3d {
+          Eigen::Matrix3d R = q.N +
+            (hT / dtM) *
+              (unpack(m_psiItD.getValue(p), m_psiItO.getValue(p)) -
+                unpack(m_psiHistD.getValue(p), m_psiHistO.getValue(p)));
+          const auto GD = Jacobian(m_psiItD).getValue(p);
+          const auto GO = Jacobian(m_psiItO).getValue(p);
+          const auto uk = m_uIt.getValue(p);
+          Eigen::Vector3d advD = Eigen::Vector3d::Zero(), advO = Eigen::Vector3d::Zero();
+          for (int c = 0; c < 3; ++c)
+            for (int j = 0; j < 3; ++j)
+            {
+              advD(c) += GD(c, j) * uk(j);
+              advO(c) += GO(c, j) * uk(j);
+            }
+          R += unpack(advD, advO);
+          return kB * m_alpha3Dyn.getValue(p) *
+            (memP * subscales().at(p).sig +
+              unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) - R);
+        });
+    }
 
     // Momentum: exp(psi) ~ exp(psi^k) + Dexp[psi - psi^k].
     const auto Tn = fromPoint(at, LogDexp, [](const LogPoint& q) { return q.exp; });
@@ -2845,13 +2846,11 @@ namespace Rodin::Examples::ViscoelasticFluids
     //   <s Dexp[psi~], eps(v)>                 (sigma~ = s Dexp[psi~] in the
     //                                           momentum),
     // the second giving the u-psi compatibility. Both carry the full residual,
-    // so they vanish where it is resolved. The block-diagonal parts are a
-    // Petrov-Galerkin test chi_C + tau' (u^n . grad) chi_C - tau' A[C][C]^T
-    // chi_C / w_C on the Galerkin terms; the D-O coupling of JN^* is tested
-    // separately (crossD, crossO). Config::adjointReaction (off by default)
-    // switches JN^* on.
+    // so they vanish where it is resolved. The streamline part is a
+    // Petrov-Galerkin test chi_C + tau' (u^n . grad) chi_C on the Galerkin
+    // terms; JN^* is tested separately, by block (react, cross), and its
+    // integrals exist only with Config::adjointReaction (off by default).
     const auto tauP = kB * m_alpha3Dyn;
-    const auto tauR = ((m_cfg.adjointReaction ? 1.0 : 0.0) * kB) * m_alpha3Dyn;
     // A[C][B]^T / w_B: JN^* restricted to the blocks (C, B), for the residual
     // of block B (paired with weight w_B) tested with chi_C. Like the rest of
     // the adjoint (u^n, alpha^n), JN is taken at step n, (psi^n, grad u^n):
@@ -2862,19 +2861,21 @@ namespace Rodin::Examples::ViscoelasticFluids
       return fromPoint(atN, LogNewton, [c, b, w](const LogPoint& q) -> Eigen::Matrix3d {
         return q.A[c][b].transpose() / w; });
     };
-    const auto stabD = tauP * Mult(Jacobian(m_chiD), m_uOld)
-      + (-1.0) * tauR * Mult(adjointJN(0, 0, wD), m_chiD);
-    const auto stabO = tauP * Mult(Jacobian(m_chiO), m_uOld)
-      + (-1.0) * tauR * Mult(adjointJN(1, 1, wO), m_chiO);
+    const auto stabD = tauP * Mult(Jacobian(m_chiD), m_uOld);
+    const auto stabO = tauP * Mult(Jacobian(m_chiO), m_uOld);
+    // The reaction part of the adjoint, only assembled with adjointReaction.
+    const auto reactD = (-1.0) * tauP * Mult(adjointJN(0, 0, wD), m_chiD);
+    const auto reactO = (-1.0) * tauP * Mult(adjointJN(1, 1, wO), m_chiO);
     const auto testD = m_chiD + stabD;
     const auto testO = m_chiO + stabO;
     // d_t psi_h leaves the residual of psi~ (Config::subscaleTimeResidual off):
     // cT (psi - psi_hist) is taken back from the stabilisation terms below
     // (the Petrov-Galerkin test, and sigma~ in the momentum).
     const Real cT = m_cfg.subscaleTimeResidual ? 0.0 : 1.0 / dtM;
-    const Real hT = m_cfg.subscaleTimeResidual ? 1.0 : 0.0;   // psi_hist in R_known
-    const auto crossD = (-1.0) * tauR * Mult(adjointJN(0, 1, wO), m_chiD);   // residual O, chi_D
-    const auto crossO = (-1.0) * tauR * Mult(adjointJN(1, 0, wD), m_chiO);   // residual D, chi_O
+    const auto crossD =
+      (-1.0) * tauP * Mult(adjointJN(0, 1, wO), m_chiD); // residual O, chi_D
+    const auto crossO =
+      (-1.0) * tauP * Mult(adjointJN(1, 0, wD), m_chiO); // residual D, chi_O
     // tau' pair<C>(JN[memP psi~^n + Pi[R^n]]) = tau' sum_B A[C][B] y_B.
     const auto knownJN = [this, atN, memP](size_t c) {
       return VectorFunction(size_t(3), [this, atN, memP, c](const Point& p) -> Math::SpatialVector<Real> {
@@ -2896,7 +2897,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       });
     };
     // s tau' Dexp[memP psi~^n + Pi[R^n] - R_known] against eps(v).
-    const auto stressKnown = PointwiseTensor([this, at, kB, s, memP, dtM, hT](const Point& p) -> Eigen::Matrix3d {
+    const auto stressKnown = PointwiseTensor([this, at, kB, s, memP, dtM, hT](
+                                               const Point& p) -> Eigen::Matrix3d {
       const LogPoint& q = logPointAt(at, p, LogNewton);
       // R_known = R_rest - hT psi_hist/dtM - (u^k . grad) psi^k, as a tensor.
       Eigen::Matrix3d rk;
@@ -2922,9 +2924,73 @@ namespace Rodin::Examples::ViscoelasticFluids
       Eigen::Matrix3d out = Eigen::Matrix3d::Zero();
       for (size_t m = 0; m < 6; ++m)
         out += xm[m] * q.D[m];
-      return s * kB * m_alpha3Dyn.getValue(p) * out;
+      out *= kB * m_alpha3Dyn.getValue(p);
+      // - D2exp[psi^k, psi~^k], the known part of dexpSubscale.
+      if (at.subscale)
+        out -= logPointAt(at, p, LogSubscale).Uk;
+      return s * out;
     });
-    const Real mst = -s;   // -s tau' Dexp[R_trial] against eps(v)
+    // s Dexp[psi - tau' R_trial] (+ s D2exp[psi, psi~^k]) against eps(v), with
+    // everything that multiplies one unknown folded into one matrix per point:
+    //   block B of psi: sum_c H_c psi_c - s tau' sum_c D_c (u^k . grad) psi_c,
+    //     H_c = s (D_c + U_c) - s tau' (DJ_c + D_c hT/dtM);
+    //   u: Dexp[Q : L] = -(L' E + E L'^T - c eps(u)), as Dexp Dexp^{-1} = I, so
+    //     that against a symmetric tensor the term is s tau' L' (2 E - c I), L'
+    //     = (1 - w) L + w P L n n^T (wallGradient); (u . grad) psi^k gives
+    //     - s tau' sum_j G_j u_j. The solvent stress 2 eta_s eps(u) is added.
+    const auto stressTrial = [&]<Block B>(
+                               std::integral_constant<Block, B>, const auto& psi) {
+      const auto H = [&](size_t c) {
+        const size_t m = voigtIndex(B, c);
+        const std::uint8_t need = LogStress | (at.subscale ? LogSubscale : LogDexp);
+        return PointwiseTensor(
+          [this, at, need, m, s, kB, mass = hT / dtM](const Point& p) -> Eigen::Matrix3d {
+            const LogPoint& q = logPointAt(at, p, need);
+            Eigen::Matrix3d out =
+              q.D[m] - kB * m_alpha3Dyn.getValue(p) * (q.DJ[m] + mass * q.D[m]);
+            if (at.subscale)
+              out += q.U[m];
+            return s * out;
+          });
+      };
+      const auto Dt = [&](size_t c) {
+        const size_t m = voigtIndex(B, c);
+        return PointwiseTensor([this, at, m, s, kB](const Point& p) -> Eigen::Matrix3d {
+          return -s * kB * m_alpha3Dyn.getValue(p) * logPointAt(at, p, LogDexp).D[m];
+        });
+      };
+      const auto adv = Mult(Jacobian(psi), m_uIt);
+      return H(0) * Component(psi, 0) + H(1) * Component(psi, 1) +
+        H(2) * Component(psi, 2) + Dt(0) * Component(adv, 0) + Dt(1) * Component(adv, 1) +
+        Dt(2) * Component(adv, 2);
+    };
+    const auto deformation = [this, at, s, kB](const Point& p) -> Eigen::Matrix3d {
+      return s * kB * m_alpha3Dyn.getValue(p) *
+        (2.0 * logPointAt(at, p, LogDexp).exp -
+          pointModel(at.model, at.lambda, p).c * Eigen::Matrix3d::Identity());
+    };
+    const auto Ku =
+      PointwiseTensor([this, deformation](const Point& p) -> Eigen::Matrix3d {
+        Eigen::Vector3d n;
+        return (1.0 - wallWeight(p, n)) * deformation(p) +
+          2.0 * solventViscosityAt(p) * Eigen::Matrix3d::Identity();
+      });
+    const auto wallP = PointwiseTensor([](const Point& p) -> Eigen::Matrix3d {
+      Eigen::Vector3d n = Eigen::Vector3d::Zero();
+      const Real w = wallWeight(p, n);
+      return w * (Eigen::Matrix3d::Identity() - n * n.transpose());
+    });
+    const auto wallK = PointwiseTensor([deformation](const Point& p) -> Eigen::Matrix3d {
+      Eigen::Vector3d n = Eigen::Vector3d::Zero();
+      if (!(wallWeight(p, n) > 0.0))
+        return Eigen::Matrix3d::Zero();
+      return n * (n.transpose() * deformation(p));
+    });
+    const auto Gt = [&](size_t j) {
+      return PointwiseTensor([this, at, j, s, kB](const Point& p) -> Eigen::Matrix3d {
+        return -s * kB * m_alpha3Dyn.getValue(p) * logPointAt(at, p, LogStress).G[j];
+      });
+    };
 
     // ---- Subscales of step n --------------------------------------------------
     const auto u1n = subscaleVector([](const SubscaleStore::Entry& e) { return e.u1; });
@@ -2935,60 +3001,56 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     const auto body =
       // ---- Momentum, sigma = s (exp(psi) - I), with sigma~ = s Dexp[psi~] ------
-        (rho / dtM) * Integral(m_u, m_v) - (rho / dtM) * Integral(m_uHist, m_v)
-      + rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam)
-      + withOrder(Integral(2.0 * etaS * symU
-          + mst * tauP * (dexp<D>(at, (1.0 / wD) * rDu) + dexp<O>(at, (1.0 / wO) * rOu)), symV))
-      + withOrder(Integral(s * dexp<D>(at, m_psiD)
-          + mst * tauP * (dexp<D>(at, (1.0 / wD) * rDD) + dexp<O>(at, (1.0 / wO) * rOD)), symV))
-      + withOrder(Integral(s * dexp<O>(at, m_psiO)
-          + mst * tauP * (dexp<O>(at, (1.0 / wO) * rOO) + dexp<D>(at, (1.0 / wD) * rDO)), symV))
-      + withOrder(Integral(stressKnown, symV))
-      // d_t psi_h out of sigma~: + s tau' cT Dexp[psi] (mst tauP rDD carries -s tau'/dtM)
-      + (s * cT) * withOrder(Integral(tauP * (dexp<D>(at, m_psiD) + dexp<O>(at, m_psiO)), symV))
-      + s * withOrder(Integral(C, symV)) - s * Integral(I, symV)
-      - Integral(m_p, Div(m_v))
+      (rho / dtM) * Integral(m_u, m_v) - (rho / dtM) * Integral(m_uHist, m_v) +
+      rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam) +
+      withOrder(Integral(Mult(Jacobian(m_u), Ku) +
+          Mult(wallP, Mult(Jacobian(m_u), wallK)) + Gt(0) * Component(m_u, 0) +
+          Gt(1) * Component(m_u, 1) + Gt(2) * Component(m_u, 2),
+        symV)) +
+      withOrder(
+        Integral(stressTrial(std::integral_constant<Block, Block::D>(), m_psiD), symV)) +
+      withOrder(
+        Integral(stressTrial(std::integral_constant<Block, Block::O>(), m_psiO), symV)) +
+      withOrder(Integral(stressKnown, symV)) + s * withOrder(Integral(C, symV)) -
+      s * Integral(I, symV) -
+      Integral(m_p, Div(m_v))
 
       // ---- Continuity -----------------------------------------------------
-      + Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q)
+      + Integral(Div(m_u), m_q) +
+      m_cfg.pressurePenalty * Integral(m_p, m_q)
 
       // ---- psi equation, Galerkin and the streamline part of its OSS ---------
-      + withOrder(Integral(rDD, testD)) + withOrder(Integral(rDO, testD)) + withOrder(Integral(rDu, testD))
-      + withOrder(Integral(rOO, testO)) + withOrder(Integral(rOD, testO)) + withOrder(Integral(rOu, testO))
-      + withOrder(Integral(kD, testD)) + withOrder(Integral(kO, testO))
-      - withOrder(Integral(tauP * knownSub(false), Mult(Jacobian(m_chiD), m_uOld)))
-      - withOrder(Integral(tauP * knownSub(true), Mult(Jacobian(m_chiO), m_uOld)))
-      // d_t psi_h out of the Petrov-Galerkin test: - cT w_C <psi_C - psi_hist,C, stab_C>
-      - (cT * wD) * withOrder(Integral(m_psiD, stabD)) + (cT * wD) * withOrder(Integral(m_psiHistD, stabD))
-      - (cT * wO) * withOrder(Integral(m_psiO, stabO)) + (cT * wO) * withOrder(Integral(m_psiHistO, stabO))
-      // the D-O coupling of the adjoint reaction, and its known part
-      + withOrder(Integral(rOO, crossD)) + withOrder(Integral(rOD, crossD)) + withOrder(Integral(rOu, crossD))
-      + withOrder(Integral(rDD, crossO)) + withOrder(Integral(rDO, crossO)) + withOrder(Integral(rDu, crossO))
-      + withOrder(Integral(kO, crossD)) + withOrder(Integral(kD, crossO))
-      - (cT * wO) * withOrder(Integral(m_psiO, crossD)) + (cT * wO) * withOrder(Integral(m_psiHistO, crossD))
-      - (cT * wD) * withOrder(Integral(m_psiD, crossO)) + (cT * wD) * withOrder(Integral(m_psiHistD, crossO))
-      + withOrder(Integral(tauR * knownJN(0), m_chiD))
-      + withOrder(Integral(tauR * knownJN(1), m_chiO))
+      + withOrder(Integral(rDD, testD)) + withOrder(Integral(rDO, testD)) +
+      withOrder(Integral(rDu, testD)) + withOrder(Integral(rOO, testO)) +
+      withOrder(Integral(rOD, testO)) + withOrder(Integral(rOu, testO)) +
+      withOrder(Integral(kD, testD)) + withOrder(Integral(kO, testO)) -
+      withOrder(Integral(tauP * knownSub(false), Mult(Jacobian(m_chiD), m_uOld))) -
+      withOrder(Integral(tauP * knownSub(true), Mult(Jacobian(m_chiO), m_uOld)))
 
       // ---- Momentum, split OSS, dynamic subscales (as setupFlowExp) ------------
-      + vms * rho * rho * Integral(m_tauK * Mult(Jacobian(m_u), uu), Jacobian(m_v))
-      - vms * rho * rho * withOrder(Integral(m_tauK * (m_piConv.get() + (memU / rho) * u1n), streamV))
-      + ps * Integral(m_tauK * Grad(m_p), Grad(m_q))
-      - ps * withOrder(Integral(m_tauK * (m_piGradP.get() + memU * u2n), Grad(m_q)))
-      - sd * withOrder(Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<D>(m_chiD)))
-      - sd * withOrder(Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<O>(m_chiO)))
+      + vms * rho * rho * Integral(m_tauK * Mult(Jacobian(m_u), uu), Jacobian(m_v)) -
+      vms * rho * rho *
+        withOrder(Integral(m_tauK * (m_piConv.get() + (memU / rho) * u1n), streamV)) +
+      ps * Integral(m_tauK * Grad(m_p), Grad(m_q)) -
+      ps * withOrder(Integral(m_tauK * (m_piGradP.get() + memU * u2n), Grad(m_q))) -
+      sd *
+        withOrder(
+          Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<D>(m_chiD))) -
+      sd *
+        withOrder(
+          Integral(m_tauK * (m_piDivSigma.get() - memU * u3n), divergence<O>(m_chiO)))
 
       // ---- Continuity, OSS of div u (algebraic subscale) ----------------------
-      + Integral(m_alpha2 * Div(m_u), Div(m_v))
-      - Integral(m_alpha2 * m_piDiv.get(), Div(m_v))
+      + Integral(m_alpha2 * Div(m_u), Div(m_v)) -
+      Integral(m_alpha2 * m_piDiv.get(), Div(m_v))
 
       // ---- Outlet: traction p_out n and directional do-nothing ---------------
-      + BoundaryIntegral(pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet)
-      + BoundaryIntegral(outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
+      + BoundaryIntegral(pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet) +
+      BoundaryIntegral(outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
 
       // ---- Inlet: developed pulsatile profile; walls: no slip -----------------
-      + DirichletBC(m_u, inletVelocity).on(m_cfg.labels.inlet)
-      + DirichletBC(m_u, Zero(dim)).on(m_wallSet);
+      + DirichletBC(m_u, inletVelocity).on(m_cfg.labels.inlet) +
+      DirichletBC(m_u, Zero(dim)).on(m_wallSet);
 
     VectorFunction inletPsiD(size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {
       return inletLogConformation(p, false); });
@@ -3002,18 +3064,54 @@ namespace Rodin::Examples::ViscoelasticFluids
       else
         m_flow = form;
     };
+    // d_t psi_h out of the residual of psi~ (Config::subscaleTimeResidual off).
+    const auto withoutTimeResidual = [&](const auto& form) {
+      if (m_cfg.subscaleTimeResidual)
+        return finish(form);
+      // - cT w_C <psi_C - psi_hist,C, stab_C>; the momentum has it folded in.
+      const auto reduced = form - (cT * wD) * withOrder(Integral(m_psiD, stabD)) +
+        (cT * wD) * withOrder(Integral(m_psiHistD, stabD)) -
+        (cT * wO) * withOrder(Integral(m_psiO, stabO)) +
+        (cT * wO) * withOrder(Integral(m_psiHistO, stabO));
+      if (!m_cfg.adjointReaction)
+        return finish(reduced);
+      finish(reduced - (cT * wD) * withOrder(Integral(m_psiD, reactD)) +
+        (cT * wD) * withOrder(Integral(m_psiHistD, reactD)) -
+        (cT * wO) * withOrder(Integral(m_psiO, reactO)) +
+        (cT * wO) * withOrder(Integral(m_psiHistO, reactO)) -
+        (cT * wO) * withOrder(Integral(m_psiO, crossD)) +
+        (cT * wO) * withOrder(Integral(m_psiHistO, crossD)) -
+        (cT * wD) * withOrder(Integral(m_psiD, crossO)) +
+        (cT * wD) * withOrder(Integral(m_psiHistD, crossO)));
+    };
+    // The reaction part of the adjoint (Config::adjointReaction), and its
+    // known part.
+    const auto withReaction = [&](const auto& form) {
+      if (!m_cfg.adjointReaction)
+        return withoutTimeResidual(form);
+      withoutTimeResidual(form + withOrder(Integral(rDD, reactD)) +
+        withOrder(Integral(rDO, reactD)) + withOrder(Integral(rDu, reactD)) +
+        withOrder(Integral(rOO, reactO)) + withOrder(Integral(rOD, reactO)) +
+        withOrder(Integral(rOu, reactO)) + withOrder(Integral(kD, reactD)) +
+        withOrder(Integral(kO, reactO)) + withOrder(Integral(rOO, crossD)) +
+        withOrder(Integral(rOD, crossD)) + withOrder(Integral(rOu, crossD)) +
+        withOrder(Integral(rDD, crossO)) + withOrder(Integral(rDO, crossO)) +
+        withOrder(Integral(rDu, crossO)) + withOrder(Integral(kO, crossD)) +
+        withOrder(Integral(kD, crossO)) + withOrder(Integral(tauP * knownJN(0), m_chiD)) +
+        withOrder(Integral(tauP * knownJN(1), m_chiO)));
+    };
     // Outlet (Config::outletConformationInflow): the upwind term of setupFlow.
     const auto inflowOut = Max(-Dot(m_uAdv, normal), 0.0);
     const auto outlet = m_cfg.labels.outlet;
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
-        finish(form
-          + wD * BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD)).over(outlet)
-          - wD * BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD)).over(outlet)
-          + wO * BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO)).over(outlet)
-          - wO * BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO)).over(outlet));
+        withReaction(form +
+          wD * BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD)).over(outlet) -
+          wD * BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD)).over(outlet) +
+          wO * BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO)).over(outlet) -
+          wO * BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO)).over(outlet));
       else
-        finish(form);
+        withReaction(form);
     };
     // u3 trial: s div(Dexp[psi]) (+ the D2exp part of its Newton linearisation).
     const Real k1 = sd * s;
@@ -3235,8 +3333,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       // d_t psi_h only with Config::subscaleTimeResidual (P^perp[d_t psi_h] = 0).
       Eigen::Vector3d nw = Eigen::Vector3d::Zero();
       const Real ww = wallWeight(p, nw);
-      out.R = (hT / dtM) * (psi - unpack(m_psiHistD.getValue(p), m_psiHistO.getValue(p))) +
-        nonlinearMap(psi, wallGradient(L, ww, nw), pointModel(model, lambdaField(), p));
+      out.R =
+        (hT / dtM) * (psi - unpack(m_psiHistD.getValue(p), m_psiHistO.getValue(p))) +
+        logNonlinearMap(
+          eig, psi, wallGradient(L, ww, nw), pointModel(model, lambdaField(), p));
       out.divE.setZero();
       for (int j = 0; j < 3; ++j)
       {
@@ -4189,20 +4289,141 @@ namespace Rodin::Examples::ViscoelasticFluids
     ::Vec p0 = copy(m_cfg.timeOrder == 2 ? m_pIt.getData() : m_pN.getData());
     ::Vec p1 = copy(m_p.getSolution().getData());
 
+    if (m_cfg.jacobianPerturbation > 0.0)
+    {
+      // Config::jacobianPerturbation: the base point and the direction are
+      // pseudo-random nodal fields around the solution of the first solve, whose
+      // Dirichlet values are the imposed ones and are kept: the columns of
+      // those unknowns are not part of the Jacobian, and a base point that
+      // misses them adds dA (g - x) to the difference quotient.
+      const Real a = m_cfg.jacobianPerturbation;
+      ::Vec free = copy(b0);
+      ierr = VecSet(free, 1.0);
+      assert(ierr == PETSC_SUCCESS);
+      PetscInt rowBegin = 0, rowEnd = 0;
+      ierr = MatGetOwnershipRange(A0, &rowBegin, &rowEnd);
+      assert(ierr == PETSC_SUCCESS);
+      for (PetscInt i = rowBegin; i < rowEnd; ++i)
+      {
+        PetscInt n = 0;
+        const PetscInt* cols = nullptr;
+        const PetscScalar* vals = nullptr;
+        ierr = MatGetRow(A0, i, &n, &cols, &vals);
+        assert(ierr == PETSC_SUCCESS);
+        bool dirichlet = true;
+        for (PetscInt j = 0; j < n && dirichlet; ++j)
+          dirichlet = cols[j] == i || vals[j] == 0.0;
+        ierr = MatRestoreRow(A0, i, &n, &cols, &vals);
+        assert(ierr == PETSC_SUCCESS);
+        if (dirichlet)
+          ierr = VecSetValue(free, i, 0.0, INSERT_VALUES);
+        assert(ierr == PETSC_SUCCESS);
+      }
+      ierr = VecAssemblyBegin(free);
+      assert(ierr == PETSC_SUCCESS);
+      ierr = VecAssemblyEnd(free);
+      assert(ierr == PETSC_SUCCESS);
+
+      ::PetscRandom random = PETSC_NULLPTR;
+      ierr = PetscRandomCreate(m_mesh.getContext().getCommunicator(), &random);
+      assert(ierr == PETSC_SUCCESS);
+      ierr = PetscRandomSetInterval(random, -1.0, 1.0);
+      assert(ierr == PETSC_SUCCESS);
+      ierr = PetscRandomSetFromOptions(random);
+      assert(ierr == PETSC_SUCCESS);
+      const Real U = m_meanVelocity;
+      const std::array<Real, 4> scale{a * U, a * m_cfg.rho * U * U, a, a};
+      const std::array<::Vec, 4> base{u0, p0, d0, o0};
+      const std::array<::Vec, 4> end{u1, p1, d1, o1};
+      // from + scale * random, on the free unknowns of each field.
+      const auto perturb = [&](const std::array<::Vec, 4>& to,
+                             const std::array<::Vec, 4>& from) {
+        PetscInt off = 0;
+        for (size_t b = 0; b < 4; ++b)
+        {
+          PetscInt rb = 0, re = 0, n = 0;
+          ierr = VecGetOwnershipRange(from[b], &rb, &re);
+          assert(ierr == PETSC_SUCCESS);
+          ierr = VecGetSize(from[b], &n);
+          assert(ierr == PETSC_SUCCESS);
+          ::IS is = PETSC_NULLPTR;
+          ierr =
+            ISCreateStride(PetscObjectComm((PetscObject)free), re - rb, off + rb, 1, &is);
+          assert(ierr == PETSC_SUCCESS);
+          ::Vec mask = PETSC_NULLPTR;
+          ierr = VecGetSubVector(free, is, &mask);
+          assert(ierr == PETSC_SUCCESS);
+          ::Vec r = PETSC_NULLPTR;
+          ierr = VecDuplicate(mask, &r);
+          assert(ierr == PETSC_SUCCESS);
+          ierr = VecSetRandom(r, random);
+          assert(ierr == PETSC_SUCCESS);
+          ierr = VecPointwiseMult(r, r, mask);
+          assert(ierr == PETSC_SUCCESS);
+          if (to[b] != from[b])
+          {
+            ierr = VecCopy(from[b], to[b]);
+            assert(ierr == PETSC_SUCCESS);
+          }
+          ierr = VecAXPY(to[b], scale[b], r);
+          assert(ierr == PETSC_SUCCESS);
+          VecDestroy(&r);
+          VecRestoreSubVector(free, is, &mask);
+          ISDestroy(&is);
+          off += n;
+        }
+      };
+      perturb(base, end);
+      perturb(end, base);
+      PetscRandomDestroy(&random);
+      VecDestroy(&free);
+
+      // The system at the new base point, combine() refreshing the ghosts.
+      combine(1.0, u0, 0.0, u1, m_uIt.getData());
+      combine(1.0, d0, 0.0, d1, m_psiItD.getData());
+      combine(1.0, o0, 0.0, o1, m_psiItO.getData());
+      m_u.getSolution().setData(m_uIt.getData());
+      m_psiD.getSolution().setData(m_psiItD.getData());
+      m_psiO.getSolution().setData(m_psiItO.getData());
+      combine(1.0, p0, 0.0, p1, m_p.getSolution().getData());
+      ++m_psiRevision;
+      m_flow.assemble();
+      auto& ls = m_flow.getLinearSystem();
+      ierr = MatCopy(ls.getOperator(), A0, DIFFERENT_NONZERO_PATTERN);
+      assert(ierr == PETSC_SUCCESS);
+      ierr = VecCopy(ls.getVector(), b0);
+      assert(ierr == PETSC_SUCCESS);
+      ierr = VecCopy(ls.getSolution(), x0);
+      assert(ierr == PETSC_SUCCESS);
+    }
+
     ::Vec F0 = copy(b0), Fe = copy(b0), Jd = copy(b0), dx = copy(x0);
     ierr = MatMult(A0, x0, F0);
     assert(ierr == PETSC_SUCCESS);
     ierr = VecAXPY(F0, -1.0, b0);
     assert(ierr == PETSC_SUCCESS);
     Real normD = 0.0;
-    ierr = VecWAXPY(dx, -1.0, x0, x1);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecNorm(dx, NORM_2, &normD);
+    if (m_cfg.jacobianPerturbation <= 0.0)
+    {
+      ierr = VecWAXPY(dx, -1.0, x0, x1);
+      assert(ierr == PETSC_SUCCESS);
+      ierr = VecNorm(dx, NORM_2, &normD);
+    }
     assert(ierr == PETSC_SUCCESS);
     if (isRoot())
-      Alert::Info() << "[jacobian] step " << (m_step + 1) << ", t = " << m_t << " s: |d| = " << normD
-                    << "; err(e) = |(F(x0 + e d) - F(x0))/e - A0 d| / |A0 d| should fall like e"
-                    << Alert::Raise;
+      Alert::Info()
+        << "[jacobian] step " << (m_step + 1) << ", t = " << m_t << " s: "
+        << (m_cfg.jacobianPerturbation > 0.0
+               ? "random state and direction, amplitude " +
+                 std::to_string(m_cfg.jacobianPerturbation)
+               : "Newton increment, |d| = " + std::to_string(normD))
+        << "; err(e) = |(F(x0 + e d) - F(x0))/e - A0 d| / |A0 d| should fall like e"
+        << Alert::Raise;
+    // The error by block at its best e, and at the largest one: a first-order
+    // decay between them is what tells an exact Jacobian from a vacuous test.
+    std::array<Real, 4> best{}, first{};
+    best.fill(std::numeric_limits<Real>::infinity());
+    first.fill(-1.0);
     for (const Real e : { 1.0e-1, 1.0e-2, 1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7 })
     {
       combine(1.0 - e, u0, e, u1, m_uIt.getData());
@@ -4269,6 +4490,13 @@ namespace Rodin::Examples::ViscoelasticFluids
           off += n;
         }
       }
+      for (size_t b = 0; b < 4; ++b)
+      {
+        const Real err = bE[b] / std::max<Real>(bJ[b], 1e-300);
+        best[b] = std::min(best[b], err);
+        if (first[b] < 0.0)
+          first[b] = err;
+      }
       Real nJ = 0.0, nJmax = 0.0;
       ierr = VecNorm(Jd, NORM_2, &nJ);
       assert(ierr == PETSC_SUCCESS);
@@ -4288,6 +4516,21 @@ namespace Rodin::Examples::ViscoelasticFluids
                       << ", " << bE[1] / std::max<Real>(bJ[1], 1e-300) << ", "
                       << bE[2] / std::max<Real>(bJ[2], 1e-300) << ", " << bE[3] / std::max<Real>(bJ[3], 1e-300)
                       << Alert::Raise;
+    }
+    if (isRoot())
+    {
+      constexpr Real Consistent =
+        1.0e-5; ///< above it a block misses a term of the derivative
+      constexpr Real Vacuous =
+        1.0e-4; ///< below it at e = 0.1 the direction excites no nonlinearity
+      const Real worst = *std::max_element(best.begin(), best.end());
+      const Real excited = std::min(first[2], first[3]);
+      Alert::Info() << "[jacobian] verdict: "
+                    << (!(worst < Consistent)  ? "INCONSISTENT"
+                           : excited < Vacuous ? "VACUOUS"
+                                               : "CONSISTENT")
+                    << "  | best error by block u, p, psi_D, psi_O: " << best[0] << ", "
+                    << best[1] << ", " << best[2] << ", " << best[3] << Alert::Raise;
     }
     for (::Vec* v : { &u0, &u1, &d0, &d1, &o0, &o1, &p0, &p1, &F0, &Fe, &Jd, &dx })
       VecDestroy(v);
@@ -4501,7 +4744,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     int cycle = 0;
     int step = 0;
 
-    while (cycle < m_cfg.cycles)
+    while (cycle < m_cfg.cycles && !(m_cfg.maxSteps > 0 && step >= m_cfg.maxSteps))
     {
       m_step = step;
       m_timing = Timing{};
@@ -4616,7 +4859,9 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       m_timing.total = secondsSince(stepStart);
 
-      if (isRoot() && (m_step < 3 || m_step % 20 == 0 || endOfCycle || m_timing.retries > 0))
+      if (isRoot() &&
+        (m_cfg.maxSteps > 0 || m_step < 3 || m_step % 20 == 0 || endOfCycle ||
+          m_timing.retries > 0))
       {
         const Real elapsed = secondsSince(runStart);
         const Real remainingTime = std::max<Real>(endTime - m_t, 0.0);
@@ -4798,7 +5043,9 @@ int main(int argc, char** argv)
       getBool("-al_wall_kinematics", cfg.wallKinematics);
       getBool("-al_two_field", cfg.twoField);
       getBool("-al_residence_time", cfg.residenceTime);
+      getInt("-al_max_steps", cfg.maxSteps);
       getInt("-al_jacobian_check", cfg.jacobianCheck);
+      getReal("-al_jacobian_perturbation", cfg.jacobianPerturbation);
       getInt("-al_dump_max", cfg.dumpMax);
       getBool("-al_vms", cfg.useVMS);
       getBool("-al_inlet_conformation", cfg.inletConformation);

@@ -8,7 +8,9 @@
 #
 #  Variants (VARIANTS, run at the same time, the cores shared among them):
 #     new     psi_rb, stress subscale residual without d_t psi_h
-#             (-al_subscale_time_residual 0); refuted on xcoarse
+#             (-al_subscale_time_residual 0); refuted on xcoarse, but with a
+#             matrix that had its psi_D part in the psi_O block (fixed
+#             2026-12-24): to be repeated, as "nodiv" and "exp"
 #     old     psi_rb with d_t psi_h in it (the default again): ran the ramp
 #             cycle on xcoarse, blew up at t = 0.14 s on layersc
 #     nodiv   new without the div sigma subscale u3 (-al_stress_div_scale 0)

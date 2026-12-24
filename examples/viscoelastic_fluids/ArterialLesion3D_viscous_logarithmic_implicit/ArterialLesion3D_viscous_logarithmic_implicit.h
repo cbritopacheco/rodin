@@ -423,6 +423,13 @@ namespace Rodin::Examples::ViscoelasticFluids
           ///        x^k + e d, d the first Newton increment, against A(x^k) d,
           ///        for e = 1e-1 ... 1e-7; the run stops after the check.
           int jacobianCheck = 0;
+          /// @brief Amplitude a of the pseudo-random state and direction of
+          ///        jacobianCheck: psi is perturbed by a, u by a U and p by a
+          ///        rho U^2, off the Dirichlet unknowns. The Newton increment
+          ///        (a = 0) of a smooth step is too small to excite the
+          ///        nonlinear terms, and the check then passes whatever they
+          ///        are ("VACUOUS").
+          Real jacobianPerturbation = 0.0;
           CarreauYasuda carreauYasuda;
           Owens owens;
           /// @brief Viscosity defining Re and Wo (Pa s); 0 means eta_s + eta_p
@@ -487,6 +494,10 @@ namespace Rodin::Examples::ViscoelasticFluids
           ///        uses dt = T/stepsPerCycle.
           Real timeStep = 0.0;
           int cycles = 5;
+          /// @brief The run stops after this many accepted steps (0: no
+          ///        limit), and logs the timing of every one: short benchmarks
+          ///        (verification/run_protocol.sh).
+          int maxSteps = 0;
           /// @brief Time integrator: 1 = BDF1 (backward Euler), 2 = BDF2.
           ///        BDF2 discretises d/dt by (3 x^{n+1} - 4 x^n + x^{n-1})/(2 dt)
           ///        in the momentum and psi equations, the Galerkin convection
@@ -532,8 +543,9 @@ namespace Rodin::Examples::ViscoelasticFluids
           bool inletConformation = true;
           /// @brief Print the Newton history at every step, not only the first three.
           bool traceNewton = false;
-          /// @brief Keep the D2exp part of the S1 div sigma linearisation
-          ///        (quadratic Newton). Without it the converged solution is the
+          /// @brief Keep the D2exp parts of the linearisation, of the S1 div
+          ///        sigma term and of the subscale stress Dexp_psi[psi~] of
+          ///        "psi_rb" (quadratic Newton). Without them the converged solution is the
           ///        same, Newton converges linearly, and each iteration costs
           ///        less (four bilinear and two linear integrals fewer).
           bool newtonD2 = true;

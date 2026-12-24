@@ -1,6 +1,11 @@
-# Verification against exact pipe-flow solutions
+# Verification
 
-There are two tests:
+`run_protocol.sh` is what every change of the driver has to pass: the pointwise
+kernel and the assembled Jacobian against finite differences, and a short
+benchmark against a reference build. It takes a few minutes. See
+[Protocol](#protocol).
+
+There are also two tests against exact pipe-flow solutions:
 
 1. **Steady sPTT pipe flow** (`run_sptt_pipe.sh`). This checks space only, since the solution is steady.
 2. **Pulsatile Oldroyd-B pipe flow** (`run_womersley.sh`). This one is time-dependent and exact for any amplitude. It runs a space study with BDF2, mesh by mesh, and a time study comparing BDF1 and BDF2. It works for the 3D driver and for the axisymmetric one.
@@ -21,6 +26,25 @@ both ready to `\input` into the article; the references are in
 | `make_pipe_axi_mesh.py` | Straight axisymmetric pipe meshes for the axisymmetric driver; needs no gmsh. |
 | `plot_sptt_pipe.py`, `plot_womersley.py` | Figures. |
 | `womersley_ob_solution.tex` | The pulsatile solution, the BDF2 scheme and the test set-up for the paper. |
+
+## Protocol
+
+```
+EXE3D=<driver> BASE_EXE=<driver of the commit to compare with> bash run_protocol.sh
+```
+
+1. **Kernel.** `LogConformationTest.cpp` compares exp, Dexp, D²exp, N(ψ, L) and its derivatives (`LogConformation.h`) with 60-digit central differences, for eigenvalues of ψ from degenerate to a spread of 36.
+2. **Jacobian.** For each variant of the formulation, (F(x + e d) − F(x))/e is compared with A(x) d, F(x) = A(x) x − b(x), by blocks (u, p, ψ_D, ψ_O) and for e = 1e-1 … 1e-7. The state x and the direction d are pseudo-random (`-al_jacobian_perturbation`). With the first Newton increment of a smooth step instead (perturbation 0), the nonlinear terms are at roundoff and the check passes whatever they are; it then says `VACUOUS`. The last variant drops the D²exp terms on purpose and has to come out `INCONSISTENT`.
+3. **Benchmark.** Three steps of fluid R on `pipe_verification_rf0.5`. With `BASE_EXE` the results have to agree to 1e-5. The times are appended to `performance_history.csv`; only rows of the same `cpu` and `np` are comparable.
+
+A new term needs a variant in stage 2 if no existing one assembles it.
+
+| file | role |
+|---|---|
+| `run_protocol.sh` | The three stages; options in its header. |
+| `LogConformationTest.cpp` | Stage 1, standalone (Eigen and Boost.Multiprecision). |
+| `make_check_mesh.py` | The 576-tetrahedra pipe of stage 2. |
+| `compare_benchmark.py` | The table, the comparison and the history of stage 3. |
 
 ## Running on pc9
 
@@ -155,7 +179,7 @@ The formulations differ in the constitutive equation:
     - JN carries the deformation terms of N, which are of size |∇u| and of either sign, and τ|JN| = O(1) in the stenosis throat;
     - with it, Newton failed at t = 0.046 s in the S75 test and Δt had to be cut by 8; without it, no step was rejected to t = 0.115 s;
     - in the sPTT pipe both give the same errors (table).
-  - **Newton.** It is exact and quadratic.
+  - **Newton.** It is exact and quadratic, D²exp[δψ, ψ̃] of the subscale stress included. `run_protocol.sh` checks it.
 - **`exp`.** Moreno, Codina, Baiges and Castillo (CMAME 354, 2019). The σ equation is written for E = exp(ψ) and tested with χ:
   R = f(E − I)/(2λ0) − ε(u) + (λ/2λ0)[∂_t E + (u·∇)E − (∇u E + E ∇uᵀ) + 2ε(u)].
   Its stabilisation is ⟨σ̃, A*(χ) + ε(v)⟩, with σ̃ = α3′(λ/(2η_pΔt) σ̃ⁿ − (R − Π[Rⁿ])).
