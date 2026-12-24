@@ -27,8 +27,9 @@
  * They are so only if the loads are integrated with orders @f$2K-1@f$ and
  * @f$2K@f$. A vector of components of a Jacobian and a power law declare no
  * polynomial degree, and Rodin then takes the degree @f$K@f$ of the test
- * function. This is the negative control: for @f$K=2@f$ both recoveries are wrong
- * by more than ten percent on fields that they should reproduce to rounding.
+ * function. This is the negative control: the stress for both degrees, and the
+ * gradient for @f$K=2@f$, are wrong by several percent at least on fields that they
+ * should reproduce to rounding.
  */
 
 #include <cmath>
@@ -154,9 +155,10 @@ namespace
     EXPECT_LT(getStressError<2>(4), 1.0e-9);
   }
 
-  TEST(WallRecovery, InferredOrderIsTooLowForDegreeTwo)
+  TEST(WallRecovery, InferredOrderIsTooLow)
   {
     EXPECT_GT(getGradientError(std::nullopt), 0.1);
+    EXPECT_GT(getStressError<1>(std::nullopt), 0.05);
     EXPECT_GT(getStressError<2>(std::nullopt), 0.1);
   }
 }

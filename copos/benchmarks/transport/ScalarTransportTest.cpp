@@ -24,7 +24,8 @@
  * - affine states of an affine velocity are exact, which needs the skew term
  *   div(a) (c - c_in)/2 in the strong residual. Without it the scheme is of
  *   first order, unless a approximates a field of zero divergence;
- * - c = c_in is exact, which needs the skew term on the difference;
+ * - c = c_in is exact, which needs the skew term on the difference, and the
+ *   streamline load integrated with the order of the streamline mass;
  * - without load and sink the L2 norm of c - c_in does not grow when no fluid
  *   crosses the boundary, for any velocity and step, if the skew term stays out
  *   of the strong residual;
@@ -91,6 +92,7 @@ namespace
     bool shifted = true;                 ///< Skew term on c - c_in, not on c.
     Real streamline = 1;                 ///< Factor of the streamline term.
     Real crosswind = CrosswindConstant;  ///< Constant of the crosswind term.
+    bool exactLoad = true; ///< Streamline load with the order of its form.
   };
 
   /// @brief An integral with the quadrature of degree FormOrder.
@@ -225,11 +227,14 @@ namespace
             Div(a).getValue(p) * shift / 2;
         });
       };
+      // The parameter declares no order, so the library would take one point.
+      auto load = Integral(
+        getStreamlineParameter() * data(scheme.skewInResidual), Dot(a, Grad(q)));
+      if (scheme.exactLoad)
+        load.setOrder(FormOrder);
       Problem problem(u, q);
       problem =
-        ((stiffness() + inertia() - exact(Integral(data(scheme.skew), q)) -
-           exact(Integral(getStreamlineParameter() * data(scheme.skewInResidual),
-             Dot(a, Grad(q))))) +
+        ((stiffness() + inertia() - exact(Integral(data(scheme.skew), q)) - load) +
           ... + conditions);
       Solver::SparseLU(problem).solve();
       cOld = c;
@@ -494,11 +499,14 @@ namespace
   {
     const Real whole = solveConstant({});
     const Real control = solveConstant({.shifted = false});
-    std::cout << "constant: error " << whole << ", control " << control << std::endl;
+    const Real inferred = solveConstant({.exactLoad = false});
+    std::cout << "constant: error " << whole << ", control " << control
+              << ", inferred order of the load " << inferred << std::endl;
     EXPECT_LT(whole, Rounding);
     // The term vanishes at c = c_in, so its place in the residual is not seen here.
     EXPECT_LT(solveConstant({.skewInResidual = false}), Rounding);
     EXPECT_GT(control, 1e-2);
+    EXPECT_GT(inferred, 1e-5);
   }
 
   /// @brief Mass balance of one step with no diffusive flux, over the mass.
