@@ -85,10 +85,11 @@
 
 #include <Eigen/Dense>
 
+#include <Rodin/Geometry.h>
 #include <Rodin/Math/SpatialVector.h>
 #include <Rodin/QF/QuadratureFormula.h>
+#include <Rodin/Variational.h>
 #include <Rodin/Variational/H1/H1Element.h>
-#include <Rodin/Variational/IntegrationPoint.h>
 
 #include "PETSc/PDEs/TabulatedBasis.h"
 

@@ -52,9 +52,10 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include <Rodin/Geometry.h>
 #include <Rodin/Math/SpatialVector.h>
 #include <Rodin/QF/QuadratureFormula.h>
-#include <Rodin/Variational/IntegrationPoint.h>
+#include <Rodin/Variational.h>
 
 namespace Rodin::Examples::Heart
 {
