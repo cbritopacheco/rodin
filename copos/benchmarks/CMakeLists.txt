@@ -22,6 +22,7 @@ copos_benchmark(StabilizedFlowTest SUBJECT flow PETSC SOURCES flow/StabilizedFlo
 # Whether the energy blows up after many steps.
 copos_benchmark(StabilizedFlowEnergyTest SUBJECT energy PETSC SOURCES
   energy/StabilizedFlowEnergyTest.cpp)
+copos_benchmark(CouplingEnergyTest SUBJECT energy SOURCES energy/CouplingEnergyTest.cpp)
 
 # Pointwise kernel of the log-conformation against 60-digit differences of the
 # definitions. It needs Eigen and Boost.Multiprecision only.
