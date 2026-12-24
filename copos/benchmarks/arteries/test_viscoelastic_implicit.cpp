@@ -66,6 +66,12 @@
  * conformation_tol, newton_max_step, backflow, vms, and the stabilisation
  * scales vms_scale, graddiv_scale, pressure_scale, stress_div_scale,
  * stress_scale.
+ *
+ * ctest runs the space study on two coarse meshes with order_slack: the exit
+ * code is then nonzero if an observed order falls below the theoretical one, 2
+ * for u in L2 and 1 for u in H1, p and sigma, by more than the slack. The
+ * control sets inlet_stress 0: the fluid enters relaxed, psi = 0, the stress
+ * near the inlet stays wrong at any h, and the check has to fail.
  */
 #include <algorithm>
 #include <array>
@@ -410,6 +416,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           int conformationIterations = 10;
           Real conformationTolerance = 1.0e-10;
           Real newtonMaxStep = 2.0;
+          /// @brief Off, the fluid enters relaxed, psi = 0: no convergence.
+          bool inletStress = true;
       };
 
       /// @brief Squared L2 norms of the errors and of the reference field.
@@ -802,6 +810,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           return Math::SpatialVector<Real>{{ u(0), u(1) }};
         });
         VectorFunction inletPsi(size_t(3), [this, l0](const Point& p) -> Math::SpatialVector<Real> {
+          if (!m_cfg.inletStress)
+            return pack(Eigen::Matrix2d::Zero());
           const auto& x = p.getPhysicalCoordinates();
           return pack(logConformation(m_exact->stress(x(0), x(1), m_t), l0, m_cfg.oldroydB.etaP));
         });
@@ -1047,6 +1057,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real beta = -1.0;
       Real amplitude = 0.5;
       Real womersley = std::sqrt(2.0 * M_PI);
+      Real orderSlack = -1.0; ///< space study: >= 0 checks the orders, see checkOrders
       ViscoelasticChannelTest::Config solver;
   };
 
@@ -1065,6 +1076,26 @@ namespace Rodin::Examples::ViscoelasticFluids
     else
       os << std::fixed << std::setprecision(2) << std::setw(5) << v;
     return os.str();
+  }
+
+  /// @brief Orders of equal-order P1 elements: u in L2 and H1, p, sigma in L2.
+  constexpr std::array<Real, 4> TheoreticalOrder{2.0, 1.0, 1.0, 1.0};
+  constexpr std::array<const char*, 4> ErrorName{"u L2", "u H1", "p L2", "sigma L2"};
+
+  /// @brief Whether each observed order reaches the theoretical less `slack`.
+  bool checkOrders(const std::array<Real, 4>& observed, Real slack)
+  {
+    bool ok = true;
+    for (size_t k = 0; k < observed.size(); ++k)
+    {
+      // A NaN has to fail as well.
+      if (observed[k] >= TheoreticalOrder[k] - slack)
+        continue;
+      ok = false;
+      std::cout << "Order of " << ErrorName[k] << " is " << ord(observed[k]) << ", expected "
+                << ord(TheoreticalOrder[k]) << std::endl;
+    }
+    return ok;
   }
 
   /// @brief Pacheco & Castillo, Sec. 5.1.4: h and dt halved together.
@@ -1129,7 +1160,16 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
       std::cout << "Written vt_space.csv" << std::endl;
     }
-    return 0;
+    if (opt.orderSlack < 0.0)
+      return 0;
+    if (rows.size() < 2)
+      throw std::runtime_error("-vt_order_slack needs two levels.");
+    const auto& coarse = rows[rows.size() - 2];
+    const auto& fine = rows.back();
+    std::array<Real, 4> observed;
+    for (size_t k = 0; k < observed.size(); ++k)
+      observed[k] = order(coarse[3 + k], fine[3 + k], coarse[1] / fine[1]);
+    return checkOrders(observed, opt.orderSlack) ? 0 : 1;
   }
 
   /// @brief Exact pulsatile Oldroyd-B channel flow: dt halved on a fixed mesh.
@@ -1286,6 +1326,7 @@ int main(int argc, char** argv)
     getInt("-vt_levels", opt.levels);
     getInt("-vt_n0", opt.n0);
     getReal("-vt_dt0", opt.dt0);
+    getReal("-vt_order_slack", opt.orderSlack);
     getInt("-vt_n", opt.n);
     getInt("-vt_steps0", opt.steps0);
     getReal("-vt_lambda", opt.lambda);
@@ -1296,6 +1337,7 @@ int main(int argc, char** argv)
     getReal("-vt_conformation_tol", opt.solver.conformationTolerance);
     getReal("-vt_newton_max_step", opt.solver.newtonMaxStep);
     getReal("-vt_backflow", opt.solver.outletBackflowStabilization);
+    getBool("-vt_inlet_stress", opt.solver.inletStress);
     getBool("-vt_vms", opt.solver.useVMS);
     getReal("-vt_vms_scale", opt.solver.vmsScale);
     getReal("-vt_graddiv_scale", opt.solver.gradDivScale);
