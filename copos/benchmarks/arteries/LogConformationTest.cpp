@@ -48,58 +48,59 @@ namespace
   template <int D, class Scalar = Mp>
   struct Reference
   {
-      using Matrix = Eigen::Matrix<Scalar, D, D>;
+    using Matrix = Eigen::Matrix<Scalar, D, D>;
 
-      Matrix R, F;
-      Eigen::Matrix<Scalar, D, 1> l;
+    Matrix R, F;
+    Eigen::Matrix<Scalar, D, 1> l;
 
-      explicit Reference(const Matrix& psi)
+    explicit Reference(const Matrix& psi)
+    {
+      const Eigen::SelfAdjointEigenSolver<Matrix> eig(psi);
+      R = eig.eigenvectors();
+      l = eig.eigenvalues();
+      for (int i = 0; i < D; ++i)
       {
-        const Eigen::SelfAdjointEigenSolver<Matrix> eig(psi);
-        R = eig.eigenvectors();
-        l = eig.eigenvalues();
-        for (int i = 0; i < D; ++i)
+        for (int j = 0; j < D; ++j)
         {
-          for (int j = 0; j < D; ++j)
-          {
-            using std::abs, std::exp, std::expm1;
-            const Scalar d = l(i) - l(j);
-            F(i, j) = exp(l(j)) * (abs(d) < Scalar(1e-28) ? Scalar(1) : Scalar(expm1(d) / d));
-          }
+          using std::abs, std::exp, std::expm1;
+          const Scalar d = l(i) - l(j);
+          F(i, j) =
+            exp(l(j)) * (abs(d) < Scalar(1e-28) ? Scalar(1) : Scalar(expm1(d) / d));
         }
       }
+    }
 
-      Matrix function(int sign) const
-      {
-        using std::exp;
-        Matrix E = Matrix::Zero();
-        for (int i = 0; i < D; ++i)
-          E(i, i) = exp(sign * l(i));
-        return R * E * R.transpose();
-      }
+    Matrix function(int sign) const
+    {
+      using std::exp;
+      Matrix E = Matrix::Zero();
+      for (int i = 0; i < D; ++i)
+        E(i, i) = exp(sign * l(i));
+      return R * E * R.transpose();
+    }
 
-      Matrix dexp(const Matrix& H) const
-      {
-        return R * F.cwiseProduct(R.transpose() * H * R) * R.transpose();
-      }
+    Matrix dexp(const Matrix& H) const
+    {
+      return R * F.cwiseProduct(R.transpose() * H * R) * R.transpose();
+    }
 
-      /// @param[in] rest tr E - I over the directions left out of a D x D psi.
-      Scalar ptt(const LogModel& m, const Scalar& rest) const
-      {
-        return 1 +
-          Scalar(m.epsilon) * (Scalar(m.lambda) / Scalar(m.lambda0)) *
-          (function(1).trace() - D + rest);
-      }
+    /// @param[in] rest tr E - I over the directions left out of a D x D psi.
+    Scalar ptt(const LogModel& m, const Scalar& rest) const
+    {
+      return 1 +
+        Scalar(m.epsilon) * (Scalar(m.lambda) / Scalar(m.lambda0)) *
+        (function(1).trace() - D + rest);
+    }
 
-      Matrix map(const Matrix& L, const LogModel& m, const Scalar& rest = 0) const
-      {
-        const Matrix E = function(1);
-        const Matrix H =
-          L * E + E * L.transpose() - Scalar(m.c) / 2 * (L + L.transpose());
-        const Matrix X = (R.transpose() * H * R).cwiseQuotient(F);
-        return -R * X * R.transpose() +
-          ptt(m, rest) / Scalar(m.lambda) * (Matrix::Identity() - function(-1));
-      }
+    Matrix map(const Matrix& L, const LogModel& m, const Scalar& rest = 0) const
+    {
+      const Matrix E = function(1);
+      const Matrix H =
+        L * E + E * L.transpose() - Scalar(m.c) / 2 * (L + L.transpose());
+      const Matrix X = (R.transpose() * H * R).cwiseQuotient(F);
+      return -R * X * R.transpose() +
+        ptt(m, rest) / Scalar(m.lambda) * (Matrix::Identity() - function(-1));
+    }
   };
 
   template <int D>
@@ -195,7 +196,8 @@ namespace
           {
             const MatrixMp D = h * B[q].cast<Mp>();
             const Reference<3> plus(P + D), minus(P - D);
-            eJ = std::max(eJ, error<3>(d.JN[q], (plus.map(G, m) - minus.map(G, m)) / (2 * h)));
+            eJ = std::max(
+              eJ, error<3>(d.JN[q], (plus.map(G, m) - minus.map(G, m)) / (2 * h)));
             eD = std::max(eD,
               error<3>(d2(d2.rotate(B[q]), d2.rotate(A)),
                 (plus.dexp(A.cast<Mp>()) - minus.dexp(A.cast<Mp>())) / (2 * h)));
@@ -208,14 +210,17 @@ namespace
               MatrixMp U = MatrixMp::Zero();
               U(a, b) = 1;
               const Reference<3> r(P);
-              eQ = std::max(eQ, error<3>(d.Q[a][b], r.map(U, m) - r.map(MatrixMp::Zero(), m)));
+              eQ = std::max(
+                eQ, error<3>(d.Q[a][b], r.map(U, m) - r.map(MatrixMp::Zero(), m)));
               linear += L(a, b) * d.Q[a][b];
             }
           }
           // N(psi, L) - N(psi, 0) = sum_ab L_ab Q_ab, the identity the known part
           // of the Newton system rests on.
-          const Eigen::Matrix3d rest = logNonlinearMap(e, psi, Eigen::Matrix3d::Zero(), m);
-          eR = std::max(eR, (d.N - rest - linear).norm() / std::max(d.N.norm(), 1.0e-300));
+          const Eigen::Matrix3d rest =
+            logNonlinearMap(e, psi, Eigen::Matrix3d::Zero(), m);
+          eR =
+            std::max(eR, (d.N - rest - linear).norm() / std::max(d.N.norm(), 1.0e-300));
         }
         // The relaxation of an eigenvalue l is e^{-l}: its conditioning in l is
         // that of the data, eps |l|, well inside Tolerance.
@@ -240,8 +245,7 @@ namespace
   {
     const Eigen::Matrix2d E =
       voigtBasisEigen()[PlanarLogPoint::Voigt[j]].topLeftCorner<2, 2>();
-    const double h =
-      1.0e-6 * std::max({1.0, P.cwiseAbs().maxCoeff(), std::abs(t)});
+    const double h = 1.0e-6 * std::max({1.0, P.cwiseAbs().maxCoeff(), std::abs(t)});
     const auto N = [&](const Eigen::Matrix2d& x) {
       return Reference<2, double>(x).map(G, m, std::expm1(t));
     };
@@ -306,22 +310,20 @@ namespace
           const Matrix p = P.cast<Mp>(), g = G.cast<Mp>();
           const auto rest = [](const Mp& s) { return Mp(exp(s) - 1); };
           const auto hoop = [&](const Matrix& x, const Mp& s) {
-            return Mp(
-              Reference<2>(x).ptt(m, rest(s)) / Mp(m.lambda) * (1 - exp(-s)));
+            return Mp(Reference<2>(x).ptt(m, rest(s)) / Mp(m.lambda) * (1 - exp(-s)));
           };
           const Mp T(t);
           const Reference<2> r(p);
           eN = std::max(eN, error<2>(q.N, r.map(g, m, rest(T))));
           eN = std::max(eN, error<2>(q.exp, r.function(1)));
           eJ = std::max(eJ,
-            error<2>(q.JNT,
-              (r.map(g, m, rest(T + h)) - r.map(g, m, rest(T - h))) / (2 * h)));
+            error<2>(
+              q.JNT, (r.map(g, m, rest(T + h)) - r.map(g, m, rest(T - h))) / (2 * h)));
 
           // N_t = -(2 L_t e^t - c L_t) e^{-t} + g. The factor a holds the
           // constant 2, and g and its derivatives are rates over lambda.
-          const auto a = [&](const Mp& s) {
-            return Mp(-(2 * exp(s) - Mp(m.c)) * exp(-s));
-          };
+          const auto a = [&](
+                           const Mp& s) { return Mp(-(2 * exp(s) - Mp(m.c)) * exp(-s)); };
           const double rate = 1.0 / m.lambda;
           eT = std::max({eT, error(q.a, a(T), 2.0), error(q.g, hoop(p, T), rate),
             error(q.da, (a(T + h) - a(T - h)) / (2 * h), 2.0),
@@ -346,8 +348,8 @@ namespace
               V += (plus.dexp(dP[k].cast<Mp>()) - minus.dexp(dP[k].cast<Mp>())).col(k) /
                 (2 * h);
             }
-            eV = std::max(eV,
-              static_cast<double>((q.V[j].cast<Mp>() - V).norm() / V.norm()));
+            eV = std::max(
+              eV, static_cast<double>((q.V[j].cast<Mp>() - V).norm() / V.norm()));
             Vk += P(j == 2, j > 0) * q.V[j];
             control = std::max(control, differenceError(P, t, G, m, j, JN));
           }
@@ -358,8 +360,8 @@ namespace
             {
               Matrix U = Matrix::Zero();
               U(i, j) = 1;
-              eQ = std::max(eQ,
-                error<2>(q.Q[i][j], r.map(U, m) - r.map(Matrix::Zero(), m)));
+              eQ =
+                std::max(eQ, error<2>(q.Q[i][j], r.map(U, m) - r.map(Matrix::Zero(), m)));
             }
           }
         }
@@ -367,8 +369,8 @@ namespace
         const bool ok = eN < Tolerance && eJ < Tolerance && eQ < Tolerance &&
           eT < Tolerance && eV < Tolerance && (!lossy || control > Loss);
         failures += ok ? 0 : 1;
-        std::printf(
-          "(%5.3g,%5.3g);%5.3g  %5.3g %5.3g %5.3g  %9.1e %9.1e %9.1e %9.1e %9.1e %9.1e %s\n",
+        std::printf("(%5.3g,%5.3g);%5.3g  %5.3g %5.3g %5.3g  %9.1e %9.1e %9.1e %9.1e "
+                    "%9.1e %9.1e %s\n",
           l(0), l(1), l(2), model(0), model(1), model(2), eN, eJ, eQ, eT, eV, control,
           ok ? "" : "FAIL");
       }

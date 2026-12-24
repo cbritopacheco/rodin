@@ -766,10 +766,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real h = cellSize(p);
     const Real speed = std::sqrt(Math::dot(uc, uc));
     const Real gradNorm = Jacobian(m_uOld).getValue(p).norm();
-    const Real f = pttFactor(planarExp(unpack(m_psiOld.getValue(p))).trace() +
-      std::exp(m_psiTOld.getValue(p)));
-    return 1.0 / (4.0 * f / (2.0 * ob.etaP) +
-      0.25 * (ob.lambda * speed / (2.0 * ob.etaP * h) + ob.lambda * gradNorm / ob.etaP));
+    const Real f = pttFactor(
+      planarExp(unpack(m_psiOld.getValue(p))).trace() + std::exp(m_psiTOld.getValue(p)));
+    return 1.0 /
+      (4.0 * f / (2.0 * ob.etaP) +
+        0.25 *
+          (ob.lambda * speed / (2.0 * ob.etaP * h) + ob.lambda * gradNorm / ob.etaP));
   }
 
   ArterialLesionAxiViscousLogImplicit::Real ArterialLesionAxiViscousLogImplicit::lambda0() const
@@ -800,7 +802,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto field = [](auto f) { return VectorFunction(size_t(3), f); };
 
     m_sigma.project(field([&](const Point& p) -> Math::SpatialVector<Real> {
-      return pack(s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
+      return pack(
+        s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
     }));
     m_sigmaT.project(RealFunction([&](const Point& p) -> Real {
       return s * std::expm1(m_psiTIt.getValue(p));
@@ -1044,14 +1047,19 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto T = law.dexp(m_psi);
     const auto C = law.exp() - law.dexp(m_psiIt);
     // Hoop stress: e^{psi_t} ~ e^{psi_t^k}(1 + psi_t - psi_t^k).
-    const auto expT = law.scalarAt(LogHoop, [](const PlanarLogPoint& q) { return q.expT; });
-    const auto sigmaTKnown = law.scalarAt(LogHoop, [s](const PlanarLogPoint& q) {
-      return s * (q.expT * (1.0 - q.psiT) - 1.0); }, LawOrder);
+    const auto expT =
+      law.scalarAt(LogHoop, [](const PlanarLogPoint& q) { return q.expT; });
+    const auto sigmaTKnown = law.scalarAt(
+      LogHoop,
+      [s](const PlanarLogPoint& q) { return s * (q.expT * (1.0 - q.psiT) - 1.0); },
+      LawOrder);
 
     // In-plane psi equation, Newton about (psi^k, u^k), plus dN_P/dpsi_t.
-    const auto JNT = law.tensorAt(LogNewton, [](const PlanarLogPoint& q) { return q.JNT; });
+    const auto JNT =
+      law.tensorAt(LogNewton, [](const PlanarLogPoint& q) { return q.JNT; });
     const auto known = law.N() - law.jacobianN(m_psiIt) - JNT * m_psiTIt -
-      law.velocityMap(m_uIt) - (1.0 / dtM) * tensor(m_psiHist) - advection(m_psiIt, m_uIt);
+      law.velocityMap(m_uIt) - (1.0 / dtM) * tensor(m_psiHist) -
+      advection(m_psiIt, m_uIt);
 
     // Hoop psi equation: r [d_t psi_t + u . grad psi_t + g] + a u_r = 0,
     // linearised about (psi^k, u^k); a L_t is bilinear in (psi_t, u).
@@ -1060,7 +1068,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto gV = law.scalarAt(LogNewton, [](const PlanarLogPoint& q) { return q.g; });
     const auto gT = law.scalarAt(LogNewton, [](const PlanarLogPoint& q) { return q.gT; });
     const auto gP = [&](size_t j) {
-      return law.scalarAt(LogNewton, [j](const PlanarLogPoint& q) { return q.gP[j]; }); };
+      return law.scalarAt(LogNewton, [j](const PlanarLogPoint& q) { return q.gP[j]; });
+    };
     const auto gPsi = [&](const auto& w) {
       return gP(0) * Component(w, 0) + gP(1) * Component(w, 1) + gP(2) * Component(w, 2); };
     const auto knownT =
@@ -1087,10 +1096,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       + m_cfg.pressurePenalty * Integral(r * m_p, m_q)
 
       // ---- In-plane psi equation ----------------------------------------------
-      + Integral(r * ((1.0 / dtM) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt)), X)
-      + Integral(r * (JNT * m_psiT), X)
-      + Integral(r * (advection(m_psiIt, m_u) + law.velocityMap(m_u)), X)
-      + Integral(r * known, X)
+      +
+      Integral(r *
+          ((1.0 / dtM) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt)),
+        X) +
+      Integral(r * (JNT * m_psiT), X) +
+      Integral(r * (advection(m_psiIt, m_u) + law.velocityMap(m_u)), X) +
+      Integral(r * known, X)
 
       // ---- Hoop psi equation --------------------------------------------------
       + Integral(r * ((1.0 / dtM) * m_psiT + gT * m_psiT + Dot(m_uIt, Grad(m_psiT))), m_chiT)

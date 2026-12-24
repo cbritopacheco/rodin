@@ -86,14 +86,14 @@ namespace
   /// @brief Errors of the velocity and of the pressure at a sequence of resolutions.
   struct Errors
   {
-      std::vector<Real> velocity, pressure;
+    std::vector<Real> velocity, pressure;
 
-      template <int D>
-      void add(const FixedMeshFlow<D>& flow)
-      {
-        velocity.push_back(flow.getVelocityError());
-        pressure.push_back(flow.getPressureError());
-      }
+    template <int D>
+    void add(const FixedMeshFlow<D>& flow)
+    {
+      velocity.push_back(flow.getVelocityError());
+      pressure.push_back(flow.getPressureError());
+    }
   };
 
   /// @brief Errors at t = 1/2 with a step proportional to h^2.
@@ -107,8 +107,8 @@ namespace
       FixedMeshFlow<2> flow(exact, makeUnitBox<2>(n), 0.5 / steps, scheme);
       for (size_t i = 0; i < steps; ++i)
       {
-        flow.step({getFace(0, false), getFace(1, false), getFace(1, true)},
-          {getFace(0, true)});
+        flow.step(
+          {getFace(0, false), getFace(1, false), getFace(1, true)}, {getFace(0, true)});
       }
       errors.add(flow);
     }

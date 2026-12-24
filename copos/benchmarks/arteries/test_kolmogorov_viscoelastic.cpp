@@ -749,9 +749,11 @@ namespace Rodin::Examples::ViscoelasticFluids
           // ---- Continuity -----------------------------------------------------
           + Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q)
           // ---- Constitutive, psi form, BDF1, Newton ------------------------------
-          + Integral((1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt), X)
-          + Integral(advection(m_psiIt, m_u) + law.velocityMap(m_u), X)
-          + Integral(known, X)
+          + Integral(
+              (1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt),
+              X) +
+          Integral(advection(m_psiIt, m_u) + law.velocityMap(m_u), X) +
+          Integral(known, X)
           // ---- S1 ---------------------------------------------------------------
           + rho * rho * Integral(m_tauK * convU, streamV) -
           rho * rho *
@@ -1015,7 +1017,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       void updateOutputFields()
       {
         m_trace.project(RealFunction([this](const Point& p) {
-          return planarExp(unpack(m_psiIt.getValue(p))).trace(); }));
+          return planarExp(unpack(m_psiIt.getValue(p))).trace();
+        }));
         const auto J = Jacobian(m_u.getSolution());
         m_vorticity.project(RealFunction([J](const Point& p) {
           const auto g = J.getValue(p);

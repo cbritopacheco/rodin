@@ -36,31 +36,31 @@ namespace
   /// @brief Carreau-Yasuda law with a drop of twenty between its two plateaus.
   struct Carreau
   {
-      Real exponent = 0.4;
-      Real zero = 1;
-      Real infinite = 0.05;
-      Real relaxation = 2;
-      Real yasuda = 1.5;
+    Real exponent = 0.4;
+    Real zero = 1;
+    Real infinite = 0.05;
+    Real relaxation = 2;
+    Real yasuda = 1.5;
 
-      Real operator()(Real squaredShear) const
-      {
-        const Real x = std::pow(relaxation * relaxation * squaredShear, yasuda / 2);
-        return infinite + (zero - infinite) * std::pow(1 + x, (exponent - 1) / yasuda);
-      }
+    Real operator()(Real squaredShear) const
+    {
+      const Real x = std::pow(relaxation * relaxation * squaredShear, yasuda / 2);
+      return infinite + (zero - infinite) * std::pow(1 + x, (exponent - 1) / yasuda);
+    }
 
-      /// @brief The shear rate s with mu(s) s = stress, for a positive stress.
-      Real getShearRate(Real stress) const
+    /// @brief The shear rate s with mu(s) s = stress, for a positive stress.
+    Real getShearRate(Real stress) const
+    {
+      // The stress increases with the rate and is at least infinite * s.
+      Real low = 0, high = stress / infinite;
+      while (true)
       {
-        // The stress increases with the rate and is at least infinite * s.
-        Real low = 0, high = stress / infinite;
-        while (true)
-        {
-          const Real middle = (low + high) / 2;
-          if (middle <= low || middle >= high)
-            return middle;
-          ((*this)(middle * middle) * middle < stress ? low : high) = middle;
-        }
+        const Real middle = (low + high) / 2;
+        if (middle <= low || middle >= high)
+          return middle;
+        ((*this)(middle * middle) * middle < stress ? low : high) = middle;
       }
+    }
   };
 
   constexpr Real Density = 1.3;
@@ -87,8 +87,9 @@ namespace
         const auto stress = [&law](Real s) { return law(s * s) * s; };
         const Real rate = std::abs(getRate(x(1)));
         Vector u(2);
-        u(0) = (wall * stress(wall) - rate * stress(rate) -
-                 boost::math::quadrature::gauss<Real, 30>::integrate(stress, rate, wall)) /
+        u(0) =
+          (wall * stress(wall) - rate * stress(rate) -
+            boost::math::quadrature::gauss<Real, 30>::integrate(stress, rate, wall)) /
           Gradient;
         u(1) = 0;
         return u;

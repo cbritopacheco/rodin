@@ -52,7 +52,8 @@ namespace Copos::Transport
    * @param[in] massStep Returns the denominator of the mass term.
    * @param[in] tau Stabilisation time at a point.
    */
-  template <class Trial, class Test, class Velocity, class History, class MassStep, class Tau>
+  template <class Trial, class Test, class Velocity, class History, class MassStep,
+    class Tau>
   auto residenceTime(const Trial& a, const Test& b, const Velocity& u,
     const History& history, const MassStep& massStep, const Tau& tau)
   {
@@ -60,13 +61,15 @@ namespace Copos::Transport
     using Rodin::Geometry::Point;
     const RealFunction rate([massStep](const Point&) { return 1.0 / massStep(); });
     const RealFunction known([massStep, &history](const Point& p) {
-      return 1.0 + history.getValue(p) / massStep(); });
+      return 1.0 + history.getValue(p) / massStep();
+    });
     const RealFunction weight([tau](const Point& p) { return tau(p); });
     const auto transport = rate * a + Dot(u, Grad(a));
     const auto stream = weight * Dot(u, Grad(b));
     return withResidenceOrder(Integral(transport, b)) +
       withResidenceOrder(Integral(transport, stream)) -
-      withResidenceOrder(Integral(known, b)) - withResidenceOrder(Integral(known, stream));
+      withResidenceOrder(Integral(known, b)) -
+      withResidenceOrder(Integral(known, stream));
   }
 }
 

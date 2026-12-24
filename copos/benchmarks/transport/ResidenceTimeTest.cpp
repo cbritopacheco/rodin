@@ -60,72 +60,74 @@ namespace
 
   struct Stream
   {
-      static constexpr size_t Cells = 8;
+    static constexpr size_t Cells = 8;
 
-      static MeshType makeMesh()
+    static MeshType makeMesh()
+    {
+      MeshType mesh;
+      mesh = mesh.UniformGrid(Polytope::Type::Triangle, {Cells + 1, Cells + 1});
+      mesh.scale(1.0 / Cells);
+      mesh.getConnectivity().compute(1, 0);
+      mesh.getConnectivity().compute(1, 2);
+      for (auto it = mesh.getBoundary(); it; ++it)
       {
-        MeshType mesh;
-        mesh = mesh.UniformGrid(Polytope::Type::Triangle, {Cells + 1, Cells + 1});
-        mesh.scale(1.0 / Cells);
-        mesh.getConnectivity().compute(1, 0);
-        mesh.getConnectivity().compute(1, 2);
-        for (auto it = mesh.getBoundary(); it; ++it)
+        Real lowest = 1, highest = 0;
+        for (auto v = it->getVertex(); v; ++v)
         {
-          Real lowest = 1, highest = 0;
-          for (auto v = it->getVertex(); v; ++v)
-          {
-            lowest = std::min(lowest, v->x());
-            highest = std::max(highest, v->x());
-          }
-          mesh.setAttribute({1, it->getIndex()},
-            highest < Rounding ? Inlet : lowest > 1 - Rounding ? Outlet : Wall);
+          lowest = std::min(lowest, v->x());
+          highest = std::max(highest, v->x());
         }
-        return mesh;
+        mesh.setAttribute({1, it->getIndex()},
+          highest < Rounding        ? Inlet
+            : lowest > 1 - Rounding ? Outlet
+                                    : Wall);
       }
+      return mesh;
+    }
 
-      static constexpr std::integral_constant<size_t, 1> P1{};
+    static constexpr std::integral_constant<size_t, 1> P1{};
 
-      MeshType mesh = makeMesh();
-      VectorFES vh{P1, mesh, 2};
-      ScalarFES sh{P1, mesh};
-      GridFunction<VectorFES, Math::Vector<Real>> u{vh};
-      GridFunction<ScalarFES, Math::Vector<Real>> steady{sh}, history{sh};
+    MeshType mesh = makeMesh();
+    VectorFES vh{P1, mesh, 2};
+    ScalarFES sh{P1, mesh};
+    GridFunction<VectorFES, Math::Vector<Real>> u{vh};
+    GridFunction<ScalarFES, Math::Vector<Real>> steady{sh}, history{sh};
 
-      explicit Stream(Real speed)
+    explicit Stream(Real speed)
+    {
+      u = VectorFunction{speed, 0.0};
+      steady = [](const Point& p) { return p.x() / Speed; };
+      history = steady;
+    }
+
+    /// @brief SUPG time of the 3D artery solver.
+    auto tau(Real dt) const
+    {
+      return [this, dt](const Point& p) {
+        const auto v = u.getValue(p);
+        const Real a = 2 / dt, b = 2 * std::sqrt(Math::dot(v, v)) * Cells;
+        return 1 / std::sqrt(a * a + b * b);
+      };
+    }
+
+    /// @brief Largest nodal error at the final time, from the steady state.
+    template <class Form>
+    Real error(size_t steps, const Form& form)
+    {
+      const Real dt = FinalTime / steps;
+      history = steady;
+      TrialFunction a(sh);
+      TestFunction b(sh);
+      Problem problem(a, b);
+      problem = form(a, b, dt) + DirichletBC(a, Zero()).on(Inlet);
+      for (size_t n = 0; n < steps; ++n)
       {
-        u = VectorFunction{speed, 0.0};
-        steady = [](const Point& p) { return p.x() / Speed; };
-        history = steady;
+        problem.assemble();
+        Solver::SparseLU(problem).solve();
+        history = a.getSolution();
       }
-
-      /// @brief SUPG time of the 3D artery solver.
-      auto tau(Real dt) const
-      {
-        return [this, dt](const Point& p) {
-          const auto v = u.getValue(p);
-          const Real a = 2 / dt, b = 2 * std::sqrt(Math::dot(v, v)) * Cells;
-          return 1 / std::sqrt(a * a + b * b);
-        };
-      }
-
-      /// @brief Largest nodal error at the final time, from the steady state.
-      template <class Form>
-      Real error(size_t steps, const Form& form)
-      {
-        const Real dt = FinalTime / steps;
-        history = steady;
-        TrialFunction a(sh);
-        TestFunction b(sh);
-        Problem problem(a, b);
-        problem = form(a, b, dt) + DirichletBC(a, Zero()).on(Inlet);
-        for (size_t n = 0; n < steps; ++n)
-        {
-          problem.assemble();
-          Solver::SparseLU(problem).solve();
-          history = a.getSolution();
-        }
-        return (history.getData() - steady.getData()).template lpNorm<Eigen::Infinity>();
-      }
+      return (history.getData() - steady.getData()).template lpNorm<Eigen::Infinity>();
+    }
   };
 
   TEST(Copos_ResidenceTime, KeepsTheSteadyAge)
@@ -148,15 +150,16 @@ namespace
       const RealFunction rate([dt](const Point&) { return 1 / dt; });
       const RealFunction weight([tau](const Point& p) { return tau(p); });
       const auto known = [&stream, dt](const Point& p) {
-        return 1 + stream.history.getValue(p) / dt; };
+        return 1 + stream.history.getValue(p) / dt;
+      };
       const RealFunction source(known);
       const RealFunction weightedSource(
         [tau, known](const Point& p) { return tau(p) * known(p); });
       const auto transport = Dot(stream.u, Grad(a));
       const auto streamwise = Dot(stream.u, Grad(b));
       return Integral(rate * a, b) + Integral(transport, b) - Integral(source, b) +
-        Integral(weight * rate * a, streamwise) + Integral(weight * transport, streamwise) -
-        Integral(weightedSource, streamwise);
+        Integral(weight * rate * a, streamwise) +
+        Integral(weight * transport, streamwise) - Integral(weightedSource, streamwise);
     };
     const Real coarse = stream.error(8, form);
     const Real fine = stream.error(16, form);

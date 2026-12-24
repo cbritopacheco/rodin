@@ -113,11 +113,13 @@ namespace
     GridFunction exact(fes);
     if constexpr (K == 1)
     {
-      exact = VectorFunction(1.0 + 2.0 * F::x - F::y, 3.0 * F::z + F::x, F::y - 2.0 * F::z);
+      exact =
+        VectorFunction(1.0 + 2.0 * F::x - F::y, 3.0 * F::z + F::x, F::y - 2.0 * F::z);
     }
     else
     {
-      exact = VectorFunction(F::x * F::x - F::y, 3.0 * F::z * F::y + F::x, 1.0 - F::y * F::z);
+      exact =
+        VectorFunction(F::x * F::x - F::y, 3.0 * F::z * F::y + F::x, 1.0 - F::y * F::z);
     }
 
     // One everywhere, written as the power law of the solvers: no degree.

@@ -67,104 +67,105 @@ namespace
 
   struct Flow
   {
-      static MeshType makeMesh()
-      {
-        constexpr size_t Nodes = 5;
-        MeshType mesh;
-        mesh = mesh.UniformGrid(Polytope::Type::Triangle, {Nodes, Nodes});
-        mesh.scale(1.0 / (Nodes - 1));
-        mesh.getConnectivity().compute(1, 0);
-        return mesh;
-      }
+    static MeshType makeMesh()
+    {
+      constexpr size_t Nodes = 5;
+      MeshType mesh;
+      mesh = mesh.UniformGrid(Polytope::Type::Triangle, {Nodes, Nodes});
+      mesh.scale(1.0 / (Nodes - 1));
+      mesh.getConnectivity().compute(1, 0);
+      return mesh;
+    }
 
-      static constexpr std::integral_constant<size_t, 1> P1{};
+    static constexpr std::integral_constant<size_t, 1> P1{};
 
-      MeshType mesh = makeMesh();
-      ScalarFES th{P1, mesh};
-      VectorFES vh{P1, mesh, 2}, sh{P1, mesh, 3};
-      VectorField psi{sh}, dPsi{sh}, u{vh}, dU{vh};
-      ScalarField t{th}, dT{th};
+    MeshType mesh = makeMesh();
+    ScalarFES th{P1, mesh};
+    VectorFES vh{P1, mesh, 2}, sh{P1, mesh, 3};
+    VectorField psi{sh}, dPsi{sh}, u{vh}, dU{vh};
+    ScalarField t{th}, dT{th};
 
-      // lambda0 != lambda and eps != 0, so that every term is present.
-      LogModel model{0.1, 0.03, 0.2, 2.0 * (1.0 - 0.03 / 0.1)};
+    // lambda0 != lambda and eps != 0, so that every term is present.
+    LogModel model{0.1, 0.03, 0.2, 2.0 * (1.0 - 0.03 / 0.1)};
 
-      /**
-       * @brief One counter for all flows: a new one may take the address of
-       * the last, whose coefficients are kept.
-       */
+    /**
+     * @brief One counter for all flows: a new one may take the address of
+     * the last, whose coefficients are kept.
+     */
     static inline LogRevision revision;
 
-      Flow()
-      {
-        const auto wave = [](Real size, Real a, Real b, Real phase) {
-          return [=](const Point& p) {
-            return size * std::sin(a * p.x() + b * p.y() + phase); };
+    Flow()
+    {
+      const auto wave = [](Real size, Real a, Real b, Real phase) {
+        return [=](const Point& p) {
+          return size * std::sin(a * p.x() + b * p.y() + phase);
         };
-        // Conformations up to exp(4) and shear rates up to 100/s.
-        psi = VectorFunction{
-          wave(4.0, 2.0, 1.0, 0.5), wave(1.5, 1.0, -2.0, 0.2), wave(3.0, -1.0, 1.0, 2.0)};
-        dPsi = VectorFunction{
-          wave(1.0, 3.0, 1.0, 0.0), wave(0.7, -1.0, 2.0, 1.0), wave(0.9, 1.0, 1.0, 2.0)};
-        u = VectorFunction{wave(30.0, 1.0, 3.0, 0.0), wave(20.0, 2.0, -1.0, 1.0)};
-        dU = VectorFunction{wave(10.0, -2.0, 1.0, 0.3), wave(25.0, 1.0, 1.0, 0.0)};
-        t = wave(-2.0, 1.0, 1.0, 0.6);
-        dT = wave(1.0, 2.0, -1.0, 0.4);
-        ++revision;
-      }
+      };
+      // Conformations up to exp(4) and shear rates up to 100/s.
+      psi = VectorFunction{
+        wave(4.0, 2.0, 1.0, 0.5), wave(1.5, 1.0, -2.0, 0.2), wave(3.0, -1.0, 1.0, 2.0)};
+      dPsi = VectorFunction{
+        wave(1.0, 3.0, 1.0, 0.0), wave(0.7, -1.0, 2.0, 1.0), wave(0.9, 1.0, 1.0, 2.0)};
+      u = VectorFunction{wave(30.0, 1.0, 3.0, 0.0), wave(20.0, 2.0, -1.0, 1.0)};
+      dU = VectorFunction{wave(10.0, -2.0, 1.0, 0.3), wave(25.0, 1.0, 1.0, 0.0)};
+      t = wave(-2.0, 1.0, 1.0, 0.6);
+      dT = wave(1.0, 2.0, -1.0, 0.4);
+      ++revision;
+    }
 
-      /// @brief The fields moved by eps along the directions.
-      void move(Real eps)
-      {
-        psi.getData() += eps * dPsi.getData();
-        t.getData() += eps * dT.getData();
-        ++revision;
-      }
+    /// @brief The fields moved by eps along the directions.
+    void move(Real eps)
+    {
+      psi.getData() += eps * dPsi.getData();
+      t.getData() += eps * dT.getData();
+      ++revision;
+    }
 
-      /// @brief The vector of a linear form in the test function of `space`.
-      template <class Integrand>
-      static Math::Vector<Real> vector(const VectorFES& space, const Integrand& integrand)
-      {
-        TestFunction v(space);
-        LinearForm l(v);
-        l = integrand(v);
-        l.assemble();
-        return l.getVector();
-      }
+    /// @brief The vector of a linear form in the test function of `space`.
+    template <class Integrand>
+    static Math::Vector<Real> vector(const VectorFES& space, const Integrand& integrand)
+    {
+      TestFunction v(space);
+      LinearForm l(v);
+      l = integrand(v);
+      l.assemble();
+      return l.getVector();
+    }
 
-      /// @brief The matrix of a bilinear form, applied to `direction`.
-      template <class Integrand>
-      static Math::Vector<Real> product(
-        const VectorField& direction, const VectorFES& tests, const Integrand& integrand)
-      {
-        TrialFunction w(direction.getFiniteElementSpace());
-        TestFunction v(tests);
-        BilinearForm a(w, v);
-        a = integrand(w, v);
-        a.assemble();
-        return a.getOperator() * direction.getData();
-      }
+    /// @brief The matrix of a bilinear form, applied to `direction`.
+    template <class Integrand>
+    static Math::Vector<Real> product(
+      const VectorField& direction, const VectorFES& tests, const Integrand& integrand)
+    {
+      TrialFunction w(direction.getFiniteElementSpace());
+      TestFunction v(tests);
+      BilinearForm a(w, v);
+      a = integrand(w, v);
+      a.assemble();
+      return a.getOperator() * direction.getData();
+    }
 
-      /// @brief Central difference of a residual along the directions.
-      template <class Residual>
-      Math::Vector<Real> difference(const Residual& residual)
-      {
-        move(Step);
-        const Math::Vector<Real> plus = residual();
-        move(-2 * Step);
-        const Math::Vector<Real> minus = residual();
-        move(Step);
-        return (plus - minus) / (2 * Step);
-      }
+    /// @brief Central difference of a residual along the directions.
+    template <class Residual>
+    Math::Vector<Real> difference(const Residual& residual)
+    {
+      move(Step);
+      const Math::Vector<Real> plus = residual();
+      move(-2 * Step);
+      const Math::Vector<Real> minus = residual();
+      move(Step);
+      return (plus - minus) / (2 * Step);
+    }
 
-      auto plane() const
-      {
-        return LogConformation(psi, u, model, revision);
-      }
+    auto plane() const
+    {
+      return LogConformation(psi, u, model, revision);
+    }
 
-      auto axisymmetric() const
-      {
-        return LogConformation(psi, u, model, revision, &t);
-      }
+    auto axisymmetric() const
+    {
+      return LogConformation(psi, u, model, revision, &t);
+    }
   };
 
   /// @brief Error of dN/dpsi (and dN/dt with a hoop component) in a law.
@@ -172,19 +173,18 @@ namespace
   Real psiEquationError(Flow& flow, const Law& law)
   {
     const auto residual = [&] {
-      return Flow::vector(flow.sh,
-        [&](const auto& chi) { return Integral(law.N(), tensor(chi)); });
+      return Flow::vector(
+        flow.sh, [&](const auto& chi) { return Integral(law.N(), tensor(chi)); });
     };
     const Math::Vector<Real> exact = flow.difference(residual);
     const auto dNdt =
       law.tensorAt(LogNewton, [](const PlanarLogPoint& q) { return q.JNT; });
-    const Math::Vector<Real> linear =
-      Flow::product(flow.dPsi, flow.sh,
-        [&](const auto& w, const auto& chi) {
-          return Integral(law.jacobianN(w), tensor(chi));
-        }) +
-      Flow::vector(flow.sh,
-        [&](const auto& chi) { return Integral(dNdt * flow.dT, tensor(chi)); });
+    const Math::Vector<Real> linear = Flow::product(flow.dPsi, flow.sh,
+                                        [&](const auto& w, const auto& chi) {
+                                          return Integral(law.jacobianN(w), tensor(chi));
+                                        }) +
+      Flow::vector(
+        flow.sh, [&](const auto& chi) { return Integral(dNdt * flow.dT, tensor(chi)); });
     return distance(linear, exact);
   }
 
@@ -207,12 +207,12 @@ namespace
     Flow flow;
     const auto law = flow.axisymmetric();
     const auto residual = [&] {
-      return Flow::vector(flow.sh,
-        [&](const auto& chi) { return Integral(law.N(), tensor(chi)); });
+      return Flow::vector(
+        flow.sh, [&](const auto& chi) { return Integral(law.N(), tensor(chi)); });
     };
     const Math::Vector<Real> before = residual();
-    const Math::Vector<Real> map = Flow::product(flow.dU, flow.sh,
-      [&](const auto& w, const auto& chi) {
+    const Math::Vector<Real> map =
+      Flow::product(flow.dU, flow.sh, [&](const auto& w, const auto& chi) {
         return Integral(law.velocityMap(w), tensor(chi));
       });
     flow.u.getData() += flow.dU.getData();
@@ -234,7 +234,8 @@ namespace
     const Math::Vector<Real> exact = flow.difference(residual);
     const auto derivative = [&](const VectorField& d) {
       return Flow::product(d, flow.sh, [&](const auto& w, const auto& chi) {
-        return Integral(law.divExpDerivative(w), divergence(chi)); });
+        return Integral(law.divExpDerivative(w), divergence(chi));
+      });
     };
     EXPECT_LT(distance(derivative(flow.dPsi), exact), Tolerance);
 
@@ -244,8 +245,8 @@ namespace
     EXPECT_LT(distance(derivative(flow.psi) - known, residual()), Rounding);
 
     // The change of Dexp_psi is of the size of the derivative.
-    const Math::Vector<Real> frozen = Flow::product(flow.dPsi, flow.sh,
-      [&](const auto& w, const auto& chi) {
+    const Math::Vector<Real> frozen =
+      Flow::product(flow.dPsi, flow.sh, [&](const auto& w, const auto& chi) {
         return Integral(law.divExp(w), divergence(chi));
       });
     EXPECT_GT(distance(frozen, exact), 0.1);

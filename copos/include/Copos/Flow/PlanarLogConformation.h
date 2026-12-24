@@ -76,7 +76,8 @@ namespace Copos::Flow::Planar
         return m_f(p);
       }
 
-      Rodin::Optional<std::size_t> getOrder(const Rodin::Geometry::Polytope&) const noexcept
+      Rodin::Optional<std::size_t> getOrder(
+        const Rodin::Geometry::Polytope&) const noexcept
       {
         return m_order;
       }
@@ -117,7 +118,8 @@ namespace Copos::Flow::Planar
           m_order(other.m_order)
       {}
 
-      Rodin::Math::SpatialVector<Rodin::Real> getValue(const Rodin::Geometry::Point& p) const
+      Rodin::Math::SpatialVector<Rodin::Real> getValue(
+        const Rodin::Geometry::Point& p) const
       {
         const Eigen::Vector2d v = m_f(p);
         return Rodin::Math::SpatialVector<Rodin::Real>{{v(0), v(1)}};
@@ -128,7 +130,8 @@ namespace Copos::Flow::Planar
         return 2;
       }
 
-      Rodin::Optional<std::size_t> getOrder(const Rodin::Geometry::Polytope&) const noexcept
+      Rodin::Optional<std::size_t> getOrder(
+        const Rodin::Geometry::Polytope&) const noexcept
       {
         return m_order;
       }
@@ -169,7 +172,8 @@ namespace Copos::Flow::Planar
           m_order(other.m_order)
       {}
 
-      Rodin::Math::SpatialMatrix<Rodin::Real> getValue(const Rodin::Geometry::Point& p) const
+      Rodin::Math::SpatialMatrix<Rodin::Real> getValue(
+        const Rodin::Geometry::Point& p) const
       {
         return Rodin::Math::SpatialMatrix<Rodin::Real>(m_f(p));
       }
@@ -184,7 +188,8 @@ namespace Copos::Flow::Planar
         return 2;
       }
 
-      Rodin::Optional<std::size_t> getOrder(const Rodin::Geometry::Polytope&) const noexcept
+      Rodin::Optional<std::size_t> getOrder(
+        const Rodin::Geometry::Polytope&) const noexcept
       {
         return m_order;
       }
@@ -350,11 +355,11 @@ namespace Copos::Flow::Planar
         struct Entry
         {
           double r0 = 0.0;
-            double r1 = 0.0;
-            std::uint8_t have = 0;
-            Eigen::Matrix2d P;
-            LogEig eig;
-            PlanarLogPoint value;
+          double r1 = 0.0;
+          std::uint8_t have = 0;
+          Eigen::Matrix2d P;
+          LogEig eig;
+          PlanarLogPoint value;
         };
 
         struct Polytope
@@ -452,9 +457,8 @@ namespace Copos::Flow::Planar
         std::uint8_t need, Pick pick, std::size_t order = PointwiseOrder) const
       {
         return PointwiseScalar(
-          [law = *this, need, pick](const Rodin::Geometry::Point& p) -> double {
-            return pick(law.at(p, need));
-          },
+          [law = *this, need, pick](
+            const Rodin::Geometry::Point& p) -> double { return pick(law.at(p, need)); },
           order);
       }
 

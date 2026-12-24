@@ -98,10 +98,11 @@ namespace
     OrthogonalProjection<decltype(fes)> projection(fes, "kept_");
     const auto f = 1.0 + F::x - 2.0 * F::y;
     projection.project(F::y, f, MassOrder);
-    const Real error = Copos::Benchmarks::integrate(mesh, MassOrder, [&](const IntegrationPoint& ip) {
-      const Point& p = ip.getPoint();
-      return std::abs(projection.get().getValue(p) - f.getValue(p));
-    });
+    const Real error =
+      Copos::Benchmarks::integrate(mesh, MassOrder, [&](const IntegrationPoint& ip) {
+        const Point& p = ip.getPoint();
+        return std::abs(projection.get().getValue(p) - f.getValue(p));
+      });
     EXPECT_LT(error, RoundOff);
   }
 

@@ -623,7 +623,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         {
             LogPoint value;
             std::uint8_t have = 0;
-            std::uint64_t revision = 0;
+          std::uint64_t revision = 0;
         };
 
         template <class GF>
@@ -1077,7 +1077,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           if (const Entry* e = m_current.find(PointKey::of(p)))
             return *e;
           if (!m_current.empty())
-            throw std::runtime_error("A subscale is read at a point where none was stored.");
+            throw std::runtime_error(
+              "A subscale is read at a point where none was stored.");
           return zero;
         }
 
@@ -2107,16 +2108,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       integral.setOrder(MassOrder);
       return integral;
     };
-    m_structure =
-        Integral(massFn * m_n, m_nTest)
-      + Integral(adv, m_nTest)
-      + Integral(reactionFn * m_n, m_nTest)
-      - withOrder(Integral(knownFn, m_nTest))
-      + Integral(tauMassFn * m_n, advTest)
-      + Integral(tauFn * adv, advTest)
-      + Integral(tauReactionFn * m_n, advTest)
-      - withOrder(Integral(tauKnownFn, advTest))
-      + DirichletBC(m_n, inletN).on(m_cfg.labels.inlet);
+    m_structure = Integral(massFn * m_n, m_nTest) + Integral(adv, m_nTest) +
+      Integral(reactionFn * m_n, m_nTest) - withOrder(Integral(knownFn, m_nTest)) +
+      Integral(tauMassFn * m_n, advTest) + Integral(tauFn * adv, advTest) +
+      Integral(tauReactionFn * m_n, advTest) - withOrder(Integral(tauKnownFn, advTest)) +
+      DirichletBC(m_n, inletN).on(m_cfg.labels.inlet);
   }
 
   void ArterialLesion3DViscousLogImplicit::solveStructure()
@@ -2762,12 +2758,22 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withoutTimeResidual(form +
-          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD))).over(outlet) +
-          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD))).over(outlet) +
-          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO))).over(outlet) +
-          ka * withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO))).over(outlet) +
-          ka * withOrder(BoundaryIntegral(inflowOut * Dot(chiD, outletKnown))).over(outlet) +
-          ka * withOrder(BoundaryIntegral(inflowOut * Dot(chiO, outletKnown))).over(outlet));
+          ka *
+            withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiD)))
+              .over(outlet) +
+          ka *
+            withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiD)))
+              .over(outlet) +
+          ka *
+            withOrder(BoundaryIntegral(inflowOut * Dot(dexp<D>(at, m_psiD), chiO)))
+              .over(outlet) +
+          ka *
+            withOrder(BoundaryIntegral(inflowOut * Dot(dexp<O>(at, m_psiO), chiO)))
+              .over(outlet) +
+          ka *
+            withOrder(BoundaryIntegral(inflowOut * Dot(chiD, outletKnown))).over(outlet) +
+          ka *
+            withOrder(BoundaryIntegral(inflowOut * Dot(chiO, outletKnown))).over(outlet));
       else
         withoutTimeResidual(form);
     };
@@ -3165,9 +3171,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       if (m_cfg.outletConformationInflow)
         withReaction(form +
           wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD))).over(outlet) -
-          wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet) +
+          wD *
+            withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet) +
           wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO))).over(outlet) -
-          wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
+          wO *
+            withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
       else
         withReaction(form);
     };
@@ -3534,10 +3542,13 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto inflowOut = Copos::Flow::entering(m_uOld, normal);
     using namespace Copos::Transport;
     m_ageProblem =
-      residenceTime(m_age, m_ageTest, m_uOld, m_ageHist, [this] { return massStep(); }, tau)
-      + withResidenceOrder(BoundaryIntegral(inflowOut * m_age, m_ageTest)).over(m_cfg.labels.outlet)
-      - withResidenceOrder(BoundaryIntegral(inflowOut * m_ageOld, m_ageTest)).over(m_cfg.labels.outlet)
-      + DirichletBC(m_age, Zero()).on(m_cfg.labels.inlet);
+      residenceTime(
+        m_age, m_ageTest, m_uOld, m_ageHist, [this] { return massStep(); }, tau) +
+      withResidenceOrder(BoundaryIntegral(inflowOut * m_age, m_ageTest))
+        .over(m_cfg.labels.outlet) -
+      withResidenceOrder(BoundaryIntegral(inflowOut * m_ageOld, m_ageTest))
+        .over(m_cfg.labels.outlet) +
+      DirichletBC(m_age, Zero()).on(m_cfg.labels.inlet);
   }
 
   void ArterialLesion3DViscousLogImplicit::solveResidence()
@@ -3788,11 +3799,13 @@ namespace Rodin::Examples::ViscoelasticFluids
     };
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
-        withSkew(form
-          + wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD))).over(outlet)
-          - wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet)
-          + wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO))).over(outlet)
-          - wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
+        withSkew(form +
+          wD * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiD, m_chiD))).over(outlet) -
+          wD *
+            withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldD, m_chiD))).over(outlet) +
+          wO * withOrder(BoundaryIntegral(inflowOut * Dot(m_psiO, m_chiO))).over(outlet) -
+          wO *
+            withOrder(BoundaryIntegral(inflowOut * Dot(m_psiOldO, m_chiO))).over(outlet));
       else
         withSkew(form);
     };

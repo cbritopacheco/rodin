@@ -398,93 +398,93 @@ namespace Copos::Flow
    */
   struct PlanarLogPoint
   {
-      /// @brief Position of (xx, xy, yy) in voigtBasisEigen().
-      static constexpr std::array<std::size_t, 3> Voigt{0, 3, 1};
+    /// @brief Position of (xx, xy, yy) in voigtBasisEigen().
+    static constexpr std::array<std::size_t, 3> Voigt{0, 3, 1};
 
-      /// @brief Position of the hoop component in voigtBasisEigen().
-      static constexpr std::size_t Hoop = 2;
+    /// @brief Position of the hoop component in voigtBasisEigen().
+    static constexpr std::size_t Hoop = 2;
 
-      // Hoop scalars, setHoop: t, e^t, a and a'.
-      double psiT = 0.0;
-      double expT = 1.0;
-      double a = 0.0;
-      double da = 0.0;
+    // Hoop scalars, setHoop: t, e^t, a and a'.
+    double psiT = 0.0;
+    double expT = 1.0;
+    double a = 0.0;
+    double da = 0.0;
 
-      // setDexp: exp(P) and Dexp_P[E_j].
-      Eigen::Matrix2d exp;
-      std::array<Eigen::Matrix2d, 3> D;
+    // setDexp: exp(P) and Dexp_P[E_j].
+    Eigen::Matrix2d exp;
+    std::array<Eigen::Matrix2d, 3> D;
 
-      // setNewton: N_P and its derivatives in P_j, t and G_ab; g and its
-      // derivatives in P_j and t.
-      Eigen::Matrix2d N;
-      std::array<Eigen::Matrix2d, 3> JN;
-      Eigen::Matrix2d JNT;
-      std::array<std::array<Eigen::Matrix2d, 2>, 2> Q;
-      double g = 0.0;
-      double gT = 0.0;
-      std::array<double, 3> gP;
+    // setNewton: N_P and its derivatives in P_j, t and G_ab; g and its
+    // derivatives in P_j and t.
+    Eigen::Matrix2d N;
+    std::array<Eigen::Matrix2d, 3> JN;
+    Eigen::Matrix2d JNT;
+    std::array<std::array<Eigen::Matrix2d, 2>, 2> Q;
+    double g = 0.0;
+    double gT = 0.0;
+    std::array<double, 3> gP;
 
-      /**
-       * @brief setD2: V_m = sum_j D2exp_P[d_j P, E_m] e_j, the derivative of
-       * div exp(P) = sum_j Dexp_P[d_j P] e_j in P_m beyond the one
-       * carried by d_j P; Vk = sum_m V_m P_m.
-       */
-      std::array<Eigen::Vector2d, 3> V;
-      Eigen::Vector2d Vk;
+    /**
+     * @brief setD2: V_m = sum_j D2exp_P[d_j P, E_m] e_j, the derivative of
+     * div exp(P) = sum_j Dexp_P[d_j P] e_j in P_m beyond the one
+     * carried by d_j P; Vk = sum_m V_m P_m.
+     */
+    std::array<Eigen::Vector2d, 3> V;
+    Eigen::Vector2d Vk;
 
-      void setHoop(double t, const LogModel& m)
+    void setHoop(double t, const LogModel& m)
+    {
+      psiT = t;
+      expT = std::exp(t);
+      a = m.c / expT - 2.0;
+      da = -m.c / expT;
+    }
+
+    /// @param[in] e logEig(diag(P, t)).
+    void setDexp(const LogEig& e)
+    {
+      const auto& B = voigtBasisEigen();
+      exp = e.exp().topLeftCorner<2, 2>();
+      for (std::size_t j = 0; j < 3; ++j)
+        D[j] = e.dexp(B[Voigt[j]]).topLeftCorner<2, 2>();
+    }
+
+    void setNewton(const LogEig& e, const Eigen::Matrix3d& psi,
+      const Eigen::Matrix2d& G, const LogModel& m)
+    {
+      const LogDerivatives d = logDerivatives(e, psi, planarTensor(G), m);
+      N = d.N.topLeftCorner<2, 2>();
+      g = d.N(2, 2);
+      for (std::size_t j = 0; j < 3; ++j)
       {
-        psiT = t;
-        expT = std::exp(t);
-        a = m.c / expT - 2.0;
-        da = -m.c / expT;
+        JN[j] = d.JN[Voigt[j]].topLeftCorner<2, 2>();
+        gP[j] = d.JN[Voigt[j]](2, 2);
       }
-
-      /// @param[in] e logEig(diag(P, t)).
-      void setDexp(const LogEig& e)
+      JNT = d.JN[Hoop].topLeftCorner<2, 2>();
+      gT = d.JN[Hoop](2, 2);
+      for (std::size_t i = 0; i < 2; ++i)
       {
-        const auto& B = voigtBasisEigen();
-        exp = e.exp().topLeftCorner<2, 2>();
-        for (std::size_t j = 0; j < 3; ++j)
-          D[j] = e.dexp(B[Voigt[j]]).topLeftCorner<2, 2>();
+        for (std::size_t j = 0; j < 2; ++j)
+          Q[i][j] = d.Q[i][j].topLeftCorner<2, 2>();
       }
+    }
 
-      void setNewton(const LogEig& e, const Eigen::Matrix3d& psi, const Eigen::Matrix2d& G,
-        const LogModel& m)
+    /// @param[in] dP The derivatives d_x P and d_y P.
+    void setD2(const LogEig& e, const Eigen::Matrix2d& P,
+      const std::array<Eigen::Matrix2d, 2>& dP)
+    {
+      const LogSecondDerivative d2(e);
+      const std::array<Eigen::Matrix3d, 2> x{
+        d2.rotate(planarTensor(dP[0])), d2.rotate(planarTensor(dP[1]))};
+      const std::array<double, 3> p{P(0, 0), P(0, 1), P(1, 1)};
+      Vk.setZero();
+      for (std::size_t m = 0; m < 3; ++m)
       {
-        const LogDerivatives d = logDerivatives(e, psi, planarTensor(G), m);
-        N = d.N.topLeftCorner<2, 2>();
-        g = d.N(2, 2);
-        for (std::size_t j = 0; j < 3; ++j)
-        {
-          JN[j] = d.JN[Voigt[j]].topLeftCorner<2, 2>();
-          gP[j] = d.JN[Voigt[j]](2, 2);
-        }
-        JNT = d.JN[Hoop].topLeftCorner<2, 2>();
-        gT = d.JN[Hoop](2, 2);
-        for (std::size_t i = 0; i < 2; ++i)
-        {
-          for (std::size_t j = 0; j < 2; ++j)
-            Q[i][j] = d.Q[i][j].topLeftCorner<2, 2>();
-        }
+        const Eigen::Matrix3d y = d2.rotate(voigtBasisEigen()[Voigt[m]]);
+        V[m] = d2(x[0], y).col(0).head<2>() + d2(x[1], y).col(1).head<2>();
+        Vk += p[m] * V[m];
       }
-
-      /// @param[in] dP The derivatives d_x P and d_y P.
-      void setD2(const LogEig& e, const Eigen::Matrix2d& P,
-        const std::array<Eigen::Matrix2d, 2>& dP)
-      {
-        const LogSecondDerivative d2(e);
-        const std::array<Eigen::Matrix3d, 2> x{
-          d2.rotate(planarTensor(dP[0])), d2.rotate(planarTensor(dP[1]))};
-        const std::array<double, 3> p{P(0, 0), P(0, 1), P(1, 1)};
-        Vk.setZero();
-        for (std::size_t m = 0; m < 3; ++m)
-        {
-          const Eigen::Matrix3d y = d2.rotate(voigtBasisEigen()[Voigt[m]]);
-          V[m] = d2(x[0], y).col(0).head<2>() + d2(x[1], y).col(1).head<2>();
-          Vk += p[m] * V[m];
-        }
-      }
+    }
   };
 }
 

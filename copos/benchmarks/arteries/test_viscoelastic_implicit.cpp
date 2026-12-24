@@ -465,8 +465,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        energy study.
         bool ownParameters = true;
 
-          /// @brief Off, the fluid enters relaxed, psi = 0: no convergence.
-          bool inletStress = true;
+        /// @brief Off, the fluid enters relaxed, psi = 0: no convergence.
+        bool inletStress = true;
       };
 
       /// @brief Squared L2 norms of the errors and of the reference field.
@@ -897,7 +897,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real s = m_cfg.oldroydB.etaP / lambda0();
         const auto field = [](auto f) { return VectorFunction(size_t(3), f); };
         m_sigma.project(field([&](const Point& p) -> Math::SpatialVector<Real> {
-          return pack(s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
+          return pack(
+            s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
         }));
       }
 
@@ -939,8 +940,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           return Math::SpatialVector<Real>{{ u(0), u(1) }};
         });
         VectorFunction inletPsi(size_t(3), [this, l0](const Point& p) -> Math::SpatialVector<Real> {
-          if (!m_cfg.inletStress)
-            return pack(Eigen::Matrix2d::Zero());
+            if (!m_cfg.inletStress)
+              return pack(Eigen::Matrix2d::Zero());
           const auto& x = p.getPhysicalCoordinates();
           return pack(logConformation(m_exact->stress(x(0), x(1), m_t), l0, m_cfg.oldroydB.etaP));
         });
@@ -974,9 +975,11 @@ namespace Rodin::Examples::ViscoelasticFluids
           // ---- Continuity -----------------------------------------------------
           + Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q)
           // ---- Constitutive, psi form, BDF1, Newton ------------------------------
-          + Integral((1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt), X)
-          + Integral(advection(m_psiIt, m_u) + law.velocityMap(m_u), X)
-          + Integral(known, X)
+          + Integral(
+              (1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt),
+              X) +
+          Integral(advection(m_psiIt, m_u) + law.velocityMap(m_u), X) +
+          Integral(known, X)
           // ---- S1 ---------------------------------------------------------------
           + rho * rho * Integral(m_tauK * convU, streamV) -
           rho * rho *
@@ -1200,7 +1203,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real beta = -1.0;
       Real amplitude = 0.5;
       Real womersley = std::sqrt(2.0 * M_PI);
-      Real orderSlack = -1.0; ///< space study: >= 0 checks the orders, see checkOrders
+    Real orderSlack = -1.0; ///< space study: >= 0 checks the orders, see checkOrders
       ViscoelasticChannelTest::Config solver;
   };
 
@@ -1235,8 +1238,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       if (observed[k] >= TheoreticalOrder[k] - slack)
         continue;
       ok = false;
-      std::cout << "Order of " << ErrorName[k] << " is " << ord(observed[k]) << ", expected "
-                << ord(TheoreticalOrder[k]) << std::endl;
+      std::cout << "Order of " << ErrorName[k] << " is " << ord(observed[k])
+                << ", expected " << ord(TheoreticalOrder[k]) << std::endl;
     }
     return ok;
   }

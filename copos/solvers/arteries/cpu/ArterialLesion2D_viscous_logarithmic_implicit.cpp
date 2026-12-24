@@ -486,7 +486,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto field = [](auto f) { return VectorFunction(size_t(3), f); };
 
     m_sigma.project(field([&](const Point& p) -> Math::SpatialVector<Real> {
-      return pack(s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
+      return pack(
+        s * (planarExp(unpack(m_psiIt.getValue(p))) - Eigen::Matrix2d::Identity()));
     }));
   }
 

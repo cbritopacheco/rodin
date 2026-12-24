@@ -86,11 +86,11 @@ namespace
   /// @brief The scheme by default; each switch breaks one of its properties.
   struct Scheme
   {
-      bool skew = true;                    ///< Skew term in the Galerkin form.
-      bool skewInResidual = true;          ///< Skew term in the strong residual.
-      bool shifted = true;                 ///< Skew term on c - c_in, not on c.
-      Real streamline = 1;                 ///< Factor of the streamline term.
-      Real crosswind = CrosswindConstant;  ///< Constant of the crosswind term.
+    bool skew = true;                    ///< Skew term in the Galerkin form.
+    bool skewInResidual = true;          ///< Skew term in the strong residual.
+    bool shifted = true;                 ///< Skew term on c - c_in, not on c.
+    Real streamline = 1;                 ///< Factor of the streamline term.
+    Real crosswind = CrosswindConstant;  ///< Constant of the crosswind term.
   };
 
   /// @brief An integral with the quadrature of degree FormOrder.
@@ -105,162 +105,164 @@ namespace
   template <int D>
   struct Transport
   {
-      using ScalarFES = H1<1, Real, MeshType>;
-      using VectorFES = H1<1, Math::SpatialVector<Real>, MeshType>;
+    using ScalarFES = H1<1, Real, MeshType>;
+    using VectorFES = H1<1, Math::SpatialVector<Real>, MeshType>;
 
-      /// @brief Function of space and time.
-      using Field = std::function<Real(const Point&, Real)>;
+    /// @brief Function of space and time.
+    using Field = std::function<Real(const Point&, Real)>;
 
-      size_t cells;
-      MeshType mesh = makeUnitBox<D>(cells);
-      ScalarFES vh{std::integral_constant<size_t, 1>{}, mesh};
-      VectorFES wh{std::integral_constant<size_t, 1>{}, mesh, D};
-      GridFunction<VectorFES, Math::Vector<Real>> a{wh};
-      GridFunction<ScalarFES, Math::Vector<Real>> c{vh}, cOld{vh};
-      TrialFunction<GridFunction<ScalarFES, Math::Vector<Real>>, ScalarFES> u{vh};
-      TestFunction<ScalarFES> q{vh};
+    size_t cells;
+    MeshType mesh = makeUnitBox<D>(cells);
+    ScalarFES vh{std::integral_constant<size_t, 1>{}, mesh};
+    VectorFES wh{std::integral_constant<size_t, 1>{}, mesh, D};
+    GridFunction<VectorFES, Math::Vector<Real>> a{wh};
+    GridFunction<ScalarFES, Math::Vector<Real>> c{vh}, cOld{vh};
+    TrialFunction<GridFunction<ScalarFES, Math::Vector<Real>>, ScalarFES> u{vh};
+    TestFunction<ScalarFES> q{vh};
 
-      Real diffusivity = 0;
-      Real sink = 0;
-      Real inflow = 0;
-      Real dt = 1;
-      Real time = 0;
-      Field source = [](const Point&, Real) { return 0; };
-      Scheme scheme;
+    Real diffusivity = 0;
+    Real sink = 0;
+    Real inflow = 0;
+    Real dt = 1;
+    Real time = 0;
+    Field source = [](const Point&, Real) { return 0; };
+    Scheme scheme;
 
-      static auto function(std::function<Real(const Point&)> f)
+    static auto function(std::function<Real(const Point&)> f)
+    {
+      return RealFunction(std::move(f));
+    }
+
+    static Real getSize(const Point& p)
+    {
+      return std::pow(p.getPolytope().getMeasure(), Real(1) / D);
+    }
+
+    auto getStreamlineParameter() const
+    {
+      return function([this](const Point& p) {
+        const auto velocity = a.getValue(p);
+        return scheme.streamline *
+          Copos::Transport::supgParameter(getSize(p),
+            std::sqrt(Math::dot(velocity, velocity)), diffusivity, sink, dt);
+      });
+    }
+
+    /// @brief Strong residual of the last step; P1 has no second derivatives.
+    Real getResidual(const Point& p, const Math::SpatialVector<Real>& gradient) const
+    {
+      const Real value = c.getValue(p);
+      return (value - cOld.getValue(p)) / dt + Math::dot(a.getValue(p), gradient) +
+        Div(a).getValue(p) * (value - inflow) / 2 + sink * value - source(p, time);
+    }
+
+    /// @brief The tensor k (I - a a^T / |a|^2), isotropic where the fluid rests.
+    Math::SpatialMatrix<Real> getCrosswind(const Point& p) const
+    {
+      const Math::SpatialVector<Real> gradient = Grad(c).getValue(p);
+      const Math::SpatialVector<Real> velocity = a.getValue(p);
+      const Real square = Math::dot(velocity, velocity);
+      const Real k = Copos::Transport::crosswindDiffusivity(scheme.crosswind,
+        getResidual(p, gradient), getSize(p), std::sqrt(Math::dot(gradient, gradient)),
+        diffusivity);
+      Math::SpatialMatrix<Real> tensor(D, D);
+      for (int i = 0; i < D; ++i)
       {
-        return RealFunction(std::move(f));
-      }
-
-      static Real getSize(const Point& p)
-      {
-        return std::pow(p.getPolytope().getMeasure(), Real(1) / D);
-      }
-
-      auto getStreamlineParameter() const
-      {
-        return function([this](const Point& p) {
-          const auto velocity = a.getValue(p);
-          return scheme.streamline *
-            Copos::Transport::supgParameter(getSize(p),
-              std::sqrt(Math::dot(velocity, velocity)), diffusivity, sink, dt);
-        });
-      }
-
-      /// @brief Strong residual of the last step; P1 has no second derivatives.
-      Real getResidual(const Point& p, const Math::SpatialVector<Real>& gradient) const
-      {
-        const Real value = c.getValue(p);
-        return (value - cOld.getValue(p)) / dt + Math::dot(a.getValue(p), gradient) +
-          Div(a).getValue(p) * (value - inflow) / 2 + sink * value - source(p, time);
-      }
-
-      /// @brief The tensor k (I - a a^T / |a|^2), isotropic where the fluid rests.
-      Math::SpatialMatrix<Real> getCrosswind(const Point& p) const
-      {
-        const Math::SpatialVector<Real> gradient = Grad(c).getValue(p);
-        const Math::SpatialVector<Real> velocity = a.getValue(p);
-        const Real square = Math::dot(velocity, velocity);
-        const Real k = Copos::Transport::crosswindDiffusivity(scheme.crosswind,
-          getResidual(p, gradient), getSize(p), std::sqrt(Math::dot(gradient, gradient)),
-          diffusivity);
-        Math::SpatialMatrix<Real> tensor(D, D);
-        for (int i = 0; i < D; ++i)
+        for (int j = 0; j < D; ++j)
         {
-          for (int j = 0; j < D; ++j)
-          {
-            const Real along = square > 0 ? velocity(i) * velocity(j) / square : 0;
-            tensor(i, j) = k * ((i == j ? 1 : 0) - along);
-          }
+          const Real along = square > 0 ? velocity(i) * velocity(j) / square : 0;
+          tensor(i, j) = k * ((i == j ? 1 : 0) - along);
         }
-        return tensor;
       }
+      return tensor;
+    }
 
-      /// @brief The terms of the time derivative in the unknown.
-      auto inertia() const
-      {
-        return (1 / dt) * exact(Integral(u, q)) +
-          (1 / dt) * exact(Integral(getStreamlineParameter() * u, Dot(a, Grad(q))));
-      }
+    /// @brief The terms of the time derivative in the unknown.
+    auto inertia() const
+    {
+      return (1 / dt) * exact(Integral(u, q)) +
+        (1 / dt) * exact(Integral(getStreamlineParameter() * u, Dot(a, Grad(q))));
+    }
 
-      auto stiffness() const
-      {
-        const auto rate = [this](bool skew) {
-          return function([this, skew](const Point& p) {
-            return sink + (skew ? Div(a).getValue(p) / 2 : 0);
-          });
-        };
-        const auto diffusion = MatrixFunction(size_t(D), size_t(D), [this](const Point& p) {
+    auto stiffness() const
+    {
+      const auto rate = [this](bool skew) {
+        return function([this, skew](const Point& p) {
+          return sink + (skew ? Div(a).getValue(p) / 2 : 0);
+        });
+      };
+      const auto diffusion =
+        MatrixFunction(size_t(D), size_t(D), [this](const Point& p) {
           auto tensor = getCrosswind(p);
           for (int i = 0; i < D; ++i)
             tensor(i, i) += diffusivity;
           return tensor;
         });
-        return exact(Integral(Dot(a, Grad(u)) + rate(scheme.skew) * u, q)) +
-          exact(Integral(
-            getStreamlineParameter() * (Dot(a, Grad(u)) + rate(scheme.skewInResidual) * u),
-            Dot(a, Grad(q)))) +
-          exact(Integral(diffusion * Grad(u), Grad(q)));
-      }
+      return exact(Integral(Dot(a, Grad(u)) + rate(scheme.skew) * u, q)) +
+        exact(Integral(getStreamlineParameter() *
+            (Dot(a, Grad(u)) + rate(scheme.skewInResidual) * u),
+          Dot(a, Grad(q)))) +
+        exact(Integral(diffusion * Grad(u), Grad(q)));
+    }
 
-      /// @brief Value imposed at the new time on the given faces, all by default.
-      auto impose(const Field& value, const FlatSet<Attribute>& faces = {})
-      {
-        DirichletBC condition(
-          u, function([this, value](const Point& p) { return value(p, time + dt); }));
-        condition.on(faces);
-        return condition;
-      }
+    /// @brief Value imposed at the new time on the given faces, all by default.
+    auto impose(const Field& value, const FlatSet<Attribute>& faces = {})
+    {
+      DirichletBC condition(
+        u, function([this, value](const Point& p) { return value(p, time + dt); }));
+      condition.on(faces);
+      return condition;
+    }
 
-      /// @brief One step. The diffusive flux is zero where nothing is imposed.
-      template <class... Condition>
-      void step(const Condition&... conditions)
-      {
-        const auto data = [this](bool skew) {
-          return function([this, skew](const Point& p) {
-            const Real shift = skew && scheme.shifted ? inflow : 0;
-            return c.getValue(p) / dt + source(p, time + dt) +
-              Div(a).getValue(p) * shift / 2;
-          });
-        };
-        Problem problem(u, q);
-        problem = ((stiffness() + inertia() - exact(Integral(data(scheme.skew), q)) -
-                     exact(Integral(getStreamlineParameter() * data(scheme.skewInResidual),
-                       Dot(a, Grad(q))))) +
+    /// @brief One step. The diffusive flux is zero where nothing is imposed.
+    template <class... Condition>
+    void step(const Condition&... conditions)
+    {
+      const auto data = [this](bool skew) {
+        return function([this, skew](const Point& p) {
+          const Real shift = skew && scheme.shifted ? inflow : 0;
+          return c.getValue(p) / dt + source(p, time + dt) +
+            Div(a).getValue(p) * shift / 2;
+        });
+      };
+      Problem problem(u, q);
+      problem =
+        ((stiffness() + inertia() - exact(Integral(data(scheme.skew), q)) -
+           exact(Integral(getStreamlineParameter() * data(scheme.skewInResidual),
+             Dot(a, Grad(q))))) +
           ... + conditions);
-        Solver::SparseLU(problem).solve();
-        cOld = c;
-        c = u.getSolution();
-        time += dt;
-      }
+      Solver::SparseLU(problem).solve();
+      cOld = c;
+      c = u.getSolution();
+      time += dt;
+    }
 
-      void start(const Field& value)
-      {
-        c = [&](const Point& p) { return value(p, time); };
-        cOld = [&](const Point& p) { return value(p, time - dt); };
-      }
+    void start(const Field& value)
+    {
+      c = [&](const Point& p) { return value(p, time); };
+      cOld = [&](const Point& p) { return value(p, time - dt); };
+    }
 
-      Real getError(const Field& value) const
-      {
-        return std::sqrt(integrate(mesh, ErrorOrder, [&](const IntegrationPoint& ip) {
-          return std::pow(c.getValue(ip) - value(ip.getPoint(), time), 2);
-        }));
-      }
+    Real getError(const Field& value) const
+    {
+      return std::sqrt(integrate(mesh, ErrorOrder, [&](const IntegrationPoint& ip) {
+        return std::pow(c.getValue(ip) - value(ip.getPoint(), time), 2);
+      }));
+    }
 
-      Real getLargestError(const Field& value) const
-      {
-        GridFunction<ScalarFES, Math::Vector<Real>> difference{vh};
-        difference = [&](const Point& p) { return value(p, time); };
-        difference -= c;
-        return difference.getData().template lpNorm<Eigen::Infinity>();
-      }
+    Real getLargestError(const Field& value) const
+    {
+      GridFunction<ScalarFES, Math::Vector<Real>> difference{vh};
+      difference = [&](const Point& p) { return value(p, time); };
+      difference -= c;
+      return difference.getData().template lpNorm<Eigen::Infinity>();
+    }
 
-      Real getMass() const
-      {
-        return integrate(
-          mesh, ErrorOrder, [&](const IntegrationPoint& ip) { return c.getValue(ip); });
-      }
+    Real getMass() const
+    {
+      return integrate(
+        mesh, ErrorOrder, [&](const IntegrationPoint& ip) { return c.getValue(ip); });
+    }
   };
 
   /// @brief Vector function from a callable that gives one component at a point.
@@ -293,72 +295,81 @@ namespace
   template <int D>
   struct Smooth
   {
-      Real diffusivity, sink, inflow;
-      bool steady = false;
+    Real diffusivity, sink, inflow;
+    bool steady = false;
 
-      /// @brief Sign of the last velocity component; in the plane -1 gives div a = 0.
-      Real twist = 1;
+    /// @brief Sign of the last velocity component; in the plane -1 gives div a = 0.
+    Real twist = 1;
 
-      Real getAmplitude(Real t) const { return steady ? 1 : 1 + std::sin(3 * t) / 2; }
+    Real getAmplitude(Real t) const
+    {
+      return steady ? 1 : 1 + std::sin(3 * t) / 2;
+    }
 
-      Real getRate(Real t) const { return steady ? 0 : 3 * std::cos(3 * t) / 2; }
+    Real getRate(Real t) const
+    {
+      return steady ? 0 : 3 * std::cos(3 * t) / 2;
+    }
 
-      static Real getAngle(const Point& p, int i) { return 2 * p(i) + 0.3 + 0.5 * i; }
+    static Real getAngle(const Point& p, int i)
+    {
+      return 2 * p(i) + 0.3 + 0.5 * i;
+    }
 
-      /// @brief S, or its derivative along one axis.
-      static Real getShape(const Point& p, int axis = -1)
+    /// @brief S, or its derivative along one axis.
+    static Real getShape(const Point& p, int axis = -1)
+    {
+      Real value = 1;
+      for (int i = 0; i < D; ++i)
       {
-        Real value = 1;
-        for (int i = 0; i < D; ++i)
-        {
-          const Real angle = getAngle(p, i);
-          value *= i == axis ? 2 * std::cos(angle) : std::sin(angle);
-        }
-        return value;
+        const Real angle = getAngle(p, i);
+        value *= i == axis ? 2 * std::cos(angle) : std::sin(angle);
       }
+      return value;
+    }
 
-      /// @brief Positive components: the fluid enters where a coordinate is zero.
-      Real getVelocity(const Point& p, int i) const
-      {
-        Real vortex = i == D - 1 ? twist : 1;
-        for (int j = 0; j < D; ++j)
-          vortex *= j == i ? std::sin(getAngle(p, j)) : std::cos(getAngle(p, j));
-        return 1 - 0.2 * i + vortex / 2;
-      }
+    /// @brief Positive components: the fluid enters where a coordinate is zero.
+    Real getVelocity(const Point& p, int i) const
+    {
+      Real vortex = i == D - 1 ? twist : 1;
+      for (int j = 0; j < D; ++j)
+        vortex *= j == i ? std::sin(getAngle(p, j)) : std::cos(getAngle(p, j));
+      return 1 - 0.2 * i + vortex / 2;
+    }
 
-      Real getDivergence(const Point& p) const
-      {
-        Real value = D - 1 + twist;
-        for (int j = 0; j < D; ++j)
-          value *= std::cos(getAngle(p, j));
-        return value;
-      }
+    Real getDivergence(const Point& p) const
+    {
+      Real value = D - 1 + twist;
+      for (int j = 0; j < D; ++j)
+        value *= std::cos(getAngle(p, j));
+      return value;
+    }
 
-      Real operator()(const Point& p, Real t) const
-      {
-        return inflow + getAmplitude(t) * getShape(p);
-      }
+    Real operator()(const Point& p, Real t) const
+    {
+      return inflow + getAmplitude(t) * getShape(p);
+    }
 
-      Real getSource(const Point& p, Real t) const
-      {
-        // Each second derivative of S is -4 S.
-        Real transport =
-          (getDivergence(p) / 2 + sink + 4 * D * diffusivity) * getShape(p);
-        for (int i = 0; i < D; ++i)
-          transport += getVelocity(p, i) * getShape(p, i);
-        return getRate(t) * getShape(p) + getAmplitude(t) * transport + sink * inflow;
-      }
+    Real getSource(const Point& p, Real t) const
+    {
+      // Each second derivative of S is -4 S.
+      Real transport =
+        (getDivergence(p) / 2 + sink + 4 * D * diffusivity) * getShape(p);
+      for (int i = 0; i < D; ++i)
+        transport += getVelocity(p, i) * getShape(p, i);
+      return getRate(t) * getShape(p) + getAmplitude(t) * transport + sink * inflow;
+    }
 
-      void prepare(Transport<D>& problem) const
-      {
-        problem.a =
-          makeVector<D>([*this](const Point& p, int i) { return getVelocity(p, i); });
-        problem.diffusivity = diffusivity;
-        problem.sink = sink;
-        problem.inflow = inflow;
-        problem.source = [*this](const Point& p, Real t) { return getSource(p, t); };
-        problem.start(*this);
-      }
+    void prepare(Transport<D>& problem) const
+    {
+      problem.a =
+        makeVector<D>([*this](const Point& p, int i) { return getVelocity(p, i); });
+      problem.diffusivity = diffusivity;
+      problem.sink = sink;
+      problem.inflow = inflow;
+      problem.source = [*this](const Point& p, Real t) { return getSource(p, t); };
+      problem.start(*this);
+    }
   };
 
   /// @brief Error at t = 1/2 with the crosswind term active.
@@ -377,8 +388,8 @@ namespace
   TEST(Copos_ScalarTransport, SecondOrderInSpace)
   {
     // The step is proportional to h^2, so the first order in time shows as two.
-    for (Real order : getOrders(
-           "plane", {solveSmooth<2>(8, 4), solveSmooth<2>(16, 16), solveSmooth<2>(32, 64)}))
+    for (Real order : getOrders("plane",
+           {solveSmooth<2>(8, 4), solveSmooth<2>(16, 16), solveSmooth<2>(32, 64)}))
       EXPECT_GT(order, 1.8);
     for (Real order : getOrders("space", {solveSmooth<3>(4, 2), solveSmooth<3>(8, 8)}))
       EXPECT_GT(order, 1.8);
@@ -459,8 +470,8 @@ namespace
 
   TEST(Copos_ScalarTransport, FirstOrderInTime)
   {
-    for (Real order : getOrders(
-           "time", {solveAffine(20, false), solveAffine(40, false), solveAffine(80, false)}))
+    for (Real order : getOrders("time",
+           {solveAffine(20, false), solveAffine(40, false), solveAffine(80, false)}))
       EXPECT_NEAR(order, 1, 0.05);
   }
 
@@ -493,8 +504,8 @@ namespace
   /// @brief Mass balance of one step with no diffusive flux, over the mass.
   struct Balance
   {
-      Real defect;     ///< d/dt int c + int_Gamma (a.n) c + k int c - int f.
-      Real predicted;  ///< int div(a) (c + c_in) / 2.
+    Real defect; ///< d/dt int c + int_Gamma (a.n) c + k int c - int f.
+    Real predicted; ///< int div(a) (c + c_in) / 2.
   };
 
   template <class Velocity>
@@ -524,8 +535,8 @@ namespace
     const Real predicted = integral([&](const IntegrationPoint& ip) {
       return Div(problem.a).getValue(ip) * (problem.c.getValue(ip) + problem.inflow) / 2;
     });
-    const Real defect = (mass - old) / problem.dt + flux.getVector().sum() +
-      problem.sink * mass - source;
+    const Real defect =
+      (mass - old) / problem.dt + flux.getVector().sum() + problem.sink * mass - source;
     return {defect / mass, predicted / mass};
   }
 
@@ -560,8 +571,7 @@ namespace
    * The normal velocity is zero at the boundary nodes and nothing is imposed.
    */
   template <class Velocity>
-  Real getAmplification(
-    size_t n, const Velocity& velocity, Real dt, const Scheme& scheme)
+  Real getAmplification(size_t n, const Velocity& velocity, Real dt, const Scheme& scheme)
   {
     Transport<2> problem{n};
     problem.dt = dt;
@@ -603,7 +613,8 @@ namespace
     constexpr Scheme control{.skew = false, .skewInResidual = false};
 
     const auto smooth = [pi = Math::Constants::pi()](const Point& p, int i) {
-      return i == 0 ? std::sin(pi * p(0)) * (0.3 + p(1)) : std::sin(pi * p(1)) * (p(0) - 0.8);
+      return i == 0 ? std::sin(pi * p(0)) * (0.3 + p(1))
+                    : std::sin(pi * p(1)) * (p(0) - 0.8);
     };
     for (Real dt : {0.05, 0.2, 1.0, 5.0})
     {
