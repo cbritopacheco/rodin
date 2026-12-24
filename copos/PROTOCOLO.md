@@ -216,6 +216,8 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Esfuerzo de pared P2 distinto en CPU y en dispositivo | comparar los dos caminos con P2, no solo con P1 | dos caminos que coinciden en P1 pueden diferir en P2 |
 | Una prueba de transporte aceptaba factores equivocados en los coeficientes | alterar la fórmula y ver que seguía pasando | el orden no ve constantes: comparar también valores |
 | Un orden de la presión salía alto porque el dominio encogía con la malla | dividir el error por el tamaño de la solución | dominio fijo en todo estudio de orden |
+| Proyecciones tomadas con los parámetros del paso siguiente, también en `SplitSubscales` | energía de cada paso con sus propios parámetros: crecía 4 % en un paso | se proyecta antes de actualizar; la prueba mide la energía que el paso guardó, no la que recibe el siguiente |
+| Amortiguación de entrada integrada con orden 2K | entrada por entrada de la matriz contra el flujo exacto | `entering` declara su orden y la integral toma 3K |
 | Un control de energía dejó de explotar al mejorar el esquema | la suite completa tras el merge | si un control deja de fallar, se busca un caso más duro; no se quita |
 | Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
 

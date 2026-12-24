@@ -18,12 +18,13 @@
  *   E = rho/2 |u|^2 + rho/2 |s|^2 + dt/2 |X_c|^2 + dt/2 |X_p|^2,
  *
  * with s the convective subscale and X_c = sqrt(tau_c) div u, X_p =
- * sqrt(tau_p) grad p, whose lagged projections telescope. The remainder L has
- * no sign: it is the work rho (xi^n, s^{n+1}) of the lagged projection of the
- * convection, zero if s were orthogonal to the finite element space, and the
- * change of the parameters in time. Whether the energy blows up is therefore
- * a question for the computation, and these cases ask it where it is hardest:
- * viscosity almost absent, Courant numbers above one, hundreds of steps.
+ * sqrt(tau_p) grad p, whose lagged projections telescope if each one is taken
+ * with the parameters of its own step. The remainder L has no sign: it is the
+ * work rho (xi^n, s^{n+1}) of the lagged projection of the convection, zero if
+ * s were orthogonal to the finite element space, and the change of the mesh.
+ * Whether the energy blows up is therefore a question for the computation, and
+ * these cases ask it where it is hardest: viscosity almost absent, Courant
+ * numbers above one, hundreds of steps.
  *
  * - Closed box, on a fixed and on a moving mesh: E never grows.
  * - Open box under a pressure that reverses: the kinetic energy never exceeds
@@ -36,6 +37,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iostream>
+#include <limits>
 #include <numbers>
 #include <vector>
 
@@ -94,6 +97,9 @@ namespace
 
       /// @brief Damps the leaving flux at the left side, not the entering one.
       bool reversedInlet = false;
+
+    /// @brief Projects with the parameters of the next step, not of this one.
+    bool updateBeforeProjecting = false;
   };
 
   struct History
@@ -347,13 +353,29 @@ namespace
       PetscScalar power = 0;
       VecDot(load.getVector(), u.getSolution().getData(), &power);
 
-      subscales.advance(uOld, u.getSolution(), p.getSolution(), w);
+      // The energy that the step stores, with the parameters that it used.
+      const auto stored = [&] { return total(u.getSolution(), p.getSolution()); };
+      if (!data.updateBeforeProjecting)
+        subscales.advance(uOld, u.getSolution(), p.getSolution(), w);
+      const Real energy = stored();
+      if (data.updateBeforeProjecting)
+      {
+        subscales.setTransport(u.getSolution(), w);
+        subscales.advance(uOld, u.getSolution(), p.getSolution(), w);
+      }
       uOld.setData(u.getSolution().getData());
       pOld.setData(p.getSolution().getData());
-      history.total.push_back(total(uOld, pOld));
-      history.kinetic.push_back(kinetic(uOld));
       history.work.push_back(history.work.back() - dt * PetscRealPart(power));
-      if (!std::isfinite(history.kinetic.back()) || history.kinetic.back() > 1e6)
+      history.total.push_back(energy);
+      history.kinetic.push_back(kinetic(uOld));
+      // A comparison with a value that is not a number would pass unnoticed.
+      if (!std::isfinite(energy + history.kinetic.back() + history.work.back()))
+      {
+        history.total.back() = std::numeric_limits<Real>::infinity();
+        history.kinetic.back() = std::numeric_limits<Real>::infinity();
+        history.work.back() = 0;
+      }
+      if (history.kinetic.back() > 1e6)
         break;
     }
     return history;
@@ -367,6 +389,24 @@ namespace
     EXPECT_LT(run<1>({.timeStep = 0.1, .steps = 100}).getLargestGrowth(), 0);
     EXPECT_LT(run<1>({.timeStep = 1, .steps = 40}).getLargestGrowth(), 0);
     EXPECT_LT(run<2>({.timeStep = 0.1, .steps = 40}).getLargestGrowth(), 0);
+  }
+
+  // With long steps the grad-div and pressure energies weigh as much as the
+  // kinetic one, and the parameters change from step to step. A projection taken
+  // with the next parameters gives back more than the step stored.
+  TEST(Copos_StabilizedFlowEnergy, ProjectionKeepsTheParametersOfItsStep)
+  {
+    for (const Real timeStep : {1.0, 10.0, 100.0})
+    {
+      Case data{.timeStep = timeStep, .steps = 40};
+      const Real growth = run<1>(data).getLargestGrowth();
+      data.updateBeforeProjecting = true;
+      const Real control = run<1>(data).getLargestGrowth();
+      std::cout << "dt " << timeStep << ": largest growth " << growth << ", control "
+                << control << '\n';
+      EXPECT_LT(growth, 0);
+      EXPECT_GT(control, 1e-3);
+    }
   }
 
   // The skew-symmetric term is seen alone: with the stabilization on, grad-div

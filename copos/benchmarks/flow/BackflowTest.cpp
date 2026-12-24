@@ -17,7 +17,14 @@
  * rho/2 int_Gamma max(c.n, 0) |u|^2, which is never negative. The control puts
  * max(+c.n, 0) on the inlet instead, as the solvers once did: the energy
  * brought in by the entering fluid survives, and the bound must fail.
+ *
+ * The bound holds for every velocity only if the damping is integrated with the
+ * order of the flux, 3K. The entering speed declares its own order, so that the
+ * solvers get it without writing it. The second control uses 2K, the order of
+ * the mass, which the solvers used to take.
  */
+
+#include <iostream>
 
 #include <gtest/gtest.h>
 
@@ -140,6 +147,65 @@ namespace
       0.5 * Density * box.boundary(Copos::Flow::entering(box.c, n));
     EXPECT_GT(leaving, 0);
     EXPECT_NEAR(total, leaving, Rounding * leaving);
+  }
+
+  /**
+   * @brief Largest entry of the damping plus the flux over a face where the
+   * fluid enters, relative to the largest entry of the flux.
+   *
+   * It is zero when no velocity, however localized, keeps energy that it brings
+   * in through the face. The entering profile vanishes at the edges of the face.
+   *
+   * @tparam K Degree of the velocities.
+   * @param[in] order Order of the damping; empty for the one it declares.
+   * @return The relative defect.
+   */
+  template <size_t K>
+  Real getLargestDefect(const Optional<size_t>& order = {})
+  {
+    const MeshType mesh = Box::makeMesh();
+    const H1 vh(std::integral_constant<size_t, K>{}, mesh, 3);
+    GridFunction c(vh);
+    c = VectorFunction{
+      [](const Point& p) { return K == 1 ? p.y() : 4 * p.y() * (1 - p.y()); }, 0.0, 0.0};
+    const BoundaryNormal n(mesh);
+    TrialFunction u(vh);
+    TestFunction v(vh);
+
+    BilinearForm flux(u, v);
+    auto left = BoundaryIntegral(0.5 * Density * Dot(c, n) * u, v);
+    left.over(1).setOrder(3 * K);
+    flux = left;
+    flux.assemble();
+
+    // The solvers write the damping in this form.
+    BilinearForm damping(u, v);
+    auto entering =
+      BoundaryIntegral(0.5 * Density * Copos::Flow::entering(c, n) * Dot(u, v));
+    entering.over(1);
+    if (order)
+      entering.setOrder(*order);
+    damping = entering;
+    damping.assemble();
+
+    const Math::SparseMatrix<Real> sum = flux.getOperator() + damping.getOperator();
+    return sum.coeffs().abs().maxCoeff() / flux.getOperator().coeffs().abs().maxCoeff();
+  }
+
+  TEST(Copos_Backflow, NoModeKeepsEnteringEnergy)
+  {
+    EXPECT_LT(getLargestDefect<1>(), Rounding);
+    EXPECT_LT(getLargestDefect<2>(), Rounding);
+  }
+
+  TEST(Copos_Backflow, QuadratureOfTheMassFails)
+  {
+    const Real linear = getLargestDefect<1>(2);
+    const Real quadratic = getLargestDefect<2>(4);
+    std::cout << "defect with order 2K: " << linear << " (P1), " << quadratic
+              << " (P2)\n";
+    EXPECT_GT(linear, 1e-3);
+    EXPECT_GT(quadratic, 1e-3);
   }
 
   TEST(Copos_Backflow, OppositeSignAtTheInletFails)

@@ -32,7 +32,8 @@
  *
  * The lagged projections keep the system local. The symmetric weights make the
  * last two terms telescope: with @f$X=\sqrt\tau\,\nabla\cdot u@f$,
- * @f$(X^{n+1}-\Pi X^n,X^{n+1})\ge\frac12\|X^{n+1}\|^2-\frac12\|X^n\|^2@f$. The
+ * @f$(X^{n+1}-\Pi X^n,X^{n+1})\ge\frac12\|X^{n+1}\|^2-\frac12\|X^n\|^2@f$. This
+ * needs the projection of @f$X^n@f$ with the parameters of step @f$n@f$. The
  * convective subscale is dynamic,
  *
  * @f[
@@ -75,6 +76,7 @@
 #include <Rodin/Variational.h>
 
 #include "PETSc/PDEs/MeshStepGeometry.h"
+#include "Copos/Flow/ConvectiveSubscale.h"
 #include "Copos/Flow/FlowIntegrator.h"
 
 namespace Rodin::Examples::Heart
@@ -153,7 +155,8 @@ namespace Rodin::Examples::Heart
           m_projection(m_trial, m_test),
           m_convection(vector),
           m_divergence(scalar),
-          m_pressureGradient(vector)
+          m_pressureGradient(vector),
+          m_subscale(scalar.getMesh())
       {
         const auto& mesh = scalar.getMesh();
         const size_t dim = mesh.getSpaceDimension();
@@ -223,6 +226,11 @@ namespace Rodin::Examples::Heart
 
       /**
        * @brief Advances the subscale and the projections to the new time level.
+       *
+       * The projections take the parameters of the step just solved, so that the
+       * next one receives at most the energy that this one stored. Updating the
+       * parameters first gives back more than was stored when they grow.
+       *
        * @param uOld Velocity @f$u^n@f$ used in the transport.
        * @param u New velocity @f$u^{n+1}@f$.
        * @param p New pressure.
@@ -231,8 +239,11 @@ namespace Rodin::Examples::Heart
       void advance(
         const Velocity& uOld, const Velocity& u, const Pressure& p, const MeshVelocity& w)
       {
-        advanceSubscale(uOld, u, w);
-        setTransport(u, w);
+        m_subscale.advance(
+          m_scalar.get().getMesh(),
+          Variational::Mult(Variational::Jacobian(u), uOld - w) - m_convection,
+          [this](Index cell) { return m_parameters.density * m_cells[cell].convection; },
+          m_parameters.timeStep);
         project(u, p, w);
       }
 
@@ -257,7 +268,7 @@ namespace Rodin::Examples::Heart
       /// @brief Returns the mean velocity subscale of a cell.
       const std::array<Real, 3>& getSubscale(Index cell) const
       {
-        return m_cells[cell].subscale;
+        return m_subscale[cell];
       }
 
       /// @brief Returns the projected convection @f$\xi^n@f$.
@@ -290,7 +301,6 @@ namespace Rodin::Examples::Heart
         Real convection = 0;
         Real sqrtDivergence = 0;
         Real sqrtPressure = 0;
-        std::array<Real, 3> subscale{};
       };
 
       static size_t getDegree(const Velocity& u, const Geometry::Polytope& cell)
@@ -298,46 +308,6 @@ namespace Rodin::Examples::Heart
         const auto degree = u.getOrder(cell);
         assert(degree);
         return *degree;
-      }
-
-      void advanceSubscale(const Velocity& uOld, const Velocity& u, const MeshVelocity& w)
-      {
-        const auto& mesh = m_scalar.get().getMesh();
-        const size_t dim = mesh.getDimension();
-        const auto gradient = Variational::Jacobian(u);
-        const Real rho = m_parameters.density;
-        for (auto it = mesh.getCell(); it; ++it)
-        {
-          // The convective acceleration has degree 2k - 1 on an affine cell.
-          const auto& qf =
-            QF::QuadratureFormula::get(2 * getDegree(u, *it) - 1, it->getGeometry());
-          const auto& quadrature = it->getQuadrature(qf);
-          std::array<Real, 3> mean{};
-          Real volume = 0;
-          for (size_t q = 0; q < quadrature.getSize(); ++q)
-          {
-            const Variational::IntegrationPoint ip(quadrature, q);
-            const Real weight = qf.getWeight(q) * quadrature.getPoint(q).getDistortion();
-            const auto velocity = uOld.getValue(ip);
-            const auto meshVelocity = w.getValue(ip);
-            const auto projection = m_convection.getValue(ip);
-            const auto grad = gradient.getValue(ip);
-            volume += weight;
-            for (std::uint8_t c = 0; c < dim; ++c)
-            {
-              Real value = -projection(c);
-              for (std::uint8_t j = 0; j < dim; ++j)
-                value += grad(c, j) * (velocity(j) - meshVelocity(j));
-              mean[c] += weight * value;
-            }
-          }
-          auto& cell = m_cells[it->getIndex()];
-          for (size_t c = 0; c < dim; ++c)
-          {
-            cell.subscale[c] = cell.convection * rho *
-              (cell.subscale[c] / m_parameters.timeStep - mean[c] / volume);
-          }
-        }
       }
 
       void project(const Velocity& u, const Pressure& p, const MeshVelocity& w)
@@ -455,6 +425,7 @@ namespace Rodin::Examples::Heart
       MeshVelocity m_convection;
       Pressure m_divergence;
       MeshVelocity m_pressureGradient;
+      Copos::Flow::ConvectiveSubscale m_subscale;
       std::vector<Cell> m_cells;
 
       /// @brief Vector index of each owned scalar index, for every component.

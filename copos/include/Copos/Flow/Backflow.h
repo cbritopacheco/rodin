@@ -12,6 +12,9 @@
  * @brief The entering part of a flux, which stabilizes open boundaries.
  */
 
+#include <memory>
+#include <utility>
+
 #include <Rodin/Variational.h>
 
 namespace Copos::Flow
@@ -31,6 +34,105 @@ namespace Copos::Flow
    * the same on every boundary under a prescribed pressure: the inlets as much
    * as the outlets.
    *
+   * The cancellation is exact only if the quadrature is. The function reports
+   * the polynomial order of @f$c\cdot n@f$, which it equals on a face where the
+   * fluid enters, so that the integral takes the order of the whole product:
+   * @f$3K@f$ for velocities of degree @f$K@f$. A maximum reports no order, and
+   * the integral would then take @f$2K@f$, with which some modes of a face with
+   * a non-uniform profile keep part of the energy that they bring in.
+   *
+   * @tparam NormalFlux Type of @f$c\cdot n@f$.
+   */
+  template <class NormalFlux>
+  class EnteringSpeed final
+    : public Rodin::Variational::RealFunctionBase<EnteringSpeed<NormalFlux>>
+  {
+    public:
+      /// @brief Parent class type.
+      using Parent = Rodin::Variational::RealFunctionBase<EnteringSpeed<NormalFlux>>;
+
+      /// @brief The maximum that gives the value.
+      using MaxType =
+        decltype(Rodin::Variational::Max(-std::declval<const NormalFlux&>(), 0.0));
+
+      /**
+       * @brief Builds the entering speed of a flux.
+       * @param[in] flux Normal component of the velocity, outwards.
+       */
+      explicit EnteringSpeed(const NormalFlux& flux)
+        : m_flux(flux.copy()),
+          m_max(-flux, 0.0)
+      {}
+
+      /**
+       * @brief Copy constructor.
+       * @param[in] other Entering speed to copy.
+       */
+      EnteringSpeed(const EnteringSpeed& other)
+        : Parent(other),
+          m_flux(other.m_flux->copy()),
+          m_max(other.m_max)
+      {}
+
+      /**
+       * @brief Move constructor.
+       * @param[in] other Entering speed to move from.
+       */
+      EnteringSpeed(EnteringSpeed&& other)
+        : Parent(std::move(other)),
+          m_flux(std::move(other.m_flux)),
+          m_max(std::move(other.m_max))
+      {}
+
+      /**
+       * @brief Evaluates the entering speed.
+       * @tparam Point Type of the point, geometric or of a quadrature.
+       * @param[in] p Point of the boundary.
+       * @return @f$\max(-c\cdot n, 0)@f$ at the point.
+       */
+      template <class Point>
+      Rodin::Real getValue(const Point& p) const
+      {
+        return m_max.getValue(p);
+      }
+
+      /**
+       * @brief Order of the flux, which the speed equals where the fluid enters.
+       * @param[in] polytope Face of the boundary.
+       * @return Polynomial order, empty when the one of the flux is unknown.
+       */
+      Rodin::Optional<size_t> getOrder(
+        const Rodin::Geometry::Polytope& polytope) const noexcept
+      {
+        return m_flux->getOrder(polytope);
+      }
+
+      /**
+       * @brief Gets the maximum that gives the value.
+       * @return The expression, which a device can evaluate.
+       */
+      const MaxType& getMax() const
+      {
+        return m_max;
+      }
+
+      /**
+       * @brief Polymorphic copy.
+       * @return Pointer to a copy of this function.
+       */
+      EnteringSpeed* copy() const noexcept override
+      {
+        return new EnteringSpeed(*this);
+      }
+
+    private:
+      std::unique_ptr<NormalFlux> m_flux;
+      MaxType m_max;
+  };
+
+  /**
+   * @brief Builds the speed at which a fluid enters the domain.
+   *
    * @tparam Velocity Type of the convecting velocity.
    * @tparam Normal Type of the normal.
    * @param[in] c Convecting velocity, relative to the mesh when it moves.
@@ -40,8 +142,7 @@ namespace Copos::Flow
   template <class Velocity, class Normal>
   auto entering(const Velocity& c, const Normal& n)
   {
-    using namespace Rodin::Variational;
-    return Max(-Dot(c, n), 0.0);
+    return EnteringSpeed(Rodin::Variational::Dot(c, n));
   }
 }
 

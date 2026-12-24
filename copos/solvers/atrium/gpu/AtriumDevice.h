@@ -17,6 +17,20 @@
 
 #include "Copos/Flow/Backflow.h"
 
+namespace Rodin::Kokkos
+{
+  /// @brief Speed at which a fluid enters: the device evaluates its maximum.
+  template <class NormalFlux>
+  struct View<Copos::Flow::EnteringSpeed<NormalFlux>>
+    : View<typename Copos::Flow::EnteringSpeed<NormalFlux>::MaxType>
+  {
+    /// @param node Function expression.
+    View(const Copos::Flow::EnteringSpeed<NormalFlux>& node)
+      : View<typename Copos::Flow::EnteringSpeed<NormalFlux>::MaxType>(node.getMax())
+    {}
+  };
+}
+
 namespace Rodin::Examples::Heart
 {
 #if defined(KOKKOS_ENABLE_CUDA)
