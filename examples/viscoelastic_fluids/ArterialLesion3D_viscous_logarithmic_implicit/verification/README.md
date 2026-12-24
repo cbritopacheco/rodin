@@ -1,8 +1,9 @@
 # Verification
 
 `run_protocol.sh` is what every change of the driver has to pass: the pointwise
-kernel and the assembled Jacobian against finite differences, and a short
-benchmark against a reference build. It takes a few minutes. See
+kernel and the assembled Jacobian against finite differences, a short
+benchmark against a reference build, and runs on 1 to 3 processes. It takes a
+few minutes. See
 [Protocol](#protocol).
 
 There are also two tests against exact pipe-flow solutions:
@@ -30,18 +31,24 @@ both ready to `\input` into the article; the references are in
 ## Protocol
 
 ```
-EXE3D=<driver> BASE_EXE=<driver of the commit to compare with> bash run_protocol.sh
+bash check_sources.sh <build directory> <driver with assertions>
+EXE3D=<driver> BASE_EXE=<driver of the commit to compare with> \
+  ASSERT_EXE=<driver with assertions> bash run_protocol.sh
 ```
 
 1. **Kernel.** `LogConformationTest.cpp` compares exp, Dexp, D²exp, N(ψ, L) and its derivatives (`LogConformation.h`) with 60-digit central differences, for eigenvalues of ψ from degenerate to a spread of 36.
 2. **Jacobian.** For each variant of the formulation, (F(x + e d) − F(x))/e is compared with A(x) d, F(x) = A(x) x − b(x), by blocks (u, p, ψ_D, ψ_O) and for e = 1e-1 … 1e-7. The state x and the direction d are pseudo-random (`-al_jacobian_perturbation`). With the first Newton increment of a smooth step instead (perturbation 0), the nonlinear terms are at roundoff and the check passes whatever they are; it then says `VACUOUS`. The last variant drops the D²exp terms on purpose and has to come out `INCONSISTENT`.
 3. **Benchmark.** Three steps of fluid R on `pipe_verification_rf0.5`. With `BASE_EXE` the results have to agree to 1e-5. The times are appended to `performance_history.csv`; only rows of the same `cpu` and `np` are comparable.
+4. **Processes and assertions.** Six steps on 1, 2 and 3 processes have to give the same CSV to 1e-5. With `ASSERT_EXE`, one step of every variant runs with the assertions of Rodin on. The form language checks there, and only there, that the terms of a sum act on the same trial function; the driver before December 2026 aborts in `Sum.h`.
+
+`check_sources.sh` builds that driver and lists the unused code.
 
 A new term needs a variant in stage 2 if no existing one assembles it.
 
 | file | role |
 |---|---|
-| `run_protocol.sh` | The three stages; options in its header. |
+| `run_protocol.sh` | The four stages; options in its header. |
+| `check_sources.sh` | Unused code, and the driver with assertions of stage 4. |
 | `LogConformationTest.cpp` | Stage 1, standalone (Eigen and Boost.Multiprecision). |
 | `make_check_mesh.py` | The 576-tetrahedra pipe of stage 2. |
 | `compare_benchmark.py` | The table, the comparison and the history of stage 3. |
