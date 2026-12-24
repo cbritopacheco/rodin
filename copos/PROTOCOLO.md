@@ -11,7 +11,8 @@ Se corrige en el mismo commit que haga falsa alguna de sus frases.
 ## 1. Las diez reglas
 
 1. **Correcto antes que rápido.** Una mejora de tiempo nunca justifica perder una comprobación.
-2. **Toda prueba lleva un control que falla.** Si ninguna formulación equivocada la hace fallar, no prueba nada.
+2. **Toda prueba lleva un control que falla.** Si ninguna formulación equivocada la hace fallar, no prueba nada. Y prueba
+   el código que se usa: una copia de la discretización dentro de la prueba solo se prueba a sí misma.
 3. **Medido, deducido o sin contrastar.** Se dice siempre cuál de los tres es. Nunca se presenta uno como otro.
 4. **Un cambio cada vez.** Corregir, optimizar y limpiar van en commits separados.
 5. **Que converja no lo valida.** Newton converge con un jacobiano incompleto, y un jacobiano exacto puede ser la
@@ -70,6 +71,9 @@ Es la prueba principal de todo esquema estabilizado. Se hace en tres pasos.
 
    $$E=\tfrac{\rho}{2}\|u\|^2+\tfrac{\rho}{2}\|s\|^2+\tfrac{\Delta t}{2}\|X_c\|^2+\tfrac{\Delta t}{2}\|X_p\|^2 .$$
 
+   Un fluido viscoelástico suma su energía elástica,
+   $\frac{\eta_p}{2\lambda}\int\mathrm{tr}(c-\log c-I)$, y un cuadrado más por cada término que estabiliza el esfuerzo.
+
 2. **Separar lo que tiene signo de lo que no.** La viscosidad, la subescala y el término de entrada solo disipan. Las
    proyecciones retrasadas y la variación de $\tau$ en el tiempo no tienen signo garantizado: por eso hay que **medir**.
 3. **Someterlo** donde es más difícil, durante cientos de pasos:
@@ -80,12 +84,17 @@ Es la prueba principal de todo esquema estabilizado. Se hace en tres pasos.
 | malla que se mueve | lo mismo, con la celda más pequeña registrada | el mismo |
 | frontera abierta con flujo que se invierte | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale en lugar del que entra |
 | pared elástica acoplada | la energía de fluido, pared e interfaz no crece | intercambio Dirichlet-Neumann explícito |
+| fluido viscoelástico, λ y viscosidad extremas | $E^{n+1}\le E^n$ en cada paso | proyectar con los parámetros del paso nuevo |
+| **solver completo**, presión que se invierte | energía cinética más la que salió ≤ trabajo de la presión | sin amortiguar lo que entra |
 | escalar transportado | $\|c\|$ no crece con $a\cdot n=0$ | sin el término antisimétrico |
 
-**Lo que la energía no ve.** Medido: usar la subescala de un paso antes, proyectar sin $\sqrt\tau$ o tomar la divergencia de
-la malla nueva no hace explotar la energía. Esos errores se detectan con la recursión de la subescala, el orden de
-convergencia y el flujo uniforme sobre malla móvil. Y la estabilización de divergencia tapa la falta del término
-antisimétrico: ese control se hace sin ella.
+La última fila se mide sobre la salida del propio programa con `benchmarks/energy/solver_energy.py`, sin copiar su
+formulación. Es obligatoria para un solver que tenga su propio paso de flujo.
+
+**Lo que la energía no ve.** Medido: usar la subescala de un paso antes o tomar la divergencia de la malla nueva no hace
+explotar la energía. Se detectan con la recursión de la subescala y el flujo uniforme sobre malla móvil. La
+estabilización de divergencia tapa la falta del término antisimétrico: ese control se hace sin ella. En un canal recto
+lo que entra sale por el otro extremo: sin contar la energía que sale, el control de la frontera no fallaba.
 
 Una energía que baja no prueba que la solución sea buena: un esquema demasiado disipativo también la baja. Por eso V2 va
 acompañado de V3.
@@ -98,8 +107,14 @@ acompañado de V3.
   entra aporta energía sin cota, así que se amortigua $\max(-a\cdot n,0)$ en **toda** frontera con presión impuesta,
   entradas incluidas: `Copos::Flow::entering`.
 - *Subescalas.* Son ortogonales al espacio de elementos finitos: proyectarlas sobre él las borra. Se guardan por celda.
-- *Proyecciones retrasadas.* Llevan $\sqrt\tau$ a los dos lados; así el término es un cuadrado y su energía telescopia.
-- *Par P1/P1.* Resta la proyección del gradiente de presión, o una presión lineal deja de ser solución.
+- *Proyecciones retrasadas.* El término es $\sqrt{\tau^{n+1}}\,\Pi[\sqrt{\tau^n}\,b^n]$: se proyecta **antes** de actualizar los
+  parámetros. Proyectar no aumenta una norma, así que un paso nunca recibe más de lo que guardó el anterior. Con
+  $\tau\,\Pi[b^n]$ el viscoelástico ganaba hasta un 137 % en un paso. En una forma axisimétrica el producto de la
+  proyección lleva el radio.
+- *Parámetro de la presión.* Si se resta una proyección retrasada, $\tau_p$ incluye la inercia,
+  $1/(\rho/\Delta t+\rho/\tau_1)$. Sin ella la presión de un flujo que acelera baja de orden 1 a 0,43.
+- *Par P1/P1.* Resta la proyección del gradiente de presión, o una presión lineal deja de ser solución y el orden de la
+  velocidad cae de 2 a 1.
 
 **Malla móvil y fluido-estructura**
 
@@ -114,6 +129,9 @@ acompañado de V3.
 - Una función que se da como código no declara grado. La forma bilineal y la lineal eligen entonces órdenes distintos y
   dos términos que debían cancelarse no lo hacen. Se fija `setOrder` en los dos. Medido en la interfaz fluido-pared: con
   un punto de menos la energía llega a 2,3 veces la inicial.
+- Tampoco declaran grado una ley de potencia ni un vector armado con componentes de `Jacobian`. Rodin integra entonces la
+  carga con el grado de la función de prueba. En P2 eso daba un 17 % de error en el esfuerzo de pared y hasta un 66 % en
+  el gradiente recuperado: órdenes 2K y 2K−1, siempre escritos.
 - No se ensamblan integrales multiplicadas por cero, ni una sola `Integral` para dos incógnitas.
 
 **Log-conformación**
@@ -121,6 +139,8 @@ acompañado de V3.
 - Derivadas de la exponencial en forma cerrada (`LogConformation.h`), incluida la segunda en la tangente de
   $\nabla\cdot e^\psi$. Las diferencias finitas de autovalores fallan con $\psi$ grande.
 - Límites obligatorios: ε = 0 da Oldroyd-B; λ → 0 da un fluido newtoniano de viscosidad η_s + η_p.
+- El acoplamiento semi-implícito (una iteración) no tiene ley de energía. Con 600 Pa y Δt = 0,02 s explota; con 0,01 s no.
+  Si el primer paso cambia ψ en más de 3, se baja Δt o se usa el solver implícito, que con 0,02 s no explota.
 
 **Sistemas 0D**
 
@@ -131,7 +151,10 @@ acompañado de V3.
 
 - Se verifica el operador (convección, difusión, reacción lineal genérica, estabilización) con soluciones
   manufacturadas. Sus constantes y términos de reacción están congelados.
-- El término antisimétrico actúa sobre $c-c_{in}$ y entra también en el residuo de SUPG y en el de difusión transversal.
+- El término antisimétrico actúa sobre $c-c_{in}$. Dentro del residuo de SUPG da orden 2 aunque $\nabla\cdot a\ne0$, pero la
+  norma de $c-c_{in}$ puede crecer; fuera, no crece nunca y el orden 2 pide $\nabla\cdot a\approx0$. Cada solver dice cuál usa.
+- La historia de BDF y su término SUPG se integran con el orden de la masa: con un punto por celda el error crece como
+  $1/\Delta t$.
 
 **Paralelo y dispositivo**
 
@@ -147,7 +170,9 @@ acompañado de V3.
 4. **Medir en igualdad**: misma máquina, malla y procesos, nada más corriendo, y repetir. Si la ganancia no supera la
    dispersión, se descarta.
 5. **Una ganancia en CPU no es una ganancia en GPU.** Se dice dónde se midió.
-6. Lo que complica mucho el código por poca ganancia se rechaza y se anota, para no volver a intentarlo.
+6. **Rodin recorre la malla una vez por integral.** Una caché de los últimos puntos no sirve entre términos: un coeficiente
+   caro se guarda para toda la malla y se invalida al cambiar el estado. Medido: 37 % menos de tiempo, mismas cifras.
+7. Lo que complica mucho el código por poca ganancia se rechaza y se anota, para no volver a intentarlo.
 
 ## 7. Trampas operativas
 
@@ -161,6 +186,8 @@ acompañado de V3.
 | el jacobiano pasa con cualquier error | dirección demasiado pequeña | perturbación apreciable y control |
 | `origin/<rama>` parece antigua | referencia local sin actualizar | `git ls-remote` |
 | «terminado, código 0» y no hay resultado | el código es el del último comando | buscar en el registro la línea de éxito |
+| un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁴ veces menor «diverge» en la iteración 0 | partir de cero o `-<prefijo>ksp_divtol 1e30` |
+| una prueba pequeña tarda 20 veces más | un hilo por núcleo en cada proceso | `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` |
 
 ## 8. Registro de errores y lecciones
 
@@ -180,7 +207,11 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Prueba de energía en malla móvil que explotaba con el esquema correcto | la malla de la prueba se invertía | registrar la celda más pequeña junto al resultado |
 | Carga de interfaz integrada con menos puntos que la matriz | el caso con teorema ganaba energía | fijar el orden en los dos lados |
 | Prueba de acoplamiento que crecía en línea recta | el sistema se ensamblaba una sola vez | si falla el caso que tiene teorema, el error está en la prueba |
-| Prueba pequeña al menos 7 veces más lenta | demasiados hilos para el problema | un hilo por prueba |
+| Las proyecciones retrasadas usaban los parámetros del paso nuevo en siete programas viscoelásticos | energía total en caja cerrada, seis regímenes | escribir la ley antes que el código |
+| Esfuerzo de pared P2 distinto en CPU y en dispositivo | comparar los dos caminos con P2, no solo con P1 | dos caminos que coinciden en P1 pueden diferir en P2 |
+| Una prueba de transporte aceptaba factores equivocados en los coeficientes | alterar la fórmula y ver que seguía pasando | el orden no ve constantes: comparar también valores |
+| Un orden de la presión salía alto porque el dominio encogía con la malla | dividir el error por el tamaño de la solución | dominio fijo en todo estudio de orden |
+| Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
 
 ## 9. Congelado
 

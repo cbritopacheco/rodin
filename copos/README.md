@@ -17,6 +17,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release -DRODIN_USE_MPI=ON -DRODIN_USE_PETSC=O
       -DRODIN_INSTALL_RESOURCES=OFF          # y -DRODIN_USE_KOKKOS=ON para los de dispositivo
 cmake --build build --target copos/all -j2   # Ninja; los drivers grandes usan de 3 a 5 GB cada uno
 ctest --test-dir build/copos -L copos        # todas las pruebas de COPOS
+ctest --test-dir build/copos -L energy       # si la energía explota o no
 ```
 
 Los programas quedan en `build/copos/bin`. `-DRODIN_BUILD_COPOS=OFF` compila Rodin sin COPOS. Lo que necesita una
@@ -31,10 +32,10 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 | coronaria, pared | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | hiperelástico casi incompresible, Newmark | 1, MPI |
 | coronaria, fluido-estructura | `CoronaryArtery_FSI_PETSc_MPI` | monolítico sobre la configuración de referencia | MPI |
 | | `CoronaryArtery_FSI_Explicit_PETSc_Seq`, `…_P1P1_PETSc_Seq`, `…_PETSc_MPI` | particionado Robin-Robin, subescalas ortogonales | 1 |
-| coronaria, pared poroelástica | `CoronaryArtery_Explicit_PoroElastic[_MPI]`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `PoroelasticWall_Radial` | lazo cerrado con el ventrículo 0D; pared radial independiente | 1, MPI |
+| coronaria, pared poroelástica | `CoronaryArtery_Explicit_PoroElastic[_MPI]`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `PoroelasticWall_{Radial,Layers}` | lazo cerrado con el ventrículo 0D; pared independiente, radial o por capas | 1, MPI |
 | arterias, viscoelástico | `ArterialLesion{2D,3D,Axi}_viscous_logarithmic_implicit`, `Pathlines3D` | log-conformación, Newton, subescalas ortogonales | MPI |
 | aurícula | `Atrium` | P1 o P2/P1, paso de Oseen o Newton; con `-atrium_device` el paso de flujo va al dispositivo | MPI |
-| | `LeftAtrium2D`, `LeftAtrium2D_viscous*` | sección plana: newtoniano generalizado y viscoelástico | MPI |
+| | `LeftAtrium2D`, `LeftAtrium2D_viscous`, `…_logarithmic`, `…_logarithmic_implicit` | sección plana: newtoniano generalizado y viscoelástico. El `…_logarithmic` es semi-implícito y pide pasos cortos | MPI |
 | transporte | `ProteinTest` | escalares transportados con SUPG y difusión transversal | 1 |
 
 ## Solvers en GPU
