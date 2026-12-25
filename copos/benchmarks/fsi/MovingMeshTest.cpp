@@ -62,6 +62,7 @@
 #include <Rodin/PETSc.h>
 #include <Rodin/Variational.h>
 
+#include "../Box.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
@@ -122,20 +123,7 @@ namespace
     using VectorField = PETSc::Variational::GridFunction<VectorFES>;
     using ScalarField = PETSc::Variational::GridFunction<ScalarFES>;
 
-    static MeshType makeMesh()
-    {
-      MeshType mesh;
-      mesh = mesh.UniformGrid(Polytope::Type::Tetrahedron, {5, 5, 5});
-      mesh.scale(1.0 / 4.0);
-      for (size_t d = 0; d <= mesh.getDimension(); ++d)
-      {
-        for (size_t dp = 0; dp <= mesh.getDimension(); ++dp)
-          mesh.getConnectivity().compute(d, dp);
-      }
-      return mesh;
-    }
-
-    MeshType mesh = makeMesh();
+    MeshType mesh = Copos::Benchmarks::makeUnitBox<3>(4);
     VectorFES uh{std::integral_constant<size_t, 1>{}, mesh, D};
     ScalarFES ph{std::integral_constant<size_t, 1>{}, mesh};
     VectorField w{uh};

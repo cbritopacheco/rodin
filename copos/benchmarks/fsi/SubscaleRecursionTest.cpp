@@ -50,7 +50,6 @@
 #include <Rodin/Geometry.h>
 #include <Rodin/MPI.h>
 #include <Rodin/PETSc.h>
-#include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
 #include "../Maximum.h"

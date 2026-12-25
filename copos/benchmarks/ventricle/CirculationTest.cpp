@@ -38,7 +38,6 @@
  * the exponent of the power law by one percent.
  */
 
-#include <array>
 #include <cmath>
 #include <numbers>
 #include <random>

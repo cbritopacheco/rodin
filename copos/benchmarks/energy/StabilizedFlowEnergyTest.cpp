@@ -24,7 +24,7 @@
  * s were orthogonal to the finite element space, and the change of the mesh.
  * Whether the energy blows up is therefore a question for the computation, and
  * these cases ask it where it is hardest: viscosity almost absent, Courant
- * numbers above one, hundreds of steps.
+ * numbers above one, up to a hundred steps.
  *
  * - Closed box, on a fixed and on a moving mesh: E never grows.
  * - Open box under a pressure that reverses: the kinetic energy never exceeds
@@ -84,7 +84,7 @@ namespace
     Real timeStep = 0.1;
     size_t steps = 200;
 
-    /// @brief Multiplier of the three stabilization terms.
+    /// @brief Multiplier of the convective and divergence terms, not of the pressure one.
     Real stabilization = 1;
 
     /// @brief Multiplier of the convective subscale alone.
@@ -322,18 +322,16 @@ namespace
       PetscScalar power = 0;
       VecDot(load.getVector(), u.getSolution().getData(), &power);
 
-      // The energy that the step stores, with the parameters that it used.
-      const auto stored = [&] { return total(u.getSolution(), p.getSolution()); };
       if (!data.updateBeforeProjecting)
         subscales.advance(uOld, u.getSolution(), p.getSolution(), w);
-      const Real energy = stored();
+      // The energy that the step stores, with the parameters that it used.
+      const Real energy = total(u.getSolution(), p.getSolution());
       if (data.updateBeforeProjecting)
       {
         subscales.setTransport(u.getSolution(), w);
         subscales.advance(uOld, u.getSolution(), p.getSolution(), w);
       }
       uOld.setData(u.getSolution().getData());
-      pOld.setData(p.getSolution().getData());
       history.work.push_back(history.work.back() - dt * PetscRealPart(power));
       history.total.push_back(energy);
       history.kinetic.push_back(kinetic(uOld));

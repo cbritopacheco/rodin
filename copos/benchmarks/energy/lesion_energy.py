@@ -128,10 +128,8 @@ def main():
     with h5py.File(only("*.r0.mesh.h5")[0]) as mesh:
         points = mesh["Mesh/Geometry/Vertices"][:]
         topology = mesh["Mesh/XDMF/Topology"][:]
-        dimension = int(mesh["Mesh/Meta/Dimension"][0]) if "Mesh/Meta/Dimension" in mesh \
-            else points.shape[1]
+        dimension = points.shape[1]
     cells = topology.reshape(-1, dimension + 2)[:, 1:].astype(int)
-    points = points[:, :dimension]
     volumes = cell_volumes(points, cells)
     facets, normals = boundary(points, cells)
     # Only the ends of the vessel have a normal velocity. The first coordinate is

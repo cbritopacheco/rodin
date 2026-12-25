@@ -119,8 +119,7 @@ def main(arguments=None):
     with h5py.File(only("*.r0.mesh.h5")[0]) as mesh:
         points = mesh["Mesh/Geometry/Vertices"][:]
         topology = mesh["Mesh/XDMF/Topology"][:]
-        dimension = int(mesh["Mesh/Meta/Dimension"][0]) if "Mesh/Meta/Dimension" in mesh \
-            else points.shape[1]
+        dimension = points.shape[1]
     # XDMF writes the type of each cell before its vertices.
     cells = topology.reshape(-1, dimension + 2)[:, 1:].astype(int)
     volumes = cell_volumes(points, cells)

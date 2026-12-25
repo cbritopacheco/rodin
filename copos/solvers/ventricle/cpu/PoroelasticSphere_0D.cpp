@@ -79,7 +79,6 @@
 
 using Real = Rodin::Real;
 using namespace Rodin::Examples::Heart;
-using Model = PoroelasticLV;
 using namespace Rodin::Examples::Heart::ZeroD;
 using Copos::Coronary::TubeViscosity;
 
@@ -343,7 +342,7 @@ namespace
         qCor = bed.Q;
       }
       const Real V = volume(s.y);
-      if (out)
+      if (out.is_open())
       {
         out << s.t << ',' << s.y << ',' << s.yEpi << ',' << s.thickness << ',' << s.phi
             << ',' << s.pv << ',' << s.par << ',' << s.pd << ',' << s.ec << ',' << s.kc
@@ -391,7 +390,7 @@ namespace
     int kSysStart = std::max(kEjStart, 0);
     while (kSysStart > 0 && last[kSysStart - 1].pv > pvOnset)
       --kSysStart;
-    Real vMax = -1e300, vMin = 1e300, pvMax = -1e300, parMax = -1e300, parMin = 1e300;
+    Real vMax = -1e300, vMin = 1e300, parMax = -1e300, parMin = 1e300;
     Real phiMax = -1e300, phiMin = 1e300, fwd = 0, rev = 0, qSys = 0, qDia = 0, grad = 0;
     Real pfSys = 0, pfDia = 0, qvenSys = 0;
     // Diastole of the TAVI comparison: aortic closure to the next activation
@@ -405,7 +404,6 @@ namespace
       const auto& x = last[k];
       vMax = std::max(vMax, x.V);
       vMin = std::min(vMin, x.V);
-      pvMax = std::max(pvMax, x.pv);
       parMax = std::max(parMax, x.par);
       parMin = std::min(parMin, x.par);
       phiMax = std::max(phiMax, x.phi);
@@ -444,7 +442,7 @@ namespace
     m.set("SV_mL", sv * 1e6);
     m.set("EF_pct", 100.0 * sv / vMax);
     m.set("CO_Lmin", sv / T * 6.0e4);
-    m.set("pv_max_mmHg", pvMax / mmHg);
+    m.set("pv_max_mmHg", pvPeak / mmHg);
     m.set("par_sys_mmHg", parMax / mmHg);
     m.set("par_dia_mmHg", parMin / mmHg);
     m.set("valve_grad_mmHg", nEj ? grad / nEj / mmHg : 0.0);
@@ -475,12 +473,9 @@ namespace
     m.set("ptm_mean_mmHg", mean(last, [](const Row& x) { return x.ptm; }) / mmHg);
     // Periodicity: change of the cycle means between the last two cycles and
     // residual storage drift (Q_ar - Q_ven) / Q_ar.
-    if (!prev.empty())
-    {
-      const Real q1 = mean(last, [](const Row& x) { return x.Qcor; });
-      const Real q2 = mean(prev, [](const Row& x) { return x.Qcor; });
-      m.set("dQcor_cycle_pct", 100.0 * std::abs(q1 - q2) / std::max(std::abs(q1), 1e-30));
-    }
+    const Real q1 = mean(last, [](const Row& x) { return x.Qcor; });
+    const Real q2 = mean(prev, [](const Row& x) { return x.Qcor; });
+    m.set("dQcor_cycle_pct", 100.0 * std::abs(q1 - q2) / std::max(std::abs(q1), 1e-30));
     const Real qa = mean(last, [](const Row& x) { return x.Qar; });
     const Real qv = mean(last, [](const Row& x) { return x.Qven; });
     m.set("storage_drift_pct", 100.0 * std::abs(qa - qv) / std::max(std::abs(qa), 1e-30));
