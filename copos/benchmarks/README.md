@@ -132,11 +132,13 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo; advección y divergencia por valor | derivada de $e^\psi$ congelada |
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
-| `test_kolmogorov_viscoelastic` | flujo de Kolmogorov; se corre a mano | — |
+| `ViscoelasticKolmogorovTest` | el flujo de Kolmogorov, periódico y en 2 procesos, llega desde el reposo a su solución laminar: distancia menor que el 4 % | un paso de tiempo, sin polímero estirado: 88 % |
 
 ## Transporte de un escalar
 
 Solo el operador, con reacciones lineales genéricas. Las cinéticas están congeladas y ninguna prueba las juzga.
+`ScalarTransportTest` es el único programa que incluye `Transport/AdvectionDiffusion.h`: los solvers escriben el operador
+en su propio código.
 
 | prueba | demuestra | control que falla |
 |---|---|---|
