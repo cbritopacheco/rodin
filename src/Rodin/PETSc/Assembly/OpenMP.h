@@ -774,51 +774,12 @@ namespace Rodin::Assembly
 
         ConstraintMap<PetscScalar> constraints(
           static_cast<size_t>(std::max(nrows, ncols)));
-        using DBCBaseType = Variational::DirichletBCBase<PetscScalar>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
         for (auto& dbc : pb.getDBCs())
         {
           if (dbc.getOperand().getUUID() != u.getUUID())
             continue;
-
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  constraints.setFixed(
-                    static_cast<Index>(local), static_cast<PetscScalar>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  std::vector<typename ConstraintMap<PetscScalar>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(masters.size()));
-                  for (Index k = 0; k < static_cast<Index>(masters.size()); k++)
-                  {
-                    entries.push_back({static_cast<Index>(masters[k]),
-                      static_cast<PetscScalar>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const PetscScalar value = valueIt == affineValues.end()
-                    ? PetscScalar(0)
-                    : static_cast<PetscScalar>(valueIt->second);
-                  constraints.setIdentification(
-                    static_cast<Index>(slave), entries, value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(dbc);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
@@ -1547,59 +1508,13 @@ namespace Rodin::Assembly
         const MeshType0& mesh = meshRef->get();
 
         ConstraintMap<PetscScalar> constraints(std::max(nrows, ncols));
-        using DBCBaseType = Variational::DirichletBCBase<PetscScalar>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
         for (auto& dbc : pb.getDBCs())
         {
-          const auto uUUID = dbc.getOperand().getUUID();
-          const size_t uBlock = findTrialBlock(uUUID);
-          const size_t uOff = trialOffsets[uBlock];
-
+          const size_t offset = trialOffsets[findTrialBlock(dbc.getOperand().getUUID())];
+          const auto master = dbc.getValueUUID();
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  constraints.setFixed(
-                    static_cast<Index>(uOff + static_cast<size_t>(local)),
-                    static_cast<PetscScalar>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                const auto vUUIDOpt = dbc.getValueUUID();
-                assert(vUUIDOpt);
-                const size_t vBlock = findTrialBlock(*vUUIDOpt);
-                const size_t vOff = trialOffsets[vBlock];
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  std::vector<typename ConstraintMap<PetscScalar>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(masters.size()));
-                  for (Index k = 0; k < static_cast<Index>(masters.size()); k++)
-                  {
-                    entries.push_back(
-                      {static_cast<Index>(vOff + static_cast<size_t>(masters[k])),
-                        static_cast<PetscScalar>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const PetscScalar value = valueIt == affineValues.end()
-                    ? PetscScalar(0)
-                    : static_cast<PetscScalar>(valueIt->second);
-                  constraints.setIdentification(
-                    static_cast<Index>(uOff + static_cast<size_t>(slave)), entries,
-                    value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(
+            dbc, offset, master ? trialOffsets[findTrialBlock(*master)] : offset);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();

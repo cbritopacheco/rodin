@@ -9,11 +9,13 @@
 
 #include <algorithm>
 #include <cassert>
+#include <variant>
 #include <vector>
 
 #include "Rodin/Alert/MemberFunctionException.h"
 #include "Rodin/Alert/Raise.h"
 #include "Rodin/Types.h"
+#include "Rodin/Variational/ForwardDecls.h"
 
 namespace Rodin::Assembly
 {
@@ -239,6 +241,33 @@ namespace Rodin::Assembly
       }
 
       /**
+       * @brief Adds the constraints of an assembled Dirichlet condition.
+       * @param condition Condition that prescribes values or identifies DOFs.
+       * @param offset Index of the first DOF of the constrained field.
+       * @param masterOffset Index of the first DOF of the field of the masters.
+       */
+      void add(const Variational::DirichletBCBase<Scalar>& condition, size_t offset = 0,
+        size_t masterOffset = 0)
+      {
+        using Condition = Variational::DirichletBCBase<Scalar>;
+        const auto& dofs = condition.getDOFs();
+        if (const auto* values = std::get_if<typename Condition::ValueDOFs>(&dofs))
+        {
+          for (const auto& [local, value] : *values)
+            setFixed(offset + local, value);
+          return;
+        }
+        const auto& defects = condition.getIdentificationValues();
+        for (const auto& [slave, masters] :
+          std::get<typename Condition::IdentifiedDOFs>(dofs))
+        {
+          const auto defect = defects.find(slave);
+          identify(offset + slave, masters, masterOffset,
+            defect == defects.end() ? Scalar(0) : defect->second);
+        }
+      }
+
+      /**
        * @brief Flattens transitive identification constraints.
        *
        * The following example illustrates this operation.
@@ -338,6 +367,24 @@ namespace Rodin::Assembly
             << "ConstraintMap index out of range: " << i << " is not in [0, "
             << m_expansions.size() << ")." << Alert::Raise;
         }
+      }
+
+      /**
+       * @brief Identifies a DOF with the masters given by a boundary condition.
+       * @param slave Slave DOF index.
+       * @param masters Indices of the masters in their field, and their coefficients.
+       * @param offset Index of the first DOF of the field of the masters.
+       * @param value Constant term in the identification.
+       */
+      template <class Masters>
+      void identify(Index slave, const Masters& masters, size_t offset, Scalar value)
+      {
+        const auto& [indices, coefficients] = masters;
+        Expansion entries;
+        entries.reserve(static_cast<size_t>(indices.size()));
+        for (Index k = 0; k < static_cast<Index>(indices.size()); ++k)
+          entries.push_back({offset + indices[k], coefficients[k]});
+        setIdentification(slave, entries, value);
       }
 
       /**

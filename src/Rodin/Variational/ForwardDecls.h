@@ -1102,6 +1102,10 @@ namespace Rodin::Variational
   template <class Integrand>
   class InterfaceIntegral;
 
+  /// @brief Base class of the Dirichlet boundary conditions.
+  template <class Scalar>
+  class DirichletBCBase;
+
   /**
    * @tparam Operand Type of operand
    * @tparam Value Type of value
