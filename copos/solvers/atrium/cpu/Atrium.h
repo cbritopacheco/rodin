@@ -367,7 +367,6 @@ namespace Rodin::Examples::Heart
       void run();
 
     private:
-      static MeshType makeMesh(const Rodin::Context::MPI& context, const Config& cfg);
       static SplitSubscalesParameters makeSubscalesParameters(const Config& cfg);
 
       bool isRoot() const;

@@ -97,6 +97,7 @@
 #include <Rodin/Variational.h>
 #include <Rodin/Variational/Flow.h>
 
+#include "Copos/Run/Mesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Transport/KaplanMeier.h"
@@ -405,14 +406,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         for (const auto& c : cells)
           builder.polytope(Polytope::Type::Tetrahedron, { c[0], c[1], c[2], c[3] });
         m_mesh = builder.finalize();
-        const size_t D = m_mesh.getDimension();
-        m_mesh.getConnectivity().compute(D, D);
-        m_mesh.getConnectivity().compute(D, 0);
-        m_mesh.getConnectivity().compute(D, D - 1);
-        m_mesh.getConnectivity().compute(D - 1, D);
-        m_mesh.getConnectivity().compute(D - 1, 0);
-        m_mesh.getConnectivity().compute(D - 1, 1);
-        m_mesh.getConnectivity().compute(1, 0);
+        Copos::Run::computeConnectivity(m_mesh);
         // The axis and extent of the vessel: principal direction of the
         // vertex cloud (the pipe is long against its diameter).
         Math::SpatialVector<Real> mean = Math::SpatialVector<Real>::Zero(3);

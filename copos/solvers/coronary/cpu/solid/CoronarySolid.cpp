@@ -47,6 +47,7 @@ using namespace Rodin::Geometry;
 using namespace Rodin::Variational;
 using namespace Rodin::Solver;
 using namespace Copos::Coronary;
+using Copos::Run::loadMesh;
 
 int main(int argc, char** argv)
 {
@@ -73,7 +74,7 @@ int main(int argc, char** argv)
     history.open("ccmlc2014_0d_cycle.csv");
     writeHistoryColumns(history);
 
-    const LocalMesh mesh = loadMesh(meshFile, 1.e-3);
+    const LocalMesh mesh = loadMesh(meshFile, 1.e-3, 3);
     requireFaces(mesh, {Ends, Contact1, Contact2});
 
     P1 Vh(mesh, mesh.getSpaceDimension());

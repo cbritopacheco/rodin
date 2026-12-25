@@ -45,8 +45,8 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
-#include "Copos/Coronary/DistributedMesh.h"
 #include "Copos/Coronary/Interface.h"
+#include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/MeshLift.h"
 #include "Copos/Coronary/Newmark.h"
 #include "Copos/Coronary/StartLoad.h"
@@ -56,6 +56,7 @@
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -64,6 +65,8 @@ using namespace Rodin;
 using namespace Rodin::Geometry;
 using namespace Rodin::Variational;
 using namespace Copos::Coronary;
+using Copos::Run::DistributedMesh;
+using Copos::Run::loadMesh;
 using Copos::Run::readOption;
 using namespace Rodin::Examples::Heart;
 
@@ -190,12 +193,12 @@ int main(int argc, char** argv)
 
     // ---- Meshes ----
     DistributedMesh meshFluid =
-      loadMesh(context, cfg.fluidMeshPath, cfg.meshScale, [&](LocalMesh& mesh) {
+      loadMesh(context, cfg.fluidMeshPath, cfg.meshScale, 3, [&](LocalMesh& mesh) {
         tagRing(mesh, BoundaryFluid::FSI, BoundaryFluid::FSIRing, BoundaryFluid::Inlet,
           BoundaryFluid::Outlets);
       });
     DistributedMesh meshSolid =
-      loadMesh(context, cfg.solidMeshPath, cfg.meshScale, [&](LocalMesh& mesh) {
+      loadMesh(context, cfg.solidMeshPath, cfg.meshScale, 3, [&](LocalMesh& mesh) {
         tagRing(mesh, BoundarySolid::FSI, BoundarySolid::FSIRing, BoundarySolid::Inlet,
           BoundarySolid::Outlets);
       });
@@ -420,8 +423,8 @@ int main(int argc, char** argv)
     if (cfg.start.prestressSteps > 0)
     {
       const Real pressure = cfg.start.prestressFraction * model.getState().par;
-      prestressWall(law, pressure, cfg.start.prestressSteps, BoundarySolid::FSI,
-        clampedFaces, {}, 0.0, dState);
+      prestressWall(law, pressure, cfg.start,
+        {.interface = BoundarySolid::FSI, .clamped = clampedFaces}, dState);
       Alert::Info() << "Wall in equilibrium under " << pressure << " Pa" << Alert::Raise;
       dOld = dState;
       dIter = dState;

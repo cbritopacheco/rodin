@@ -45,7 +45,7 @@ namespace
   LocalMesh makeCube(bool turned, Real shift = 0)
   {
     LocalMesh mesh = LocalMesh::UniformGrid(Polytope::Type::Tetrahedron, {3, 3, 3});
-    computeConnectivity(mesh);
+    Copos::Run::computeConnectivity(mesh);
     auto vertices = getVertices(mesh);
     if (turned)
     {

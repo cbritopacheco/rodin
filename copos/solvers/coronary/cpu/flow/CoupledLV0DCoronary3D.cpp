@@ -32,10 +32,11 @@
 #include <Rodin/Alert.h>
 #include <Rodin/Solver.h>
 
-#include "Copos/Coronary/DistributedMesh.h"
+#include "Copos/Coronary/Mesh.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/LinearSolve.h"
 #include "CoupledLV0DCoronary3D.h"
 
@@ -214,8 +215,8 @@ namespace Rodin::Examples::Heart
     const Context::MPI& context, const Config& cfg)
   {
     const int size = context.getCommunicator().size();
-    return Copos::Coronary::loadMesh(
-      context, cfg.meshPath, cfg.meshScale, [&](const Copos::Coronary::LocalMesh& mesh) {
+    return Copos::Run::loadMesh(
+      context, cfg.meshPath, cfg.meshScale, 3, [&](const Copos::Run::LocalMesh& mesh) {
         Copos::Coronary::requireFaces(mesh, {cfg.wall, cfg.inlet});
         for (const Attribute outlet : cfg.outlets)
           Copos::Coronary::requireFaces(mesh, {outlet});

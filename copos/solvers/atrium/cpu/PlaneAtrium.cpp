@@ -53,8 +53,7 @@ namespace Rodin::Examples::Heart
     : m_cfg(readConfig()),
       m_inletWave(Copos::Run::readTimeSeries(m_cfg.inletPressurePath)),
       m_outletWave(Copos::Run::readTimeSeries(m_cfg.outletPressurePath)),
-      m_mesh(
-        Copos::Run::readDistributedMesh(context, m_cfg.meshPath, m_cfg.meshScale, 2)),
+      m_mesh(Copos::Run::loadMesh(context, m_cfg.meshPath, m_cfg.meshScale, 2)),
       m_xdmf(context.getCommunicator(), name),
       m_inletSet(m_cfg.labels.inlets.begin(), m_cfg.labels.inlets.end()),
       m_wallSet(m_cfg.labels.wall.begin(), m_cfg.labels.wall.end()),

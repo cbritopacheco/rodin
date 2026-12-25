@@ -78,10 +78,6 @@
 #include <Rodin/Alert.h>
 #include <Rodin/Configure.h>
 
-#ifdef RODIN_USE_SCOTCH
-#include <Rodin/Scotch/MeshPartitioner.h>
-#endif
-
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/LogConformation.h"
@@ -89,6 +85,7 @@
 #include "Copos/Flow/SubscaleFunction.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Transport/ResidenceTime.h"
@@ -1115,7 +1112,8 @@ namespace Rodin::Examples::ViscoelasticFluids
   ArterialLesion3DViscousLogImplicit::ArterialLesion3DViscousLogImplicit(
     const Context::MPI& context, const Config& cfg)
     : m_cfg(cfg),
-      m_mesh(makeMesh(context, m_cfg)),
+      // The mesh is written in units of D.
+      m_mesh(Copos::Run::loadMesh(context, m_cfg.meshPath, m_cfg.diameter, 3)),
       m_xdmf(context.getCommunicator(), m_cfg.xdmfBasename),
       m_wallSet(makeWallSet(m_cfg)),
       m_vh(std::integral_constant<size_t, 1>{}, m_mesh, m_mesh.getSpaceDimension()),
@@ -1496,63 +1494,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
   }
 
-  ArterialLesion3DViscousLogImplicit::MeshType ArterialLesion3DViscousLogImplicit::makeMesh(
-    const Context::MPI& context, const Config& cfg)
-  {
-    const auto& comm = context.getCommunicator();
-
-    Rodin::MPI::Sharder sharder(context);
-    if (comm.rank() == RootRank)
-    {
-      Geometry::Mesh<Context::Local> mesh;
-      mesh.load(cfg.meshPath, IO::FileFormat::MEDIT);
-
-      if (mesh.getSpaceDimension() != 3 || mesh.getDimension() != 3)
-        throw std::runtime_error(
-          "ArterialLesion3D expects a tetrahedral MEDIT mesh written as "
-          "\"Dimension 3\"; generate it with "
-          "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/"
-          "make_lesion_mesh_3d.py.");
-
-      const size_t D = mesh.getDimension();
-      mesh.getConnectivity().compute(D, D);
-      mesh.getConnectivity().compute(D, 0);
-      mesh.getConnectivity().compute(D, D - 1);
-      mesh.getConnectivity().compute(D - 1, D);
-      mesh.getConnectivity().compute(D - 1, 0);
-      mesh.getConnectivity().compute(D - 1, 1);
-      mesh.getConnectivity().compute(1, 0);
-
-#ifdef RODIN_USE_SCOTCH
-      Scotch::Partitioner partitioner(mesh);
-#else
-      Geometry::BalancedCompactPartitioner partitioner(mesh);
-#endif
-      partitioner.partition(static_cast<size_t>(comm.size()));
-      sharder.shard(partitioner);
-      sharder.scatter(RootRank);
-    }
-
-    MeshType mesh = sharder.gather(RootRank);
-    // The mesh is written in units of D.
-    mesh.scale(cfg.diameter);
-
-    const size_t D = mesh.getDimension();
-    mesh.getConnectivity().compute(D, D);
-    mesh.getConnectivity().compute(D, 0);
-    mesh.getConnectivity().compute(D, D - 1);
-    mesh.getConnectivity().compute(D - 1, D);
-    mesh.getConnectivity().compute(D - 1, 0);
-    mesh.getConnectivity().compute(D - 1, 1);
-    mesh.getConnectivity().compute(1, 0);
-    // Faces, then edges, as in Heart/CoronaryArtery_FSI_PETSc_MPI.
-    mesh.reconcile(2);
-    mesh.reconcile(1);
-
-    return mesh;
-  }
-
-  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::cellSize(const Point& p)
+  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::cellSize(
+    const Point& p)
   {
     return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
   }

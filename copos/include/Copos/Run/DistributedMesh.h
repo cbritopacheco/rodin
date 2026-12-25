@@ -6,75 +6,98 @@
  */
 /**
  * @file DistributedMesh.h
- * @brief A mesh read by one process and shared among all of them.
+ * @brief A mesh that one process reads and all of them share.
  */
 #ifndef COPOS_RUN_DISTRIBUTEDMESH_H
 #define COPOS_RUN_DISTRIBUTEDMESH_H
 
 #include <cstddef>
-#include <stdexcept>
 #include <string>
 
 #include <Rodin/Configure.h>
-#include <Rodin/Geometry.h>
+#include <Rodin/Geometry/BalancedCompactPartitioner.h>
 #include <Rodin/MPI.h>
+#include <Rodin/MPI/Context/MPI.h>
+#include <Rodin/MPI/Geometry/Mesh.h>
+#include <Rodin/MPI/Geometry/Sharder.h>
 #include <Rodin/Types.h>
-
 #ifdef RODIN_USE_SCOTCH
 #include <Rodin/Scotch/MeshPartitioner.h>
 #endif
 
+#include "Copos/Run/Mesh.h"
+
 namespace Copos::Run
 {
-  /**
-   * @brief Reads a MEDIT mesh and gives a part of it to each process.
-   * @param[in] context Processes of the run.
-   * @param[in] path Name of the file.
-   * @param[in] scale Length, in metres, of the unit of the file.
-   * @param[in] dimension Dimension that the mesh and its space must have.
-   * @return The mesh, with the incidences that the forms need.
-   */
-  inline Rodin::Geometry::Mesh<Rodin::Context::MPI> readDistributedMesh(
-    const Rodin::Context::MPI& context, const std::string& path, Rodin::Real scale,
-    std::size_t dimension)
-  {
-    const auto computeIncidences = [dimension](auto& mesh) {
-      auto& connectivity = mesh.getConnectivity();
-      connectivity.compute(dimension, dimension);
-      connectivity.compute(dimension, 0);
-      connectivity.compute(dimension, dimension - 1);
-      connectivity.compute(dimension - 1, dimension);
-      connectivity.compute(dimension - 1, 0);
-    };
+  /// @brief Mesh of which each process holds a part.
+  using DistributedMesh = Rodin::Geometry::Mesh<Rodin::Context::MPI>;
 
+  /**
+   * @brief Divides a mesh among the processes.
+   * @tparam Make Callable that returns the whole mesh with its incidences.
+   * @param[in] context Processes that share the mesh.
+   * @param[in] make Gives the whole mesh. Only the first process calls it.
+   * @return Part of this process, with the incidences computed.
+   */
+  template <class Make>
+  DistributedMesh shareMesh(const Rodin::Context::MPI& context, const Make& make)
+  {
     constexpr int Root = 0;
     const auto& processes = context.getCommunicator();
     Rodin::MPI::Sharder sharder(context);
     if (processes.rank() == Root)
     {
-      Rodin::Geometry::Mesh<Rodin::Context::Local> mesh;
-      mesh.load(path, Rodin::IO::FileFormat::MEDIT);
-      if (mesh.getDimension() != dimension || mesh.getSpaceDimension() != dimension)
-        throw std::runtime_error(path + " must be a mesh of dimension " +
-          std::to_string(dimension) + " written as \"Dimension " +
-          std::to_string(dimension) + "\".");
-      computeIncidences(mesh);
-
+      const LocalMesh whole = make();
 #ifdef RODIN_USE_SCOTCH
-      Rodin::Scotch::Partitioner partitioner(mesh);
+      Rodin::Scotch::Partitioner partitioner(whole);
 #else
-      Rodin::Geometry::BalancedCompactPartitioner partitioner(mesh);
+      Rodin::Geometry::BalancedCompactPartitioner partitioner(whole);
 #endif
       partitioner.partition(static_cast<std::size_t>(processes.size()));
       sharder.shard(partitioner);
       sharder.scatter(Root);
     }
-
-    auto mesh = sharder.gather(Root);
-    mesh.scale(scale);
-    computeIncidences(mesh);
-    mesh.reconcile(1);
+    DistributedMesh mesh = sharder.gather(Root);
+    computeConnectivity(mesh);
+    for (std::size_t d = mesh.getDimension() - 1; d > 0; --d)
+      mesh.reconcile(d);
     return mesh;
+  }
+
+  /**
+   * @brief Reads a mesh in the first process and divides it among all.
+   * @tparam Prepare Callable that takes the whole mesh by reference.
+   * @param[in] context Processes that share the mesh.
+   * @param[in] path File in MEDIT format.
+   * @param[in] scale Length, in metres, of the unit of the file.
+   * @param[in] dimension Dimension that the mesh and its space must have.
+   * @param[in] prepare Checks or changes the whole mesh before it is divided. Only the
+   *            first process calls it.
+   * @return Part of this process, with the incidences computed.
+   */
+  template <class Prepare>
+  DistributedMesh loadMesh(const Rodin::Context::MPI& context, const std::string& path,
+    Rodin::Real scale, std::size_t dimension, const Prepare& prepare)
+  {
+    return shareMesh(context, [&] {
+      LocalMesh mesh = loadMesh(path, scale, dimension);
+      prepare(mesh);
+      return mesh;
+    });
+  }
+
+  /**
+   * @brief Reads a mesh in the first process and divides it among all.
+   * @param[in] context Processes that share the mesh.
+   * @param[in] path File in MEDIT format.
+   * @param[in] scale Length, in metres, of the unit of the file.
+   * @param[in] dimension Dimension that the mesh and its space must have.
+   * @return Part of this process, with the incidences computed.
+   */
+  inline DistributedMesh loadMesh(const Rodin::Context::MPI& context,
+    const std::string& path, Rodin::Real scale, std::size_t dimension)
+  {
+    return shareMesh(context, [&] { return loadMesh(path, scale, dimension); });
   }
 }
 

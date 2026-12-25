@@ -74,17 +74,18 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
-#include "Copos/Coronary/DistributedMesh.h"
 #include "Copos/Coronary/Harmonic.h"
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/InterfaceScatter.h"
+#include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/PoroelasticArtery.h"
-#include "Copos/Coronary/Prestress.h"
+#include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/WallStress.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -97,6 +98,8 @@ using namespace Rodin::Solver;
 using namespace Rodin::Variational;
 using namespace Rodin::Examples::Heart;
 using namespace Copos::Coronary;
+using Copos::Run::DistributedMesh;
+using Copos::Run::loadMesh;
 using Copos::Run::readOption;
 
 namespace
@@ -221,7 +224,7 @@ int main(int argc, char** argv)
     // The ends of the outlets are free, with springs and dampers.
     std::size_t fluidRingFaces = 0, solidRingFaces = 0;
     MeshType meshFluid =
-      loadMesh(context, cfg.fluidMeshPath, cfg.meshScale, [&](LocalMesh& mesh) {
+      loadMesh(context, cfg.fluidMeshPath, cfg.meshScale, 3, [&](LocalMesh& mesh) {
         requireBoundary<BoundaryFluid>(mesh);
         fluidRingFaces =
           tagRing(mesh, BoundaryFluid::FSI, BoundaryFluid::FSIRing, BoundaryFluid::Inlet);
@@ -229,7 +232,7 @@ int main(int argc, char** argv)
     const size_t dimFluid = meshFluid.getSpaceDimension();
 
     MeshType meshSolid =
-      loadMesh(context, cfg.solidMeshPath, cfg.meshScale, [&](LocalMesh& mesh) {
+      loadMesh(context, cfg.solidMeshPath, cfg.meshScale, 3, [&](LocalMesh& mesh) {
         requireBoundary<BoundarySolid>(mesh);
         solidRingFaces =
           tagRing(mesh, BoundarySolid::FSI, BoundarySolid::FSIRing, BoundarySolid::Inlet);
@@ -546,16 +549,12 @@ int main(int argc, char** argv)
     PETSc::Variational::TrialFunction dMove(uh);
     PETSc::Variational::TestFunction vMove(uh);
 
-    RealFunction aleStiffFn = [&](const Point& pp) -> Real {
-      if (cfg.aleStiffPower <= 0.0)
-        return 1.0;
-      const Real hK =
-        std::pow(pp.getPolytope().getMeasure(), 1.0 / pp.getPolytope().getDimension());
-      return std::pow(cfg.aleRefSize / std::max(hK, 1.0e-30), cfg.aleStiffPower);
-    };
+    const RealFunction aleStiffness([&cfg](const Point& x) {
+      return std::pow(x.getPolytope().getMeasure(), -cfg.aleStiffPower / 3);
+    });
 
     Problem ale(dMove, vMove);
-    ale = Integral(aleStiffFn * Jacobian(dMove), Jacobian(vMove)) +
+    ale = Integral(aleStiffness * Jacobian(dMove), Jacobian(vMove)) +
       DirichletBC(dMove, wallDisplacementFluid).on(BoundaryFluid::FSI) +
       DirichletBC(dMove, zero).on(BoundaryFluid::Inlet, BoundaryFluid::FSIRing);
     // The lift is always computed on the reference mesh, so its matrix never changes.
@@ -648,11 +647,15 @@ int main(int argc, char** argv)
     xdmf_laplacian.close();
 
     Real handoffPressure = 0.0;
-    if (cfg.prestressSteps > 0)
+    if (cfg.load.prestressSteps > 0)
     {
       // The first steps take the pressure from here to the one of the ventricle.
-      handoffPressure = prestress(law, dState, cfg.prestressFraction * start.arterial,
-        cfg, "coronary_solid_", isRoot);
+      handoffPressure = cfg.load.prestressFraction * start.arterial;
+      const std::size_t increments = prestressWall(
+        law, handoffPressure, cfg.load, cfg.getWallSupport(), dState, "coronary_solid_");
+      if (isRoot)
+        Alert::Info() << "Wall in equilibrium under " << handoffPressure << " Pa after "
+                      << increments << " increments" << Alert::Raise;
       dOld.setData(dState.getData());
       dIter.setData(dState.getData());
       // Attachment target -contactWeight (y - y_0) about the preloaded wall: without it
@@ -725,12 +728,9 @@ int main(int argc, char** argv)
       // Boundary pressures ramped from the uniform hand-off pressure of the
       // preloaded lumen to their operating values (inlet and outlets alike),
       // so the first steps see no pressure jump against the seeded state.
-      Real sRamp = 1.0;
-      if (cfg.prestressRampSteps > 0)
-        sRamp = smoothstep(std::min(Real(1.0),
-          static_cast<Real>(step - 1) / static_cast<Real>(cfg.prestressRampSteps)));
+      const Real ramp = cfg.load.getRamp(step);
       auto ramped = [&](Real target) {
-        return handoffPressure + sRamp * (target - handoffPressure);
+        return handoffPressure + ramp * (target - handoffPressure);
       };
 
       pinValue = ramped(s.par);

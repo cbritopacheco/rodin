@@ -121,16 +121,13 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
-#ifdef RODIN_USE_SCOTCH
-#include <Rodin/Scotch/MeshPartitioner.h>
-#endif
-
 #include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 
@@ -819,10 +816,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief The channel (0, L) x (-H, H), nx x ny squares cut in two.
       static MeshType makeMesh(const Context::MPI& context, const Config& cfg)
       {
-        const auto& comm = context.getCommunicator();
-        MPI::Sharder sharder(context);
-        if (comm.rank() == RootRank)
-        {
+        return Copos::Run::shareMesh(context, [&] {
           Geometry::Mesh<Context::Local> mesh;
           mesh = mesh.UniformGrid(Polytope::Type::Triangle, { cfg.nx + 1, cfg.ny + 1 });
           for (auto it = mesh.getVertex(); it; ++it)
@@ -834,12 +828,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           }
           mesh.flush();
 
-          const size_t D = mesh.getDimension();
-          mesh.getConnectivity().compute(D, D);
-          mesh.getConnectivity().compute(D, 0);
-          mesh.getConnectivity().compute(D, D - 1);
-          mesh.getConnectivity().compute(D - 1, D);
-          mesh.getConnectivity().compute(D - 1, 0);
+          Copos::Run::computeConnectivity(mesh);
 
           const Real eps = 1.0e-9 * cfg.length;
           std::vector<std::pair<Index, Attribute>> tags;
@@ -860,27 +849,9 @@ namespace Rodin::Examples::ViscoelasticFluids
             tags.emplace_back(it->getIndex(), a);
           }
           for (const auto& [f, a] : tags)
-            mesh.setAttribute({ D - 1, f }, a);
-
-#ifdef RODIN_USE_SCOTCH
-          Scotch::Partitioner partitioner(mesh);
-#else
-          Geometry::BalancedCompactPartitioner partitioner(mesh);
-#endif
-          partitioner.partition(static_cast<size_t>(comm.size()));
-          sharder.shard(partitioner);
-          sharder.scatter(RootRank);
-        }
-
-        MeshType mesh = sharder.gather(RootRank);
-        const size_t D = mesh.getDimension();
-        mesh.getConnectivity().compute(D, D);
-        mesh.getConnectivity().compute(D, 0);
-        mesh.getConnectivity().compute(D, D - 1);
-        mesh.getConnectivity().compute(D - 1, D);
-        mesh.getConnectivity().compute(D - 1, 0);
-        mesh.reconcile(1);
-        return mesh;
+            mesh.setAttribute({1, f}, a);
+          return mesh;
+        });
       }
 
       void setInitialState()

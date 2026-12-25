@@ -37,7 +37,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   PlaneArtery::PlaneArtery(
     const Context::MPI& context, const std::string& name, const std::string& mesh)
     : m_cfg(readConfig(name, mesh)),
-      m_mesh(Copos::Run::readDistributedMesh(context, m_cfg.meshPath, m_cfg.diameter, 2)),
+      m_mesh(Copos::Run::loadMesh(context, m_cfg.meshPath, m_cfg.diameter, 2)),
       m_xdmf(context.getCommunicator(), m_cfg.xdmfBasename),
       m_wallSet(m_cfg.labels.wall.begin(), m_cfg.labels.wall.end()),
       m_vh(std::integral_constant<size_t, 1>{}, m_mesh, m_mesh.getSpaceDimension()),

@@ -115,6 +115,7 @@
 #include "../Maximum.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 
@@ -492,41 +493,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       // ---- Mesh and periodic pairs ------------------------------------------
       static MeshType makeMesh(const Context::MPI& context, const Config& cfg)
       {
-        const auto& comm = context.getCommunicator();
-        MPI::Sharder sharder(context);
-        if (comm.rank() == RootRank)
-        {
+        return Copos::Run::shareMesh(context, [&] {
           Geometry::Mesh<Context::Local> mesh;
           mesh = mesh.UniformGrid(Polytope::Type::Triangle, { cfg.n + 1, cfg.n + 1 });
-          const Real h = 2.0 * M_PI / static_cast<Real>(cfg.n);
-          for (auto it = mesh.getVertex(); it; ++it)
-          {
-            Math::SpatialPoint x = mesh.getVertexCoordinates(it->getIndex());
-            x(0) *= h;
-            x(1) *= h;
-            mesh.setVertexCoordinates(it->getIndex(), x);
-          }
-          mesh.flush();
-          const size_t D = mesh.getDimension();
-          mesh.getConnectivity().compute(D, D);
-          mesh.getConnectivity().compute(D, 0);
-          mesh.getConnectivity().compute(D, D - 1);
-          mesh.getConnectivity().compute(D - 1, D);
-          mesh.getConnectivity().compute(D - 1, 0);
-          Geometry::BalancedCompactPartitioner partitioner(mesh);
-          partitioner.partition(static_cast<size_t>(comm.size()));
-          sharder.shard(partitioner);
-          sharder.scatter(RootRank);
-        }
-        MeshType mesh = sharder.gather(RootRank);
-        const size_t D = mesh.getDimension();
-        mesh.getConnectivity().compute(D, D);
-        mesh.getConnectivity().compute(D, 0);
-        mesh.getConnectivity().compute(D, D - 1);
-        mesh.getConnectivity().compute(D - 1, D);
-        mesh.getConnectivity().compute(D - 1, 0);
-        mesh.reconcile(1);
-        return mesh;
+          mesh.scale(2.0 * M_PI / static_cast<Real>(cfg.n));
+          Copos::Run::computeConnectivity(mesh);
+          return mesh;
+        });
       }
 
       /// @brief Grid position (i, j) of a vertex of the n x n grid.

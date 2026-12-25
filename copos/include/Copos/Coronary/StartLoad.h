@@ -11,9 +11,15 @@
 #ifndef COPOS_CORONARY_STARTLOAD_H
 #define COPOS_CORONARY_STARTLOAD_H
 
+#include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
+
+#include <petscsnes.h>
 
 #include <Rodin/Geometry.h>
 #include <Rodin/PETSc.h>
@@ -38,10 +44,14 @@ namespace Copos::Coronary
   {
     using Real = Rodin::Real;
 
-    std::size_t prestressSteps; ///< Static increments, zero without prestress.
+    std::size_t prestressSteps; ///< Least number of increments, zero without prestress.
     Real prestressFraction = 1.0; ///< Part of the pressure of the prestress.
     std::size_t prestressRampSteps = 0; ///< Time steps that add the rest.
     std::size_t rampSteps = 0; ///< Time steps from zero, without prestress.
+
+    /// Largest increment of the prestress (Pa), and how many times it can be halved.
+    Real prestressMaxIncrement = std::numeric_limits<Real>::infinity();
+    std::size_t prestressMaxBisections = 10;
 
     /// @brief Reads the options of the command line.
     void readOptions()
@@ -49,7 +59,21 @@ namespace Copos::Coronary
       Run::readOption("-coronary_prestress_steps", prestressSteps);
       Run::readOption("-coronary_prestress_fraction", prestressFraction, 0.0, 1.0);
       Run::readOption("-coronary_prestress_ramp_steps", prestressRampSteps);
+      Run::readOption("-coronary_prestress_max_increment", prestressMaxIncrement, 1.0);
+      Run::readOption("-coronary_prestress_max_bisections", prestressMaxBisections);
       Run::readOption("-coronary_ramp_steps", rampSteps);
+    }
+
+    /**
+     * @brief Returns the part of the way from the prestress to the full pressure.
+     * @param[in] step Number of the step, from one.
+     * @return Factor from 0, in the first step, to 1.
+     */
+    Real getRamp(std::size_t step) const
+    {
+      return prestressRampSteps == 0
+        ? Real(1)
+        : Rodin::Examples::Heart::smoothstep(Real(step - 1) / Real(prestressRampSteps));
     }
 
     /**
@@ -60,15 +84,21 @@ namespace Copos::Coronary
      */
     Real getFactor(std::size_t step) const
     {
-      using Rodin::Examples::Heart::smoothstep;
-      if (prestressSteps == 0)
-        return rampSteps == 0 ? Real(1) : smoothstep(Real(step) / Real(rampSteps));
-      if (prestressRampSteps == 0)
-        return 1.0;
-      return prestressFraction +
-        (1.0 - prestressFraction) *
-        smoothstep(Real(step - 1) / Real(prestressRampSteps));
+      if (prestressSteps > 0)
+        return prestressFraction + (1.0 - prestressFraction) * getRamp(step);
+      return rampSteps == 0
+        ? Real(1)
+        : Rodin::Examples::Heart::smoothstep(Real(step) / Real(rampSteps));
     }
+  };
+
+  /// @brief Faces that load and hold the wall.
+  struct WallSupport
+  {
+    Rodin::Geometry::Attribute interface; ///< Inner face, with the pressure.
+    Rodin::FlatSet<Rodin::Geometry::Attribute> clamped; ///< Faces that do not move.
+    Rodin::FlatSet<Rodin::Geometry::Attribute> springs; ///< Faces on springs.
+    Rodin::Real stiffness = 0.0; ///< Stiffness of the springs per unit of area (Pa/m).
   };
 
   /**
@@ -76,25 +106,23 @@ namespace Copos::Coronary
    *
    * The pressure follows the normal and the area of the deformed wall. It grows in
    * equal increments, and Newton solves each of them from the one before. An increment
-   * without solution throws.
+   * without solution is halved, and the program stops when that has happened too many
+   * times.
    *
    * @tparam Law Type of the hyperelastic law.
    * @tparam Displacement Vector field of PETSc of degree one on the mesh of the wall.
    * @param[in] law Law of the wall.
    * @param[in] pressure Pressure of the lumen (Pa).
-   * @param[in] steps Number of increments.
-   * @param[in] interface Label of the inner face.
-   * @param[in] clamped Labels of the faces that do not move.
-   * @param[in] springs Labels of the faces on springs.
-   * @param[in] stiffness Stiffness of the springs per unit of area (Pa/m).
+   * @param[in] load Number and size of the increments.
+   * @param[in] support Faces that load and hold the wall.
    * @param[in,out] displacement Displacement of the wall, zero at the start.
+   * @param[in] prefix Prefix of the options of the nonlinear solver.
+   * @return Number of increments solved.
    */
   template <class Law, class Displacement>
-  void prestressWall(const Law& law, Rodin::Real pressure, std::size_t steps,
-    Rodin::Geometry::Attribute interface,
-    const Rodin::FlatSet<Rodin::Geometry::Attribute>& clamped,
-    const Rodin::FlatSet<Rodin::Geometry::Attribute>& springs, Rodin::Real stiffness,
-    Displacement& displacement)
+  std::size_t prestressWall(const Law& law, Rodin::Real pressure, const StartLoad& load,
+    const WallSupport& support, Displacement& displacement,
+    const std::string& prefix = "")
   {
     using namespace Rodin;
     using namespace Rodin::Variational;
@@ -104,41 +132,61 @@ namespace Copos::Coronary
     Real applied = 0.0;
     Solid::InternalVirtualWorkTangent tangent(law, d, w, displacement);
     Solid::InternalVirtualWorkResidual residual(law, w, displacement);
-    Solid::FollowerPressureForce load(applied, w, displacement);
-    load.over(interface);
-    Solid::FollowerPressureTangent loadTangent(applied, d, w, displacement);
-    loadTangent.over(interface);
+    Solid::FollowerPressureForce force(applied, w, displacement);
+    force.over(support.interface);
+    Solid::FollowerPressureTangent forceTangent(applied, d, w, displacement);
+    forceTangent.over(support.interface);
 
     const std::size_t dim = space.getMesh().getSpaceDimension();
     const VectorFunction zero(dim, [dim](const Geometry::Point&) {
       return Math::SpatialVector<Real>(Math::SpatialVector<Real>::Zero(dim));
     });
     Problem equilibrium(d, w);
-    equilibrium =
-      tangent + residual + loadTangent + load + DirichletBC(d, zero).on(clamped);
-    if (!springs.empty())
+    equilibrium = tangent + residual + forceTangent + force +
+      DirichletBC(d, zero).on(support.clamped);
+    if (!support.springs.empty())
     {
-      equilibrium += stiffness * BoundaryIntegral(d, w).over(springs);
-      equilibrium += stiffness * BoundaryIntegral(displacement, w).over(springs);
+      equilibrium += support.stiffness * BoundaryIntegral(d, w).over(support.springs);
+      equilibrium +=
+        support.stiffness * BoundaryIntegral(displacement, w).over(support.springs);
     }
     equilibrium.assemble();
     Solver::KSP ksp(equilibrium);
     Solver::SNES newton(ksp);
+    [[maybe_unused]] PetscErrorCode ierr =
+      SNESSetOptionsPrefix(newton.getHandle(), prefix.c_str());
+    assert(ierr == PETSC_SUCCESS);
     newton.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
     newton.setStateUpdate(
       [&](const PETSc::Math::Vector& state) { displacement.setData(state, 0); });
 
-    for (std::size_t k = 1; k <= steps; ++k)
+    std::size_t increments = std::max(load.prestressSteps,
+      static_cast<std::size_t>(std::ceil(pressure / load.prestressMaxIncrement)));
+    std::size_t done = 0, solved = 0, halvings = 0;
+    Displacement balanced(displacement);
+    while (done < increments)
     {
-      applied = Real(k) / Real(steps) * pressure;
+      applied = Real(done + 1) / Real(increments) * pressure;
       newton.solve();
-      if (!newton.converged())
+      if (newton.converged())
       {
-        throw std::runtime_error("Newton of the prestress did not converge at " +
-          std::to_string(applied) + " Pa, increment " + std::to_string(k) + " of " +
-          std::to_string(steps) + ".");
+        ++done;
+        ++solved;
+        balanced.setData(displacement.getData());
+        continue;
       }
+      if (++halvings > load.prestressMaxBisections)
+        throw std::runtime_error("The prestress of the wall stopped at " +
+          std::to_string(Real(done) / Real(increments) * pressure) + " of " +
+          std::to_string(pressure) + " Pa.");
+      done *= 2;
+      increments *= 2;
+      // Newton starts again from the last equilibrium.
+      ierr = VecCopy(balanced.getData(), equilibrium.getLinearSystem().getSolution());
+      assert(ierr == PETSC_SUCCESS);
+      displacement.setData(balanced.getData());
     }
+    return solved;
   }
 }
 

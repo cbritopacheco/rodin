@@ -48,7 +48,6 @@
 
 #include <Rodin/Assembly.h>
 #include <Rodin/Geometry.h>
-#include <Rodin/Geometry/BalancedCompactPartitioner.h>
 #include <Rodin/MPI.h>
 #include <Rodin/PETSc.h>
 #include <Rodin/Solver.h>
@@ -56,6 +55,7 @@
 
 #include "../Maximum.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 
@@ -86,30 +86,13 @@ namespace
     Mesh<Context::Local> mesh;
     mesh = mesh.UniformGrid(Polytope::Type::Tetrahedron, {5, 5, 5});
     mesh.scale(1.0 / 4.0);
-    auto& connectivity = mesh.getConnectivity();
-    connectivity.compute(D, D);
-    connectivity.compute(D, 0);
-    connectivity.compute(D, D - 1);
-    connectivity.compute(D - 1, D);
-    connectivity.compute(D - 1, 0);
-    connectivity.compute(D - 1, 1);
-    connectivity.compute(1, 0);
+    Copos::Run::computeConnectivity(mesh);
     return mesh;
   }
 
   Mesh<Context::MPI> makeDistributedMesh()
   {
-    const auto& world = context->getCommunicator();
-    Sharder<Context::MPI> sharder(*context);
-    if (world.rank() == 0)
-    {
-      auto mesh = makeLocalMesh();
-      BalancedCompactPartitioner partitioner(mesh);
-      partitioner.partition(static_cast<size_t>(world.size()));
-      sharder.shard(partitioner);
-      sharder.scatter(0);
-    }
-    return sharder.gather(0);
+    return Copos::Run::shareMesh(*context, makeLocalMesh);
   }
 
   auto wave(Real scale, Real a, Real b)

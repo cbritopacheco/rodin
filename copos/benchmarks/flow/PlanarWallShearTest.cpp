@@ -84,7 +84,7 @@ namespace
         const std::string path = testing::TempDir() + "planar_wall_shear.mesh";
         if (context->getCommunicator().rank() == 0)
           writeSquare(path);
-        return Copos::Run::readDistributedMesh(*context, path, Side, 2);
+        return Copos::Run::loadMesh(*context, path, Side, 2);
       }
 
       /// @brief Solves a step with the shear rate a.

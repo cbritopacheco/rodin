@@ -26,8 +26,8 @@
 
 #include <Rodin/Types.h>
 
-#include "Copos/Coronary/DistributedMesh.h"
 #include "Copos/Coronary/Interface.h"
+#include "Copos/Run/DistributedMesh.h"
 
 namespace Copos::Coronary
 {
@@ -57,8 +57,8 @@ namespace Copos::Coronary
         using Rodin::Index;
         const auto& solidSpace = solid.getFiniteElementSpace();
         const auto& fluidSpace = fluid.getFiniteElementSpace();
-        const DistributedMesh& solidMesh = solidSpace.getMesh();
-        const DistributedMesh& fluidMesh = fluidSpace.getMesh();
+        const Run::DistributedMesh& solidMesh = solidSpace.getMesh();
+        const Run::DistributedMesh& fluidMesh = fluidSpace.getMesh();
         const auto& comm = fluidMesh.getContext().getCommunicator();
 
         // Every process gets the whole interface of the wall. A vertex that several
@@ -213,7 +213,7 @@ namespace Copos::Coronary
        * @return Global index.
        */
       static Rodin::Index getGlobalVertex(
-        const DistributedMesh& mesh, Rodin::Index vertex)
+        const Run::DistributedMesh& mesh, Rodin::Index vertex)
       {
         return mesh.getShard().getPolytopeMap(0).left.at(vertex);
       }

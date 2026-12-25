@@ -6,7 +6,7 @@
  */
 /**
  * @file Mesh.h
- * @brief Meshes of the coronary programs: reading, ring of the caps and motion.
+ * @brief Meshes of the coronary programs: labels, ring of the caps and motion.
  */
 #ifndef COPOS_CORONARY_MESH_H
 #define COPOS_CORONARY_MESH_H
@@ -26,45 +26,11 @@
 #include <Rodin/Geometry.h>
 #include <Rodin/Types.h>
 
+#include "Copos/Run/Mesh.h"
+
 namespace Copos::Coronary
 {
-  /// @brief Mesh that one process holds whole.
-  using LocalMesh = Rodin::Geometry::Mesh<Rodin::Context::Local>;
-
-  /**
-   * @brief Computes the incidences that the integrals over cells and faces use.
-   * @tparam MeshType Type of the mesh.
-   * @param[in,out] mesh Mesh.
-   */
-  template <class MeshType>
-  void computeConnectivity(MeshType& mesh)
-  {
-    const std::size_t D = mesh.getDimension();
-    mesh.getConnectivity().compute(D, D);
-    mesh.getConnectivity().compute(D, 0);
-    mesh.getConnectivity().compute(D, D - 1);
-    mesh.getConnectivity().compute(D - 1, D);
-    mesh.getConnectivity().compute(D - 1, 0);
-    mesh.getConnectivity().compute(D - 1, 1);
-    mesh.getConnectivity().compute(1, 0);
-  }
-
-  /**
-   * @brief Reads a mesh of a volume.
-   * @param[in] path File in MEDIT format.
-   * @param[in] scale Factor of the coordinates, 1e-3 for a mesh in millimetres.
-   * @return Mesh with the incidences computed.
-   */
-  inline LocalMesh loadMesh(const std::string& path, Rodin::Real scale)
-  {
-    LocalMesh mesh;
-    mesh.load(path, Rodin::IO::FileFormat::MEDIT);
-    if (mesh.getSpaceDimension() != 3)
-      throw std::runtime_error("The mesh " + path + " is not in three dimensions.");
-    mesh.scale(scale);
-    computeConnectivity(mesh);
-    return mesh;
-  }
+  using Run::LocalMesh;
 
   /**
    * @brief Labels that the faces of a mesh have.

@@ -34,6 +34,7 @@
 #include <Rodin/Types.h>
 
 #include "Copos/Coronary/Mesh.h"
+#include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/TissueOutlet.h"
 #include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Coronary/WallLayers.h"
@@ -149,23 +150,19 @@ namespace Copos::Coronary
     Real inletTangentialDamping = 1e3;
     Real outletResistanceScale = 1.0;
 
-    std::size_t prestressSteps = 50;
-    Real prestressFraction = 0.975;
-    std::size_t prestressRampSteps = 10;
-
-    // The prestress goes up to the arterial pressure of the ventricle, so a fixed
-    // number of increments would make them grow with it. This is the largest one. An
-    // increment that does not converge is halved, at most this number of times.
-    Real prestressMaxIncrement = 150.0;
-    std::size_t prestressMaxBisections = 10;
+    /// The prestress goes up to the arterial pressure of the ventricle, so a fixed
+    /// number of increments would make them grow with it.
+    StartLoad load{.prestressSteps = 50,
+      .prestressFraction = 0.975,
+      .prestressRampSteps = 10,
+      .prestressMaxIncrement = 150.0};
 
     Real vmsScale = 1.0;
     Real gradDivScale = 1.0;
     Real pgpScale = 1.0;
 
-    // Weight of the harmonic extension: w = (aleRefSize / h_K)^aleStiffPower.
+    /// Weight of the harmonic extension: h_K to the power -aleStiffPower.
     Real aleStiffPower = 0.75;
-    Real aleRefSize = 5.0e-4;
 
     bool subtractHeartHandoffOffset = true;
 
@@ -192,6 +189,18 @@ namespace Copos::Coronary
     Real bViscCondition = 1.0e3;
 
     WallLayers layers;
+
+    /**
+     * @brief Returns the faces that load and hold the wall during the prestress.
+     * @return Clamped inlet and ring, and outlets on their springs.
+     */
+    WallSupport getWallSupport() const
+    {
+      return {.interface = BoundarySolid::FSI,
+        .clamped = {BoundarySolid::Inlet, BoundarySolid::FSIRing},
+        .springs = {BoundarySolid::Outlets.begin(), BoundarySolid::Outlets.end()},
+        .stiffness = aViscCondition};
+    }
 
     /**
      * @brief Returns the root of the density of the wall by its Young modulus at rest.
@@ -222,11 +231,7 @@ namespace Copos::Coronary
     readOption("-coronary_nsteps", cfg.nsteps);
     readOption("-coronary_warmup_cycles", cfg.zeroDWarmupCycles);
     readOption("-coronary_resting_tissue_pressure", cfg.restingTissuePressure, 0.0);
-    readOption("-coronary_prestress_steps", cfg.prestressSteps);
-    readOption("-coronary_prestress_fraction", cfg.prestressFraction, 0.0, 1.0);
-    readOption("-coronary_prestress_ramp_steps", cfg.prestressRampSteps);
-    readOption("-coronary_prestress_max_increment", cfg.prestressMaxIncrement, 1.0);
-    readOption("-coronary_prestress_max_bisections", cfg.prestressMaxBisections);
+    cfg.load.readOptions();
     readOption("-coronary_outlet_tether", cfg.aViscCondition, 0.0);
     readOption("-coronary_outlet_damping", cfg.bViscCondition, 0.0);
     readOption("-coronary_vms_scale", cfg.vmsScale, 0.0);
@@ -245,7 +250,6 @@ namespace Copos::Coronary
     readOption("-coronary_newmark_beta", cfg.newmarkBeta, 1.0e-6);
     readOption("-coronary_solid_viscosity", cfg.solidViscosity, 0.0);
     readOption("-coronary_ale_stiff_power", cfg.aleStiffPower, 0.0);
-    readOption("-coronary_ale_ref_size", cfg.aleRefSize, 1.0e-30);
     readOption("-coronary_outlet_resistance_scale", cfg.outletResistanceScale, 0.0);
     readOption("-coronary_auto_calibrate", cfg.autoCalibrateOutlets);
     readOption("-coronary_lca_flow", cfg.lcaTargetFlow, 1.0e-12);

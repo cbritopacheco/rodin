@@ -58,9 +58,10 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
-#include "Copos/Coronary/DistributedMesh.h"
+#include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "PETSc/PDEs/ReferenceALEFluid.h"
@@ -72,6 +73,8 @@ using namespace Rodin::Solver;
 using namespace Rodin::Variational;
 using namespace Rodin::Examples::Heart;
 using namespace Copos::Coronary;
+using Copos::Run::DistributedMesh;
+using Copos::Run::loadMesh;
 using Copos::Run::readOption;
 
 namespace
@@ -227,7 +230,8 @@ int main(int argc, char** argv)
     initializeVentricle(model, modelInput);
 
     const double makeMeshStart = beginTimer(PETSC_COMM_WORLD, isRoot, "makeMesh");
-    MeshType mesh = loadMesh(context, cfg.meshPath, cfg.meshScale, [](LocalMesh& local) {
+    MeshType mesh =
+      loadMesh(context, cfg.meshPath, cfg.meshScale, 3, [](LocalMesh& local) {
       requireFaces(local, {Boundary::FSI, Boundary::Inlet, Boundary::SolidInlet});
       for (const Attribute outlet : Boundary::Outlets)
         requireFaces(local, {outlet});

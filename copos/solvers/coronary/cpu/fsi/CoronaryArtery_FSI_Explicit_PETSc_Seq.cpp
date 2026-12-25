@@ -67,6 +67,7 @@ using namespace Rodin;
 using namespace Rodin::Geometry;
 using namespace Rodin::Variational;
 using namespace Copos::Coronary;
+using Copos::Run::loadMesh;
 using Copos::Run::readOption;
 using namespace Rodin::Examples::Heart;
 
@@ -272,8 +273,8 @@ int main(int argc, char** argv)
     initializeVentricle(model, modelInput);
 
     // ---- Meshes ----
-    LocalMesh meshFluid = loadMesh(cfg.fluidMeshPath, cfg.meshScale);
-    LocalMesh meshSolid = loadMesh(cfg.solidMeshPath, cfg.meshScale);
+    LocalMesh meshFluid = loadMesh(cfg.fluidMeshPath, cfg.meshScale, 3);
+    LocalMesh meshSolid = loadMesh(cfg.solidMeshPath, cfg.meshScale, 3);
     const std::size_t dim = meshFluid.getSpaceDimension();
     tagRing(meshFluid, BoundaryFluid::FSI, BoundaryFluid::FSIRing, BoundaryFluid::Inlet,
       BoundaryFluid::Outlets);
@@ -532,8 +533,8 @@ int main(int argc, char** argv)
     if (cfg.start.prestressSteps > 0)
     {
       const Real pressure = cfg.start.prestressFraction * model.getState().par;
-      prestressWall(law, pressure, cfg.start.prestressSteps, BoundarySolid::FSI,
-        clampedFaces, {}, 0.0, dState);
+      prestressWall(law, pressure, cfg.start,
+        {.interface = BoundarySolid::FSI, .clamped = clampedFaces}, dState);
       Alert::Info() << "Wall in equilibrium under " << pressure << " Pa" << Alert::Raise;
       dOld = dState;
       dIter = dState;

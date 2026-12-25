@@ -41,8 +41,9 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
-#include "Copos/Coronary/DistributedMesh.h"
+#include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 
@@ -50,6 +51,8 @@ using namespace Rodin;
 using namespace Rodin::Geometry;
 using namespace Rodin::Variational;
 using namespace Copos::Coronary;
+using Copos::Run::DistributedMesh;
+using Copos::Run::loadMesh;
 
 int main(int argc, char** argv)
 {
@@ -89,7 +92,7 @@ int main(int argc, char** argv)
     }
 
     DistributedMesh mesh =
-      loadMesh(context, meshFile, 1.e-3, [&](const LocalMesh& whole) {
+      loadMesh(context, meshFile, 1.e-3, 3, [&](const LocalMesh& whole) {
         requireFaces(whole, {Inlet, Outer});
         for (const Attribute outlet : Outlets)
           requireFaces(whole, {outlet});

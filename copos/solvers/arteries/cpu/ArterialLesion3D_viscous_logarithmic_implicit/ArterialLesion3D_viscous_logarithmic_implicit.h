@@ -661,7 +661,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       static constexpr int JacobianCheckFailed = 2;
 
     private:
-      static MeshType makeMesh(const Rodin::Context::MPI& context, const Config& cfg);
       static AttributeSet makeWallSet(const Config& cfg);
 
       bool isRoot() const;

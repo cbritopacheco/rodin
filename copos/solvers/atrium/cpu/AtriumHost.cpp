@@ -26,11 +26,6 @@
 #include <petscvec.h>
 
 #include <Rodin/Alert.h>
-#include <Rodin/Configure.h>
-
-#ifdef RODIN_USE_SCOTCH
-#include <Rodin/Scotch/MeshPartitioner.h>
-#endif
 
 #include "Atrium.h"
 #ifdef RODIN_EXAMPLES_ATRIUM_DEVICE
@@ -40,6 +35,7 @@
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
 
@@ -71,7 +67,7 @@ namespace Rodin::Examples::Heart
     : m_cfg(cfg),
       m_input(ventricleInput(m_cfg.period, atrialPressure)),
       m_model(m_input),
-      m_mesh(makeMesh(context, m_cfg)),
+      m_mesh(Copos::Run::loadMesh(context, m_cfg.meshPath, m_cfg.meshScale, 3)),
       m_xdmf(context.getCommunicator(), m_cfg.xdmfBasename),
       m_inletSet(m_cfg.inlets.begin(), m_cfg.inlets.end()),
       m_vh(std::integral_constant<size_t, K>{}, m_mesh, m_mesh.getSpaceDimension()),
@@ -145,57 +141,6 @@ namespace Rodin::Examples::Heart
   bool Atrium<K>::isRoot() const
   {
     return m_mesh.getContext().getCommunicator().rank() == RootRank;
-  }
-
-  template <size_t K>
-  typename Atrium<K>::MeshType Atrium<K>::makeMesh(
-    const Context::MPI& context, const Config& cfg)
-  {
-    const auto& comm = context.getCommunicator();
-
-    Rodin::MPI::Sharder sharder(context);
-    if (comm.rank() == RootRank)
-    {
-      Geometry::Mesh<Context::Local> mesh;
-      mesh.load(cfg.meshPath, IO::FileFormat::MEDIT);
-
-      if (mesh.getSpaceDimension() != 3)
-        throw std::runtime_error("Atrium expects a 3D tetrahedral mesh.");
-
-      const size_t D = mesh.getDimension();
-      mesh.getConnectivity().compute(D, D);
-      mesh.getConnectivity().compute(D, 0);
-      mesh.getConnectivity().compute(D, D - 1);
-      mesh.getConnectivity().compute(D - 1, D);
-      mesh.getConnectivity().compute(D - 1, 0);
-      mesh.getConnectivity().compute(D - 1, 1);
-      mesh.getConnectivity().compute(1, 0);
-
-#ifdef RODIN_USE_SCOTCH
-      Scotch::Partitioner partitioner(mesh);
-#else
-      Geometry::BalancedCompactPartitioner partitioner(mesh);
-#endif
-      partitioner.partition(static_cast<size_t>(comm.size()));
-      sharder.shard(partitioner);
-      sharder.scatter(RootRank);
-    }
-
-    MeshType mesh = sharder.gather(RootRank);
-    mesh.scale(cfg.meshScale);
-
-    const size_t D = mesh.getDimension();
-    mesh.getConnectivity().compute(D, D);
-    mesh.getConnectivity().compute(D, 0);
-    mesh.getConnectivity().compute(D, D - 1);
-    mesh.getConnectivity().compute(D - 1, D);
-    mesh.getConnectivity().compute(D - 1, 0);
-    mesh.getConnectivity().compute(D - 1, 1);
-    mesh.getConnectivity().compute(1, 0);
-    mesh.reconcile(2);
-    mesh.reconcile(1);
-
-    return mesh;
   }
 
   template <size_t K>
