@@ -46,8 +46,10 @@ foreach(geometry 3D Axi)
   set(name ArterialLesion${geometry}_viscous_logarithmic_implicit)
   copos_program(${name} PETSC MPI SOURCES arteries/cpu/${name}/${name}.cpp)
 endforeach()
-copos_program(Pathlines3D SOURCES arteries/cpu/Pathlines3D/Pathlines3D.cpp)
-target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
+copos_program(Pathlines3D PETSC SOURCES arteries/cpu/Pathlines3D/Pathlines3D.cpp)
+if (TARGET Pathlines3D)
+  target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
+endif()
 
 # ---- Species ---------------------------------------------------------------
 copos_program(ProteinTest PETSC SOURCES species/cpu/ProteinTest.cpp)

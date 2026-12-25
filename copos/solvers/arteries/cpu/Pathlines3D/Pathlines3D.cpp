@@ -67,10 +67,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -79,7 +77,6 @@
 #include <optional>
 #include <set>
 #include <regex>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -100,6 +97,8 @@
 #include <Rodin/Variational.h>
 #include <Rodin/Variational/Flow.h>
 
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 #include "Copos/Transport/KaplanMeier.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -123,7 +122,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       struct Config
       {
         std::filesystem::path caseDir;
-        std::filesystem::path outStem;
+        std::filesystem::path outStem; ///< output files without their endings
         size_t seeds = 200;
         size_t releases = 8;
         size_t substeps = 4;
@@ -217,6 +216,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto xdmf = m_cfg.caseDir / "case.xdmf";
         if (!std::filesystem::exists(xdmf))
           throw std::runtime_error("no case.xdmf in " + m_cfg.caseDir.string());
+        // Before the long part of the run, so that a wrong path costs nothing.
+        if (m_cfg.outStem.has_parent_path())
+          std::filesystem::create_directories(m_cfg.outStem.parent_path());
         pt::ptree tree;
         pt::read_xml(xdmf.string(), tree);
         const auto& domain = tree.get_child("Xdmf.Domain");
@@ -500,7 +502,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       // ---- the caps and the inlet -------------------------------------------------
       void findCaps()
       {
-        const size_t D = m_mesh.getDimension();
         const Variational::BoundaryNormal normal(m_mesh);
         const Polytope::Traits triangle(Polytope::Type::Triangle);
         // Boundary faces aligned with the axis, grouped by their side.
@@ -589,7 +590,6 @@ namespace Rodin::Examples::ViscoelasticFluids
                       << -m_inlet.meanFlux << " m^3/s, mean speed " << m_meanSpeed
                       << " m/s; outlet " << m_outlet.faces.size() << " faces, mean flux "
                       << m_outlet.meanFlux << " m^3/s" << Alert::Raise;
-        (void)D;
       }
 
       // ---- the lesion ---------------------------------------------------------------
@@ -623,9 +623,9 @@ namespace Rodin::Examples::ViscoelasticFluids
           }
         if (n == 0)
         {
-          Alert::Warning() << "[lesion] no wall departs from the parent radius: no lesion statistics" << Alert::Raise;
-          m_lesionLo = 1.0;
-          m_lesionHi = 0.0;
+          Alert::Warning()
+            << "[lesion] no wall departs from the parent radius: no lesion statistics"
+            << Alert::Raise;
           return;
         }
         m_lesionLo = lo;
@@ -635,6 +635,12 @@ namespace Rodin::Examples::ViscoelasticFluids
         Alert::Info() << "[lesion] parent D = " << D << " m; " << (m_dilation ? "dilation" : "constriction")
                       << " over s/D in [" << lo / D << ", " << hi / D << "] from the inlet (length "
                       << (hi - lo) / D << " D)" << (m_dilation ? "; sac: r > R inside it" : "") << Alert::Raise;
+      }
+
+      /// @brief Whether the wall departs somewhere from the parent radius.
+      bool hasLesion() const
+      {
+        return m_lesionHi > m_lesionLo;
       }
 
       /// @brief Axial position from the inlet centroid and distance to the axis.
@@ -697,8 +703,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           intervals.push_back(m_times[s + 1] - m_times[s]);
         const auto median = intervals.begin() + intervals.size() / 2;
         std::nth_element(intervals.begin(), median, intervals.end());
-        const Real dtau =
-          *median / static_cast<Real>(std::max<size_t>(1, m_cfg.substeps));
+        const Real dtau = *median / static_cast<Real>(m_cfg.substeps);
         const Real stagnation = StagnationFraction * m_axialExtent;
         const size_t stagnationSteps = static_cast<size_t>(std::ceil(m_period / dtau));
         Alert::Info() << "[integrate] mean transit L/U = " << transit << " s, t_max = " << tMax
@@ -788,7 +793,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       // ---- residence in the lesion ------------------------------------------------
       void regions()
       {
-        if (!(m_lesionHi > m_lesionLo))
+        if (!hasLesion())
           return;
         const auto inRegion = [this](const Math::SpatialVector<Real>& x, size_t k) {
           const auto [sv, rv] = axialRadial(x);
@@ -821,12 +826,25 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
 
       // ---- output -----------------------------------------------------------------
+      /**
+       * @brief Opens a table of the output.
+       * @param[in] suffix What follows the stem in the name of the file.
+       * @return The open file.
+       */
+      std::ofstream openTable(const std::string& suffix) const
+      {
+        const std::string path = m_cfg.outStem.string() + suffix;
+        std::ofstream file(path);
+        if (!file)
+          throw std::runtime_error("cannot write " + path);
+        return file;
+      }
+
       void write()
       {
-        const auto stem = m_cfg.outStem.empty() ? m_cfg.caseDir / "pathlines" : m_cfg.outStem;
         // CSV, one row per trajectory.
         {
-          std::ofstream csv(stem.string() + ".csv");
+          auto csv = openTable(".csv");
           csv << "release,releaseTime,seed,x0,y0,z0,exit,residence,length,maxSpeed,samples,"
                  "lesionTime,lesionSpan,sacTime,sacSpan,lesionEntryPhase,sacEntryPhase\n";
           for (const auto& tr : m_trajectories)
@@ -848,7 +866,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         // Residence-time statistics per release phase (the exited ones), and
         // the fractions of each fate.
         {
-          std::ofstream st(stem.string() + "_residence.csv");
+          auto st = openTable("_residence.csv");
           st << "release,releaseTime,phase,n,outlet,trapped,wall,residenceMean,residenceMedian,residenceP90,residenceMax\n";
           for (size_t m = 0; m < m_cfg.releases; ++m)
           {
@@ -879,7 +897,8 @@ namespace Rodin::Examples::ViscoelasticFluids
                << (res.empty() ? 0.0 : res.back()) << '\n';
           }
         }
-        writeLesion(stem);
+        if (hasLesion())
+          writeLesion();
         // XDMF: the pathlines as a segment mesh in 3D with nodal fields.
         size_t nv = 0, ne = 0;
         for (const auto& tr : m_trajectories)
@@ -922,7 +941,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         };
         fill(gTime, time); fill(gSpeed, speed); fill(gSeed, seedId); fill(gRelease, releaseId);
         fill(gResidence, residence); fill(gAge, age); fill(gLesion, lesionT); fill(gSac, sacT);
-        IO::XDMF xdmf(boost::filesystem::path(stem.string()));
+        IO::XDMF xdmf(boost::filesystem::path(m_cfg.outStem.string()));
         xdmf.setMesh(lines)
             .add("time", gTime)
             .add("speed", gSpeed)
@@ -934,21 +953,22 @@ namespace Rodin::Examples::ViscoelasticFluids
             .add("sacTime_T", gSac);
         xdmf.write(0.0);
         xdmf.close();
-        Alert::Info() << "[write] " << m_trajectories.size() << " pathlines, " << nv << " samples: "
-                      << stem.string() << ".xdmf, .csv, _residence.csv, _lesion.csv, _washout.csv" << Alert::Raise;
+        Alert::Info() << "[write] " << m_trajectories.size() << " pathlines, " << nv
+                      << " samples: " << m_cfg.outStem.string()
+                      << ".xdmf, .csv, _residence.csv"
+                      << (hasLesion() ? ", _lesion.csv, _washout.csv" : "")
+                      << Alert::Raise;
       }
 
       /// @brief Washout of each region over the trajectories that entered it
       ///        (all release phases together), and its summary statistics.
-      void writeLesion(const std::filesystem::path& stem) const
+      void writeLesion() const
       {
-        if (!(m_lesionHi > m_lesionLo))
-          return;
-        const char* names[2] = { "lesion", "sac" };
-        std::ofstream sum(stem.string() + "_lesion.csv");
+        const char* names[2] = {"lesion", "sac"};
+        auto sum = openTable("_lesion.csv");
         sum << "region,period,released,entered,censored,timeMedian_T,timeP90_T,timeMean_T,"
              "washoutP90_T,washoutHalf_T,remaining1T,remaining2T,remaining4T\n";
-        std::ofstream wash(stem.string() + "_washout.csv");
+        auto wash = openTable("_washout.csv");
         wash << "region,tau_T,remaining\n";
         for (size_t k = 0; k < 2; ++k)
         {
@@ -1020,39 +1040,27 @@ namespace Rodin::Examples::ViscoelasticFluids
 
 int main(int argc, char** argv)
 {
-  using namespace Rodin::Examples::ViscoelasticFluids;
-  Pathlines3D::Config cfg;
-  for (int i = 1; i < argc; ++i)
-  {
-    const std::string key = argv[i];
-    const auto value = [&]() -> std::string {
-      if (i + 1 >= argc)
-        throw std::runtime_error("missing value for " + key);
-      return argv[++i];
-    };
-    if (key == "-pl_case") cfg.caseDir = value();
-    else if (key == "-pl_out") cfg.outStem = value();
-    else if (key == "-pl_seeds") cfg.seeds = std::stoul(value());
-    else if (key == "-pl_releases") cfg.releases = std::stoul(value());
-    else if (key == "-pl_substeps") cfg.substeps = std::stoul(value());
-    else if (key == "-pl_transits") cfg.transits = std::stod(value());
-    else if (key == "-pl_horizon") cfg.horizon = std::stod(value());
-    else if (key == "-pl_period") cfg.period = std::stod(value());
-    else if (key == "-pl_cycles") cfg.cycles = std::stoul(value());
-    else if (key == "-h" || key == "--help")
-    {
-      std::cout << "Pathlines3D -pl_case <dir> [-pl_out stem] [-pl_seeds N] [-pl_releases M]\n"
-                   "            [-pl_substeps k] [-pl_transits n] [-pl_horizon cycles] [-pl_period T] [-pl_cycles c]\n";
+  using Copos::Run::readOption;
+  using Rodin::Examples::ViscoelasticFluids::Pathlines3D;
+
+  return Copos::Run::program(argc, argv, [] {
+    Copos::Run::requireOneProcess();
+    std::string caseDir;
+    if (!readOption("-pl_case", caseDir))
+      throw std::invalid_argument("-pl_case <dir> is required.");
+    Pathlines3D::Config cfg;
+    cfg.caseDir = caseDir;
+    std::string outStem = (cfg.caseDir / "pathlines").string();
+    readOption("-pl_out", outStem);
+    cfg.outStem = outStem;
+    readOption("-pl_seeds", cfg.seeds, 1);
+    readOption("-pl_releases", cfg.releases, 1);
+    readOption("-pl_substeps", cfg.substeps, 1);
+    readOption("-pl_transits", cfg.transits, 0.0);
+    readOption("-pl_horizon", cfg.horizon, 0.0);
+    readOption("-pl_period", cfg.period, 0.0);
+    readOption("-pl_cycles", cfg.cycles, 1);
+    Pathlines3D(cfg).run();
       return 0;
-    }
-    else
-      throw std::runtime_error("unknown option " + key);
-  }
-  if (cfg.caseDir.empty())
-  {
-    std::cerr << "Pathlines3D: -pl_case <dir> is required\n";
-    return 1;
-  }
-  Pathlines3D(cfg).run();
-  return 0;
+  });
 }
