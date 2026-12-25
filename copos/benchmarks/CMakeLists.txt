@@ -120,23 +120,30 @@ if (TARGET test_viscoelastic_implicit)
     PROPERTIES PASS_REGULAR_EXPRESSION "A TERM GIVES MORE THAN IT KEPT")
 endif()
 
-# The energy of the plane atrium solvers themselves, under a pressure that
-# reverses. In the control the fluid that enters is not damped.
+# The plane atrium solvers themselves: their energy under a pressure that reverses,
+# and the stress of a developed channel. In the first control the fluid that enters
+# is not damped, and the second one compares with another relaxation time.
 find_package(Python3 COMPONENTS Interpreter)
 if (Python3_FOUND)
   execute_process(COMMAND ${Python3_EXECUTABLE} -c "import h5py, numpy"
     RESULT_VARIABLE COPOS_H5PY_MISSING OUTPUT_QUIET ERROR_QUIET)
 endif()
 if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
-  # copos_solver_energy(<name> <solver> [<option>...])
-  function(copos_solver_energy name solver)
+  # copos_solver_test(<name> <subject> <script> <solver> [<option>...])
+  function(copos_solver_test name subject script solver)
     if (TARGET ${solver})
       add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/energy/plane_atrium_energy.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/${subject}/${script}.py
         $<TARGET_FILE:${solver}> ${CMAKE_CURRENT_BINARY_DIR}/${name} ${ARGN})
-      set_tests_properties(${name} PROPERTIES LABELS "copos;energy"
+      set_tests_properties(${name} PROPERTIES LABELS "copos;${subject}"
         ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
     endif()
+  endfunction()
+  function(copos_solver_energy name)
+    copos_solver_test(${name} energy plane_atrium_energy ${ARGN})
+  endfunction()
+  function(copos_solver_channel name)
+    copos_solver_test(${name} atrium plane_atrium_channel ${ARGN})
   endfunction()
   copos_solver_energy(PlaneAtriumEnergy LeftAtrium2D)
   copos_solver_energy(PlaneAtriumViscousEnergy LeftAtrium2D_viscous)
@@ -148,8 +155,22 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(PlaneAtriumEnergyControl
       PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
   endif()
+  # A negative drop makes the fluid leave through the veins.
+  copos_solver_channel(PlaneAtriumViscousChannel LeftAtrium2D_viscous
+    --lambda 0.004 --epsilon 0)
+  copos_solver_channel(PlaneAtriumLogarithmicChannel LeftAtrium2D_viscous_logarithmic)
+  copos_solver_channel(PlaneAtriumImplicitChannel
+    LeftAtrium2D_viscous_logarithmic_implicit)
+  copos_solver_channel(PlaneAtriumImplicitReversedChannel
+    LeftAtrium2D_viscous_logarithmic_implicit --drop -2.4)
+  copos_solver_channel(PlaneAtriumChannelControl
+    LeftAtrium2D_viscous_logarithmic_implicit --exact-lambda 0.04)
+  if (TEST PlaneAtriumChannelControl)
+    set_tests_properties(PlaneAtriumChannelControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE STRESS IS WRONG")
+  endif()
 else()
-  message(STATUS "COPOS: no h5py, so the energy of whole solvers is not tested")
+  message(STATUS "COPOS: no h5py, so no whole solver is tested")
 endif()
 
 # These programs are small too.

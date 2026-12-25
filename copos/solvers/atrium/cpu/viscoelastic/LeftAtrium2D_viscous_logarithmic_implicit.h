@@ -44,8 +44,9 @@
  * alpha_psi <P^perp[u.grad psi], u.grad chi> with alpha_psi = 2 k^2 s alpha3,
  * the weight the sigma pair had for sigma ~ s psi; the indefinite stretch pair
  * is dropped (the term-by-term form of Castillo & Codina 2016 does the same).
- * psi = 0 is imposed on the pulmonary vein ostia: the psi equation is
- * hyperbolic in psi and needs an inflow condition.
+ * The psi equation is hyperbolic in psi and needs a value where blood enters. That
+ * blood is relaxed: + int_G max(-u^n.n, 0) psi:chi on the veins and on the mitral
+ * orifice imposes psi = 0 there, and adds nothing where blood leaves.
  */
 #ifndef EXAMPLES_HEART_LEFTATRIUM2D_VISCOUS_LOGARITHMIC_IMPLICIT_H
 #define EXAMPLES_HEART_LEFTATRIUM2D_VISCOUS_LOGARITHMIC_IMPLICIT_H
@@ -326,7 +327,9 @@ namespace Rodin::Examples::Heart
           /// @brief A Newton step larger than this in max|dpsi| is scaled
           ///        down to it (a psi step of 2 is a factor e^2 in tau).
           Real newtonMaxStep = 2.0;
-          /// @brief Impose psi = 0 (relaxed blood) on the pulmonary vein ostia.
+
+        /// @brief Whether the blood that enters is relaxed, psi = 0. Without
+        ///        it the value of psi at an inflow is left free.
           bool inletConformation = true;
 
           ThrombosisParameters thrombosis;

@@ -653,9 +653,14 @@ namespace Rodin::Examples::Heart
 
       + DirichletBC(m_u, Zero(dim)).on(m_wallSet);
 
-    // The psi equation is hyperbolic in psi: relaxed blood enters at the veins.
+    // The psi equation is hyperbolic in psi, so it needs a value only where blood
+    // enters. That blood is relaxed: the flux |u.n| (psi - 0) imposes psi = 0.
+    auto openBoundary = m_inletSet;
+    openBoundary.insert(m_cfg.labels.outlet);
     if (m_cfg.inletConformation)
-      m_flow = body + DirichletBC(m_psi, Zero(size_t(3))).on(m_inletSet);
+      m_flow = body +
+        BoundaryIntegral(Copos::Flow::entering(m_uOld, normal) * tensor(m_psi), X)
+          .over(openBoundary);
     else
       m_flow = body;
   }
