@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Rewrite, in place, the wedge topology of XDMF meshes written by Rodin
+"""Rewrite, in place, the quadratic wedges of XDMF meshes written by Rodin
 before the VTK wedge-order fix, so that ParaView shows them without holes.
 
 Only /Mesh/XDMF/Topology of every *.mesh.h5 found is touched (node indices of
-Wedge (8) and Wedge_18 (41) cells are permuted); geometry and fields are
-unchanged. Files already in VTK order are detected and left alone.
+Wedge_18 (41) cells are permuted); geometry and fields are unchanged. Files
+already in VTK order are detected and left alone. Linear wedges need no change.
 
 Usage: fix_xdmf_wedges.py RESULTS_DIR [--dry-run]
 """
@@ -15,7 +15,6 @@ import os
 import numpy as np
 
 W18 = np.array([0, 2, 1, 3, 5, 4, 8, 7, 6, 14, 13, 12, 9, 11, 10, 17, 16, 15])
-W6 = np.array([0, 2, 1, 3, 5, 4])
 SIZES = {1: 1, 4: 3, 5: 4, 6: 4, 7: 5, 8: 6, 9: 8, 34: 3, 35: 9, 36: 6, 38: 10, 39: 13,
          41: 18, 50: 27}
 
@@ -35,23 +34,17 @@ def fix(path, dry):
             if t not in SIZES:
                 return f"unsupported cell id {t}"
             n = SIZES[t] + (1 if t == 2 else 0)
-            if t in (8, 41):
-                starts.append((i + 1, t))
+            if t == 41:
+                starts.append(i + 1)
             i += 1 + SIZES[t]
         if not starts:
-            return "no wedges"
-        s0, t0 = starts[0]
-        c = flat[s0:s0 + SIZES[t0]]
-        if t0 == 41:
-            old = np.allclose(X[c[9]], 0.5 * (X[c[0]] + X[c[3]]), atol=1e-12 * (1 + np.abs(X).max()))
-        else:
-            n = np.cross(X[c[1]] - X[c[0]], X[c[2]] - X[c[0]])
-            old = np.dot(n, X[c[3]] - X[c[0]]) > 0
-        if not old:
+            return "no quadratic wedges"
+        c = flat[starts[0]:starts[0] + len(W18)]
+        tolerance = 1e-12 * (1 + np.abs(X).max())
+        if not np.allclose(X[c[9]], 0.5 * (X[c[0]] + X[c[3]]), atol=tolerance):
             return "already VTK order"
-        for s, t in starts:
-            perm = W18 if t == 41 else W6
-            flat[s:s + len(perm)] = flat[s:s + len(perm)][perm]
+        for s in starts:
+            flat[s:s + len(W18)] = flat[s:s + len(W18)][W18]
         if not dry:
             f["/Mesh/XDMF/Topology"][...] = flat.reshape(shape).astype(
                 f["/Mesh/XDMF/Topology"].dtype)

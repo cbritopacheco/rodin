@@ -55,7 +55,6 @@ XDMF_CELLS = {4: (5, 3), 6: (10, 4), 8: (13, 6), 9: (12, 8), 38: (24, 10),
               41: (32, 18)}
 # Rodin's former Wedge_18 node order -> VTK order (files written before the fix).
 WEDGE18_OLD_TO_VTK = [0, 2, 1, 3, 5, 4, 8, 7, 6, 14, 13, 12, 9, 11, 10, 17, 16, 15]
-WEDGE6_OLD_TO_VTK = [0, 2, 1, 3, 5, 4]
 
 
 def surface(mesh, **kw):
@@ -126,12 +125,6 @@ class XdmfSeries:
             mid03 = 0.5 * (X[c[:, 0]] + X[c[:, 3]])
             if np.allclose(X[c[:, 9]], mid03, atol=1e-12 * (1 + np.abs(X).max())):
                 cells[41] = cells[41][:, WEDGE18_OLD_TO_VTK]
-                self.fixed_wedges = True
-        if 8 in cells:
-            c = cells[8][:64]
-            n = np.cross(X[c[:, 1]] - X[c[:, 0]], X[c[:, 2]] - X[c[:, 0]])
-            if np.mean(np.einsum("ij,ij->i", n, X[c[:, 3]] - X[c[:, 0]]) > 0) > 0.5:
-                cells[8] = cells[8][:, WEDGE6_OLD_TO_VTK]
                 self.fixed_wedges = True
 
     def _build_mesh(self):
