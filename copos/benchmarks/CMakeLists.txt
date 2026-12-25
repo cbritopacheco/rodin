@@ -150,8 +150,44 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(PlaneAtriumEnergyControl
       PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
   endif()
+
+  # copos_coronary_tube(<name> <solver> <p1p1 or p2p1> [<option>...])
+  # Blood and wall of a small tube: the meshes stay together, the volume follows the
+  # flow and the pressures of the outlets do not oscillate.
+  function(copos_coronary_tube name solver variant)
+    if (TARGET ${solver})
+      add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/fsi/coronary_tube.py
+        $<TARGET_FILE:${solver}> ${CMAKE_CURRENT_BINARY_DIR}/${name} ${variant} ${ARGN})
+      set_tests_properties(${name} PROPERTIES LABELS "copos;fsi"
+        ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    endif()
+  endfunction()
+  copos_coronary_tube(CoronaryTubeP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq p1p1)
+  copos_coronary_tube(CoronaryTubeP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1)
+  copos_coronary_tube(CoronaryTubeAitken CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1)
+  # Controls: one exchange of data per step, a heart that pulls, outlets without implicit
+  # resistance and a Newton iteration that is not enough.
+  copos_coronary_tube(CoronaryTubeVolumeControl CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
+    p1p1 -coronary_coupling_iterations 1)
+  copos_coronary_tube(CoronaryTubeHeartControl CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
+    p1p1 -coronary_coupling_iterations 1 -coronary_heart_disp_scale -1)
+  copos_coronary_tube(CoronaryTubeOutletControl CoronaryArtery_FSI_Explicit_PETSc_Seq
+    p2p1 -coronary_coupling_iterations 1 -coronary_outlet_resistance_scale 0)
+  copos_coronary_tube(CoronaryTubeNewtonControl CoronaryArtery_FSI_Explicit_PETSc_Seq
+    p2p1 -snes_max_it 1)
+  if (TEST CoronaryTubeVolumeControl)
+    set_tests_properties(CoronaryTubeVolumeControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL error of the volume")
+    set_tests_properties(CoronaryTubeHeartControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL approach of the wall")
+    set_tests_properties(CoronaryTubeOutletControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL part of the pressure changes")
+    set_tests_properties(CoronaryTubeNewtonControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "the program stopped with code")
+  endif()
 else()
-  message(STATUS "COPOS: no h5py, so the energy of whole solvers is not tested")
+  message(STATUS "COPOS: no h5py, so no whole solver is tested")
 endif()
 
 # These programs are small too.
