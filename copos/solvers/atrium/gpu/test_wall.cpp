@@ -150,6 +150,8 @@ static void testLaplace()
   check(high - low < 0.15 * expected, "the tension is uniform (spread, N/m)", high - low, 0);
   check(imbalance(m, s, law, pressure) < 1e-10, "the imaged wall is in equilibrium",
         imbalance(m, s, law, pressure), 0);
+  const Real other = imbalance(m, s, law, 1.01 * pressure);
+  check(other > 1e-3, "control: it is not under one per cent more pressure", other, 0.01);
 }
 
 static void testFibers()

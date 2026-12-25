@@ -82,12 +82,15 @@ static void testDerivatives()
   std::mt19937 rng(7);
   Membrane wall;
   wall.geometric = Membrane::Geometric::Full;
-  Real worstForce = 0, worstMatrix = 0, worstSymmetry = 0;
+  Membrane material = wall;
+  material.geometric = Membrane::Geometric::None;
+  Real worstForce = 0, worstMatrix = 0, worstSymmetry = 0, worstMaterial = 0;
   for (int trial = 0; trial < 20; ++trial)
   {
     Triangle t = makeTriangle(rng, true);
     perturb(t, rng, 1.5e-4);
-    Real f[9], k[9][9];
+    Real f[9], k[9][9], partial[9][9];
+    material.element(t.x, t.b, t.g, t.volume, 1, 0, f, partial);
     wall.element(t.x, t.b, t.g, t.volume, 1, 0, f, k);
     Real scaleF = 0, scaleK = 0;
     for (int p = 0; p < 9; ++p)
@@ -108,8 +111,9 @@ static void testDerivatives()
       worstForce = larger(worstForce, std::fabs(-(Ep - Em) / (2 * h) - f[r]) / scaleF);
       for (int p = 0; p < 9; ++p)
       {
-        worstMatrix =
-          larger(worstMatrix, std::fabs(-(fp[p] - fm[p]) / (2 * h) - k[p][r]) / scaleK);
+        const Real slope = -(fp[p] - fm[p]) / (2 * h);
+        worstMatrix = larger(worstMatrix, std::fabs(slope - k[p][r]) / scaleK);
+        worstMaterial = larger(worstMaterial, std::fabs(slope - partial[p][r]) / scaleK);
         worstSymmetry = larger(worstSymmetry, std::fabs(k[p][r] - k[r][p]) / scaleK);
       }
     }
@@ -117,6 +121,8 @@ static void testDerivatives()
   check(worstForce < 1e-5, "force = -dE/dx (relative error)", worstForce, 0);
   check(worstMatrix < 1e-5, "matrix = -df/dx (relative error)", worstMatrix, 0);
   check(worstSymmetry < 1e-12, "matrix symmetric", worstSymmetry, 0);
+  check(worstMaterial > 1e-2, "control: the matrix without the stress terms is not",
+    worstMaterial, 0);
 }
 
 static void testInvariance()

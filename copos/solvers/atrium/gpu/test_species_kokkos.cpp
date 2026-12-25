@@ -13,6 +13,10 @@
 #include "AtriumThrombosis.cpp"
 #undef main
 
+#include "Check.h"
+
+using namespace Copos::Check;
+
 namespace H
 {
   struct Box
@@ -361,11 +365,11 @@ namespace H
     for (int i = 0; i < NS * m.nodes; ++i)
     {
       r.finite = r.finite && std::isfinite(s(i));
-      r.minC = std::min(r.minC, s(i));
+      r.minC = smaller(r.minC, s(i));
     }
     for (int i = 0; i < m.nodes; ++i)
       if (m.interior[i])
-        r.maxXfluid = std::max(r.maxXfluid, s(NS * i + 3));
+        r.maxXfluid = larger(r.maxXfluid, s(NS * i + 3));
     if (d.filmDelta.extent(0) > 0)
     {
       const auto fl = toHost(d.film);
@@ -373,28 +377,16 @@ namespace H
       for (int i = 0; i < m.nodes; ++i)
         if (dl(i) > 0)
         {
-          r.maxXfilm = std::max(r.maxXfilm, fl(i + 3 * m.nodes));
+          r.maxXfilm = larger(r.maxXfilm, fl(i + 3 * m.nodes));
           for (int k = 0; k < NF; ++k)
           {
             r.finite = r.finite && std::isfinite(fl(i + k * m.nodes));
-            r.minC = std::min(r.minC, fl(i + k * m.nodes));
+            r.minC = smaller(r.minC, fl(i + k * m.nodes));
           }
         }
     }
     return r;
   }
-}
-
-static int failures = 0;
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-66s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-66s %.6g\n", what, got);
 }
 
 int main(int argc, char** argv)
@@ -464,17 +456,17 @@ int main(int argc, char** argv)
       T.footCache = 0;
       const auto a = H::run(m, Q, 0.05, 120.0), b = H::run(m, T, 0.05, 120.0);
       const auto rel = [](Real x, Real y) {
-        const Real s = std::max(std::fabs(x), std::fabs(y));
-        return s > 0 ? std::fabs(x - y) / s : Real(0);
+        return x == y ? Real(0) : std::fabs(x - y) / larger(std::fabs(x), std::fabs(y));
       };
-      const Real worst = std::max({rel(a.maxT, b.maxT), rel(a.maxTfilm, b.maxTfilm),
-        rel(a.fibrin, b.fibrin), rel(a.fibrinRegion, b.fibrinRegion), rel(a.gf1, b.gf1),
-        rel(a.maxXfluid, b.maxXfluid)});
+      Real worst = 0;
+      for (const Real difference : {rel(a.maxT, b.maxT), rel(a.maxTfilm, b.maxTfilm),
+             rel(a.fibrin, b.fibrin), rel(a.fibrinRegion, b.fibrinRegion),
+             rel(a.gf1, b.gf1), rel(a.maxXfluid, b.maxXfluid)})
+        worst = larger(worst, difference);
       check(worst < 1e-12, "feet kept by phase = traced every step (max rel. difference)",
         worst, 0);
     }
   }
   ::Kokkos::finalize();
-  std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }
