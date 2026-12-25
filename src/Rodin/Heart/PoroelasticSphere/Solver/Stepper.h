@@ -226,6 +226,11 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
 
       /**
        * @brief Constructs a stepper from model input parameters.
+       *
+       * The setters below change the Newton solver. Until they are called it
+       * keeps its own defaults: an absolute tolerance of 1e-12, a relative one
+       * of 1e-8, no step test, 100 iterations and no damping.
+       *
        * @param input Model input parameters (copied).
        */
       explicit StepperT(const Input& input)
@@ -250,7 +255,6 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        */
       StepperT& setAbsoluteTolerance(const Scalar atol)
       {
-        m_atol = atol;
         m_newton.setAbsoluteTolerance(atol);
         return *this;
       }
@@ -262,7 +266,6 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        */
       StepperT& setRelativeTolerance(const Scalar rtol)
       {
-        m_rtol = rtol;
         m_newton.setRelativeTolerance(rtol);
         return *this;
       }
@@ -274,7 +277,6 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        */
       StepperT& setStepTolerance(const Scalar stol)
       {
-        m_stol = stol;
         m_newton.setStepTolerance(stol);
         return *this;
       }
@@ -286,7 +288,6 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        */
       StepperT& setMaxIterations(const size_t maxIt)
       {
-        m_maxIt = maxIt;
         m_newton.setMaxIterations(maxIt);
         return *this;
       }
@@ -298,7 +299,6 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        */
       StepperT& setDampingFactor(const Scalar alpha)
       {
-        m_damping = alpha;
         m_newton.setDampingFactor(alpha);
         return *this;
       }
@@ -513,12 +513,6 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
       Input m_input;
       State m_state;
       History m_history;
-
-      Scalar m_atol = Scalar(1e-10);
-      Scalar m_rtol = Scalar(1e-10);
-      Scalar m_stol = Scalar(1e-12);
-      size_t m_maxIt = 50;
-      Scalar m_damping = Scalar(1.0);
 
       Report m_report;
       DenseVector m_x;
