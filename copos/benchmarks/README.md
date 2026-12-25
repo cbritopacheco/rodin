@@ -170,7 +170,8 @@ leyéndolo.
 | ventrículo 0D | `CirculationTest`, `HeartBeatTest`, las de `tests/unit` | — |
 | `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
-| fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
+| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
+| poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy` | la ecuación del esfuerzo de `…_viscous` y `…_logarithmic`, salvo su energía; la geometría real |
@@ -179,3 +180,21 @@ leyéndolo.
 | `Atrium`, CPU y dispositivo | las de flujo; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía, el modo Newton y la comparación de los dos caminos se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
 | `ProteinTest`, `Pathlines3D`, `KokkosAtriumRemesh` | — | sin prueba propia |
+
+### Los poroelásticos en la geometría real
+
+Tres pasos sobre la coronaria con estenosis (14 021 vértices de sangre y 21 398 de pared) comprueban a mano que las mallas
+tienen las etiquetas del programa y que cada sistema converge. El preesfuerzo se corta al 2 % de la presión arterial para
+que la corrida dure unos minutos.
+
+```sh
+M=copos/solvers/coronary/cpu/poroelastic/meshes
+gunzip -c $M/Stenosis80Fluid.mesh.gz > fluid.mesh
+gunzip -c $M/Stenosis80Solid.mesh.gz > solid.mesh
+mpirun -n 2 CoronaryArtery_Explicit_PoroElastic_MPI -coronary_fluid_mesh fluid.mesh -coronary_solid_mesh solid.mesh \
+  -coronary_nsteps 3 -coronary_prestress_fraction 0.02 -coronary_prestress_steps 2 -coronary_prestress_ramp_steps 1000
+```
+
+El programa debe terminar con código 0 y una fila del CSV por paso. Con uno y con dos procesos, los caudales del tercer
+paso coinciden a 6·10⁻⁶. `CoronaryArtery_Monolithic_PoroElastic_MPI` acepta las mismas opciones. No es un latido: el
+caudal apenas arranca, y nada de esto se compara con una medida.
