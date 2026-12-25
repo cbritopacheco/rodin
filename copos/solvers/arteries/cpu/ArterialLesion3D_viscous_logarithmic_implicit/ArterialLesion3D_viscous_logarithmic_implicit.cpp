@@ -81,6 +81,7 @@
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/CellSize.h"
+#include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Flow/SubscaleFunction.h"
@@ -3624,15 +3625,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     // Newton about (u^k, psi^k), from (u^n, psi^n), as in the 2D driver.
     ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
     PetscErrorCode ierr = PETSC_SUCCESS;
-    ::Vec incrementD = PETSC_NULLPTR;
-    ierr = VecDuplicate(m_psiItD.getData(), &incrementD);
-    assert(ierr == PETSC_SUCCESS);
-    ::Vec incrementO = PETSC_NULLPTR;
-    ierr = VecDuplicate(m_psiItO.getData(), &incrementO);
-    assert(ierr == PETSC_SUCCESS);
-    ::Vec uIncrement = PETSC_NULLPTR;
-    ierr = VecDuplicate(m_uIt.getData(), &uIncrement);
-    assert(ierr == PETSC_SUCCESS);
     // The Krylov initial guess of a solve with a reused preconditioner, kept
     // in case that solve has to be repeated with a fresh one.
     ::Vec guess = PETSC_NULLPTR;
@@ -3850,32 +3842,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         break;
       }
 
-      // max |psi^{k+1} - psi^k| over both blocks, relative to max(1, |psi^k|).
-      ierr = VecWAXPY(incrementD, -1.0, m_psiItD.getData(), m_psiD.getSolution().getData());
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecWAXPY(incrementO, -1.0, m_psiItO.getData(), m_psiO.getSolution().getData());
-      assert(ierr == PETSC_SUCCESS);
-      Real stepD = 0.0, stepO = 0.0, scaleD = 0.0, scaleO = 0.0;
-      ierr = VecNorm(incrementD, NORM_INFINITY, &stepD);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(incrementO, NORM_INFINITY, &stepO);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(m_psiItD.getData(), NORM_INFINITY, &scaleD);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(m_psiItO.getData(), NORM_INFINITY, &scaleO);
-      assert(ierr == PETSC_SUCCESS);
-      // std::max would drop a NaN in its second argument.
-      const Real stepSize = std::isfinite(stepD) && std::isfinite(stepO)
-        ? std::max(stepD, stepO) : std::numeric_limits<Real>::quiet_NaN();
-      const Real psiScale = std::max(scaleD, scaleO);
-      const Real omega = (std::isfinite(stepSize) && stepSize > m_cfg.newtonMaxStep)
-        ? m_cfg.newtonMaxStep / stepSize : 1.0;
-      m_psiIncrement = stepSize / std::max<Real>(1.0, psiScale);
-      axpy(omega, incrementD, m_psiItD.getData());
-      axpy(omega, incrementO, m_psiItO.getData());
-      ierr = VecWAXPY(uIncrement, -1.0, m_uIt.getData(), m_u.getSolution().getData());
-      assert(ierr == PETSC_SUCCESS);
-      axpy(omega, uIncrement, m_uIt.getData());
+      const auto [stepSize, increment, omega] =
+        moveIterates({{&m_psiD.getSolution().getData(), &m_psiItD.getData()},
+                       {&m_psiO.getSolution().getData(), &m_psiItO.getData()}},
+          {&m_u.getSolution().getData(), &m_uIt.getData()}, m_cfg.newtonMaxStep);
+      m_psiIncrement = increment;
       ++m_psiRevision;
       ++m_conformationIts;
 
@@ -3922,12 +3893,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
       previous = undamped ? m_psiIncrement : -1.0;
     }
-    ierr = VecDestroy(&incrementD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecDestroy(&incrementO);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecDestroy(&uIncrement);
-    assert(ierr == PETSC_SUCCESS);
     if (guess)
     {
       ierr = VecDestroy(&guess);

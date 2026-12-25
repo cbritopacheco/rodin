@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <stdexcept>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -46,7 +46,8 @@ namespace Copos::Flow
    * @param[in,out] psi Solution and iterate of each part of psi.
    * @param[in,out] velocity Solution and iterate of the velocity.
    * @param[in] maxStep Largest increment of psi.
-   * @return Sizes of the increment.
+   * @return Sizes of the increment. If psi is not finite, they are not a number and the
+   *         iterates stay where they are.
    */
   inline NewtonStep moveIterates(
     const std::vector<Iterate>& psi, const Iterate& velocity, Rodin::Real maxStep)
@@ -68,7 +69,10 @@ namespace Copos::Flow
       const Real norm = normOf(*solution);
       // std::max does not keep a value that is not a number.
       if (!std::isfinite(norm))
-        throw std::runtime_error("The Newton iterations give a psi that is not finite.");
+      {
+        result.step = result.increment = std::numeric_limits<Real>::quiet_NaN();
+        return result;
+      }
       result.step = std::max(result.step, norm);
       size = std::max(size, normOf(*iterate));
     }

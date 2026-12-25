@@ -6,6 +6,7 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include <Rodin/Alert.h>
 
@@ -80,6 +81,8 @@ namespace Rodin::Examples::Heart
         moveIterates({{&m_tau.getSolution().getData(), &m_psi.getData()}},
           {&m_u.getSolution().getData(), &m_uIt.getData()}, m_maxStep);
       m_increment = increment;
+      if (!std::isfinite(m_increment))
+        return false;
       ++m_revision;
       converged = part == 1.0 && m_increment < m_tolerance;
 
