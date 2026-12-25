@@ -36,6 +36,14 @@ copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
+# The solver of the 3D atrium, whole.
+copos_benchmark(AtriumRunTest SUBJECT flow PETSC MPI SOURCES flow/AtriumRunTest.cpp)
+if (TARGET AtriumRunTest)
+  target_link_libraries(AtriumRunTest PRIVATE AtriumP1)
+  target_include_directories(AtriumRunTest PRIVATE ../solvers/atrium/cpu)
+  target_compile_definitions(AtriumRunTest PRIVATE
+    $<TARGET_PROPERTY:AtriumP1,COMPILE_DEFINITIONS>)
+endif()
 copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
 copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
   SOURCES fsi/SubscaleRecursionTest.cpp)
