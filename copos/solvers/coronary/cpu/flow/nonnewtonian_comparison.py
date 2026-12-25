@@ -32,19 +32,17 @@ CoronaryOutlet*DistalFlux) to mark the actual operating flow band on the plots.
 
 import math
 import sys
+from pathlib import Path
 
 import numpy as np
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from pathlib import Path as _PlotPath
-import sys as _plot_sys
-from pathlib import Path as _PlotPath
-_plot_examples = next(parent for parent in _PlotPath(__file__).resolve().parents
-                      if (parent / 'rodin.mplstyle').is_file())
-_plot_sys.path.insert(0, str(_plot_examples))
-from plot_style import apply_style
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "examples"))
+from plot_style import apply_style  # noqa: E402
+
 apply_style()
 
 # ---------------------------------------------------------------------------
