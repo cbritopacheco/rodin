@@ -60,7 +60,8 @@ copos_program(ProteinTest PETSC SOURCES species/cpu/ProteinTest.cpp)
 copos_program(LeftAtrium2D PETSC MPI SOURCES atrium/cpu/LeftAtrium2D.cpp)
 if (TARGET LeftAtrium2D)
   add_library(PlaneAtrium STATIC atrium/cpu/PlaneAtrium.cpp
-    atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.cpp)
+    atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.cpp
+    atrium/cpu/viscoelastic/LogarithmicPlaneAtrium.cpp)
   copos_link(PlaneAtrium PETSC MPI)
   target_link_libraries(LeftAtrium2D PRIVATE PlaneAtrium)
   foreach(variant viscous viscous_logarithmic viscous_logarithmic_implicit)

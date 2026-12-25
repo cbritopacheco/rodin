@@ -53,16 +53,14 @@ namespace Rodin::Examples::Heart
   /**
    * @brief Plane atrium with a viscoelastic fluid.
    *
-   * A solver derives from this class and gives the stress equation.
+   * A solver derives from this class and gives the stress equation. Its unknown is
+   * m_tau: the stress sigma or another tensor that defines it.
    */
   class ViscoelasticPlaneAtrium : public PlaneAtrium
   {
     protected:
       using CellFESType = Rodin::Variational::P0<Real, MeshType>;
       using CellGridFunctionType = Rodin::PETSc::Variational::GridFunction<CellFESType>;
-      using FlowProblemType = Rodin::Variational::Problem<LinearSystemType,
-        VectorTrialFunctionType, ScalarTrialFunctionType, VectorTrialFunctionType,
-        VectorTestFunctionType, ScalarTestFunctionType, VectorTestFunctionType>;
 
       /// @brief Blood of Elhanafy, Guaily and Elsaid, Adv. Mech. Eng. 11 (2019),
       ///        Table 1: eta_s + eta_p = 3.59e-3 Pa s, eta_s 0.889 of it.
@@ -77,9 +75,18 @@ namespace Rodin::Examples::Heart
        * @brief Reads the options of the fluid and prepares the subscales.
        * @param[in] context Processes of the run.
        * @param[in] name Name of the solver and of its output files.
+       * @param[in] unknown Name of the unknown of the stress equation.
        */
-      ViscoelasticPlaneAtrium(
-        const Rodin::Context::MPI& context, const std::string& name);
+      ViscoelasticPlaneAtrium(const Rodin::Context::MPI& context, const std::string& name,
+        const std::string& unknown);
+
+      /// @brief Momentum and continuity, then the terms of the stress, then the
+      ///        boundary.
+      void setupFlow() final;
+
+      /// @brief Adds to m_flow the terms that contain m_tau or m_chi, and gives the
+      ///        stress to m_wallShear.
+      virtual void addStress() = 0;
 
       /**
        * @brief Factor f of the relaxation term f sigma in the last step.
@@ -91,11 +98,6 @@ namespace Rodin::Examples::Heart
         (void)p;
         return 1.0;
       }
-
-      /// @brief Parameter of S3, Eq. (42), with c3 = 4 and c4 = 1/4.
-      /// @param[in] p Point of a cell.
-      /// @return Its value at the velocity m_uOld, without the factor m_stressScale.
-      Real getAlpha3(const Rodin::Geometry::Point& p) const;
 
       /// @brief Computes the parameters of a step, at its advecting velocity m_uOld.
       void updateParameters();
@@ -117,6 +119,16 @@ namespace Rodin::Examples::Heart
       VectorFESType m_tauh; ///< Symmetric tensors, as (xx, xy, yy).
       CellFESType m_ch;
 
+      VectorTrialFunctionType m_tau; ///< Unknown of the stress equation.
+      VectorTestFunctionType m_chi;
+      VectorGridFunctionType m_tauOld; ///< m_tau of the last step.
+
+      Rodin::Variational::Problem<LinearSystemType, VectorTrialFunctionType,
+        ScalarTrialFunctionType, VectorTrialFunctionType, VectorTestFunctionType,
+        ScalarTestFunctionType, VectorTestFunctionType>
+        m_flow;
+      Rodin::Solver::KSP m_flowKSP;
+
       CellGridFunctionType m_tauK; ///< alpha of the convection.
       CellGridFunctionType m_alphaP; ///< alpha of grad p.
       CellGridFunctionType m_alpha1; ///< alpha of div sigma.
@@ -133,6 +145,9 @@ namespace Rodin::Examples::Heart
     private:
       /// @brief Codina's tau_1 of the solvent, with c1 = 4 and c2 = 2.
       Real getTau1(const Rodin::Geometry::Point& p) const;
+
+      /// @brief Parameter of S3, Eq. (42), with c3 = 4 and c4 = 1/4.
+      Real getAlpha3(const Rodin::Geometry::Point& p) const;
   };
 }
 

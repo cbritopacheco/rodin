@@ -260,6 +260,22 @@ namespace Copos::Flow::Planar
     return tensor(Mult(Jacobian(s), u));
   }
 
+  /// @brief L t + t L^T, with L = grad u: the stretch of a tensor by the velocity.
+  template <class T, class U>
+  auto stretch(const T& t, const U& u)
+  {
+    using namespace Rodin::Variational;
+    return Mult(Jacobian(u), t) + Mult(t, Transpose(Jacobian(u)));
+  }
+
+  /// @brief t L + L^T t: stretch(s, u) : t = s : adjointStretch(t, u).
+  template <class T, class U>
+  auto adjointStretch(const T& t, const U& u)
+  {
+    using namespace Rodin::Variational;
+    return Mult(t, Jacobian(u)) + Mult(Transpose(Jacobian(u)), t);
+  }
+
   /// @brief In-plane (div sigma)_i = d sigma_ij / d x_j.
   template <class S>
   auto divergence(const S& s)
