@@ -41,6 +41,7 @@
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
+#include "Copos/Run/LinearSolve.h"
 #include "CoupledLV0DCoronary3D.h"
 
 namespace Rodin::Examples::Heart
@@ -102,6 +103,30 @@ namespace Rodin::Examples::Heart
       private:
         ::Vec m_data = PETSC_NULLPTR;
     };
+
+    /**
+     * @brief Solves a projection on the mesh, which is fixed.
+     *
+     * The matrix never changes, so only the first solve assembles it.
+     *
+     * @tparam Problem Type of the projection.
+     * @param[in,out] projection Projection, with the load of the new field.
+     * @param[in,out] solver Solver of the projection.
+     */
+    template <class Problem>
+    void project(Problem& projection, Solver::KSP& solver)
+    {
+      PetscBool assembled = PETSC_FALSE;
+      const PetscErrorCode ierr =
+        MatAssembled(projection.getLinearSystem().getOperator(), &assembled);
+      assert(ierr == PETSC_SUCCESS);
+      (void)ierr;
+      if (assembled)
+        projection.assemble(AssemblyTarget::RHS);
+      else
+        projection.assemble();
+      Copos::Run::solve(solver);
+    }
   } // namespace
 
   CoupledLV0DCoronary3D::CoupledLV0DCoronary3D(const Context::MPI& context)
@@ -1568,7 +1593,7 @@ namespace Rodin::Examples::Heart
         m_gradRecTest);
       load.setOrder(3);
       m_gradRecProj = Integral(m_gradRecTrial, m_gradRecTest) - load;
-      m_gradRecProj.solve(m_gradRecKSP);
+      project(m_gradRecProj, m_gradRecKSP);
       row.setData(m_gradRecTrial.getSolution().getData());
     };
     recoverRow(0, gradRec0);
@@ -1611,7 +1636,7 @@ namespace Rodin::Examples::Heart
     const Real wssReg = 1.0e-3;
     m_wssProj = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
       wssReg * Integral(Dot(m_wssTrial, m_wssTest)) - traction;
-    m_wssProj.solve(m_wssKSP);
+    project(m_wssProj, m_wssKSP);
     m_shearWall.setData(m_wssTrial.getSolution().getData());
 
     if (isRoot())
@@ -1647,7 +1672,7 @@ namespace Rodin::Examples::Heart
       cy.muInf + (cy.mu0 - cy.muInf) * Pow(carreauBase, (cy.n - 1.0) / cy.yasuda);
 
     m_viscosityProjection = Integral(m_mu, m_r) - Integral(mu, m_r);
-    m_viscosityProjection.solve(m_viscosityProjectionKSP);
+    project(m_viscosityProjection, m_viscosityProjectionKSP);
 
     computeWallShear();
 
