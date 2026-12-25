@@ -768,16 +768,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Rodin::Geometry::Point& p, const Rodin::Math::SpatialVector<Real>& u);
       void setupWallShear();
 
-      /// @brief L2 projection of a vector expression, reusing one mass matrix.
-      template <class Expression>
-      void projectVector(const Expression& expr, VectorGridFunctionType& out)
-      {
-        m_vectorProjection = Rodin::Variational::Integral(m_wTrial, m_wTest) -
-          Rodin::Variational::Integral(expr, m_wTest);
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        out.setData(m_wTrial.getSolution().getData());
-      }
-
       /// @brief y <- y + a x, with the ghost values refreshed.
       static void axpy(Real a, const ::Vec& x, ::Vec& y);
 
@@ -1052,10 +1042,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       VectorGridFunctionType m_sigmaD;
       VectorGridFunctionType m_sigmaO;
 
-      // ---- Reusable mass projection (wall-shear recovery) -------------------
-      VectorTrialFunctionType m_wTrial;
-      VectorTestFunctionType m_wTest;
-
       // ---- VMS, split OSS (updateStabilization) ----------------------------
       CellGridFunctionType m_tauK; ///< dynamic convective tau_K
       CellGridFunctionType m_alphaP; ///< Of grad p, 1/(rho/dt + rho/tau_1)
@@ -1176,8 +1162,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real m_ageMean = 0.0;
       Real m_ageSac = 0.0;
       Real m_sacVolume = 0.0;
-      VectorProblemType m_vectorProjection;
-      Rodin::Solver::KSP m_vectorProjectionKSP;
+      Heart::OrthogonalProjection<VectorFESType> m_strainRow; ///< a row of 2 eps(u)
       VectorTrialFunctionType m_wssTrial;
       VectorTestFunctionType m_wssTest;
       VectorProblemType m_wssProjection;

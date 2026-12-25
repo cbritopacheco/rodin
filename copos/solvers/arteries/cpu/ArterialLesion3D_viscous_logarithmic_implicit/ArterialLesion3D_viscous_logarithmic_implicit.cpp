@@ -1347,8 +1347,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_psiItO(m_tauh),
       m_sigmaD(m_tauh),
       m_sigmaO(m_tauh),
-      m_wTrial(m_vh),
-      m_wTest(m_vh),
       m_tauK(m_ch),
       m_alphaP(m_ch),
       m_alpha1(m_ch),
@@ -1410,8 +1408,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_ageHist(m_sh),
       m_ageProblem(m_age, m_ageTest),
       m_ageKSP(m_ageProblem),
-      m_vectorProjection(m_wTrial, m_wTest),
-      m_vectorProjectionKSP(m_vectorProjection),
+      m_strainRow(m_vh, "al_vproj_"),
       m_wssTrial(m_vh),
       m_wssTest(m_vh),
       m_wssProjection(m_wssTrial, m_wssTest),
@@ -2389,7 +2386,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_osiLesion = Real(0);
     m_one = Real(1);
 
-    configureMassSolver(m_vectorProjectionKSP, "al_vproj_");
     configureMassSolver(m_wssKSP, "al_wss_");
     // The aggregate-size transport is not symmetric: GMRES + block Jacobi (ILU).
     setDefaultOption("-al_struct_ksp_type", "gmres");
@@ -3400,7 +3396,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         Eigen::Vector3d divE;
     };
     const Real hT = m_cfg.subscaleTimeResidual ? 1.0 : 0.0;
-    const auto stepPoint = [this, model, dtM, hT](const Point& p) -> StepPoint {
+    const auto computeStep = [this, model, dtM, hT](const Point& p) -> StepPoint {
       const Eigen::Matrix3d psi = unpack(m_psiItD.getValue(p), m_psiItO.getValue(p));
       const auto J = Jacobian(m_uIt).getValue(p);
       const auto uv = m_uIt.getValue(p);
@@ -3431,12 +3427,25 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
       return out;
     };
+    // Kept, because the sweep and each component of the projection read it.
+    PointTable<StepPoint> steps;
+    std::mutex stepsMutex;
+    const auto stepPoint = [&](const Point& p) -> const StepPoint& {
+      const PointKey key = PointKey::of(p);
+      std::unique_lock<std::mutex> lock(stepsMutex);
+      if (const StepPoint* known = steps.find(key))
+        return *known;
+      lock.unlock();
+      const StepPoint step = computeStep(p);
+      lock.lock();
+      return steps[key] = step;
+    };
 
     if (m_cfg.dynamicSubscales)
     {
       const auto& pSol = m_p.getSolution();
       auto sweep = Integral(PointwiseScalar([this, stepPoint, s, kB, rho, memU, memP, &pSol](const Point& p) -> Real {
-        const StepPoint q = stepPoint(p);
+            const StepPoint& q = stepPoint(p);
             const SubscaleStore::Entry& old = m_subscales->at(p);
         const Real a1 = m_tauK.getValue(p);
         const Real tp = kB * m_alpha3Dyn.getValue(p);
@@ -3894,6 +3903,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_wallSet) +
       reg * Integral(Dot(m_wssTrial, m_wssTest)) - load;
+    m_wssProjection.assemble();
   }
 
   void ArterialLesion3DViscousLogImplicit::updateStabilization()
@@ -4652,11 +4662,16 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto e01 = Component(jac, 0, 1) + Component(jac, 1, 0);
     const auto e02 = Component(jac, 0, 2) + Component(jac, 2, 0);
     const auto e12 = Component(jac, 1, 2) + Component(jac, 2, 1);
-    projectVector(VectorFunction(2.0 * Component(jac, 0, 0), e01, e02), m_symRec0);
-    projectVector(VectorFunction(e01, 2.0 * Component(jac, 1, 1), e12), m_symRec1);
-    projectVector(VectorFunction(e02, e12, 2.0 * Component(jac, 2, 2)), m_symRec2);
+    // One projection for the three, each solve from the row before.
+    const auto recover = [this](const auto& row, VectorGridFunctionType& out) {
+      out.setData(m_strainRow.project(row).get().getData());
+    };
+    recover(VectorFunction(2.0 * Component(jac, 0, 0), e01, e02), m_symRec0);
+    recover(VectorFunction(e01, 2.0 * Component(jac, 1, 1), e12), m_symRec1);
+    recover(VectorFunction(e02, e12, 2.0 * Component(jac, 2, 2)), m_symRec2);
 
-    m_wssProjection.assemble();
+    // Its matrix is that of setupWallShear.
+    m_wssProjection.assemble(AssemblyTarget::RHS);
     m_wssProjection.solve(m_wssKSP);
 
     // Keep only the wall: off it the regularised projection carries a
