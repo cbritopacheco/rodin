@@ -1,0 +1,39 @@
+Las pruebas están en \code{copos/benchmarks}. Casi todas son \emph{manufacturadas}: se conoce la solución exacta o una
+identidad que debe cumplirse, y se compara con lo que calcula el código. Cada una lleva un control, que es una versión
+equivocada a propósito y que la prueba tiene que detectar.
+
+\begin{orden}
+ctest --test-dir build/copos -L copos              # todas
+ctest --test-dir build/copos -L copos -N           # la lista, sin correr nada
+ctest --test-dir build/copos -L energy             # solo un tema
+ctest --test-dir build/copos -R BackflowTest -V    # una, con su salida
+\end{orden}
+
+Los temas son \code{flow}, \code{fsi}, \code{arteries}, \code{transport}, \code{ventricle}, \code{energy} y \code{run}.
+La tabla \ref{tab:pruebas} dice qué prueba corresponde a cada cosa que se cambia.
+
+\begin{table}[htbp]\centering\small
+\caption{Qué correr según lo que se toca.}\label{tab:pruebas}
+\begin{tabularx}{\textwidth}{@{}L{62mm}Y@{}}
+\toprule
+\cabecera{Si cambias…} & \cabecera{Corre} \\
+\midrule
+una condición de presión o \code{Backflow.h} & \code{BackflowTest}, y las de \code{energy} \\
+la estabilización (\code{SplitSubscales.h}, \code{ConvectiveSubscale.h}) & \code{StabilizedFlowTest}, \code{ConvectiveSubscaleTest},
+  \code{ExactFlowTest}, \code{OrthogonalProjectionTest}, y las de \code{energy} \\
+la viscosidad según el corte & \code{GeneralizedNewtonianTest} \\
+la malla que se mueve & \code{MovingMeshTest}, \code{SubscaleRecursionTest} \\
+el esfuerzo en la pared & \code{WallRecoveryTest} \\
+el fluido viscoelástico & \code{LogConformationTest}, \code{PlanarLogConformationTest} y las \code{Viscoelastic*} \\
+el transporte de un escalar o la edad de la sangre & \code{ScalarTransportTest}, \code{ResidenceTimeTest} \\
+el ventrículo 0D & \code{CirculationTest}, \code{ThickSphereTest}, y \code{RodinHeartCCMLC2014Test} de \code{tests/unit} \\
+el acoplamiento entre sangre y pared & \code{CouplingEnergyTest} \\
+la lectura de opciones & \code{OptionsTest} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{nota}[Cómo saber si una prueba protege]
+Cambia un signo o un factor en la cabecera, compila la prueba y mira si falla. Si no falla, la prueba no ve ese término.
+Así se revisaron las cabeceras compartidas en esta versión.
+\end{nota}

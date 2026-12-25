@@ -1,0 +1,69 @@
+\chapter{¿Explota o no? La prueba de energía}\label{ch:energia}
+
+Un solver estabilizado puede dar campos suaves y estar inventando energía. Cuando eso pasa, tarde o temprano explota: basta
+otra malla, otro paso o un flujo que se invierte. Por eso todo solver de COPOS pasa por esta prueba.
+
+\section{La idea}
+
+Un fluido que parte del reposo solo puede tener la energía que le dieron las presiones. Con los caudales positivos hacia
+fuera, en cada instante debe cumplirse
+\[
+\underbrace{\tfrac{\rho}{2}\|u^n\|^2}_{\text{lo que tiene}}+\underbrace{\sum_k\Delta t\,F^k}_{\text{lo que salió con el flujo}}
+\;\le\;W^n=-\sum_k\Delta t\,\big(p_{\mathrm{ent}}^k\,q_{\mathrm{ent}}^k+p_{\mathrm{sal}}^k\,q_{\mathrm{sal}}^k\big).
+\]
+La diferencia es lo que gastan la viscosidad y la estabilización. El script divide el lado izquierdo por el derecho: menos
+de 1 es sano; más de 1 es energía inventada.
+
+\begin{orden}
+# cualquier solver que escriba la velocidad en cada paso, con un proceso
+Atrium -atrium_output_every 1 ...
+python3 copos/benchmarks/energy/solver_energy.py CARPETA
+
+# los cuatro solvers planos de la aurícula: fabrica la malla, corre y juzga
+python3 copos/benchmarks/energy/plane_atrium_energy.py build/copos/bin/LeftAtrium2D CARPETA
+python3 copos/benchmarks/energy/plane_atrium_energy.py build/copos/bin/LeftAtrium2D CARPETA \
+  --refine 2 --time-step 0.01 --amplitude 500
+
+# las lesiones arteriales: cuentan también la energía elástica
+python3 copos/benchmarks/energy/lesion_energy.py CARPETA --lambda 0.05
+\end{orden}
+
+\section{Cómo se ve}
+
+\input{figuras/energia}
+
+\section{Cómo se lee el resultado}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}L{62mm}Y@{}}
+\toprule
+\cabecera{Qué dice} & \cabecera{Qué significa} \\
+\midrule
+\code{energy used, at most: 0.89} & sano: el 11\,\% del trabajo lo gastó el fluido o el esquema \\
+\code{GAINS ENERGY} & en algún paso hubo más energía que trabajo. El esquema no sirve para ese caso \\
+\code{NOT A NUMBER} & explotó del todo \\
+«the solver stopped with code 1» & el programa se detuvo. Leer por qué: pasar de la velocidad máxima no siempre es explotar \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{aviso}[Dos mallas, no una]
+Un solver que pasa en una malla puede explotar en la siguiente. Antes de darlo por estable se repite con la mitad de $h$, y el
+límite se escribe en números sin unidades (Courant, $\lambda\max|u|/H$), no en pascales.
+\end{aviso}
+
+\section{Lo medido hasta hoy}\label{sec:energia-medida}
+
+\input{capitulos/80-energia-tabla}
+
+\section{Lo que la energía no ve}
+
+\begin{itemize}
+\item Que la solución sea buena: un esquema demasiado disipativo también baja la energía. Por eso va junto con una prueba de
+  orden de convergencia.
+\item Una subescala de un paso atrás, o la divergencia tomada en la malla nueva. Las detectan \code{SubscaleRecursionTest}
+  y \code{MovingMeshTest}.
+\item Una ganancia pequeña tapada por otra disipación. Si importa, se suma cada disipación aparte, como en la fila
+  «con las impedancias» de la tabla.
+\item Con P2, los nodos de los lados: el script solo lee los vértices, así que dice poco.
+\end{itemize}

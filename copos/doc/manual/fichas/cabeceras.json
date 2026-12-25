@@ -1,0 +1,1439 @@
+{
+ "programs": [
+  {
+   "name": "BackflowTest",
+   "files": [
+    "copos/benchmarks/flow/BackflowTest.cpp"
+   ],
+   "one_line": "Comprueba que el término de frontera `entering` anula exactamente la energía que entra por una frontera abierta.",
+   "when_to_use": "Úsalo al tocar `Backflow.h`, una condición de presión o el orden de cuadratura de una frontera. No mide la energía de muchos pasos: para eso está `StabilizedFlowEnergyTest`.",
+   "equations": [
+    "\\rho((c\\cdot\\nabla)u,u)+\\frac{\\rho}{2}((\\nabla\\cdot c)u,u)=\\frac{\\rho}{2}\\int_\\Gamma (c\\cdot n)|u|^2",
+    "\\frac{\\rho}{2}\\int_\\Gamma (c\\cdot n)|u|^2+\\frac{\\rho}{2}\\int_\\Gamma\\max(-c\\cdot n,0)|u|^2=\\frac{\\rho}{2}\\int_\\Gamma\\max(c\\cdot n,0)|u|^2\\ge 0",
+    "\\delta\\left[\\max(-u\\cdot n,0)\\,u\\right]=\\max(-u\\cdot n,0)\\,\\delta u-(\\delta u\\cdot n)\\,u\\quad\\text{si } u\\cdot n<0"
+   ],
+   "method": "Usa una caja pequeña de tetraedros con velocidades P1 y P2. Compara las identidades con reglas de cuadratura exactas. Calcula el menor autovalor de la matriz de frontera para saber si algún modo conserva energía entrante. Compara la derivada `enteringTangent` con diferencias centrales. Los controles usan el orden $2K$ o el signo opuesto y deben fallar.",
+   "inputs": "Ninguna. La malla se construye en el código.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/BackflowTest",
+   "expected": "7 casos correctos. Con el orden $2K$ el defecto del control es 0.0047 (P1) y 0.0289 (P2). Unos 0.1 s de CPU y 15 MB. Nombre en ctest: `BackflowTest`.",
+   "limits": "Solo comprueba la identidad de un paso. No resuelve ningún flujo.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Box`",
+     "role": "Malla, espacios y campos de velocidad."
+    },
+    {
+     "part": "`ConvectionLeavesTheBoundaryFlux`, `EnteringPartBoundsTheEnergy`",
+     "role": "Identidades de la energía, con malla fija y móvil."
+    },
+    {
+     "part": "`getLargestDefect`, `NoModeKeepsEnteringEnergy`",
+     "role": "Menor autovalor sobre todos los modos."
+    },
+    {
+     "part": "`TangentIsTheDerivativeOfTheDamping`",
+     "role": "Derivada para los solvers de Newton."
+    },
+    {
+     "part": "`QuadratureOfTheMassFails`, `OppositeSignAtTheInletFails`",
+     "role": "Controles que deben fallar."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "StabilizedFlowTest",
+   "files": [
+    "copos/benchmarks/flow/StabilizedFlowTest.cpp"
+   ],
+   "one_line": "Compara el paso estabilizado de Oseen con sus integrales término a término, con su balance de energía y con soluciones exactas.",
+   "when_to_use": "Es la primera prueba que hay que correr al tocar `FlowIntegrator.h` o `SplitSubscales.h`. Para órdenes de convergencia usa `ExactFlowTest`; para malla móvil, `MovingMeshTest`.",
+   "equations": [
+    "2\\Delta t\\,(a(u,u)-l(u))=\\rho\\left(\\|u\\|^2_{n+1}-\\|u^n\\|^2_n+\\|u-u^n\\|^2_n\\right)",
+    "\\tilde u^{n+1}=\\tau_s\\rho\\left[\\frac{\\tilde u^n}{\\Delta t}-(\\nabla u^{n+1})a+\\xi^n\\right]",
+    "\\tau_s=\\frac{s_1}{\\rho/\\Delta t+\\rho/\\tau_1},\\quad \\tau_c=s_2\\,\\frac{\\rho h^2}{4\\tau_1},\\quad \\tau_p=\\frac{s_3}{\\rho/\\Delta t+\\rho/\\tau_1}"
+   ],
+   "method": "Repite cada comprobación con P1/P1 y P2/P1 en dos y tres dimensiones. Compara la matriz y la carga del integrador único con la suma de integrales de Rodin de orden alto. Compara los tres parámetros de cada celda con valores calculados a mano, para los grados 1 y 2. Avanza la subescala y la compara con su fórmula. Resuelve una presión afín y un tapón acelerado, que son exactos. El control del tapón quita la inercia del parámetro de presión.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/StabilizedFlowTest",
+   "expected": "7 casos correctos. Las matrices coinciden con error relativo menor que $10^{-12}$. Tapón acelerado: 0.0116 y 0.0058 con inercia; 0.073 y 0.054 sin ella. Unos 0.4 s de CPU y 44 MB. Nombre en ctest: `StabilizedFlowTest`.",
+   "limits": "Mallas de pocas celdas y un proceso. No mide órdenes de convergencia, salvo el del tapón acelerado.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Fixture`",
+     "role": "Malla, espacios y campos para cada grado y dimensión."
+    },
+    {
+     "part": "`checkSeparateIntegrators`",
+     "role": "Integradores de `VMSConvectionIntegrator.h`."
+    },
+    {
+     "part": "`checkCombinedIntegrator`",
+     "role": "Integrador único contra la suma de términos."
+    },
+    {
+     "part": "`checkEnergyBalance`, `checkSubscaleEvolution`",
+     "role": "Balance de energía y recursión de la subescala."
+    },
+    {
+     "part": "`checkParameters`, `Parameters`",
+     "role": "Parámetros de la estabilización por valor."
+    },
+    {
+     "part": "`AffinePressure`, `AcceleratedPlug`",
+     "role": "Soluciones exactas y control sin inercia."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "OrthogonalProjectionTest",
+   "files": [
+    "copos/benchmarks/flow/OrthogonalProjectionTest.cpp"
+   ],
+   "one_line": "Comprueba la proyección $L^2$ que usan las estabilizaciones ortogonales, también con el peso del radio.",
+   "when_to_use": "Úsalo al tocar `OrthogonalProjection.h`, `MassSolver.h` o las opciones de PETSc de las proyecciones.",
+   "equations": [
+    "\\|f\\|^2=\\|\\Pi f\\|^2+\\|f-\\Pi f\\|^2"
+   ],
+   "method": "Proyecta funciones conocidas en una malla del cuadrado. Comprueba la identidad de Pitágoras con el peso $r$. Comprueba que una función del espacio no cambia. Comprueba que la matriz guardada es la del último producto. Proyecta después un campo un millón de veces menor que el anterior. Los controles quitan el peso, el orden de la carga o el ajuste de `ksp_divtol`.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/OrthogonalProjectionTest",
+   "expected": "5 casos correctos, con tolerancia $10^{-8}$. Unos 0.1 s de CPU y 40 MB. Nombre en ctest: `OrthogonalProjectionTest`.",
+   "limits": "Solo corre con un proceso.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`WeightedNormSplits`",
+     "role": "Identidad de la norma con peso y control sin peso."
+    },
+    {
+     "part": "`FunctionsOfTheSpaceAreKept`",
+     "role": "La proyección no cambia una función del espacio."
+    },
+    {
+     "part": "`LoadWithoutOrder`",
+     "role": "Control: carga sin orden declarado."
+    },
+    {
+     "part": "`KeptMatrixIsThatOfTheProduct`",
+     "role": "Una proyección repetida coincide con la de un objeto nuevo."
+    },
+    {
+     "part": "`SmallFieldIsFollowed`",
+     "role": "Campo pequeño después de uno grande."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "ConvectiveSubscaleTest",
+   "files": [
+    "copos/benchmarks/flow/ConvectiveSubscaleTest.cpp"
+   ],
+   "one_line": "Compara la subescala dinámica de cada celda con su recursión exacta en un producto con peso.",
+   "when_to_use": "Úsalo al tocar `ConvectiveSubscale.h` o `SubscaleFunction.h`. Para la misma recursión en paralelo usa `SubscaleRecursionTest`.",
+   "equations": [
+    "\\bar R=\\frac{\\sum_i r_iR_i+\\sum_i r_i\\sum_j R_j}{4\\sum_i r_i}",
+    "u'^1=-c\\bar R,\\qquad u'^2=c\\left(\\frac{u'^1}{\\Delta t}-\\bar R\\right)"
+   ],
+   "method": "Usa un residuo lineal y el peso $r=y$ en triángulos. Calcula la media exacta con los valores en los vértices. Da dos pasos y los compara con la fórmula. Los controles quitan el radio o la memoria. El segundo caso comprueba que la subescala entra en una forma con el orden correcto.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/ConvectiveSubscaleTest",
+   "expected": "2 casos correctos, con error menor que $10^{-13}$. Menos de 0.1 s y 14 MB. Nombre en ctest: `ConvectiveSubscaleTest`.",
+   "limits": "Dos dimensiones y un proceso.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Moments`",
+     "role": "Sumas exactas del residuo y del radio en cada triángulo."
+    },
+    {
+     "part": "`Evolution`",
+     "role": "Residuo, pasos y error contra la recursión."
+    },
+    {
+     "part": "`WeightedRecursion`",
+     "role": "Recursión y sus dos controles."
+    },
+    {
+     "part": "`OrderInAForm`",
+     "role": "Orden de la subescala dentro de una integral."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "WallRecoveryTest",
+   "files": [
+    "copos/benchmarks/flow/WallRecoveryTest.cpp"
+   ],
+   "one_line": "Comprueba que la recuperación del esfuerzo cortante de pared reproduce los campos de su propio espacio.",
+   "when_to_use": "Úsalo para saber con qué orden integrar las cargas al recuperar gradientes o esfuerzos. Repite el problema de los solvers, pero no llama a su código.",
+   "equations": [
+    "\\int_\\Omega g\\cdot v\\,dx=\\int_\\Omega\\nabla u_i\\cdot v\\,dx",
+    "\\int_\\Gamma\\tau\\cdot v\\,ds+\\varepsilon\\int_\\Omega\\tau\\cdot v\\,dx=\\int_\\Gamma\\mu\\,t\\cdot v\\,ds"
+   ],
+   "method": "Toma una velocidad del espacio, de grado 1 o 2. Proyecta cada fila del gradiente y después el esfuerzo en la pared. Integra las cargas con órdenes $2K-1$ y $2K$. El control deja que Rodin deduzca el orden, que resulta demasiado bajo.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/WallRecoveryTest",
+   "expected": "3 casos correctos: errores de redondeo con el orden correcto y de varios por ciento en el control. Unos 0.1 s y 20 MB. Nombre en ctest: `WallRecoveryTest`.",
+   "limits": "No ejecuta la recuperación de ningún solver. Un cambio allí no lo detecta.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`getGradientError`",
+     "role": "Primera proyección: filas del gradiente."
+    },
+    {
+     "part": "`getStressError`",
+     "role": "Segunda proyección: esfuerzo en la pared."
+    },
+    {
+     "part": "`ReproducesTheGradientOfItsSpace`, `ReproducesTheStressOfItsSpace`",
+     "role": "Casos exactos."
+    },
+    {
+     "part": "`InferredOrderIsTooLow`",
+     "role": "Control sin orden declarado."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Pasar la recuperación de los solvers a una cabecera de `Copos/Flow` y probar esa función.",
+     "why": "Hoy la prueba comprueba el método, pero no el código que se ejecuta.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "ExactFlowTest",
+   "files": [
+    "copos/benchmarks/flow/ExactFlowTest.cpp",
+    "copos/benchmarks/flow/ExactFlow.h"
+   ],
+   "one_line": "Mide los órdenes de convergencia del paso estabilizado P1/P1 con cinco flujos exactos en malla fija.",
+   "when_to_use": "Úsalo para saber si un cambio del paso de flujo conserva la precisión. No detecta errores en el término antisimétrico, la subescala dinámica ni la proyección de la divergencia: para eso está `StabilizedFlowTest`.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(\\mu(\\nabla u+\\nabla u^T)\\right)+\\nabla p=f,\\quad\\nabla\\cdot u=0",
+    "\\sum_K\\int_K(\\sqrt{\\tau_p}\\nabla p^{n+1}-\\zeta^n)\\cdot\\sqrt{\\tau_p}\\nabla q\\,dx"
+   ],
+   "method": "Impone la solución exacta en unas caras y su tensión en otras. Resuelve con `OseenStep`, `SplitSubscales` y `addPressureStabilization`. Refina la malla con $\\Delta t\\propto h^2$, o solo el paso de tiempo. Calcula errores en $L^2$ y sus órdenes. Los controles estabilizan todo el gradiente de presión o usan la mitad de la inercia.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/ExactFlowTest",
+   "expected": "6 casos correctos. Vórtices de Taylor: órdenes 1.95 y 2.05 en velocidad, 2.08 y 2.22 en presión; control 1.19. Canal pulsátil: 1.94 y 1.97 en espacio, 1.00 en tiempo. Beltrami (3D): 1.93 y 1.94. Unos 10 s de CPU y 95 MB. Nombre en ctest: `ExactFlowTest`.",
+   "limits": "Malla fija, P1/P1 y mallas gruesas.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`makeVortices` y `Errors`",
+     "role": "Solución exacta y acumulación de errores."
+    },
+    {
+     "part": "`Vortices`, `Beltrami`",
+     "role": "Orden en espacio, en 2D y 3D."
+    },
+    {
+     "part": "`PulsatileChannelInSpace`, `PulsatileChannelInTime`",
+     "role": "Flujo de Womersley y control de la inercia."
+    },
+    {
+     "part": "`FlowRateOfTheParabola`",
+     "role": "Caudal discreto de la parábola."
+    },
+    {
+     "part": "`SteadyPressureStaysAffine`",
+     "role": "Presión afín exacta y su control."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "GeneralizedNewtonianTest",
+   "files": [
+    "copos/benchmarks/flow/GeneralizedNewtonianTest.cpp",
+    "copos/benchmarks/flow/ExactFlow.h"
+   ],
+   "one_line": "Comprueba el orden dos de un fluido pseudoplástico en un canal plano contra su perfil exacto.",
+   "when_to_use": "Úsalo al tocar la ley de viscosidad, `getSquaredShearRate` o la viscosidad retrasada un paso.",
+   "equations": [
+    "\\mu(s)\\,s=G\\left(\\tfrac12-y\\right)",
+    "s=\\sqrt{2D:D}"
+   ],
+   "method": "Repite el paso de flujo con la viscosidad de la velocidad anterior hasta que el flujo es estacionario. El perfil exacto resuelve la tasa de corte de cada punto y la integra una vez. Compara en cuatro mallas. El control usa un exponente un 1 % mayor en el esquema.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/GeneralizedNewtonianTest",
+   "expected": "1 caso correcto. Errores 0.0374, 0.00935, 0.00234 y 0.000584, orden 2.00. Control: órdenes 0.98, 0.37 y 0.10. Unos 2 s de CPU y 43 MB. Nombre en ctest: `GeneralizedNewtonianTest`.",
+   "limits": "Flujo estacionario y plano.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Carreau`",
+     "role": "Ley de viscosidad y su inversa para una tensión dada."
+    },
+    {
+     "part": "Perfil exacto",
+     "role": "Integra la tasa de corte con una regla de Gauss."
+    },
+    {
+     "part": "`SecondOrderInTheChannel`",
+     "role": "Convergencia y control del exponente."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "MovingMeshTest",
+   "files": [
+    "copos/benchmarks/fsi/MovingMeshTest.cpp"
+   ],
+   "one_line": "Comprueba cuatro identidades del paso de flujo en una malla que se mueve, incluida la conservación geométrica.",
+   "when_to_use": "Úsalo al tocar `OseenStep`, `MeshTransport.h`, `PressureTraction.h` o las formas de la interfaz. Para la estabilidad de muchos pasos usa `StabilizedFlowEnergyTest`.",
+   "equations": [
+    "a(u,u)-l(u)-\\frac{\\rho}{2}\\int_\\Gamma((u^n-\\hat w)\\cdot n)|u|^2=\\frac{\\rho}{2\\Delta t}\\left(\\|u\\|^2_{n+1}-\\|u^n\\|^2_n+\\|u-u^n\\|^2_n\\right)",
+    "\\int_\\Gamma\\frac1J\\,T\\cdot v=\\int_\\Gamma p\\,n\\cdot v",
+    "\\nabla\\cdot\\hat w=\\frac{1-r}{\\Delta t}"
+   ],
+   "method": "Mueve un cubo de tetraedros durante un paso, con su frontera. Comprueba que un flujo uniforme no se acelera. Comprueba el flujo de energía de la pared con la velocidad media `meshTransport`. Comprueba que el par de Robin y la tracción de una presión se cancelan. Cada caso tiene un control con la fórmula ingenua.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/MovingMeshTest",
+   "expected": "4 casos correctos: `UniformFlow` $3.5\\cdot10^{-14}$ (control 0.070), `WallFlux` $3.3\\cdot10^{-14}$ (0.011), `RobinPair` $3\\cdot10^{-16}$ (0.020), `PressureTraction` $5\\cdot10^{-13}$ (0.165). Unos 0.2 s y 46 MB. Nombre en ctest: `MovingMeshTest`.",
+   "limits": "Un solo paso y un proceso.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`MovingCube`",
+     "role": "Malla, movimiento e integrales."
+    },
+    {
+     "part": "`UniformFlow`",
+     "role": "Conservación geométrica."
+    },
+    {
+     "part": "`WallFlux`",
+     "role": "Energía que pasa por la pared móvil."
+    },
+    {
+     "part": "`RobinPair`",
+     "role": "Los dos lados del acoplamiento de Robin."
+    },
+    {
+     "part": "`PressureTraction`",
+     "role": "Tracción de una presión uniforme."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "SubscaleRecursionTest",
+   "files": [
+    "copos/benchmarks/fsi/SubscaleRecursionTest.cpp"
+   ],
+   "one_line": "Comprueba la subescala y las proyecciones de `SplitSubscales` en uno y dos procesos.",
+   "when_to_use": "Úsalo al tocar el código paralelo de `SplitSubscales.h` o el reparto de la malla.",
+   "equations": [
+    "\\tilde u^{n+1}=\\tau\\rho\\left(\\frac{\\tilde u^n}{\\Delta t}-\\bar R\\right)",
+    "R=\\nabla u^{n+1}(u^n-w)-\\Pi[\\cdot]"
+   ],
+   "method": "Con una velocidad lineal la subescala decae como una sucesión geométrica conocida. Con un flujo general compara, celda por celda, la malla repartida con la malla entera que calcula cada proceso. Comprueba también que un valor NaN hace fallar la prueba. El control guarda la subescala como proyección, y entonces se anula.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "mpiexec -n 2 ./copos/bin/SubscaleRecursionTest",
+   "expected": "4 casos correctos con uno y con dos procesos. Recursión $9\\cdot10^{-13}$, partición menor que $6\\cdot10^{-16}$. Unos 0.2 s de CPU y 44 MB. Nombres en ctest: `SubscaleRecursionTest` y `SubscaleRecursionTest_np2`.",
+   "limits": "Mallas muy pequeñas. No mide escalabilidad.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Flow`",
+     "role": "Campos, subescalas y avance de un paso."
+    },
+    {
+     "part": "`CellThatIsNotANumberFails`",
+     "role": "Un NaN no pasa inadvertido."
+    },
+    {
+     "part": "`ExactRecursion`",
+     "role": "Sucesión geométrica exacta."
+    },
+    {
+     "part": "`Partition`",
+     "role": "Malla repartida contra malla entera."
+    },
+    {
+     "part": "`Storage`",
+     "role": "Control del almacenamiento por celda."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "ScalarTransportTest",
+   "files": [
+    "copos/benchmarks/transport/ScalarTransportTest.cpp"
+   ],
+   "one_line": "Mide orden, exactitud, balance de masa y estabilidad del transporte estabilizado de un escalar con P1.",
+   "when_to_use": "Úsalo para saber qué garantiza el esquema SUPG con difusión transversal y qué no. Ningún solver incluye `AdvectionDiffusion.h`: la prueba comprueba las fórmulas, no el código de un solver.",
+   "equations": [
+    "(R(c),q+\\tau a\\cdot\\nabla q)+\\left(\\left(D\\,I+D'\\left(I-\\frac{aa^T}{|a|^2}\\right)\\right)\\nabla c,\\nabla q\\right)=0",
+    "R(c)=\\frac{c-c^n}{\\Delta t}+a\\cdot\\nabla c+\\frac{\\nabla\\cdot a}{2}(c-c_{in})+kc-f",
+    "\\tau=\\left[\\left(\\tfrac{2}{\\Delta t}\\right)^2+\\left(\\tfrac{2|a|}{h}\\right)^2+\\left(\\tfrac{4D}{h^2}\\right)^2+k^2\\right]^{-1/2}"
+   ],
+   "method": "Monta el esquema en la propia prueba con las funciones de `AdvectionDiffusion.h`. Comprueba los coeficientes por valor. Mide los órdenes con una solución suave en 2D y 3D. Comprueba estados afines y constantes, el balance de masa, la norma $L^2$ y un frente. Cada propiedad tiene un control que la pierde.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/ScalarTransportTest",
+   "expected": "11 casos correctos. Órdenes 1.90 y 1.98 en 2D, 1.84 en 3D, 0.97 y 0.98 en tiempo. En el frente, la difusión transversal baja el exceso de 0.0465 a 0.0044. Unos 8 s de CPU y 50 MB. Nombre en ctest: `ScalarTransportTest`.",
+   "limits": "El esquema no tiene principio del máximo ni conserva la masa exactamente. No da a la vez estados afines exactos y norma acotada.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Scheme` y `Transport`",
+     "role": "Variantes del esquema y montaje de un paso."
+    },
+    {
+     "part": "`Coefficients`",
+     "role": "Valores de $\\tau$ y de la difusión transversal."
+    },
+    {
+     "part": "`Smooth`, `SecondOrderInSpace`, `FirstOrderInTime`",
+     "role": "Órdenes de convergencia."
+    },
+    {
+     "part": "`AffineStateIsExact`, `InflowValueIsPreserved`",
+     "role": "Estados que deben ser exactos."
+    },
+    {
+     "part": "`MassBalance`, `EnergyDecays` y el frente",
+     "role": "Masa, norma y oscilaciones."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "ResidenceTimeTest",
+   "files": [
+    "copos/benchmarks/transport/ResidenceTimeTest.cpp"
+   ],
+   "one_line": "Comprueba que la edad estacionaria de la sangre en una corriente uniforme se conserva hasta el redondeo.",
+   "when_to_use": "Úsalo al tocar `ResidenceTime.h` o la condición de salida de la edad en `ArterialLesion3D`.",
+   "equations": [
+    "\\partial_t a+u\\cdot\\nabla a=1",
+    "a=\\frac{x}{U}"
+   ],
+   "method": "Parte de la edad exacta, que es afín. Da varios pasos con SUPG y mide el error en los nodos. Comprueba que el término de la salida se anula si la edad exterior es la interior. Integra el cuadrado de $x$ con la matriz de masa y lo compara con $1/3$. El control integra la historia con un solo punto: su error crece como $1/\\Delta t$.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/ResidenceTimeTest",
+   "expected": "4 casos correctos, con error menor que $10^{-11}$. Unos 0.1 s y 14 MB. Nombre en ctest: `ResidenceTimeTest`.",
+   "limits": "Solo prueba un estado estacionario y afín, en dos dimensiones.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Stream`",
+     "role": "Malla, velocidad, tiempo de SUPG y error final."
+    },
+    {
+     "part": "`KeepsTheSteadyAge`",
+     "role": "La edad exacta se conserva."
+    },
+    {
+     "part": "`MassIsExact`",
+     "role": "La regla común integra bien un producto de grado dos."
+    },
+    {
+     "part": "`OnePointHistoryDiffusesMoreWithSmallerSteps`",
+     "role": "Control de la cuadratura."
+    },
+    {
+     "part": "`OutletCarriesItsOwnAgeBack`",
+     "role": "Condición en la salida."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "CirculationTest",
+   "files": [
+    "copos/benchmarks/ventricle/CirculationTest.cpp"
+   ],
+   "one_line": "Comprueba la integración en el tiempo y el flujo en tubos de los modelos 0D de `Rodin::Heart`.",
+   "when_to_use": "Úsalo al tocar los modelos 0D `CCMLC2014` o `PoroelasticSphere`, su BDF2 de paso variable o su reología. Para `PoroelasticLV0D.h` usa `TerminalCompartmentTest`.",
+   "equations": [
+    "C_p\\,p'=-\\frac{p-d}{R_p},\\qquad C_d\\,d'=\\frac{p-d}{R_p}-\\frac{d-s}{R_d}",
+    "q=\\frac{\\pi R^4\\,\\Delta p}{8\\mu L}",
+    "q=\\frac{n\\pi R^3}{3n+1}\\left(\\frac{\\tau}{m}\\right)^{1/n}"
+   ],
+   "method": "Con el ventrículo en reposo y las válvulas cerradas, la red es lineal y su solución es una exponencial de matriz. Mide los órdenes con pasos uniformes y alternados. Compara el caudal del tubo con las fórmulas de Poiseuille, de la ley de potencia y de Cross. Los controles usan coeficientes de paso uniforme o un exponente un 1 % distinto.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/CirculationTest",
+   "expected": "10 casos correctos: orden 1 con Euler implícito y 2 con BDF2, también con pasos alternados. Menos de 0.1 s y 14 MB. Nombre en ctest: `CirculationTest`.",
+   "limits": "No prueba la contracción del ventrículo ni las válvulas abiertas.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Network`",
+     "role": "Red lineal y su solución exacta."
+    },
+    {
+     "part": "`ActiveSphereIntegratesTheNetwork`, `PoroelasticSphereIntegratesTheNetwork`",
+     "role": "Órdenes de los dos modelos."
+    },
+    {
+     "part": "`BDF2IsExactForQuadraticsOnRandomSteps`, `UniformCoefficientsLoseAnOrderOnAlternatingSteps`",
+     "role": "Fórmula de paso variable y su control."
+    },
+    {
+     "part": "`PowerLaw` y los casos de tubos",
+     "role": "Caudales con forma cerrada."
+    },
+    {
+     "part": "`SimpsonIsRungeKuttaOnAQuadrature`",
+     "role": "Equivalencia de dos reglas de integración."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "ThickSphereTest",
+   "files": [
+    "copos/benchmarks/ventricle/ThickSphereTest.cpp"
+   ],
+   "one_line": "Compara la presión de una esfera gruesa incompresible, discretizada en capas, con su fórmula exacta.",
+   "when_to_use": "Úsalo al tocar `SphericalWall.h`, la pared radial de `PoroelasticWall_Radial`.",
+   "equations": [
+    "p=\\mu\\left(f(s_o)-f(s_i)\\right),\\qquad f(s)=\\frac{2}{s}+\\frac{1}{2s^4}"
+   ],
+   "method": "Infla una pared neo-hookeana cuyo grosor es 0.6 veces su radio medio. Calcula la presión con `inflationPressure` para varios números de celdas. Compara con la fórmula y mide el orden. Comprueba que el volumen de cada celda se multiplica por 8 cuando los radios se duplican. El control mide el estiramiento en la superficie media, y su error no baja.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/ThickSphereTest",
+   "expected": "3 casos correctos, con orden 2 en el número de celdas. Menos de 0.1 s y 14 MB. Nombre en ctest: `ThickSphereTest`.",
+   "limits": "Solo una pared elástica en equilibrio. No prueba el flujo de sangre en el tejido ni la contracción.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`primitive` y `exactPressure`",
+     "role": "Solución exacta."
+    },
+    {
+     "part": "`pressure`",
+     "role": "Llamada a `SphericalWall`."
+    },
+    {
+     "part": "`PressureIsOfSecondOrderInTheCells`",
+     "role": "Orden de convergencia."
+    },
+    {
+     "part": "`StretchOfTheMidSurfaceDoesNotConverge`",
+     "role": "Control de pared delgada."
+    },
+    {
+     "part": "`VolumeRatioOfAScaledWall`",
+     "role": "Cociente de volúmenes por valor."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "TerminalCompartmentTest",
+   "files": [
+    "copos/benchmarks/ventricle/TerminalCompartmentTest.cpp"
+   ],
+   "one_line": "Comprueba la viscosidad aparente de un tubo y el compartimento coronario terminal de los modelos 0D.",
+   "when_to_use": "Úsalo al tocar `WRMSTable` o `Compartment` en `PoroelasticLV0D.h`. Para la red completa usa `CirculationTest`.",
+   "equations": [
+    "\\mu_{ap}(G)=m\\left(\\frac{3n+1}{4n}\\right)^nG^{n-1}\\quad\\text{si }\\mu(g)=m\\,g^{n-1}",
+    "C\\,p'=\\frac{d-p}{2R_a}-\\frac{\\max(p,0)}{2R_v}"
+   ],
+   "method": "Construye la tabla de viscosidad con un fluido newtoniano y con una ley de potencia, que tienen fórmula exacta. Da tres pasos del compartimento con Euler implícito y los compara con su forma cerrada. El último paso vacía el compartimento y comprueba que la sangre no vuelve de la vena. Un paso muy largo debe dar el flujo estacionario. El control usa un exponente un 1 % distinto.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/TerminalCompartmentTest",
+   "expected": "3 casos correctos, con tolerancia $10^{-8}$. Unos 0.1 s de CPU. Nombre en ctest: `TerminalCompartmentTest`.",
+   "limits": "Usa parámetros sencillos, no los de los programas. No prueba el acoplamiento con el ventrículo.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`newtonian`",
+     "role": "Ley de viscosidad constante."
+    },
+    {
+     "part": "`ViscosityOfANewtonianFluid`, `ViscosityOfAPowerLaw`",
+     "role": "Viscosidad aparente y su control."
+    },
+    {
+     "part": "`StepsOfBackwardEuler`",
+     "role": "Pasos del compartimento, válvula venosa y flujo estacionario."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "StabilizedFlowEnergyTest",
+   "files": [
+    "copos/benchmarks/energy/StabilizedFlowEnergyTest.cpp"
+   ],
+   "one_line": "Comprueba que la energía del flujo estabilizado no crece tras cientos de pasos casi sin viscosidad.",
+   "when_to_use": "Úsalo al tocar la estabilización, las proyecciones retrasadas o las fronteras abiertas. Para el acoplamiento con una pared usa `CouplingEnergyTest`.",
+   "equations": [
+    "E=\\frac{\\rho}{2}\\|u\\|^2+\\frac{\\rho}{2}\\|\\tilde u\\|^2+\\frac{\\Delta t}{2}\\|\\sqrt{\\tau_c}\\,\\nabla\\cdot u\\|^2+\\frac{\\Delta t}{2}\\|\\sqrt{\\tau_p}\\,\\nabla p\\|^2",
+    "E^{n+1}\\le E^n\\quad\\text{en una caja cerrada}"
+   ],
+   "method": "Resuelve el flujo en el cuadrado con P1/P1 y P2/P1, con número de Courant mayor que uno. En la caja cerrada, fija y móvil, la energía no debe crecer. En la caja abierta la energía cinética no debe superar el trabajo de la presión. Los controles proyectan con los parámetros del paso nuevo, quitan el término antisimétrico o amortiguan el flujo que sale.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/StabilizedFlowEnergyTest",
+   "expected": "7 casos correctos. Mayor crecimiento con $\\Delta t$ 3, 10 y 100: $-8.3\\cdot10^{-4}$, $-1.2\\cdot10^{-4}$ y $-4.7\\cdot10^{-7}$; en el control 0.034, 0.072 y 0.021. Unos 10 s de CPU y 49 MB. Nombre en ctest: `StabilizedFlowEnergyTest`.",
+   "limits": "Es una comprobación numérica en mallas de $12\\times12$ cuadrados, no una demostración: el resto del balance no tiene signo.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Case` y `History`",
+     "role": "Datos de cada corrida e historia de la energía."
+    },
+    {
+     "part": "`ClosedBoxOnlyLosesEnergy`, `MovingMeshGivesNoEnergy`",
+     "role": "Caja cerrada, fija y móvil."
+    },
+    {
+     "part": "`ProjectionKeepsTheParametersOfItsStep`",
+     "role": "Control de los parámetros de la proyección."
+    },
+    {
+     "part": "`OpenBoxKeepsLessThanThePressureGives`",
+     "role": "Caja abierta con una presión que cambia de signo."
+    },
+    {
+     "part": "`SkewSymmetricTermPreventsBlowUp`, `DampingTheLeavingFluxBlowsUp`, `RunThatIsNotANumberFails`",
+     "role": "Controles que explotan y detección de NaN."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "CouplingEnergyTest",
+   "files": [
+    "copos/benchmarks/energy/CouplingEnergyTest.cpp"
+   ],
+   "one_line": "Comprueba la energía del acoplamiento Robin-Robin entre un fluido y una pared ligera durante muchos pasos.",
+   "when_to_use": "Úsalo para saber qué garantiza el acoplamiento débil de los solvers coronarios. Construye sus propios operadores: no ejecuta el código de un solver.",
+   "equations": [
+    "\\sigma_s n_s+\\alpha\\,\\dot d^{n+1}=\\alpha u^n+\\lambda^n",
+    "\\sigma_f n_f+\\alpha u^{n+1}=\\alpha\\,\\dot d^{n+1}-\\lambda^n",
+    "\\lambda^{n+1}=\\lambda^n+\\alpha(u^{n+1}-\\dot d^{n+1})",
+    "E^{n+1}-E^n=-\\Delta t\\left(\\text{viscosa}+\\frac{\\alpha}{2}\\|\\dot d^{n+1}-u^n\\|^2\\right)\\le 0"
+   ],
+   "method": "Un canal de fluido queda bajo una pared elástica de la misma densidad, que parte deformada. Con la regla del punto medio en la pared, la energía total baja en cada paso para todo $\\alpha$ y todo $\\Delta t$. Con Newmark, como en los solvers, se exige que nunca supere el valor inicial. Los controles integran las cargas con menos puntos o usan el intercambio explícito Dirichlet-Neumann.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/CouplingEnergyTest",
+   "expected": "5 casos correctos para tres pasos (0.2, 0.05, 0.01) y tres valores de Robin (0.1, 1 y 10 veces). Con cargas de orden menor la energía llega a 1.8 y 2.3 veces la inicial; el intercambio explícito crece más de $10^{12}$ veces. Unos 19 s de CPU y 16 MB. Nombre en ctest: `CouplingEnergyTest`.",
+   "limits": "Dominio fijo, pared lineal y dos dimensiones.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "Constantes, `Coupling`, `WallScheme` y `Case`",
+     "role": "Geometría, materiales y variantes."
+    },
+    {
+     "part": "`Trace` y el modelo acoplado",
+     "role": "Operadores de la interfaz y avance de cada paso."
+    },
+    {
+     "part": "`MidpointWallLosesEnergyAtEveryStep`",
+     "role": "Resultado exacto con el punto medio."
+    },
+    {
+     "part": "`NewmarkWallNeverExceedsTheInitialEnergy`",
+     "role": "Esquema de los solvers."
+    },
+    {
+     "part": "`LoadsOfLowerOrderGiveEnergy`, `ExplicitDirichletNeumannBlowsUp`, `RunThatIsNotANumberFails`",
+     "role": "Controles."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Repetir la medida con un driver coronario completo en una malla pequeña.",
+     "why": "La prueba comprueba el método, no la implementación de los drivers.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "LogConformationTest",
+   "files": [
+    "copos/benchmarks/arteries/LogConformationTest.cpp"
+   ],
+   "one_line": "Compara el álgebra puntual de la log-conformación y sus derivadas con diferencias en aritmética de 60 cifras.",
+   "when_to_use": "Úsalo al tocar `LogConformation.h`. Para las matrices de elementos finitos usa `PlanarLogConformationTest`.",
+   "equations": [
+    "N=-D\\exp_\\psi^{-1}\\left[LE+EL^T-cS\\right]+\\frac{f}{\\lambda}(I-e^{-\\psi}),\\quad E=e^\\psi",
+    "D\\exp_\\psi^{-1}\\left[LE+EL^T\\right]=W\\psi-\\psi W+h\\circ S,\\quad h(x)=x\\coth(x/2)"
+   ],
+   "method": "La referencia usa las definiciones y no las fórmulas cerradas que se prueban. Deriva con un paso de $10^{-20}$ en 60 cifras. Una segunda tabla cubre los casos plano y axisimétrico. El control deriva en doble precisión con un paso de $10^{-6}$ y pierde la derivada cuando los autovalores están separados.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/LogConformationTest",
+   "expected": "Errores de hasta unos $10^{-14}$, con tolerancia $10^{-9}$; el control se equivoca hasta en un factor $2.8\\cdot10^{3}$. Unos 1.3 s y 14 MB. Nombre en ctest: `LogConformationTest`.",
+   "limits": "Solo comprueba valores puntuales, sin mallas.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Reference`",
+     "role": "Definiciones en 60 cifras."
+    },
+    {
+     "part": "Tabla tridimensional",
+     "role": "Errores de `logNonlinearMap` y `logDerivatives` según la separación de los autovalores."
+    },
+    {
+     "part": "Tabla plana y axisimétrica",
+     "role": "Errores de `PlanarLogPoint`."
+    },
+    {
+     "part": "Controles",
+     "role": "Doble precisión y derivada con un NaN."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "PlanarLogConformationTest",
+   "files": [
+    "copos/benchmarks/arteries/PlanarLogConformationTest.cpp"
+   ],
+   "one_line": "Compara las matrices de Newton de la ecuación de $\\psi$, plana y axisimétrica, con diferencias centrales del residuo.",
+   "when_to_use": "Úsalo al tocar `PlanarLogConformation.h`. Para el álgebra puntual usa `LogConformationTest`.",
+   "equations": [
+    "A(x)\\,d=\\frac{R(x+\\epsilon d)-R(x-\\epsilon d)}{2\\epsilon}+O(\\epsilon^2)"
+   ],
+   "method": "Usa campos P1 con conformaciones de hasta $e^4$ en una malla de 25 vértices. Monta el residuo no lineal y la matriz linealizada. Compara el producto de la matriz por una dirección con la diferencia central. Comprueba también la dependencia exacta en la velocidad y la derivada de $\\nabla\\cdot e^\\psi$. Compara `advection` y `divergence` con las derivadas de un tensor lineal. El control congela $D\\exp_\\psi$.",
+   "inputs": "Ninguna.",
+   "options": [],
+   "outputs": [],
+   "example": "./copos/bin/PlanarLogConformationTest",
+   "expected": "5 casos correctos, con tolerancia $10^{-7}$; el control se equivoca en más del 10 %. Menos de 0.1 s y 14 MB. Nombre en ctest: `PlanarLogConformationTest`.",
+   "limits": "Mallas de pocas celdas. No resuelve ningún flujo.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`Flow`",
+     "role": "Campos, direcciones, montaje y diferencias centrales."
+    },
+    {
+     "part": "`NewtonMatrixOfTheAxisymmetricPsiEquation`, `NewtonMatrixOfThePlanePsiEquation`",
+     "role": "Matriz de la ecuación de $\\psi$."
+    },
+    {
+     "part": "`VelocityMapIsTheExactDependenceOnTheVelocity`",
+     "role": "Bloque de la velocidad."
+    },
+    {
+     "part": "`DivergenceOfTheExponential`",
+     "role": "Derivada de la divergencia y su control."
+    },
+    {
+     "part": "`OperatorsOfALinearTensor`",
+     "role": "Advección y divergencia por valor."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "test_viscoelastic_implicit",
+   "files": [
+    "copos/benchmarks/arteries/test_viscoelastic_implicit.cpp"
+   ],
+   "one_line": "Estudia la convergencia en espacio y tiempo y la energía del solver implícito Oldroyd-B en log-conformación.",
+   "when_to_use": "Úsalo al cambiar la formulación viscoelástica plana. Prueba una copia de las formas del solver, así que hay que llevar el mismo cambio a los dos sitios. Para una inestabilidad elástica usa `test_kolmogorov_viscoelastic`.",
+   "equations": [
+    "\\sigma=\\frac{\\eta_p}{\\lambda_0}\\left(e^{\\psi}-I\\right)",
+    "\\sigma+\\lambda\\left(\\partial_t\\sigma+u\\cdot\\nabla\\sigma-\\nabla u\\,\\sigma-\\sigma\\nabla u^T\\right)=\\eta_p(\\nabla u+\\nabla u^T)",
+    "u=\\tfrac32U\\left(1-\\frac{y^2}{H^2}\\right),\\quad p=\\frac{3U\\eta_0(L-x)}{H^2}",
+    "\\sigma_{12}=\\eta_p\\dot\\gamma,\\quad\\sigma_{11}=2\\lambda\\eta_p\\dot\\gamma^2,\\quad\\dot\\gamma=-\\frac{3Uy}{H^2}"
+   ],
+   "method": "Usa P1/P1/P1 con Euler implícito, Newton para $\\psi$ y subescalas ortogonales. El estudio `space` refina malla y paso en un canal con solución estacionaria conocida. El estudio `time` refina el paso en un canal pulsátil con solución exacta. El estudio `energy` deja decaer un vórtice en una caja cerrada con seis combinaciones de parámetros. Los sistemas se resuelven con LU de MUMPS.",
+   "inputs": "Ninguna. Las mallas se construyen en el código.",
+   "options": [
+    {
+     "option": "-vt_study",
+     "default_value": "all",
+     "meaning": "Estudio: `space`, `time`, `energy` o `all`."
+    },
+    {
+     "option": "-vt_levels",
+     "default_value": "4",
+     "meaning": "Número de refinamientos."
+    },
+    {
+     "option": "-vt_n0",
+     "default_value": "2",
+     "meaning": "Celdas a lo alto en la malla más gruesa de `space`."
+    },
+    {
+     "option": "-vt_dt0",
+     "default_value": "1/24",
+     "meaning": "Paso de tiempo en esa malla."
+    },
+    {
+     "option": "-vt_n",
+     "default_value": "16",
+     "meaning": "Celdas a lo alto en el estudio `time`."
+    },
+    {
+     "option": "-vt_steps0",
+     "default_value": "20",
+     "meaning": "Pasos por periodo en el nivel más grueso de `time`."
+    },
+    {
+     "option": "-vt_lambda",
+     "default_value": "0.1 en space, 0.5 en time",
+     "meaning": "Tiempo de relajación."
+    },
+    {
+     "option": "-vt_beta",
+     "default_value": "0.5",
+     "meaning": "Fracción de viscosidad del solvente."
+    },
+    {
+     "option": "-vt_amplitude",
+     "default_value": "0.5",
+     "meaning": "Amplitud de la pulsación del caudal."
+    },
+    {
+     "option": "-vt_wo",
+     "default_value": "sqrt(2 pi)",
+     "meaning": "Número de Womersley del estudio `time`."
+    },
+    {
+     "option": "-vt_order_slack",
+     "default_value": "-1 (no comprueba)",
+     "meaning": "Margen permitido bajo el orden teórico; el programa termina con error si no se cumple."
+    },
+    {
+     "option": "-vt_conformation_its",
+     "default_value": "10",
+     "meaning": "Máximo de iteraciones de Newton."
+    },
+    {
+     "option": "-vt_conformation_tol",
+     "default_value": "1e-10",
+     "meaning": "Tolerancia de Newton."
+    },
+    {
+     "option": "-vt_newton_max_step",
+     "default_value": "2",
+     "meaning": "Mayor cambio de $\\psi$ en una iteración."
+    },
+    {
+     "option": "-vt_backflow",
+     "default_value": "0",
+     "meaning": "Amortiguación en la salida. Es inconsistente con la solución exacta."
+    },
+    {
+     "option": "-vt_vms",
+     "default_value": "1",
+     "meaning": "Estabilización de la convección."
+    },
+    {
+     "option": "-vt_vms_scale, -vt_graddiv_scale, -vt_pressure_scale, -vt_stress_div_scale, -vt_stress_scale",
+     "default_value": "1",
+     "meaning": "Factor de cada término de estabilización."
+    },
+    {
+     "option": "-vt_inlet_stress",
+     "default_value": "1",
+     "meaning": "Tensión exacta en la entrada; 0 es un control."
+    },
+    {
+     "option": "-vt_pressure_inertia",
+     "default_value": "1",
+     "meaning": "Inercia en el parámetro de la presión; 0 es un control."
+    },
+    {
+     "option": "-vt_own_parameters, -vt_own_velocity",
+     "default_value": "1",
+     "meaning": "Proyección con los parámetros y la velocidad de su propio paso; 0 es un control."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "vt_space.csv",
+     "content": "`n`, `h`, `dt` y los errores relativos de velocidad, presión y tensión."
+    },
+    {
+     "file": "vt_time.csv",
+     "content": "`dt`, número de pasos y errores contra la solución exacta (`ex_`) y contra la de referencia (`ref_`)."
+    }
+   ],
+   "example": "./copos/bin/test_viscoelastic_implicit -vt_study space -vt_n0 4 -vt_levels 2 -vt_dt0 1 -vt_order_slack 0.1",
+   "expected": "Ese comando da órdenes 2.00 (velocidad en $L^2$), 1.01 (velocidad en $H^1$), 1.98 (presión) y 1.56 (tensión) en unos 3 s de CPU y 50 MB. En el estudio de energía, esta no crece en ninguno de los seis casos. Nombres en ctest: `ViscoelasticChannelTest`, `ViscoelasticPressureTest`, `ViscoelasticEnergyTest`, y los controles `ViscoelasticChannelControl`, `ViscoelasticPressureControl`, `ViscoelasticEnergyControl` y `ViscoelasticEnergyVelocityControl`.",
+   "limits": "Dos dimensiones y Oldroyd-B, sin el término PTT. Usa $\\lambda_0=\\lambda$. Un error que solo esté en el solver no se detecta aquí.",
+   "problems": [
+    {
+     "symptom": "Termina con error y el mensaje `Order of ... is`.",
+     "cause": "Un orden observado quedó bajo el teórico menos el margen de `-vt_order_slack`.",
+     "remedy": "Compara la tabla con los órdenes de este manual y revisa el último cambio de la formulación."
+    },
+    {
+     "symptom": "Termina con `Fatal error` y el nombre de una opción.",
+     "cause": "El valor está fuera de su intervalo.",
+     "remedy": "El mensaje dice los límites. Corrige el valor."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`ClosedVortex`, `RampedChannel`, `MaxwellWomersley`",
+     "role": "Soluciones y datos de cada estudio."
+    },
+    {
+     "part": "`Config` de `ViscoelasticChannelTest`",
+     "role": "Parámetros físicos y numéricos."
+    },
+    {
+     "part": "`setupFlow` y la ecuación de $\\psi$",
+     "role": "Formas de flujo y de log-conformación."
+    },
+    {
+     "part": "`solveFlow`, `updateParameters`, `projectSplitTerms`, `advanceSubscales`",
+     "role": "Partes de un paso de tiempo."
+    },
+    {
+     "part": "Normas de error y energía",
+     "role": "Integrales con una regla de grado alto."
+    },
+    {
+     "part": "Estudios `space`, `time` y `energy`",
+     "role": "Refinamientos, tablas y comprobación de órdenes."
+    },
+    {
+     "part": "`main`",
+     "role": "Opciones de PETSc y elección del estudio."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Llevar a una cabecera de `Copos/Flow` los parámetros, las proyecciones y el paso de Newton que comparten el estudio y los solvers implícitos planos.",
+     "why": "La prueba comprobaría el código que se usa, no una copia.",
+     "priority": "alta"
+    }
+   ]
+  },
+  {
+   "name": "test_kolmogorov_viscoelastic",
+   "files": [
+    "copos/benchmarks/arteries/test_kolmogorov_viscoelastic.cpp"
+   ],
+   "one_line": "Simula el flujo de Kolmogorov viscoelástico en una caja periódica, estacionario o en transición elástica.",
+   "when_to_use": "Úsalo para comparar el paso viscoelástico con la inestabilidad elástica publicada. El caso completo es largo. La prueba corta usa un solo periodo de la fuerza: `-kf_L 1 -kf_n 16`.",
+   "equations": [
+    "u=U_0\\cos(y/L)",
+    "c_{11}=1+\\frac{\\tau^2U_0^2\\sin^2(y/L)}{2L^2},\\quad c_{12}=-\\frac{\\tau U_0\\sin(y/L)}{2L},\\quad c_{22}=1",
+    "F=\\frac{\\nu_tU_0}{L^2},\\quad\\tau=\\frac{Wi_0L}{U_0}"
+   ],
+   "method": "Resuelve Oldroyd-B en log-conformación en el cuadrado $[0,2\\pi]^2$ con una fuerza $F\\cos(y/L)$. Une los vértices de lados opuestos con `PeriodicIdentification`. El caso `steady` parte del reposo, se detiene cuando la velocidad deja de cambiar y comprueba la distancia a la solución laminar. El caso `transition` parte de la solución laminar con una perturbación sin divergencia. Escribe series de energía y conformación.",
+   "inputs": "Ninguna.",
+   "options": [
+    {
+     "option": "-kf_case",
+     "default_value": "steady",
+     "meaning": "`steady` o `transition`."
+    },
+    {
+     "option": "-kf_wi",
+     "default_value": "8 / 16",
+     "meaning": "Número de Weissenberg (estacionario / transición)."
+    },
+    {
+     "option": "-kf_re",
+     "default_value": "1",
+     "meaning": "Número de Reynolds."
+    },
+    {
+     "option": "-kf_eta",
+     "default_value": "0.2",
+     "meaning": "Cociente entre la viscosidad del polímero y la del solvente."
+    },
+    {
+     "option": "-kf_L",
+     "default_value": "0.25",
+     "meaning": "Longitud de la fuerza."
+    },
+    {
+     "option": "-kf_n",
+     "default_value": "48 / 64",
+     "meaning": "Celdas por lado. Usa al menos 12 por cada periodo de la fuerza, que mide $2\\pi L$: 48 con `L` 0.25. Con 8 el error de la conformación pasa de 0.1."
+    },
+    {
+     "option": "-kf_dt",
+     "default_value": "0.1 / 0.02",
+     "meaning": "Paso de tiempo."
+    },
+    {
+     "option": "-kf_T",
+     "default_value": "15 / 100",
+     "meaning": "Tiempo final."
+    },
+    {
+     "option": "-kf_steady_tol",
+     "default_value": "1e-6 / 0",
+     "meaning": "Criterio de estado estacionario; 0 lo desactiva."
+    },
+    {
+     "option": "-kf_max_error",
+     "default_value": "0.1 / infinito",
+     "meaning": "Mayor distancia relativa a la solución laminar; por encima, el programa termina con error."
+    },
+    {
+     "option": "-kf_perturbation, -kf_seed",
+     "default_value": "1e-3, 1",
+     "meaning": "Tamaño y semilla de la perturbación."
+    },
+    {
+     "option": "-kf_sample_every",
+     "default_value": "5",
+     "meaning": "Pasos entre filas del CSV."
+    },
+    {
+     "option": "-kf_xdmf_every",
+     "default_value": "0 / 250",
+     "meaning": "Pasos entre campos guardados; 0 no guarda."
+    },
+    {
+     "option": "-kf_conformation_its, -kf_conformation_tol, -kf_newton_max_step",
+     "default_value": "10, 1e-8, 2",
+     "meaning": "Control de Newton."
+    },
+    {
+     "option": "-kf_vms y los factores -kf_vms_scale, -kf_graddiv_scale, -kf_pressure_scale, -kf_stress_div_scale, -kf_stress_scale",
+     "default_value": "1",
+     "meaning": "Términos de estabilización."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "kf_<caso>_Wi<Wi0>.csv",
+     "content": "`t`, `K`, `Sigma`, `N1`, `c12`, `U`, `uy_rms` y `newtonIts`."
+    },
+    {
+     "file": "kf_<caso> (XDMF)",
+     "content": "Velocidad, log-conformación, traza y vorticidad."
+    }
+   ],
+   "example": "mpirun -n 2 ./copos/bin/test_kolmogorov_viscoelastic -kf_L 1 -kf_n 16 -kf_dt 1 -kf_steady_tol 1e-4 -kf_max_error 0.04",
+   "expected": "Ese comando llega al estado estacionario en $t=13$. La distancia a la solución laminar es 0.0176 en la velocidad y 0.0361 en la conformación. En un proceso usa unos 6 s de CPU. Con `n` 12 las distancias son 0.034 y 0.064. Nombres en ctest: `ViscoelasticKolmogorovTest` y el control `ViscoelasticKolmogorovControl`, que se detiene en $t=1$ con una distancia de 0.88.",
+   "limits": "La prueba corta no ve la inestabilidad: con un periodo y `Wi0` 8 el flujo es laminar. El caso `transition` tarda alrededor de un día en un núcleo y no tiene prueba automática.",
+   "problems": [
+    {
+     "symptom": "Termina con error y el mensaje `the distance is above`.",
+     "cause": "El flujo no llegó a la solución laminar o la malla es gruesa.",
+     "remedy": "Mira si salió `steady state reached`. Si no, sube `-kf_T`. Si salió, sube `-kf_n`."
+    },
+    {
+     "symptom": "Con pocas celdas la conformación se queda en la identidad.",
+     "cause": "La malla no ve la derivada de $\\cos(y/L)$: con dos celdas por periodo se anula.",
+     "remedy": "Usa al menos 12 celdas por periodo de la fuerza."
+    },
+    {
+     "symptom": "MUMPS falla con `INFOG(1) = -9`.",
+     "cause": "Las filas de periodicidad no son simétricas y aumentan el relleno.",
+     "remedy": "Sube `-mat_mumps_icntl_14`; el programa ya usa 100."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`PeriodicIdentification` y `PinnedDOF`",
+     "role": "Une vértices opuestos y fija la presión en un vértice."
+    },
+    {
+     "part": "`PeriodicProjection`",
+     "role": "Proyección ortogonal con la misma restricción."
+    },
+    {
+     "part": "`KolmogorovFlow`",
+     "role": "Datos, formas y paso de tiempo."
+    },
+    {
+     "part": "`laminar` y el error",
+     "role": "Comparación con la solución exacta."
+    },
+    {
+     "part": "Series y XDMF",
+     "role": "Promedios y campos."
+    },
+    {
+     "part": "`main`",
+     "role": "Opciones y valores por defecto de cada caso."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Dibujar las series con `solvers/arteries/cpu/plot_kolmogorov.py` y guardar una de referencia.",
+     "why": "Daría una comparación estable entre versiones.",
+     "priority": "baja"
+    }
+   ]
+  }
+ ],
+ "support": [
+  {
+   "file": "copos/include/Copos/Flow/Backflow.h",
+   "role": "Funciones de frontera para presiones impuestas. `entering` da la velocidad con que entra el fluido, `enters` indica dónde entra y `enteringTangent` da la derivada para Newton.",
+   "used_by": "Todos los solvers de flujo de aurícula, arterias y coronarias; `BackflowTest`, `ResidenceTimeTest`, `StabilizedFlowEnergyTest`.",
+   "notes": "Suma $\\frac{\\rho}{2}\\int_\\Gamma\\max(-c\\cdot n,0)\\,u\\cdot v$ en toda frontera con presión, tanto en entradas como en salidas. En malla móvil usa la velocidad relativa. `entering` declara su orden; con `enteringTangent` hay que fijar el orden $3K$ a mano."
+  },
+  {
+   "file": "copos/include/Copos/Flow/ConvectiveSubscale.h",
+   "role": "Guarda un vector por celda, la subescala dinámica de la convección, y lo avanza un paso con Euler implícito.",
+   "used_by": "Todos los solvers estabilizados y sus pruebas.",
+   "notes": "La subescala es ortogonal al espacio de elementos finitos. Por eso se guarda por celda: proyectada en ese espacio valdría cero."
+  },
+  {
+   "file": "copos/include/Copos/Flow/SubscaleFunction.h",
+   "role": "Permite usar la subescala como coeficiente de una forma, con orden cero declarado.",
+   "used_by": "Lesiones arteriales, aurículas viscoelásticas y los dos estudios viscoelásticos; `ConvectiveSubscaleTest`.",
+   "notes": "No uses una lambda en su lugar: no declara orden y la integral tomaría un solo punto."
+  },
+  {
+   "file": "copos/include/Copos/Flow/FlowIntegrator.h",
+   "role": "Monta en un solo integrador de celda el bloque de velocidad del paso de Oseen: masa, convección, viscosidad, SUPG y grad-div.",
+   "used_by": "Aurículas, los seis drivers coronarios con subescalas separadas, y las pruebas de `flow`, `fsi` y `energy`.",
+   "notes": "Los coeficientes vienen de un modelo con `getOrder` y `getCoefficients`. Evalúa el estado una vez por punto e inserta cada entrada una vez."
+  },
+  {
+   "file": "copos/include/Copos/Flow/SplitSubscales.h",
+   "role": "Parámetros de estabilización, proyecciones retrasadas y subescala dinámica, y las clases `GalerkinStep` y `OseenStep` que dan los coeficientes de un paso. Incluye `addPressureStabilization`.",
+   "used_by": "Aurículas, los seis drivers coronarios con subescalas separadas, las pruebas de flujo y `StabilizedFlowEnergyTest`.",
+   "notes": "Orden de uso en cada paso: mover la malla, `setTransport`, resolver y `advance`. `advance` debe usar los parámetros del paso recién resuelto. Con P2/P1 no agregues el término de presión."
+  },
+  {
+   "file": "copos/include/Copos/Flow/VMSConvectionIntegrator.h",
+   "role": "Integradores separados de la convección estabilizada y de grad-div, un término por integrador.",
+   "used_by": "`StabilizedFlowTest` y un programa congelado.",
+   "notes": "Para código nuevo usa `FlowIntegrator.h`."
+  },
+  {
+   "file": "copos/include/Copos/Flow/OrthogonalProjection.h",
+   "role": "Proyección $L^2$ sobre un espacio de elementos finitos, con peso opcional como el radio.",
+   "used_by": "Lesiones arteriales, aurículas viscoelásticas, `test_viscoelastic_implicit` y `OrthogonalProjectionTest`.",
+   "notes": "Fija el orden de la carga si contiene una función sin orden. En formas axisimétricas pasa el radio como peso."
+  },
+  {
+   "file": "copos/include/Copos/Flow/MassSolver.h",
+   "role": "Pone las opciones de PETSc de los sistemas con matriz de masa, salvo las que ya estén en la línea de comandos.",
+   "used_by": "Lesiones, aurículas, `CoupledLV0DCoronary3D` y `OrthogonalProjection.h`.",
+   "notes": "Desactiva el criterio de divergencia de PETSc. Sin eso, una carga mucho menor que la anterior detiene el solver en la iteración 0."
+  },
+  {
+   "file": "copos/include/Copos/Flow/MeshTransport.h",
+   "role": "Velocidad de malla promediada en el paso, cuya divergencia es el cambio exacto de volumen.",
+   "used_by": "Los seis drivers coronarios con malla móvil, `BackflowTest` y `MovingMeshTest`.",
+   "notes": "Úsala en los términos de frontera que equilibran la convección. La velocidad nodal deja un error de primer orden en $\\Delta t$."
+  },
+  {
+   "file": "copos/include/Copos/Flow/PressureTraction.h",
+   "role": "Calcula la tracción inicial de la interfaz que equivale a una presión uniforme.",
+   "used_by": "Los cinco drivers coronarios explícitos y `MovingMeshTest`.",
+   "notes": "Promediar $p\\,n$ en los nodos no es equivalente: la normal salta entre caras."
+  },
+  {
+   "file": "copos/include/Copos/Flow/LogConformation.h",
+   "role": "Álgebra puntual de la ecuación de log-conformación y sus derivadas exactas, sin mallas ni formas.",
+   "used_by": "Las tres lesiones arteriales, la aurícula plana implícita y las cuatro pruebas de `arteries`.",
+   "notes": "Solo necesita Eigen. `LogModel` guarda $\\lambda$, $\\lambda_0$, $\\epsilon$ y $c$."
+  },
+  {
+   "file": "copos/include/Copos/Flow/PlanarLogConformation.h",
+   "role": "Lleva el álgebra anterior a formas de Rodin para flujos planos y axisimétricos, en notación de Voigt.",
+   "used_by": "Las lesiones 2D y axisimétrica, la aurícula plana implícita, `PlanarLogConformationTest` y los dos estudios viscoelásticos.",
+   "notes": "Incrementa `LogRevision` cada vez que cambie $\\psi$, $t$ o $u$. Si no, la ley devuelve valores guardados del estado anterior."
+  },
+  {
+   "file": "copos/include/Copos/Run/CoronaryArteryAlerts.h",
+   "role": "Prefijos de color para los mensajes de consola: 0D, 3D, SNES, KSP y tiempos.",
+   "used_by": "Aurículas, lesiones y `CoupledLV0DCoronary3D`.",
+   "notes": "No afecta a los números."
+  },
+  {
+   "file": "copos/include/Copos/Run/CoronaryArteryTiming.h",
+   "role": "Reloj y estructura para medir el tiempo de cada fase de un paso.",
+   "used_by": "Aurículas, lesiones, `CoronaryArtery` y `CoupledLV0DCoronary3D`.",
+   "notes": "`StepTiming` y `MaxReal` solo los usa `CoupledLV0DCoronary3D`; los demás usan `secondsSince`."
+  },
+  {
+   "file": "copos/include/Copos/Solid/GradedYeoh.h",
+   "role": "Ley hiperelástica de Yeoh multiplicada por un factor que depende de la posición, para paredes con capas o placas.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres drivers poroelásticos; `BindingTest` en `tests/unit/Rodin/Solid`.",
+   "notes": "El factor se evalúa en `setConstitutivePoint`. Sin punto geométrico vale 1. `BindingTest` comprueba que la energía, la tensión y la tangente llevan el mismo factor."
+  },
+  {
+   "file": "copos/include/Copos/Transport/AdvectionDiffusion.h",
+   "role": "Fórmulas del tiempo de SUPG y de la difusión transversal para una ecuación de advección, difusión y reacción.",
+   "used_by": "Solo `ScalarTransportTest`.",
+   "notes": "Ningún solver la incluye: cada uno escribe el operador en su propio código. La prueba comprueba la fórmula."
+  },
+  {
+   "file": "copos/include/Copos/Transport/ResidenceTime.h",
+   "role": "Forma de un paso de la edad de la sangre, $\\partial_t a+u\\cdot\\nabla a=1$, con SUPG.",
+   "used_by": "`ArterialLesion3D` y `ResidenceTimeTest`.",
+   "notes": "Usa `withResidenceOrder` en todo término que se agregue a la ecuación: todos deben tener la misma regla de cuadratura."
+  },
+  {
+   "file": "copos/include/Copos/Ventricle/PoroelasticLV.h",
+   "role": "Parámetros, forzamientos y escenarios del ventrículo izquierdo poroelástico reducido.",
+   "used_by": "Los tres drivers coronarios poroelásticos, `PoroelasticSphere_0D`, `PoroelasticWall_Layers` y `PoroelasticWall_Radial`.",
+   "notes": "Sus valores de parámetros y sus forzamientos están congelados según `PROTOCOLO.md`."
+  },
+  {
+   "file": "copos/include/Copos/Ventricle/PoroelasticLV0D.h",
+   "role": "Piezas comunes de los programas 0D del ventrículo: calibraciones, viscosidad aparente del tubo (`WRMSTable`) y compartimento coronario terminal (`Compartment`).",
+   "used_by": "`PoroelasticSphere_0D`, `PoroelasticWall_Layers`, `PoroelasticWall_Radial` y `TerminalCompartmentTest`.",
+   "notes": "`TerminalCompartmentTest` cubre la tabla y el compartimento, no las calibraciones. Los programas 3D usan la tabla de `Copos/Coronary/TubeViscosity.h`."
+  },
+  {
+   "file": "copos/include/Copos/Ventricle/SphericalWall.h",
+   "role": "Discretización radial de una pared esférica gruesa: volúmenes, estiramientos, fuerzas y presión de inflado.",
+   "used_by": "`PoroelasticWall_Radial` y `ThickSphereTest`.",
+   "notes": "El desplazamiento es lineal en cada celda y la integral usa su centro: orden dos en el número de celdas."
+  },
+  {
+   "file": "copos/benchmarks/Box.h",
+   "role": "Mallas de cajas con caras marcadas, recorrido de los puntos de cuadratura, integral de una función y cálculo de órdenes de convergencia.",
+   "used_by": "`ConvectiveSubscaleTest`, `ExactFlowTest`, `GeneralizedNewtonianTest`, `OrthogonalProjectionTest`, `ScalarTransportTest`, `StabilizedFlowTest`, `StabilizedFlowEnergyTest` y los dos estudios viscoelásticos.",
+   "notes": "Úsala en toda prueba nueva en vez de escribir otra malla u otra integral. `visitQuadrature` acepta mallas repartidas y solo visita las celdas propias: suma después entre procesos."
+  },
+  {
+   "file": "copos/benchmarks/Maximum.h",
+   "role": "Máximos que conservan un NaN.",
+   "used_by": "Nueve pruebas.",
+   "notes": "`std::max` puede descartar un NaN y dejar pasar una corrida fallida. Usa siempre `getLargest` al medir un error."
+  },
+  {
+   "file": "copos/benchmarks/flow/ExactFlow.h",
+   "role": "Resuelve en malla fija un flujo exacto dado por funciones, con el paso de los solvers coronarios. Incluye el `main` de las pruebas con PETSc.",
+   "used_by": "`ExactFlowTest` y `GeneralizedNewtonianTest`.",
+   "notes": "Para una prueba nueva define un `ExactFlow` con densidad, viscosidad, velocidad, gradiente, presión y fuerza. `Scheme` elige las variantes de control."
+  },
+  {
+   "file": "copos/benchmarks/CMakeLists.txt",
+   "role": "Declara las pruebas, sus etiquetas y sus controles.",
+   "used_by": "CMake, si `RODIN_BUILD_COPOS_TESTS` está activo.",
+   "notes": "Agrega una prueba con `copos_benchmark(nombre SUBJECT tema [PETSC] [MPI] [PROCESSES n] SOURCES archivo)`. Corre un tema con `ctest --test-dir copos -L energy`. Las entradas `PlaneAtriumEnergy`, `PlaneAtriumViscousEnergy`, `PlaneAtriumLogarithmicEnergy`, `PlaneAtriumImplicitEnergy` y `PlaneAtriumEnergyControl` ejecutan los solvers completos con `energy/plane_atrium_energy.py`, y solo existen si Python tiene `h5py`."
+  },
+  {
+   "file": "copos/CMakeLists.txt",
+   "role": "Define la biblioteca de cabeceras `Copos`, las funciones `copos_link` y `copos_program`, y la carpeta de ejecutables.",
+   "used_by": "Todos los programas de COPOS.",
+   "notes": "Los ejecutables quedan en `copos/bin` del directorio de compilación. Un programa que pide PETSc o MPI se omite, sin error, si la compilación no los tiene."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/Mesh.h",
+   "role": "Comprueba que cada etiqueta que pide una condición de borde tiene caras, marca la banda fija junto a las tapas y mueve los vértices.",
+   "used_by": "Todos los programas coronarios.",
+   "notes": "`requireFaces` detiene el programa; `warnAboutEmptyConditions` solo avisa. `displaceVertices` suma el desplazamiento a las posiciones de referencia: los pasos no se acumulan."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/Interface.h",
+   "role": "Empareja puntos, caras y vértices de las mallas de sangre y pared, y lleva un punto a la cara gemela.",
+   "used_by": "Los tres explícitos de `fsi/` y los tres programas de `poroelastic/`.",
+   "notes": "Dos puntos son gemelos si su distancia es menor que una millonésima del tamaño de la interfaz. Si falta una pareja, lanza un error. Prueba: `InterfaceTest`."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/InterfaceScatter.h",
+   "role": "Copia valores nodales entre las dos caras de la interfaz con vectores de PETSc.",
+   "used_by": "Los dos programas poroelásticos con MPI.",
+   "notes": "Cada malla puede estar repartida de otra forma."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/Ventricle.h",
+   "role": "Parámetros, ondas, estado inicial, avance e historia en CSV del ventrículo 0D de los programas coronarios.",
+   "used_by": "Los explícitos y el monolítico de `fsi/`, y los dos de `solid/`.",
+   "notes": "El programa elige la ley de la sangre: Carreau-Yasuda o Quemada."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/Windkessel.h",
+   "role": "Salida con dos tubos y una capacidad, con sangre de Carreau-Yasuda.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` y `CoronaryArtery_FSI_Explicit_PETSc_MPI`.",
+   "notes": "Si una ecuación no converge, el programa se detiene. Lo prueba `WindkesselTest`."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/TubeViscosity.h",
+   "role": "Tabla de la viscosidad aparente de un fluido no newtoniano en un tubo.",
+   "used_by": "`CoronaryArtery`, `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas de `poroelastic/`.",
+   "notes": "Vale para cualquier ley dada por la viscosidad y su derivada. Prueba: `TubeViscosityTest`."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/TissueOutlet.h",
+   "role": "Salida de los programas poroelásticos: arteriola, capacidad y vena que el músculo comprime.",
+   "used_by": "`PoroelasticArtery.h`.",
+   "notes": "La incógnita es la presión transmural."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/PoroelasticArtery.h",
+   "role": "Etiquetas, parámetros, opciones, ventrículo y calibración de los programas poroelásticos.",
+   "used_by": "Los tres programas de `poroelastic/`.",
+   "notes": "Cada programa hereda `PoroelasticArtery` y añade las opciones de su acoplamiento."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/WallLayers.h",
+   "role": "Factor de rigidez de las tres capas de la pared.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y `PoroelasticArtery.h`.",
+   "notes": "Cambia de una capa a otra con una transición suave."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/NodalAverage.h",
+   "role": "Divide una carga nodal entre el peso del nodo.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas de `poroelastic/`.",
+   "notes": "Solo cambia los nodos con peso."
+  },
+  {
+   "file": "copos/benchmarks/flow/TubeViscosityTest.cpp, copos/benchmarks/fsi/InterfaceTest.cpp",
+   "role": "Pruebas de la tabla de viscosidad y de las parejas de la interfaz.",
+   "used_by": "`ctest -L flow` y `ctest -L fsi`.",
+   "notes": "Duran menos de un segundo. Cada una tiene un control que debe fallar."
+  },
+  {
+   "file": "copos/include/Copos/Run/DistributedProgram.h",
+   "role": "La función `main` de un programa con varios procesos: arranca PETSc y MPI, pone el solver directo de fábrica y corre el solver.",
+   "used_by": "Los seis programas planos.",
+   "notes": "Si el solver lanza una excepción, el programa escribe el mensaje y devuelve un código de error."
+  },
+  {
+   "file": "copos/include/Copos/Flow/PulsatileInflow.h",
+   "role": "Forma del caudal, de un seno o de un archivo, y perfil pulsátil desarrollado de un fluido newtoniano o viscoelástico en un canal y en un tubo.",
+   "used_by": "Los tres programas `ArterialLesion`.",
+   "notes": "`PulsatileInflowTest` comprueba el caudal, la pared en reposo y que el gradiente de presión sea el mismo en toda la sección."
+  },
+  {
+   "file": "copos/include/Copos/Flow/PlanarWallShear.h",
+   "role": "Esfuerzo de pared de un flujo plano o axisimétrico, con `TAWSS` y `OSI` de cada ciclo.",
+   "used_by": "Los cuatro programas `LeftAtrium2D`, `ArterialLesion2D_viscous_logarithmic_implicit` y `ArterialLesionAxi_viscous_logarithmic_implicit`.",
+   "notes": "`setStress` recibe la viscosidad y el esfuerzo del polímero; `advance` se llama en cada paso y `closeCycle` al final de cada ciclo. Lo comprueba `PlanarWallShearTest`, con 1 y 2 procesos."
+  },
+  {
+   "file": "copos/include/Copos/Flow/BoundaryFunctional.h",
+   "role": "Integral de una función sobre las marcas del borde que se pidan, sumada entre los procesos.",
+   "used_by": "Los seis programas planos, para caudales, longitudes y presiones medias.",
+   "notes": "La integral es exacta con la cuadratura que declara la función."
+  },
+  {
+   "file": "copos/include/Copos/Run/TimeSeries.h",
+   "role": "Señal medida leída de un archivo de dos columnas: lineal entre muestras y repetida con su período.",
+   "used_by": "Las presiones de los programas `LeftAtrium2D` y la curva de caudal de los `ArterialLesion`.",
+   "notes": "Rechaza un archivo con menos de dos muestras, con tiempos que no crecen o con una línea que no son dos números. Lo comprueba `TimeSeriesTest`."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/StartLoad.h",
+   "role": "Equilibrio de la pared con la presión de la sangre antes del primer paso, y subida de la carga en los primeros pasos.",
+   "used_by": "Los tres programas explícitos de `fsi/` y los tres de `poroelastic/`.",
+   "notes": "La presión sigue a la cara deformada y sube en incrementos. El que no converge se parte en dos; después de diez particiones el programa se detiene."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/Newmark.h",
+   "role": "Velocidad y aceleración de la pared a partir de su desplazamiento.",
+   "used_by": "Los tres programas explícitos de `fsi/`.",
+   "notes": "Con gamma 0,5 y beta 0,25 conserva la energía de una pared lineal. Un gamma mayor amortigua las vibraciones rápidas."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/MeshLift.h",
+   "role": "Movimiento de la malla de la sangre: una extensión armónica del desplazamiento de la interfaz.",
+   "used_by": "Los tres programas explícitos de `fsi/`.",
+   "notes": "Las celdas pequeñas son más rígidas. La matriz se factoriza una vez, porque la extensión se resuelve en la malla de referencia. La velocidad de la malla es el cambio del desplazamiento entre el paso de tiempo."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/WallStress.h",
+   "role": "Tracción y esfuerzo cortante de la sangre en la pared, con el gradiente recuperado en los vértices.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas de `poroelastic/`.",
+   "notes": "Solo admite velocidad P1. Usa la viscosidad del mismo gradiente."
+  },
+  {
+   "file": "copos/include/Copos/Run/LinearSolve.h",
+   "role": "Resuelve un sistema lineal y detiene el programa si no converge.",
+   "used_by": "Los tres programas explícitos de `fsi/`.",
+   "notes": "El mensaje da el prefijo de las opciones y la razón de PETSc."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/Harmonic.h",
+   "role": "Función suave de una malla con un valor dado en las caras de cada etiqueta.",
+   "used_by": "Los tres programas 3D poroelásticos.",
+   "notes": "Las caras sin valor no tienen flujo."
+  },
+  {
+   "file": "copos/include/Copos/Run/Mesh.h",
+   "role": "Lee una malla MEDIT, la pasa a metros y calcula sus conexiones.",
+   "used_by": "Todos los programas con malla.",
+   "notes": "`loadMesh(path, scale, dimension)` se detiene si la dimensión no es la pedida."
+  },
+  {
+   "file": "copos/include/Copos/Run/DistributedMesh.h",
+   "role": "La misma lectura en un proceso, y el reparto entre todos.",
+   "used_by": "Todos los programas con MPI.",
+   "notes": "Reparte con Scotch si Rodin lo tiene; si no, con `BalancedCompactPartitioner`. La función `prepare` corre en el proceso 0 antes del reparto: comprueba o cambia etiquetas. `shareMesh` reparte una malla fabricada en memoria."
+  },
+  {
+   "file": "copos/include/Copos/Run/Settings.h",
+   "role": "Lee los argumentos `nombre=valor` de los programas sin PETSc.",
+   "used_by": "`PoroelasticSphere_0D`, `PoroelasticWall_Radial`, `KokkosAtriumFlow` y `KokkosAtriumRemesh`.",
+   "notes": "Un nombre desconocido o un texto que no es un número detienen el programa. Lo prueba `SettingsTest`."
+  },
+  {
+   "file": "copos/include/Copos/Transport/KaplanMeier.h",
+   "role": "Estimador de Kaplan-Meier: de unos tiempos, algunos censurados, da la fracción que queda tras un tiempo y el tiempo en que sale una fracción.",
+   "used_by": "`Pathlines3D.cpp` y `copos/benchmarks/transport/KaplanMeierTest.cpp`.",
+   "notes": "Los tiempos que coinciden salvo el redondeo cuentan como uno, y en un empate las salidas van antes que las censuras. Una fracción que no llega a salir da `nan`."
+  },
+  {
+   "file": "copos/include/Copos/Flow/CellSize.h",
+   "role": "Longitud de una celda para los parámetros de estabilización.",
+   "used_by": "Los programas planos.",
+   "notes": "Es la raíz $d$-ésima del volumen de la celda."
+  },
+  {
+   "file": "copos/include/Copos/Run/Options.h",
+   "role": "Lee las opciones de la línea de órdenes, con límites.",
+   "used_by": "Todos los programas con PETSc.",
+   "notes": "Un valor fuera de los límites detiene el programa. El valor de fábrica se escribe una vez, donde se declara la variable. Lo prueba `OptionsTest`."
+  },
+  {
+   "file": "copos/include/Copos/Run/Program.h",
+   "role": "Arranque y fin de un programa con PETSc.",
+   "used_by": "Todos los programas con PETSc.",
+   "notes": "Una excepción en un proceso escribe el mensaje, termina todos los procesos y devuelve un código distinto de cero. Lo prueba `ProgramErrorEndsAll`."
+  },
+  {
+   "file": "copos/include/Copos/Run/GhostedVector.h",
+   "role": "Operaciones con vectores repartidos que guardan copias de los valores vecinos.",
+   "used_by": "Los programas viscoelásticos planos y el axisimétrico.",
+   "notes": ""
+  }
+ ]
+}

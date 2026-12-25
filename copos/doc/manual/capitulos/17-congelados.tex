@@ -1,0 +1,27 @@
+\chapter{Programas que no se modifican}\label{ch:congelados}
+
+Hay archivos que COPOS conserva sin tocar, porque contienen modelos biológicos cuyos parámetros decide su equipo. Se
+compilan igual que el resto. Aquí solo se dice dónde están: \textbf{no se revisaron} para este manual.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}L{76mm}Y@{}}
+\toprule
+\cabecera{Dónde} & \cabecera{Qué es} \\
+\midrule
+\code{solvers/species/cpu/ProteinTest.cpp} & Transporte de especies químicas en 3D. \\
+\code{solvers/atrium/gpu/AtriumThrombosis.cpp} & Flujo de la aurícula con transporte de especies, en el dispositivo. \\
+\code{solvers/atrium/gpu/AtriumRheology.cpp} & Flujo de la aurícula con reología avanzada, en el dispositivo. \\
+\code{solvers/atrium/gpu/ptagx/} & Pruebas y textos de un modelo de especies. \\
+\code{include/Copos/Species/} & Términos de reacción que usan los anteriores. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Las reglas para trabajar con ellos:
+
+\begin{itemize}
+\item No se cambia un parámetro, un término de reacción ni un dato medido sin acuerdo de quien lo definió.
+\item Si uno de estos archivos usa una cabecera compartida que se corrige, sí se comprueba que compila y que da el
+  resultado esperado.
+\item El término que transporta las especies con el flujo es matemática y sí tiene prueba: \code{ScalarTransportTest}.
+\end{itemize}

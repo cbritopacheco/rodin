@@ -1,0 +1,42 @@
+\chapter{Glosario y símbolos}
+
+\begin{center}\small
+\begin{longtable}{@{}L{40mm}L{112mm}@{}}
+\toprule
+\cabecera{Término} & \cabecera{Qué es} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+0D & modelo sin espacio: solo ecuaciones en el tiempo \\
+ALE & descripción en que la malla se mueve con una velocidad propia $w$, distinta de la del fluido \\
+BDF1, BDF2 & fórmulas implícitas de derivada hacia atrás, de orden 1 y 2 \\
+Carreau-Yasuda & ley en que la viscosidad baja al aumentar la velocidad de corte \\
+conformación, $c$ & tensor que mide cuánto está estirado un fluido viscoelástico; siempre definido positivo \\
+control & versión equivocada a propósito que una prueba debe rechazar \\
+Courant & $\max|u|\,\Delta t/h$: celdas que recorre el fluido en un paso \\
+descomposición de dominio & reparto de la malla entre procesos \\
+FSI & interacción entre fluido y estructura \\
+$h$ & tamaño de la celda \\
+impedancia & resistencia que se agrega en una frontera: la presión depende del caudal \\
+KSP, PC, SNES & en PETSc: solver lineal, precondicionador y solver no lineal \\
+log-conformación, $\psi$ & logaritmo de $c$; se resuelve para $\psi$ y $c=e^\psi$ no puede perder el signo \\
+MUMPS & solver directo en paralelo \\
+OSI, TAWSS & oscilación del esfuerzo de pared y su media en el ciclo \\
+Oseen, paso de & Navier-Stokes con la velocidad que transporta tomada del paso anterior \\
+P1, P2 & elementos finitos lineales y cuadráticos \\
+PSPG, SUPG & estabilización de la presión y de la convección \\
+Robin-Robin & acoplamiento en que cada lado recibe una mezcla de velocidad y esfuerzo del otro \\
+subescala & la parte de la solución que la malla no puede representar y que se modela \\
+término antisimétrico & $\frac{\rho}{2}(\nabla\cdot a)u$ (Temam); quita la energía que crea una divergencia no nula \\
+Weissenberg & $\lambda\max|u|/H$: relajación del fluido comparada con el flujo \\
+Womersley & solución exacta de un flujo pulsátil; también el número $R\sqrt{\omega\rho/\eta}$ \\
+WSS & esfuerzo de corte en la pared \\
+\midrule
+$\rho,\ \eta$ & densidad y viscosidad dinámica \\
+$\eta_s,\ \eta_p,\ \lambda$ & viscosidad del solvente, del polímero y tiempo de relajación \\
+$\tau_1,\ \tau_c,\ \tau_p$ & parámetros de estabilización: convección, divergencia y presión \\
+$\Pi,\ \Pi^\perp$ & proyección $L^2$ sobre el espacio de elementos finitos, y lo que ella deja fuera \\
+$a=u-w$ & velocidad que transporta, vista desde la malla \\
+\end{longtable}
+\end{center}

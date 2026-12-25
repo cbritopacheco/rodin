@@ -1,0 +1,47 @@
+\chapter{Lista para revisar COPOS}\label{ch:revision}
+
+Para la revisión mensual y para quien quiera asegurarse de que todo sigue bien. Está pensada para hacerse en este orden:
+cada paso supone que el anterior salió bien.
+
+\newcommand{\casilla}{\item[$\square$]}
+\section{Que nada se rompió}
+\begin{itemize}
+\casilla Compila todo, sin avisos nuevos, con y sin Kokkos.
+\casilla \code{ctest -N} muestra tantas pruebas como la última vez o más (tabla \ref{tab:pruebas}).
+\casilla \code{ctest -L copos} pasa completo. También las de \code{tests/} que usan el ventrículo 0D y HDF5.
+\casilla Los controles fallan como deben: están en la lista y pasan \emph{porque} detectan el error.
+\casilla Un caso corto da las mismas cifras que en la revisión anterior, con uno y con dos procesos.
+\end{itemize}
+\section{Que sigue siendo estable}
+\begin{itemize}
+\casilla La energía de cada solver que cambió, en \textbf{dos mallas}, y cada opción que cambia el paso.
+\casilla Los límites (Courant, $\lambda\max|u|/H$) siguen donde dice el capítulo \ref{ch:energia}.
+\end{itemize}
+\section{Que sigue siendo rápido}
+\begin{itemize}
+\casilla El tiempo por paso de los casos de la tabla \ref{tab:tiempos}, con nada más corriendo. Si sube más que la
+  dispersión, buscar el commit.
+\end{itemize}
+\section{Que sigue siendo simple}
+\begin{itemize}
+\casilla Ninguna función nueva está copiada en dos programas: \code{git grep} por su nombre.
+\casilla El código C++ repetido no crece. En diciembre de 2026 es el 5\,\% de las líneas; antes de la limpieza era el
+  23\,\%. Se mide con
+\begin{orden}
+npx jscpd@4 copos --min-lines 10 --min-tokens 80 --max-lines 10000 --max-size 2mb \
+  --format cpp,c-header --ignore "**/species/**,**/Species/**,**/ptagx/**" --reporters console
+\end{orden}
+\casilla No hay opciones que se lean y no se usen, ni documentadas que no se lean.
+\casilla Lo que dicen los comentarios y los \code{.md} es lo que hace el código.
+\end{itemize}
+\section{Qué traer}
+\begin{itemize}
+\casilla Las correcciones de las ramas de la tabla de la sección 10 de \code{PROTOCOLO.md}, solo con su prueba.
+\casilla Los cambios de \code{develop}, buscando por nombre lo que allí siga en \code{examples/Heart}.
+\casilla Una mejora de la tabla del capítulo \ref{ch:mejoras}, como mucho. Quitarla de la tabla al terminar.
+\end{itemize}
+\section{Al terminar}
+\begin{itemize}
+\casilla Actualizar la tabla de ramas, el registro de errores y este manual en el mismo commit.
+\casilla Decir qué se midió, qué se dedujo y qué quedó sin contrastar. «Nada que cambiar» es un resultado válido.
+\end{itemize}

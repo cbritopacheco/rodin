@@ -1,0 +1,33 @@
+% Manual de usuario de COPOS. Compilar con: python3 generar.py && latexmk -pdf manual.tex
+\documentclass[11pt,a4paper,openany,oneside]{report}
+\usepackage{estilo}
+\begin{document}
+\input{capitulos/00-portada}
+\tableofcontents
+\part{Empezar}
+\input{capitulos/01-que-es}
+\input{capitulos/02-primeros-pasos}
+\input{capitulos/03-organizacion}
+\input{capitulos/04-elegir}
+\input{capitulos/05-matematica}
+\part{Los programas}\label{pt:programas}
+\input{generado/10-ventriculo}
+\input{generado/11-coronarias}
+\input{generado/12-fsi}
+\input{generado/13-poroelasticas}
+\input{generado/14-arterias}
+\input{generado/15-auricula-plana}
+\input{generado/16-auricula-3d}
+\input{capitulos/17-congelados}
+\input{generado/18-cabeceras}
+\part{Comprobar y mejorar}
+\input{generado/70-pruebas}
+\input{capitulos/80-energia}
+\input{generado/85-scripts}
+\input{capitulos/90-trabajar}
+\input{capitulos/91-problemas}
+\input{generado/92-mejoras}
+\input{capitulos/93-revision}
+\appendix
+\input{capitulos/94-glosario}
+\end{document}

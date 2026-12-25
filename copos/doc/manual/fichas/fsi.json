@@ -1,0 +1,776 @@
+{
+ "programs": [
+  {
+   "name": "CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq",
+   "files": [
+    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq.cpp"
+   ],
+   "one_line": "Coronaria con pared deformable por capas: flujo P1/P1 y pared P1, resueltos por separado y acoplados con condiciones de Robin.",
+   "when_to_use": "Para simular la interacción sangre-pared en la geometría con estenosis cuando interesan el esfuerzo de pared, la circulación intramiocárdica y un coste por paso bajo. Trabaja con un solo proceso. Si la pared debe ser poroelástica, use los programas de `poroelastic`. Si quiere velocidad cuadrática, use `CoronaryArtery_FSI_Explicit_PETSc_Seq`.",
+   "equations": [
+    "\\rho_f\\left(\\partial_t u+(u-w)\\cdot\\nabla u\\right)-\\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\varepsilon(u)\\right)+\\nabla p=0,\\quad \\nabla\\cdot u=0\\ \\text{en}\\ \\Omega_f(t)",
+    "\\rho_s\\,\\ddot d-\\nabla\\cdot\\left(P(\\nabla d)+\\eta_s\\nabla\\dot d\\right)=0\\ \\text{en}\\ \\Omega_s",
+    "\\sigma_f n+\\alpha u^{k}=\\alpha\\,\\dot d-\\lambda^{k-1},\\quad \\lambda^{k}=\\lambda^{k-1}+\\alpha\\,(u^{k}-\\dot d),\\quad \\alpha=\\gamma\\sqrt{\\rho_s E}",
+    "C\\,\\frac{dp_{tm}}{dt}=Q-q_v,\\quad p_{sal}=p_{im}+p_{tm}+R_a\\Phi_a Q"
+   ],
+   "method": "El fluido se resuelve en una malla que sigue a la pared, con velocidad y presión lineales y subescalas ortogonales que lo estabilizan. La pared es un sólido hiperelástico casi incompresible (ley de Yeoh con rigidez distinta en íntima, media y adventicia), integrado en el tiempo con Newmark. Antes del primer paso la pared se infla en equilibrio hasta una fracción de la presión arterial. En cada paso avanza el ventrículo 0D, se resuelve la pared con Newton, se mueve la malla con un levantamiento armónico y se resuelve el fluido una vez. La malla de la sangre está fija en la entrada y libre en las salidas, donde sigue a la pared. La tracción que recibe la pared es la reacción variacional del fluido. Las dos mallas se pasan los datos en la misma partícula de la pared, aunque la malla de la sangre se haya movido. El corazón empuja las caras de contacto con un muelle que mide el movimiento desde el final del preesfuerzo. Cada salida lleva una resistencia implícita, una capacidad y un drenaje que se cierra cuando el músculo comprime los vasos.",
+   "inputs": "Dos mallas en formato MEDIT y en milímetros (el programa las pasa a metros): `Stenosis80.mesh` (sangre) y `Prismatic80.mesh` (pared), en `../resources/examples/Heart/CoronaryArtery`. La ruta se cambia con `-coronary_fluid_mesh` y `-coronary_solid_mesh`; los valores por defecto son relativos a la carpeta desde la que se ejecuta. Las dos mallas deben coincidir vértice a vértice en la interfaz. La etiqueta 99 la pone el programa en la banda de la interfaz que toca una tapa. Si ninguna cara tiene las etiquetas de una condición de contorno, el programa escribe un aviso y sigue sin ella. Etiquetas de la sangre: 2 pared, 4 entrada, 7, 8, 9, 10, 14 y 15 salidas. Etiquetas de la pared: 1 interfaz, 150 entrada, 151 a 156 salidas, 2 superficie exterior, 101 contacto con el corazón. Las mallas reales están comprimidas en `copos/solvers/coronary/cpu/poroelastic/meshes` (`Stenosis80Fluid.mesh.gz` y `Stenosis80Solid.mesh.gz`). Para probar, `dev/fsi/coronary_tube.py` escribe un tubo pequeño con las mismas etiquetas (variante `p1p1`).",
+   "options": [
+    {
+     "option": "-coronary_fluid_mesh",
+     "default_value": "`../resources/examples/Heart/CoronaryArtery/Stenosis80.mesh`",
+     "meaning": "Malla de la sangre, en formato MEDIT y en milímetros."
+    },
+    {
+     "option": "-coronary_solid_mesh",
+     "default_value": "`../resources/examples/Heart/CoronaryArtery/Prismatic80.mesh`",
+     "meaning": "Malla de la pared, en formato MEDIT y en milímetros."
+    },
+    {
+     "option": "-coronary_results_dir",
+     "default_value": "`results_p1p1_laplacian`",
+     "meaning": "Carpeta de los resultados. El programa la crea."
+    },
+    {
+     "option": "-coronary_output_every",
+     "default_value": "10",
+     "meaning": "Pasos entre dos escrituras de los campos. El CSV tiene una fila en cada paso. Con 1 se escriben todos los pasos."
+    },
+    {
+     "option": "-coronary_dt",
+     "default_value": "1e-3 s",
+     "meaning": "Paso de tiempo."
+    },
+    {
+     "option": "-coronary_nsteps",
+     "default_value": "3400",
+     "meaning": "Número de pasos. El valor por defecto son cuatro latidos de 0,85 s."
+    },
+    {
+     "option": "-coronary_prestress_steps",
+     "default_value": "50",
+     "meaning": "Incrementos de presión del preesfuerzo estático de la pared. Con 0 no hay preesfuerzo y el arranque es brusco."
+    },
+    {
+     "option": "-coronary_prestress_fraction",
+     "default_value": "0.975 (sin unidad)",
+     "meaning": "Fracción de la presión arterial inicial que se aplica en el preesfuerzo."
+    },
+    {
+     "option": "-coronary_prestress_ramp_steps",
+     "default_value": "10",
+     "meaning": "Pasos en los que la carga sube desde esa fracción hasta el valor completo."
+    },
+    {
+     "option": "-coronary_coupling_iterations",
+     "default_value": "1",
+     "meaning": "Correcciones pared-fluido por paso. Con 1 el acoplamiento es débil."
+    },
+    {
+     "option": "-coronary_robin_gamma",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor $\\gamma$ del coeficiente de Robin $\\alpha=\\gamma\\sqrt{\\rho_s E}$. `-coronary_robin_alpha` fija $\\alpha$ directamente, en Pa s/m."
+    },
+    {
+     "option": "-coronary_vms_scale",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor de la estabilización por subescalas. Con 0 se apagan."
+    },
+    {
+     "option": "-coronary_pgp_scale",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor de la estabilización de la presión que necesita el par P1/P1. No conviene ponerlo a 0."
+    },
+    {
+     "option": "-coronary_solid_viscosity",
+     "default_value": "4e3 Pa s",
+     "meaning": "Amortiguación viscosa de la pared."
+    },
+    {
+     "option": "-coronary_heart_disp_scale",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor sobre el movimiento del corazón que se impone en la zona de contacto."
+    },
+    {
+     "option": "-coronary_heart_disp_penalty",
+     "default_value": "1e7 Pa/m",
+     "meaning": "Rigidez con la que se impone ese movimiento. Con 0 se quita."
+    },
+    {
+     "option": "-coronary_lca_flow",
+     "default_value": "1.5e-6 m³/s",
+     "meaning": "Caudal medio total con el que se calibran las salidas."
+    },
+    {
+     "option": "-coronary_ale_stiff_power",
+     "default_value": "0.75 (sin unidad)",
+     "meaning": "Exponente que hace más rígidas las celdas pequeñas al mover la malla. Con 0 el levantamiento es armónico simple."
+    },
+    {
+     "option": "-coronary_ramp_steps",
+     "default_value": "0",
+     "meaning": "Pasos en los que la carga sube desde 0. Solo se usa sin preesfuerzo."
+    },
+    {
+     "option": "-coronary_outlet_resistance_scale",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor de la resistencia de cada salida."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1.csv",
+     "content": "Una fila por paso: tiempo, estado del ventrículo (`lv_y`, `lv_v`, `lv_pv`, `lv_par`, `lv_pd`), caudal de entrada y total de salida, caudal y presión de cada salida, presión intramiocárdica, presión transmural media, factores de viscosidad, volumen almacenado, potencia en la interfaz y cambio relativo del acoplamiento. Unidades del SI. El caudal es positivo cuando sale."
+    },
+    {
+     "file": "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1fluid.xdmf",
+     "content": "Campos de la sangre cada `-coronary_output_every` pasos, y el estado inicial: `FluidVelocity`, `FluidPressure`, `ALEMeshVelocity`, `FluidTraction`, `ALEDisp` y `shearStress`. Los datos van en ficheros `.h5` al lado."
+    },
+    {
+     "file": "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1solid.xdmf",
+     "content": "Campos de la pared cada `-coronary_output_every` pasos, y el estado inicial: `Displacement` y `SolidVelocity`."
+    },
+    {
+     "file": "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1laplacian.xdmf",
+     "content": "Una sola vez: `laplacian`, el peso del movimiento del corazón, y `xi`, la coordenada a través de la pared (0 en la luz, 1 fuera)."
+    }
+   ],
+   "example": "./CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq -coronary_nsteps 5 -coronary_output_every 1",
+   "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 3 s de CPU. Primero escribe los datos de cada salida y `Wall in equilibrium under 10725 Pa`. En el primer paso la pared no se mueve (`last change 0`), porque parte en equilibrio, y la presión está entre 10243 y 10665 Pa. En el quinto paso está entre 10283 y 10609 Pa, y el último cambio es 0,02. Una corrida sana tiene un último cambio del orden de 1e-3 a 1e-2, presiones de salida sin saltos de un paso a otro y caudales de entrada y salida que se compensan salvo por el cambio de volumen de la luz. Con una corrección por paso el balance de volumen de la luz tiene un error de hasta el 30 % del caudal en los primeros pasos, en un tubo de 2880 tetraedros. Con `-coronary_coupling_iterations 6` baja al 2 %.",
+   "limits": "Un solo proceso. Las etiquetas están fijas en el código. No hay reinicio desde un paso guardado. El esquema no tiene una cota de energía demostrada: hay que mirar la energía o repetir con medio paso. Con la malla real `Prismatic80.mesh` el preesfuerzo no converge con 25 incrementos. Con los 50 por defecto Newton casi no avanza en las dos primeras iteraciones, y la prueba terminó ahí. La causa: los muelles de las salidas de la pared son blandos (1e5 Pa/m) y casi no la sujetan. Allí hay que quitar el preesfuerzo y subir la carga con `-coronary_prestress_steps 0 -coronary_ramp_steps 40`. Así corrieron 60 pasos sin fallos, pero al final la pared se había movido 3,3 mm y seguía moviéndose. En esa malla (48508 tetraedros y 21317 prismas) el programa usa 1 GB, un paso tarda unos 19 s de CPU y cada escritura ocupa 2,9 MB. El peso del movimiento del corazón en cada salida está puesto a mano para esta geometría.",
+   "problems": [
+    {
+     "symptom": "Se detiene con `Failed to open \"../resources/examples/Heart/CoronaryArtery/Stenosis80.mesh\"`.",
+     "cause": "La ruta por defecto es relativa a la carpeta desde la que se ejecuta, o el fichero es un puntero de Git LFS y no la malla.",
+     "remedy": "Dar las rutas con `-coronary_fluid_mesh` y `-coronary_solid_mesh`. Bajar las mallas con `git lfs pull` o crear el tubo con `dev/fsi/coronary_tube.py`."
+    },
+    {
+     "symptom": "`-coronary_fsi_mesh` no cambia nada.",
+     "cause": "El programa no tiene esa opción. PETSc no avisa de una opción desconocida.",
+     "remedy": "Usar `-coronary_fluid_mesh` y `-coronary_solid_mesh`. Añadir `-options_left` para ver las opciones que nadie leyó."
+    },
+    {
+     "symptom": "El programa se detiene con código distinto de 0 y un mensaje como `Newton of the wall did not converge in step N, iteration K.` o `The ventricle did not converge in step N.`.",
+     "cause": "Newton no convergió, casi siempre por un paso de tiempo grande. El CSV guarda los pasos anteriores.",
+     "remedy": "Reducir `-coronary_dt`. Con contacto, reducir también `-coronary_heart_disp_scale`."
+    },
+    {
+     "symptom": "Se detiene con `Newton of the prestress did not converge at X Pa, increment N of M.`.",
+     "cause": "El incremento de presión es demasiado grande para Newton.",
+     "remedy": "Subir `-coronary_prestress_steps`. Con las mallas `FSIFluid.mesh` y `FSISolid.mesh`, 20 incrementos no bastan."
+    },
+    {
+     "symptom": "Con la malla real `Prismatic80.mesh` se detiene en el primer incremento del preesfuerzo.",
+     "cause": "Los muelles de las salidas de la pared (1e5 Pa/m) casi no la sujetan, y la presión la mueve mucho. Con 1e9 Pa/m, el valor de los programas poroelásticos, Newton converge en 3 iteraciones.",
+     "remedy": "Usar `-coronary_prestress_steps 0 -coronary_ramp_steps 40`. El valor de los muelles está en `Config::aViscCondition`; quien conozca el caso debe decidirlo."
+    },
+    {
+     "symptom": "Con `mpirun -n 2` se detiene con `This program runs with one process.`.",
+     "cause": "El paso de datos entre las dos mallas solo existe en un proceso.",
+     "remedy": "Ejecutarlo con un proceso."
+    },
+    {
+     "symptom": "Aparece el aviso `No face of the mesh has the labels of ...`.",
+     "cause": "La malla no usa las etiquetas del programa. Esa condición no actúa.",
+     "remedy": "Comprobar las etiquetas de la malla con la lista de entradas. Con `FSISolid.mesh` el aviso del contacto con el corazón es normal."
+    },
+    {
+     "symptom": "Los primeros pasos tienen caudales diez veces mayores que lo normal.",
+     "cause": "Se usó `-coronary_prestress_steps 0`: toda la presión cae de golpe sobre una pared descargada.",
+     "remedy": "Dejar el preesfuerzo activado, o subir la carga poco a poco con `-coronary_ramp_steps`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`BoundaryFluid`, `BoundarySolid`",
+     "role": "Etiquetas de las mallas de sangre y de pared."
+    },
+    {
+     "part": "`MuscleOutlet`",
+     "role": "Estado, resistencias y avance de cada salida dentro del músculo."
+    },
+    {
+     "part": "`Config` y `readOptions`",
+     "role": "Todos los parámetros con su valor por defecto y su lectura desde la línea de comandos."
+    },
+    {
+     "part": "`Copos/Run/Program.h`, `Copos/Run/Options.h`",
+     "role": "Inicio y fin de PETSc, valores por defecto de MUMPS y lectura de opciones. Un valor fuera de rango detiene el programa."
+    },
+    {
+     "part": "`makeVentricleInput`, `initializeVentricle` (`Copos/Coronary/Ventricle.h`)",
+     "role": "Datos, ondas y estado inicial del ventrículo 0D."
+    },
+    {
+     "part": "`loadMesh` (`Copos/Run/Mesh.h`)",
+     "role": "Lectura de las mallas y cambio de unidades."
+    },
+    {
+     "part": "`tagRing`, `matchFaces`, `movePointToTwin` (`Copos/Coronary/Interface.h`)",
+     "role": "Banda fija junto a las tapas, parejas de caras y paso de un punto a la otra malla."
+    },
+    {
+     "part": "`TubeViscosity` (`Copos/Coronary/TubeViscosity.h`)",
+     "role": "Tabla de la viscosidad aparente de la sangre en los vasos pequeños."
+    },
+    {
+     "part": "`makeOutlets`",
+     "role": "Reparte el caudal medio según el radio de cada salida y calcula resistencias y capacidades."
+    },
+    {
+     "part": "Problema `flow`",
+     "role": "Paso del fluido: Oseen, subescalas, salidas implícitas y Robin en la interfaz."
+    },
+    {
+     "part": "Problema `wall`",
+     "role": "Dinámica de la pared, con Robin en la interfaz y el contacto con el corazón."
+    },
+    {
+     "part": "`StartLoad`, `prestressWall` (`Copos/Coronary/StartLoad.h`)",
+     "role": "Equilibrio inicial de la pared y subida de la carga en los primeros pasos."
+    },
+    {
+     "part": "`Newmark` (`Copos/Coronary/Newmark.h`)",
+     "role": "Velocidad y aceleración de la pared a partir de su desplazamiento."
+    },
+    {
+     "part": "`MeshLift` (`Copos/Coronary/MeshLift.h`)",
+     "role": "Movimiento de la malla de la sangre y su velocidad."
+    },
+    {
+     "part": "`warnAboutEmptyConditions` (`Copos/Coronary/Mesh.h`)",
+     "role": "Aviso cuando una condición de contorno no tiene caras."
+    },
+    {
+     "part": "Bucle en el tiempo",
+     "role": "Ventrículo, pared, malla, fluido, esfuerzo de pared, caudales, salidas y escritura."
+    },
+    {
+     "part": "`WallStress` (`Copos/Coronary/WallStress.h`)",
+     "role": "Tracción y esfuerzo cortante de la sangre en la pared, con el gradiente recuperado."
+    },
+    {
+     "part": "`copos/benchmarks/fsi/coronary_tube.py`",
+     "role": "Prueba automática: ejecuta el programa en el tubo y comprueba que las mallas siguen juntas, que el volumen cumple el balance con el caudal y que las presiones de salida no oscilan."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Decidir la rigidez de los muelles de las salidas de la pared (`Config::aViscCondition`).",
+     "why": "Vale 1e5 Pa/m aquí y 1e9 Pa/m en los programas poroelásticos. Con 1e5 el preesfuerzo no converge en la malla real, y con rampa la pared se mueve 3,3 mm en 60 pasos.",
+     "priority": "alta"
+    },
+    {
+     "what": "Subir el orden en el tiempo del acoplamiento, o repetir una corrida con medio paso para conocer su error.",
+     "why": "Los caudales y las presiones de las salidas convergen con orden 1.",
+     "priority": "baja"
+    },
+    {
+     "what": "Escribir el balance de energía de la sangre y de la pared en el CSV.",
+     "why": "El esquema no tiene una cota de energía demostrada, y hoy solo se ve la potencia que se pierde en la interfaz.",
+     "priority": "media"
+    },
+    {
+     "what": "Repartir el paso de datos entre las mallas con `Copos/Coronary/InterfaceScatter.h`, como en los programas poroelásticos.",
+     "why": "El programa usa un solo proceso, y en la malla real un latido tarda horas.",
+     "priority": "media"
+    },
+    {
+     "what": "Usar la salida de `Copos/Coronary/TissueOutlet.h` en lugar de `MuscleOutlet`.",
+     "why": "Son dos versiones de la misma ley, con parámetros distintos. Hace falta que alguien decida los valores.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "CoronaryArtery_FSI_Explicit_PETSc_Seq",
+   "files": [
+    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_Seq.cpp"
+   ],
+   "one_line": "Coronaria con pared deformable: flujo P2/P1 con subescalas y pared P1, resueltos por separado y acoplados con condiciones de Robin.",
+   "when_to_use": "Para la interacción sangre-pared en la geometría sana cuando se quiere velocidad cuadrática y salidas de tipo RCR con viscosidad variable. Trabaja con un solo proceso. Cada paso cuesta más que en la versión P1/P1. No calcula el esfuerzo de pared.",
+   "equations": [
+    "\\rho_f\\left(\\partial_t u+(u-w)\\cdot\\nabla u\\right)-\\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\varepsilon(u)\\right)+\\nabla p=0,\\quad \\nabla\\cdot u=0\\ \\text{en}\\ \\Omega_f(t)",
+    "\\rho_s\\,\\ddot d-\\nabla\\cdot P(\\nabla d)=0\\ \\text{en}\\ \\Omega_s",
+    "\\sigma_f n+\\alpha u^{k}=\\alpha\\,\\dot d-\\lambda^{k-1},\\quad \\lambda^{k}=\\lambda^{k-1}+\\alpha\\,(u^{k}-\\dot d),\\quad \\alpha=\\gamma\\sqrt{\\rho_s E}",
+    "C\\,\\frac{d}{dt}\\left(p_c-0.7\\,p_{LV}\\right)=Q-q_d(p_c-0.7\\,p_{LV}),\\quad p_{sal}=p_c+\\Delta p(Q)"
+   ],
+   "method": "El fluido se resuelve en una malla que sigue a la pared, con velocidad cuadrática, presión lineal y subescalas ortogonales. La pared es un sólido hiperelástico de Yeoh, casi incompresible, integrado con un Newmark que amortigua las frecuencias altas. Antes del primer paso la pared se infla en equilibrio hasta una fracción de la presión arterial. En cada paso avanza el ventrículo 0D, se resuelve la pared con Newton, se mueve la malla con un levantamiento armónico y se resuelve el fluido. Las dos mallas se pasan los datos en la misma partícula de la pared, aunque la malla de la sangre se haya movido. El corazón empuja las caras de contacto con un muelle que mide el movimiento desde el final del preesfuerzo. Cada salida tiene una resistencia proximal, una capacidad que siente la presión del ventrículo y un tramo distal, con la viscosidad de Carreau-Yasuda. La resistencia proximal entra implícita en el fluido, y así el paso de tiempo no la desestabiliza.",
+   "inputs": "Dos mallas en formato MEDIT y en milímetros (el programa las pasa a metros): `FSIFluid.mesh` (sangre) y `FSISolid.mesh` (pared), en `../resources/examples/Heart/CoronaryArtery`. La ruta se cambia con `-coronary_fluid_mesh` y `-coronary_solid_mesh`; los valores por defecto son relativos a la carpeta desde la que se ejecuta. Las dos mallas deben coincidir vértice a vértice en la interfaz. La etiqueta 99 la pone el programa en la banda de la interfaz que toca una tapa. Si ninguna cara tiene las etiquetas de una condición de contorno, el programa escribe un aviso y sigue sin ella. Etiquetas de la sangre: 2 pared, 4 entrada, 7, 8, 9, 10, 14 y 15 salidas. Etiquetas de la pared: 2 interfaz, 17 entrada, 18 a 22 y 31 salidas, 110 a 120 contacto con el corazón. En el repositorio las mallas reales son punteros de Git LFS, y esa malla de la pared no tiene las etiquetas 110 a 120: el corazón no la mueve y el programa lo avisa. Para probar, `dev/fsi/coronary_tube.py` escribe un tubo pequeño con las mismas etiquetas (variante `p2p1`).",
+   "options": [
+    {
+     "option": "-coronary_fluid_mesh",
+     "default_value": "`../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh`",
+     "meaning": "Malla de la sangre, en formato MEDIT y en milímetros."
+    },
+    {
+     "option": "-coronary_solid_mesh",
+     "default_value": "`../resources/examples/Heart/CoronaryArtery/FSISolid.mesh`",
+     "meaning": "Malla de la pared, en formato MEDIT y en milímetros."
+    },
+    {
+     "option": "-coronary_results_dir",
+     "default_value": "`results_p2p1`",
+     "meaning": "Carpeta de los resultados. El programa la crea."
+    },
+    {
+     "option": "-coronary_output_every",
+     "default_value": "10",
+     "meaning": "Pasos entre dos escrituras de los campos. El CSV tiene una fila en cada paso. Con 1 se escriben todos los pasos."
+    },
+    {
+     "option": "-coronary_dt",
+     "default_value": "1e-3 s",
+     "meaning": "Paso de tiempo."
+    },
+    {
+     "option": "-coronary_nsteps",
+     "default_value": "2550",
+     "meaning": "Número de pasos. El valor por defecto son tres latidos de 0,85 s."
+    },
+    {
+     "option": "-coronary_prestress_steps",
+     "default_value": "80",
+     "meaning": "Incrementos de presión del preesfuerzo estático. Con 0 no hay preesfuerzo."
+    },
+    {
+     "option": "-coronary_prestress_fraction",
+     "default_value": "0.975 (sin unidad)",
+     "meaning": "Fracción de la presión arterial inicial que se aplica en el preesfuerzo."
+    },
+    {
+     "option": "-coronary_prestress_ramp_steps",
+     "default_value": "10",
+     "meaning": "Pasos en los que la carga sube desde esa fracción hasta el valor completo."
+    },
+    {
+     "option": "-coronary_ramp_steps",
+     "default_value": "0",
+     "meaning": "Pasos en los que la carga sube desde 0. Solo se usa sin preesfuerzo."
+    },
+    {
+     "option": "-coronary_coupling_iterations",
+     "default_value": "1",
+     "meaning": "Correcciones pared-fluido por paso. Con 1 el acoplamiento es débil."
+    },
+    {
+     "option": "-coronary_robin_gamma",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor $\\gamma$ del coeficiente de Robin. `-coronary_robin_alpha` fija $\\alpha$ directamente, en Pa s/m."
+    },
+    {
+     "option": "-coronary_vms_scale",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor de la estabilización por subescalas. Con 0 se apagan."
+    },
+    {
+     "option": "-coronary_newmark_gamma",
+     "default_value": "0.6 (sin unidad)",
+     "meaning": "Amortiguación numérica de la pared. Con 0.5 no hay. $\\beta$ se ajusta sola salvo que se dé `-coronary_newmark_beta`."
+    },
+    {
+     "option": "-coronary_lca_flow",
+     "default_value": "3e-6 m³/s",
+     "meaning": "Caudal medio total con el que se calibran las salidas. Solo actúa con `-coronary_auto_calibrate true`, que es el valor por defecto."
+    },
+    {
+     "option": "-coronary_rcr_tau",
+     "default_value": "0.2 s",
+     "meaning": "Tiempo característico de las salidas que usa la calibración."
+    },
+    {
+     "option": "-coronary_heart_disp_scale",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor sobre el movimiento del corazón que se impone en la zona de contacto."
+    },
+    {
+     "option": "-coronary_heart_disp_penalty",
+     "default_value": "1e6 Pa/m",
+     "meaning": "Rigidez con la que se impone ese movimiento. Con 0 se quita."
+    },
+    {
+     "option": "-coronary_outlet_resistance_scale",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor de la resistencia proximal que entra en la matriz del flujo. Con 0 la salida es explícita y oscila."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "results_p2p1/CoronaryArtery_FSI_Explicit_P2P1.csv",
+     "content": "Una fila por paso: tiempo, estado del ventrículo (`lv_y`, `lv_v`, `lv_pv`, `lv_par`, `lv_pd`), caudal de entrada, caudal total de salida, caudal y presión de cada salida, potencia en la interfaz y cambio relativo del acoplamiento. Unidades del SI. El caudal es positivo cuando sale."
+    },
+    {
+     "file": "results_p2p1/CoronaryArtery_FSI_Explicit_P2P1fluid.xdmf",
+     "content": "Campos de la sangre cada `-coronary_output_every` pasos, y el estado inicial: `FluidVelocity`, `FluidPressure`, `ALEMeshVelocity`, `FluidTraction` y `ALEDisp`. Los datos van en ficheros `.h5` al lado."
+    },
+    {
+     "file": "results_p2p1/CoronaryArtery_FSI_Explicit_P2P1solid.xdmf",
+     "content": "Campos de la pared cada `-coronary_output_every` pasos, y el estado inicial: `Displacement` y `SolidVelocity`."
+    }
+   ],
+   "example": "./CoronaryArtery_FSI_Explicit_PETSc_Seq -coronary_nsteps 5 -coronary_output_every 1",
+   "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 4 s de CPU. Escribe `Wall in equilibrium under 10725 Pa`. En el primer paso la pared no se mueve (`last change 0`), porque parte en equilibrio, y la presión está entre 10184 y 10714 Pa. En el quinto está entre 9647 y 10032 Pa. Con una corrección por paso el balance de volumen de la luz tiene un error de hasta el 21 % del caudal en los primeros pasos; con ocho correcciones baja al 0,2 %. Cuando el ventrículo se contrae, el caudal cae y cambia de signo.",
+   "limits": "Un solo proceso. Las etiquetas están fijas en el código. No hay reinicio desde un paso guardado. El esquema no tiene una cota de energía demostrada: hay que mirar la energía o repetir con medio paso. La pared está fija en la entrada y en las salidas. Las geometrías de las salidas van por etiqueta en el código. No calcula el esfuerzo de pared. Con las mallas reales un paso tarda cerca de un minuto de CPU. Allí el preesfuerzo se detuvo a 4826 de los 10725 Pa con 60 incrementos. Con los 80 por defecto llegó a 8445 Pa en 25 minutos, y ahí terminó la prueba.",
+   "problems": [
+    {
+     "symptom": "Se detiene con `Failed to open \"../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh\"`.",
+     "cause": "La ruta por defecto es relativa a la carpeta desde la que se ejecuta, o el fichero es un puntero de Git LFS y no la malla.",
+     "remedy": "Dar las rutas con `-coronary_fluid_mesh` y `-coronary_solid_mesh`. Bajar las mallas con `git lfs pull` o crear el tubo con `dev/fsi/coronary_tube.py`."
+    },
+    {
+     "symptom": "`-coronary_fsi_mesh` no cambia nada.",
+     "cause": "El programa no tiene esa opción. PETSc no avisa de una opción desconocida.",
+     "remedy": "Usar `-coronary_fluid_mesh` y `-coronary_solid_mesh`. Añadir `-options_left` para ver las opciones que nadie leyó."
+    },
+    {
+     "symptom": "El programa se detiene con código distinto de 0 y un mensaje como `Newton of the wall did not converge in step N, iteration K.` o `The ventricle did not converge in step N.`.",
+     "cause": "Newton no convergió, casi siempre por un paso de tiempo grande. El CSV guarda los pasos anteriores.",
+     "remedy": "Reducir `-coronary_dt`. Con contacto, reducir también `-coronary_heart_disp_scale`."
+    },
+    {
+     "symptom": "Se detiene con `Newton of the prestress did not converge at X Pa, increment N of M.`.",
+     "cause": "El incremento de presión es demasiado grande para Newton.",
+     "remedy": "Subir `-coronary_prestress_steps`. Con las mallas `FSIFluid.mesh` y `FSISolid.mesh`, 20 incrementos no bastan."
+    },
+    {
+     "symptom": "El caudal o la presión crecen sin límite durante la contracción.",
+     "cause": "El movimiento impuesto por el corazón es grande frente al tamaño de las celdas y la malla se enreda.",
+     "remedy": "Reducir `-coronary_heart_disp_scale`, por ejemplo a 0.1."
+    },
+    {
+     "symptom": "Con `mpirun -n 2` se detiene con `This program runs with one process.`.",
+     "cause": "El paso de datos entre las dos mallas solo existe en un proceso.",
+     "remedy": "Ejecutarlo con un proceso."
+    },
+    {
+     "symptom": "Aparece el aviso `No face of the mesh has the labels of ...`.",
+     "cause": "La malla no usa las etiquetas del programa. Esa condición no actúa.",
+     "remedy": "Comprobar las etiquetas de la malla con la lista de entradas. Con `FSISolid.mesh` el aviso del contacto con el corazón es normal."
+    },
+    {
+     "symptom": "Con las mallas reales el preesfuerzo se detiene a mitad de la carga.",
+     "cause": "Newton no encuentra el equilibrio con esa malla de la pared.",
+     "remedy": "Subir `-coronary_prestress_steps` a 80 o más, o usar `-coronary_prestress_steps 0 -coronary_ramp_steps 200`. Con esa rampa se probaron tres pasos."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`BoundaryFluid`, `BoundarySolid`",
+     "role": "Etiquetas de las mallas de sangre y de pared."
+    },
+    {
+     "part": "`Config::outlets`",
+     "role": "Tamaño y estado de cada salida, por etiqueta. La calibración y el bucle los actualizan."
+    },
+    {
+     "part": "`Config` y `readOptions`",
+     "role": "Todos los parámetros con su valor por defecto y su lectura desde la línea de comandos."
+    },
+    {
+     "part": "`Copos/Run/Program.h`, `Copos/Run/Options.h`",
+     "role": "Inicio y fin de PETSc, valores por defecto de MUMPS y lectura de opciones. Un valor fuera de rango detiene el programa."
+    },
+    {
+     "part": "`makeVentricleInput`, `initializeVentricle` (`Copos/Coronary/Ventricle.h`)",
+     "role": "Datos, ondas y estado inicial del ventrículo 0D."
+    },
+    {
+     "part": "`loadMesh` (`Copos/Run/Mesh.h`)",
+     "role": "Lectura de las mallas y cambio de unidades."
+    },
+    {
+     "part": "`tagRing`, `matchFaces`, `movePointToTwin` (`Copos/Coronary/Interface.h`)",
+     "role": "Banda fija junto a las tapas, parejas de caras y paso de un punto a la otra malla."
+    },
+    {
+     "part": "`Windkessel` (`Copos/Coronary/Windkessel.h`)",
+     "role": "Avance de cada salida y resistencia de su tramo proximal."
+    },
+    {
+     "part": "`calibrateOutlets`",
+     "role": "Reparte el caudal medio según el radio de cada salida y calcula resistencias y capacidades."
+    },
+    {
+     "part": "Problema `flow`",
+     "role": "Paso del fluido: Oseen, subescalas, salidas y Robin en la interfaz."
+    },
+    {
+     "part": "Problema `wall`",
+     "role": "Dinámica de la pared, con Robin en la interfaz y el contacto con el corazón."
+    },
+    {
+     "part": "`StartLoad`, `prestressWall` (`Copos/Coronary/StartLoad.h`)",
+     "role": "Equilibrio inicial de la pared y subida de la carga en los primeros pasos."
+    },
+    {
+     "part": "`Newmark` (`Copos/Coronary/Newmark.h`)",
+     "role": "Velocidad y aceleración de la pared a partir de su desplazamiento."
+    },
+    {
+     "part": "`MeshLift` (`Copos/Coronary/MeshLift.h`)",
+     "role": "Movimiento de la malla de la sangre y su velocidad."
+    },
+    {
+     "part": "`warnAboutEmptyConditions` (`Copos/Coronary/Mesh.h`)",
+     "role": "Aviso cuando una condición de contorno no tiene caras."
+    },
+    {
+     "part": "Bucle en el tiempo",
+     "role": "Ventrículo, pared, malla, fluido, caudales, salidas y escritura."
+    },
+    {
+     "part": "`copos/benchmarks/fsi/coronary_tube.py`",
+     "role": "Prueba automática: ejecuta el programa en el tubo y comprueba que las mallas siguen juntas, que el volumen cumple el balance con el caudal y que las presiones de salida no oscilan."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Partir en dos el incremento del preesfuerzo que no converge, como en los programas poroelásticos.",
+     "why": "En la malla real 60 incrementos no bastan, y con más incrementos el preesfuerzo tarda más de 25 minutos.",
+     "priority": "alta"
+    },
+    {
+     "what": "Subir el orden en el tiempo del acoplamiento, o repetir una corrida con medio paso para conocer su error.",
+     "why": "Los caudales y las presiones de las salidas convergen con orden 1.",
+     "priority": "baja"
+    },
+    {
+     "what": "Escribir el balance de energía de la sangre y de la pared en el CSV.",
+     "why": "El esquema no tiene una cota de energía demostrada, y hoy solo se ve la potencia que se pierde en la interfaz.",
+     "priority": "media"
+    },
+    {
+     "what": "Repartir el paso de datos entre las mallas con `Copos/Coronary/InterfaceScatter.h`, como en los programas poroelásticos.",
+     "why": "El programa usa un solo proceso, y en la malla real un latido tarda horas.",
+     "priority": "media"
+    },
+    {
+     "what": "Escribir el esfuerzo de la sangre en la pared.",
+     "why": "`WallStress` solo admite velocidad P1; con P2 el gradiente recuperado necesita otro espacio.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "CoronaryArtery_FSI_Explicit_PETSc_MPI",
+   "files": [
+    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_MPI.cpp"
+   ],
+   "one_line": "Versión básica del acoplamiento sangre-pared: flujo P2/P1 sin subescalas, pared neo-Hookeana y correcciones con relajación de Aitken. Un solo proceso.",
+   "when_to_use": "Solo para comparar el acoplamiento iterado con Aitken frente al acoplamiento débil. Para resultados use `CoronaryArtery_FSI_Explicit_PETSc_Seq`: es el programa completo, con pared de Yeoh, contacto con el corazón, subescalas y calibración de las salidas. A pesar del nombre, este no trabaja en paralelo.",
+   "equations": [
+    "\\rho_f\\left(\\partial_t u+(u-w)\\cdot\\nabla u\\right)-\\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\varepsilon(u)\\right)+\\nabla p=0,\\quad \\nabla\\cdot u=0\\ \\text{en}\\ \\Omega_f(t)",
+    "\\rho_s\\,\\ddot d-\\nabla\\cdot P(\\nabla d)=0\\ \\text{en}\\ \\Omega_s",
+    "\\sigma_f n+\\alpha u^{k}=\\alpha\\,\\dot d-\\lambda^{k-1},\\quad \\lambda^{k}=\\lambda^{k-1}+\\alpha\\,(u^{k}-\\dot d),\\quad \\alpha=\\gamma\\sqrt{\\rho_s E}",
+    "d^{k}=d^{k-1}+\\omega_k\\left(\\tilde d^{k}-d^{k-1}\\right),\\quad \\omega_k\\in[0.05,1]"
+   ],
+   "method": "El fluido se resuelve con elementos P2/P1 de Galerkin, sin subescalas, en una malla que sigue a la pared. La pared es neo-Hookeana y se integra con Newmark. En cada paso avanza el ventrículo 0D y se repiten hasta tres veces la pared, el movimiento de la malla y el fluido. El desplazamiento de la pared se relaja con un factor que Aitken adapta en cada corrección. Cada salida tiene una resistencia proximal, una capacidad y un tramo distal, con viscosidad de Carreau-Yasuda. La resistencia proximal entra implícita en el fluido. Por defecto no hay preesfuerzo: la pared parte sin carga.",
+   "inputs": "Las mismas mallas que `CoronaryArtery_FSI_Explicit_PETSc_Seq`: `FSIFluid.mesh` (sangre) y `FSISolid.mesh` (pared), en formato MEDIT y en milímetros, con las mismas etiquetas. La ruta se cambia con `-coronary_fluid_mesh` y `-coronary_solid_mesh`; los valores por defecto son relativos a la carpeta desde la que se ejecuta. Las dos mallas deben coincidir vértice a vértice en la interfaz. La etiqueta 99 la pone el programa en la banda de la interfaz que toca una tapa. Si ninguna cara tiene las etiquetas de una condición de contorno, el programa escribe un aviso y sigue sin ella. Para probar, `dev/fsi/coronary_tube.py` escribe el tubo pequeño (variante `p2p1`).",
+   "options": [
+    {
+     "option": "-coronary_fluid_mesh",
+     "default_value": "`../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh`",
+     "meaning": "Malla de la sangre, en formato MEDIT y en milímetros."
+    },
+    {
+     "option": "-coronary_solid_mesh",
+     "default_value": "`../resources/examples/Heart/CoronaryArtery/FSISolid.mesh`",
+     "meaning": "Malla de la pared, en formato MEDIT y en milímetros."
+    },
+    {
+     "option": "-coronary_results_dir",
+     "default_value": "`.`",
+     "meaning": "Carpeta de los resultados. El programa la crea."
+    },
+    {
+     "option": "-coronary_output_every",
+     "default_value": "10",
+     "meaning": "Pasos entre dos escrituras de los campos. El CSV tiene una fila en cada paso. Con 1 se escriben todos los pasos."
+    },
+    {
+     "option": "-coronary_dt",
+     "default_value": "1e-3 s",
+     "meaning": "Paso de tiempo. En el tubo de prueba hace falta 2.5e-4 s para que las salidas no oscilen."
+    },
+    {
+     "option": "-coronary_nsteps",
+     "default_value": "2550",
+     "meaning": "Número de pasos. El valor por defecto son tres latidos de 0,85 s."
+    },
+    {
+     "option": "-coronary_coupling_iterations",
+     "default_value": "3",
+     "meaning": "Correcciones pared-fluido por paso como máximo."
+    },
+    {
+     "option": "-coronary_coupling_relaxation",
+     "default_value": "0.5 (sin unidad)",
+     "meaning": "Parte del cambio de la pared que se acepta en la primera corrección. Aitken la adapta en las siguientes. Con una sola corrección por paso no se usa."
+    },
+    {
+     "option": "-coronary_coupling_tolerance",
+     "default_value": "1e-6 (sin unidad)",
+     "meaning": "Cambio relativo del desplazamiento con el que se dejan de repetir las correcciones."
+    },
+    {
+     "option": "-coronary_prestress_steps",
+     "default_value": "0",
+     "meaning": "Incrementos de presión del preesfuerzo estático de la pared. Con 0 la pared parte sin carga."
+    },
+    {
+     "option": "-coronary_robin_alpha",
+     "default_value": "0 (automático), Pa s/m",
+     "meaning": "Coeficiente de Robin. Si es 0 se calcula como $\\gamma\\sqrt{\\rho_s E}$."
+    },
+    {
+     "option": "-coronary_robin_gamma",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor $\\gamma$ del cálculo automático."
+    },
+    {
+     "option": "-coronary_prestress_fraction",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Fracción de la presión arterial inicial que se aplica en el preesfuerzo."
+    },
+    {
+     "option": "-coronary_ramp_steps",
+     "default_value": "0",
+     "meaning": "Pasos en los que la carga sube desde 0. Solo se usa sin preesfuerzo."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "CoronaryArtery_FSI_Explicit.csv",
+     "content": "Una fila por paso: tiempo, estado del ventrículo (`lv_y`, `lv_v`, `lv_pv`, `lv_par`, `lv_pd`), caudal de entrada, caudal total de salida, y caudal y presión de cada salida. Unidades del SI. Se escribe en la carpeta de `-coronary_results_dir`."
+    },
+    {
+     "file": "CoronaryArtery_FSI_Explicitfluid.xdmf",
+     "content": "Campos de la sangre cada `-coronary_output_every` pasos, y el estado inicial: `FluidVelocity`, `FluidPressure`, `ALEMeshVelocity`, `FluidTraction` y `ALEDisp`. Los datos van en ficheros `.h5` al lado."
+    },
+    {
+     "file": "CoronaryArtery_FSI_Explicitsolid.xdmf",
+     "content": "Campos de la pared cada `-coronary_output_every` pasos, y el estado inicial: `Displacement` y `SolidVelocity`."
+    }
+   ],
+   "example": "./CoronaryArtery_FSI_Explicit_PETSc_MPI -coronary_nsteps 20 -coronary_output_every 1",
+   "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 12 s de CPU. Escribe una línea por paso. En el primer paso la pared se infla desde cero: la presión está entre 9140 y 10177 Pa, entran 2e-6 m³/s y el último cambio es 0,95. En el quinto paso la presión está entre 10201 y 10280 Pa y el último cambio es 0,0015. Las presiones de las salidas varían de forma suave de un paso a otro.",
+   "limits": "Un solo proceso: con más de uno se detiene con un mensaje claro. No tiene subescalas, movimiento del corazón, calibración de salidas ni opciones para la pared. Las etiquetas están fijas en el código. Con tres correcciones el acoplamiento mejora pero no llega a la tolerancia de 1e-6. Con las mallas reales un paso con tres correcciones tarda unos 3 minutos de CPU.",
+   "problems": [
+    {
+     "symptom": "Se detiene con `Failed to open \"../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh\"`.",
+     "cause": "La ruta por defecto es relativa a la carpeta desde la que se ejecuta, o el fichero es un puntero de Git LFS y no la malla.",
+     "remedy": "Dar las rutas con `-coronary_fluid_mesh` y `-coronary_solid_mesh`. Bajar las mallas con `git lfs pull` o crear el tubo con `dev/fsi/coronary_tube.py`."
+    },
+    {
+     "symptom": "`-coronary_fsi_mesh` no cambia nada.",
+     "cause": "El programa no tiene esa opción. PETSc no avisa de una opción desconocida.",
+     "remedy": "Usar `-coronary_fluid_mesh` y `-coronary_solid_mesh`. Añadir `-options_left` para ver las opciones que nadie leyó."
+    },
+    {
+     "symptom": "El programa se detiene con código distinto de 0 y un mensaje como `Newton of the wall did not converge in step N, iteration K.` o `The ventricle did not converge in step N.`.",
+     "cause": "Newton no convergió, casi siempre por un paso de tiempo grande. El CSV guarda los pasos anteriores.",
+     "remedy": "Reducir `-coronary_dt`. Con contacto, reducir también `-coronary_heart_disp_scale`."
+    },
+    {
+     "symptom": "Con `mpirun -n 2` se detiene con `This program runs with one process.`.",
+     "cause": "El paso de datos entre las dos mallas solo existe en un proceso.",
+     "remedy": "Ejecutarlo con un proceso."
+    },
+    {
+     "symptom": "Los primeros pasos tienen caudales de varias veces el normal.",
+     "cause": "La pared parte sin carga y se infla de golpe.",
+     "remedy": "Usar `-coronary_prestress_steps 80`, o subir la carga con `-coronary_ramp_steps`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`BoundaryFluid`, `BoundarySolid`",
+     "role": "Etiquetas de las mallas."
+    },
+    {
+     "part": "`Config::outlets`",
+     "role": "Tamaño y estado de cada salida, por etiqueta. La calibración y el bucle los actualizan."
+    },
+    {
+     "part": "`Config` y `readOptions`",
+     "role": "Parámetros y las pocas opciones que acepta."
+    },
+    {
+     "part": "`Copos/Run/Program.h`, `Copos/Run/Options.h`",
+     "role": "Inicio y fin de PETSc, valores por defecto de MUMPS y lectura de opciones. Un valor fuera de rango detiene el programa."
+    },
+    {
+     "part": "`makeVentricleInput`, `initializeVentricle` (`Copos/Coronary/Ventricle.h`)",
+     "role": "Datos, ondas y estado inicial del ventrículo 0D."
+    },
+    {
+     "part": "`loadMesh` (`Copos/Run/DistributedMesh.h`)",
+     "role": "Lee la malla, la escala y la reparte entre los procesos."
+    },
+    {
+     "part": "`tagRing`, `matchFaces`, `movePointToTwin` (`Copos/Coronary/Interface.h`)",
+     "role": "Banda fija junto a las tapas, parejas de caras y paso de un punto a la otra malla."
+    },
+    {
+     "part": "`Windkessel` (`Copos/Coronary/Windkessel.h`)",
+     "role": "Avance de cada salida y resistencia de su tramo proximal."
+    },
+    {
+     "part": "Problemas `flow` y `wall`",
+     "role": "Paso del fluido y dinámica de la pared."
+    },
+    {
+     "part": "`StartLoad`, `prestressWall` (`Copos/Coronary/StartLoad.h`)",
+     "role": "Equilibrio inicial de la pared y subida de la carga en los primeros pasos."
+    },
+    {
+     "part": "`Newmark` (`Copos/Coronary/Newmark.h`)",
+     "role": "Velocidad y aceleración de la pared a partir de su desplazamiento."
+    },
+    {
+     "part": "`MeshLift` (`Copos/Coronary/MeshLift.h`)",
+     "role": "Movimiento de la malla de la sangre y su velocidad."
+    },
+    {
+     "part": "`warnAboutEmptyConditions` (`Copos/Coronary/Mesh.h`)",
+     "role": "Aviso cuando una condición de contorno no tiene caras."
+    },
+    {
+     "part": "Bucle en el tiempo",
+     "role": "Ventrículo, correcciones con Aitken, caudales, salidas y escritura."
+    },
+    {
+     "part": "`copos/benchmarks/fsi/coronary_tube.py`",
+     "role": "Prueba automática: ejecuta el programa en el tubo y comprueba que las mallas siguen juntas, que el volumen cumple el balance con el caudal y que las presiones de salida no oscilan."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Llevar la relajación de Aitken a `CoronaryArtery_FSI_Explicit_PETSc_Seq` y retirar este programa.",
+     "why": "Casi todas sus líneas están allí, y el nombre promete un paralelismo que no tiene. Lo decide el autor.",
+     "priority": "alta"
+    }
+   ]
+  }
+ ],
+ "support": [
+  {
+   "file": "dev/fsi/coronary_tube.py",
+   "role": "Escribe un tubo sintético (luz de 1,5 mm de radio, pared de 0,5 mm, 12 mm de largo) en formato MEDIT, con las etiquetas que espera cada programa coronario de fluido-estructura.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` y `CoronaryArtery_FSI_Explicit_PETSc_MPI` (variante `p2p1`), `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` (variante `p1p1`) y `CoronaryArtery_FSI_PETSc_MPI` (variante `merged`). También lo usa la prueba `copos/benchmarks/fsi/coronary_tube.py`.",
+   "notes": "Uso desde la raíz del repositorio: `python3 dev/fsi/coronary_tube.py build/copos/resources/examples/Heart/CoronaryArtery p1p1`. La carpeta debe existir. Cuatro números opcionales fijan las divisiones: radiales de la luz, en la vuelta, a lo largo y radiales de la pared (por defecto 2 8 6 1, que dan 119 vértices y 432 tetraedros en la luz)."
+  },
+  {
+   "file": "copos/benchmarks/fsi/coronary_tube.py",
+   "role": "Prueba de los tres programas explícitos en el tubo sintético, seis pasos.",
+   "used_by": "`ctest -L fsi`: `CoronaryTubeP1P1`, `CoronaryTubeP2P1`, `CoronaryTubeAitken` y cuatro controles.",
+   "notes": "Comprueba que las mallas siguen juntas, que el volumen de la luz cumple el balance con el caudal, que las presiones de salida no oscilan y que el corazón empuja la pared. Cada caso tarda de 3 a 10 s de CPU."
+  },
+  {
+   "file": "copos/benchmarks/fsi/WindkesselTest.cpp",
+   "role": "Compara un paso de `Windkessel` con su solución exacta para sangre newtoniana.",
+   "used_by": "`ctest -L fsi`.",
+   "notes": "Tarda menos de un segundo. El control quita la presión del músculo."
+  }
+ ]
+}

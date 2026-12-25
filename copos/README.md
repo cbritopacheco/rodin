@@ -1,13 +1,15 @@
 # COPOS
 
 Solvers cardiovasculares sobre Rodin: **co**razón, **p**robabilidad, **o**ptimización, va**s**cular. Antes de cambiar
-algo, lee [PROTOCOLO.md](PROTOCOLO.md).
+algo, lee [PROTOCOLO.md](PROTOCOLO.md). Si es tu primera vez, empieza por el [manual](doc/manual/manual.pdf): cómo se usa
+cada programa, qué se espera de él, sus límites y qué se puede mejorar.
 
 ```
 copos/
   include/Copos/   cabeceras compartidas: Flow, Solid, Ventricle, Coronary, Transport, Species, Run
   solvers/         un solver por programa: <aplicación>/<cpu|gpu>
   benchmarks/      pruebas manufacturadas de cada formulación, con su control
+  doc/manual/      manual de uso en PDF, con su fuente
 ```
 
 ## Compilar y comprobar

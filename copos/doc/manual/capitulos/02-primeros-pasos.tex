@@ -1,0 +1,123 @@
+\chapter{Primeros pasos}\label{ch:pasos}
+
+\section{Qué hace falta}
+
+Un compilador de C++20 y CMake. En Ubuntu 24.04, con GCC 13 y CMake 3.28, los programas de CPU se compilaron con:
+
+\begin{orden}
+sudo apt-get install cmake ninja-build libboost-all-dev libeigen3-dev libhdf5-dev \
+  libopenmpi-dev openmpi-bin petsc-dev libscotch-dev libsuitesparse-dev libmumps-dev \
+  git-lfs python3-h5py python3-matplotlib
+\end{orden}
+
+\begin{itemize}
+\item \textbf{PETSc} resuelve los sistemas lineales de casi todos los programas. \textbf{MPI} y \textbf{Scotch} reparten
+  la malla entre procesos. Lo que necesita una biblioteca ausente no se compila, sin error.
+\item \textbf{Kokkos} solo hace falta para los programas de dispositivo (\code{copos/solvers/atrium/gpu}). PETSc debe
+  estar compilado con el mismo Kokkos.
+\item \textbf{Git LFS} trae las mallas de \code{resources/}. Sin él, cada malla es un archivo de texto de tres líneas y
+  el programa no la lee.
+\item \textbf{h5py} lo usan las pruebas de energía y las figuras. Si falta, esas pruebas no se registran.
+\end{itemize}
+
+\section{Compilar}
+
+\begin{orden}
+git clone https://github.com/cbritopacheco/rodin.git && cd rodin
+git checkout COPOS
+git submodule update --init --recursive
+git lfs pull                 # las mallas
+
+cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release \
+  -DRODIN_USE_MPI=ON -DRODIN_USE_PETSC=ON -DRODIN_USE_SCOTCH=ON \
+  -DRODIN_BUILD_COPOS_TESTS=ON -DRODIN_INSTALL_RESOURCES=OFF
+cmake --build build --target copos/all -j2
+\end{orden}
+
+Los programas quedan en \code{build/copos/bin}. Para compilar uno solo se da su nombre:
+\code{cmake -{}-build build -{}-target LeftAtrium2D}. Con dispositivo se agrega \code{-DRODIN\_USE\_KOKKOS=ON}.
+
+\begin{aviso}
+Cada programa grande usa de 3 a 5 GB al compilar. Con 16 GB de memoria no conviene pasar de \code{-j2}: el compilador muere
+sin un mensaje claro. Una compilación en modo \code{Debug} corre decenas de veces más lento: se usa \code{Release}.
+\end{aviso}
+
+\section{La primera corrida, sin malla}
+
+El ventrículo de cero dimensiones no necesita nada más que el programa y termina en segundos:
+
+\begin{orden}
+mkdir -p /tmp/prueba && cd /tmp/prueba
+~/rodin/build/copos/bin/PoroelasticSphere_0D
+head -2 poroelastic_sphere_0d_healthy.csv
+\end{orden}
+
+La última línea que imprime resume el ciclo: volúmenes, presiones y caudal coronario medio.
+
+\section{La primera corrida con flujo}
+
+El script de energía fabrica su propia malla, corre un ciclo completo de la aurícula plana y dice si el solver ganó
+energía. Tarda menos de un minuto y prueba toda la cadena: programa, PETSc, HDF5 y Python.
+
+\begin{orden}
+cd ~/rodin
+python3 copos/benchmarks/energy/plane_atrium_energy.py build/copos/bin/LeftAtrium2D /tmp/la2d
+\end{orden}
+
+Debe terminar con una línea parecida a \code{energy used, at most: 0.8908 of the work}. En \code{/tmp/la2d/run} quedan la
+malla, el registro, la tabla \code{.csv} y los campos.
+
+\section{Ver los resultados}
+
+\begin{itemize}
+\item \textbf{Tablas} \code{.csv}: una fila por paso. Se abren con cualquier programa.
+\item \textbf{Campos}: un archivo \code{.xdmf} y muchos \code{.h5}. En ParaView se abre el \code{.xdmf} (lector
+  «Xdmf3»). Con varios procesos cada uno escribe su parte y el \code{.xdmf} las reúne.
+\item \textbf{Registro}: lo que el programa imprime. Se guarda con \code{> run.log 2>\&1}.
+\end{itemize}
+
+\section{Con varios procesos}
+
+\begin{orden}
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1   # si no, cada proceso abre un hilo por núcleo
+export OMPI_MCA_hwloc_base_binding_policy=none    # si corren varios ensayos a la vez
+mpirun -n 4 build/copos/bin/Atrium -atrium_steps 20
+\end{orden}
+
+No todos los programas aceptan más de un proceso: cada ficha lo dice. El resultado debe ser el mismo con uno y con varios,
+salvo la tolerancia del solver lineal.
+
+\section{Correr las pruebas}\label{sec:correr-pruebas}
+
+\begin{orden}
+ctest --test-dir build/copos -N              # contar primero: ninguna debe faltar
+ctest --test-dir build/copos -L copos -j2    # todas
+ctest --test-dir build/copos -L energy       # solo las de energía
+ctest --test-dir build/copos -R Backflow     # las que llevan ese nombre
+\end{orden}
+
+Las etiquetas son \code{energy}, \code{flow}, \code{fsi}, \code{arteries}, \code{atrium}, \code{transport},
+\code{ventricle}, \code{run} y \code{scripts}. Una prueba que falta no se anuncia: si \code{-N} no muestra las \code{PlaneAtrium*}, Python no encontró \code{h5py}.
+
+\section{Las opciones}
+
+Todos los programas con PETSc leen sus opciones de la línea de comandos, \code{-nombre valor}. Cada familia tiene su prefijo:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+\cabecera{Prefijo} & \cabecera{Programas} \\
+\midrule
+\code{-atrium\_} & \code{Atrium} \\
+\code{-la2d\_} & los cuatro \code{LeftAtrium2D*} \\
+\code{-al\_} & \code{ArterialLesion2D/3D/Axi\_viscous\_logarithmic\_implicit} \\
+\code{-coronary\_} & todos los de \code{solvers/coronary/cpu}, menos los dos de pared radial \\
+\code{-ksp\_}, \code{-pc\_}, \code{-snes\_} & solvers lineales y no lineales de PETSc; algunos sistemas llevan un prefijo propio \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\code{-options\_left} hace que PETSc avise al final de las opciones que nadie leyó. Sirve para encontrar un nombre mal
+escrito: PETSc no se queja por sí solo. Los programas sin PETSc (\code{PoroelasticSphere\_0D},
+\code{PoroelasticWall\_Radial}) y los \code{KokkosAtrium*} leen \code{nombre=valor}, y un nombre desconocido los detiene. \code{-log\_view} imprime en qué se fue el tiempo y \code{-ksp\_converged\_reason},
+si cada sistema convergió.

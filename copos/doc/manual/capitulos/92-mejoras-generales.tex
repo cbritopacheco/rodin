@@ -1,0 +1,78 @@
+\section{De toda la biblioteca}
+
+\begin{center}\small
+\begin{longtable}{@{}L{17mm}L{66mm}L{70mm}@{}}
+\toprule
+\cabecera{Prioridad} & \cabecera{Qué} & \cabecera{Por qué} \\
+\midrule
+\endhead
+alta & Compartir las formas débiles y el bucle de tiempo de los tres programas poroelásticos.
+  & Son el mismo modelo escrito tres veces, y casi todo el código que queda repetido. Hace falta una clase que guarde los campos, y comprobarla dígito a dígito. \\\addlinespace[2pt]
+alta & Buscar las columnas de cada elemento una sola vez al insertar en la matriz de PETSc.
+  & \code{MatSetValues} es alrededor del 20\,\% del trabajo de los solvers 3D. La interfaz COO de PETSc guarda esas
+  posiciones. Cambia el orden de las sumas, así que cambian los últimos dígitos. \\\addlinespace[2pt]
+media & Una sola forma débil para \code{ArterialLesion2D} y \code{LeftAtrium2D} con $\boldsymbol\psi$ implícito.
+  & El momento, la ecuación de $\boldsymbol\psi$ y las subescalas son iguales. Solo cambian la entrada y la salida. \\\addlinespace[2pt]
+media & Compartir el paso de Newton de $\boldsymbol\psi$ entre los solvers y los estudios de \code{benchmarks/arteries}.
+  & Hoy el estudio demuestra el orden de una copia de la fórmula, no la del solver. \\\addlinespace[2pt]
+media & Balance de energía de sangre y pared en el \code{.csv} de los programas FSI.
+  & Las pruebas de energía son del fluido y de la pared radial. El esquema FSI no tiene una cota demostrada. \\\addlinespace[2pt]
+media & Avisar cuando un elemento de la malla móvil se da vuelta.
+  & Ningún programa mira el signo de los volúmenes después de mover la malla. \\\addlinespace[2pt]
+media & Una prueba automática de la energía y del modo Newton de \code{Atrium}.
+  & Se comparan a mano. \\\addlinespace[2pt]
+baja & Una sola tabla de la viscosidad en los tubos.
+  & \code{PoroelasticLV0D.h} tiene la suya. Cambiarla mueve los últimos dígitos del modelo de referencia. \\\addlinespace[2pt]
+baja & Que \code{CCMLC2014\_0D} use \code{Coronary/Ventricle.h}.
+  & Guarda su copia de las ondas y de los datos. \\\addlinespace[2pt]
+baja & Cambiar el espacio de nombres \code{Rodin::Examples::Heart} por \code{Copos}.
+  & Lo conservan siete cabeceras de cuando estaban en \code{examples}. \\\addlinespace[2pt]
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section{Decisiones de quien dirige el proyecto}
+
+Son elecciones de modelo o de valores. Quien revisa el código no las toma: las deja escritas aquí.
+
+\begin{center}\small
+\begin{longtable}{@{}L{76mm}L{80mm}@{}}
+\toprule
+\cabecera{Decisión} & \cabecera{Lo que se sabe} \\
+\midrule
+\endhead
+Rigidez de los resortes en las salidas de la pared, en \code{…Explicit\_P1P1\_PETSc\_Seq}.
+  & Usa $10^5$\,Pa/m y los poroelásticos $10^9$. Con la malla real el preesfuerzo no converge con $10^5$; con $10^9$ sí. \\\addlinespace[2pt]
+Etiquetas de \code{FSISolid.mesh}.
+  & No tiene las caras 110 a 120, así que el corazón no empuja esa pared. Las 23 a 30 quedan libres. \\\addlinespace[2pt]
+Escala de las mallas coronarias.
+  & \code{FSIFluid} y \code{FSISolid} son 2.64 veces más grandes que \code{Stenosis80} y \code{Prismatic80} con la misma
+  escala, $10^{-3}$. \code{Solid.mesh} parece estar en centímetros. \\\addlinespace[2pt]
+Sentido del movimiento del corazón en \code{CoronarySolid}.
+  & Es el contrario que en los programas FSI. \\\addlinespace[2pt]
+Iteraciones de acoplamiento por paso en los programas explícitos.
+  & Con una, el error de volumen de los primeros pasos llega al 21--30\,\% del caudal. Con seis u ocho baja a 0.2--2\,\%,
+  y el tiempo sube en proporción. \\\addlinespace[2pt]
+Tolerancia del GMRES del fluido en \code{…Explicit\_PoroElastic\_MPI}.
+  & Con $10^{-8}$, uno y dos procesos difieren en $2\times10^{-3}$ en los caudales. Con $10^{-12}$, en $3\times10^{-7}$. \\\addlinespace[2pt]
+Densidad y número de Womersley en los lanzadores de las lesiones.
+  & Los \code{.sh} usan 1050 y el programa 1060\,kg/m$^3$; además pasan Wo con un decimal. \\\addlinespace[2pt]
+Valor de $\varepsilon$ del fluido R.
+  & \code{run\_axi\_re.sh} fija 0.2 y \code{launch\_arteries\_pc9.sh} usa 0.5: el caso axisimétrico y el 3D son fluidos
+  distintos. \\\addlinespace[2pt]
+Variante R01 de \code{run\_mac\_test.sh}.
+  & El programa la rechaza: su esfuerzo de corte no crece con la velocidad de corte. \\\addlinespace[2pt]
+Un Newton que termina lejos de la tolerancia, en los programas planos viscoelásticos.
+  & Hoy avisa y sigue. Parar es más seguro, pero detiene corridas que hoy terminan. \\\addlinespace[2pt]
+Viscosidad de Darcy: por capas o radial.
+  & Cambia la carga un 0.35\,\%. \\\addlinespace[2pt]
+¿Sigue \code{CoronaryArtery\_Explicit\_PoroElastic}?
+  & Su versión \code{\_MPI}, con un proceso, da lo mismo en el tubo de prueba ($10^{-5}$) y tarda un 30\,\% menos. Solo
+  cambia \code{coupling\_rel}: una mide el cambio de toda la pared y la otra el de la interfaz. Quitarla
+  ahorraría unas 800 líneas; antes hay que cambiar los scripts que la usan. \\\addlinespace[2pt]
+¿Siguen \code{CoronaryArtery\_FSI\_Explicit\_PETSc\_MPI} y \code{LeftAtrium2D\_viscous}?
+  & El primero hace casi lo mismo que la versión \code{\_Seq} y solo corre con un proceso. El segundo pierde la
+  conformación positiva donde el implícito no. \\\addlinespace[2pt]
+\bottomrule
+\end{longtable}
+\end{center}

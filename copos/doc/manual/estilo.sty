@@ -1,0 +1,106 @@
+% Estilo del manual de COPOS.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{estilo}[Manual de COPOS]
+\RequirePackage[utf8]{inputenc}
+\RequirePackage[T1]{fontenc}
+\RequirePackage[spanish,es-noindentfirst,es-tabla,es-noshorthands]{babel}
+\RequirePackage{amsmath,amssymb}
+\RequirePackage[sc]{mathpazo}
+\RequirePackage[scaled=0.92]{helvet}
+\renewcommand{\ttdefault}{lmtt}
+\RequirePackage{microtype}
+\RequirePackage[a4paper,left=25mm,right=25mm,top=25mm,bottom=25mm,headheight=15pt]{geometry}
+\RequirePackage{xcolor,graphicx,booktabs,array,tabularx,longtable,enumitem}
+\RequirePackage{titlesec,fancyhdr,needspace}
+\RequirePackage{tikz,pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\RequirePackage[most]{tcolorbox}
+\RequirePackage{listings}
+\RequirePackage{adjustbox}
+
+\definecolor{tinta}{HTML}{1F2933}
+\definecolor{azul}{HTML}{1B4F72}
+\definecolor{rojo}{HTML}{A93226}
+\definecolor{ocre}{HTML}{9A6A00}
+\definecolor{verde}{HTML}{1E6B4F}
+\definecolor{gris}{HTML}{5F6B76}
+\definecolor{fondo}{HTML}{F4F6F8}
+
+\RequirePackage[colorlinks,linkcolor=azul,urlcolor=azul,citecolor=azul,bookmarksnumbered]{hyperref}
+\hypersetup{pdftitle={COPOS: manual de usuario},pdfsubject={Solvers cardiovasculares sobre Rodin},pdflang=es}
+
+\color{tinta}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt}
+\setlist{itemsep=2pt,parsep=0pt,topsep=3pt,leftmargin=1.4em}
+\renewcommand{\arraystretch}{1.15}
+\emergencystretch=3em
+
+\titleformat{\chapter}[display]{\sffamily\bfseries\color{azul}}{\large Capítulo \thechapter}{4pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{-10pt}{16pt}
+\titleformat{\section}{\sffamily\bfseries\Large\color{azul}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\sffamily\bfseries\large\color{tinta}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}[runin]{\sffamily\bfseries\color{tinta}}{}{0pt}{}[.]
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{1}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{gris}\nouppercase{\leftmark}}
+\fancyhead[R]{\sffamily\small\color{gris}COPOS}
+\fancyfoot[C]{\sffamily\small\color{gris}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter. #1}{}}
+
+% Nombres de archivos, opciones y funciones. Se cortan en _ / - y ::.
+\ExplSyntaxOn
+\tl_const:Nx \c_copos_scope_tl { \c_colon_str \c_colon_str }
+\cs_new_protected:Npn \copos_code:n #1
+  {
+    \tl_set:Nn \l_tmpa_tl {#1}
+    \tl_replace_all:Nnn \l_tmpa_tl { \_ } { \textunderscore \allowbreak }
+    \tl_replace_all:Nnn \l_tmpa_tl { / } { / \allowbreak }
+    \exp_args:NNV \tl_replace_all:Nnn \l_tmpa_tl \c_copos_scope_tl
+      { \c_copos_scope_tl \allowbreak }
+    \tl_replace_all:Nnn \l_tmpa_tl { = } { = \allowbreak }
+    { \ttfamily \small \l_tmpa_tl }
+  }
+\DeclareRobustCommand{\code}[1]{\copos_code:n {#1}}
+\ExplSyntaxOff
+\AtBeginDocument{\pdfstringdefDisableCommands{\def\code#1{#1}}}
+
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces,breaklines,
+  breakatwhitespace,showstringspaces=false,upquote=true,extendedchars=true,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1 {Δ}{{$\Delta$}}1}
+\newtcblisting{orden}{listing only,breakable,colback=fondo,colframe=fondo,boxrule=0pt,arc=1.5pt,
+  left=6pt,right=6pt,top=3pt,bottom=3pt,before skip=6pt,after skip=8pt,
+  listing options={language=bash,keywordstyle=,commentstyle=\color{gris},stringstyle=}}
+
+\newtcolorbox{aviso}[1][Cuidado]{enhanced,breakable,colback=rojo!4,colframe=rojo!4,boxrule=0pt,arc=0pt,
+  borderline west={2.2pt}{0pt}{rojo},left=8pt,right=6pt,top=4pt,bottom=4pt,
+  before skip=8pt,after skip=8pt,fontupper=\small,
+  before upper={\textsf{\textbf{\color{rojo}#1.}}\ }}
+\newtcolorbox{nota}[1][Nota]{enhanced,breakable,colback=azul!4,colframe=azul!4,boxrule=0pt,arc=0pt,
+  borderline west={2.2pt}{0pt}{azul},left=8pt,right=6pt,top=4pt,bottom=4pt,
+  before skip=8pt,after skip=8pt,fontupper=\small,
+  before upper={\textsf{\textbf{\color{azul}#1.}}\ }}
+
+% Ficha de un programa: \programa{nombre}{qué resuelve}
+\newcommand{\programa}[2]{\needspace{9\baselineskip}\section{\texorpdfstring{\ttfamily #1}{#1}}%
+  {\large\color{gris}#2\par}\vspace{2pt}}
+\newcommand{\campo}[1]{\par\needspace{3\baselineskip}\vspace{4pt}{\sffamily\bfseries\small\color{azul}#1}\par\nopagebreak\vspace{-2pt}}
+% Igual, delante de una tabla: pide sitio también para sus primeras filas.
+\newcommand{\campotabla}[1]{\needspace{9\baselineskip}\campo{#1}}
+\titleformat{\part}[display]{\centering\sffamily\bfseries\color{azul}\Huge}{\Large Parte \thepart}{12pt}{}
+
+% Una ecuación por línea; solo se encoge si no cabe.
+\newcommand{\ecuacion}[1]{\par\vspace{3pt}{\centering\adjustbox{max width=\linewidth}{$\displaystyle #1$}\par}\vspace{3pt}}
+% Un script: \guion{nombre}{carpeta}{texto}, con \dato{Orden} delante de cada dato.
+\newcommand{\guion}[3]{\par\needspace{3\baselineskip}\vspace{5pt}{#1\hfill\footnotesize\color{gris}#2\par}{\small #3\par}}
+\newcommand{\dato}[1]{{\sffamily\bfseries\footnotesize\color{azul}#1:}}
+\newcommand{\prioridad}[1]{\textsf{\textbf{\footnotesize\color{gris}[#1]}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\cabecera}[1]{\textsf{\textbf{\footnotesize #1}}}
+\newcommand{\version}{Diciembre de 2026}

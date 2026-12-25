@@ -3,7 +3,8 @@
 COPOS (corazón, probabilidad, optimización, vascular) reúne los solvers cardiovasculares construidos sobre Rodin. Este
 documento dice **cómo se trabaja** en ellos: qué se comprueba, en qué orden y con qué criterio. Une los protocolos de
 los cuatro proyectos de origen (ventrículo 0D, aurícula en GPU, interacción fluido-estructura y fluidos viscoelásticos)
-y los sustituye cuando discrepan. El mapa de solvers está en [README.md](README.md); las reglas de escritura del código,
+y los sustituye cuando discrepan. El mapa de solvers está en [README.md](README.md); qué hace cada programa, qué se
+espera de él y qué se puede mejorar, en el [manual](doc/manual/manual.pdf); las reglas de escritura del código,
 en [doc/agents](../doc/agents/README.md).
 
 Se corrige en el mismo commit que haga falsa alguna de sus frases.
@@ -216,6 +217,7 @@ acompañado de V3.
 | `origin/<rama>` parece antigua | referencia local sin actualizar | `git ls-remote` |
 | «terminado, código 0» y no hay resultado | el código es el del último comando | buscar en el registro la línea de éxito |
 | un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁵ veces menor «diverge» en la iteración 0 | `Copos::Flow::configureMassSolver`, que pone `ksp_divtol 1e30`, o partir de cero |
+| dos corridas iguales con varios procesos difieren en los últimos dígitos | Scotch reparte la malla con varios hilos | `SCOTCH_PTHREAD_NUMBER=1` para comparar |
 | una prueba pequeña tarda 20 veces más | un hilo por núcleo en cada proceso | `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` |
 
 ## 8. Registro de errores y lecciones
@@ -257,6 +259,13 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Un solver directo resolvía cada paso con los factores del primero y decía haber convergido | comparar LU con el iterativo | mirar la solución, no el mensaje |
 | Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
 | Dos mallas que se mueven se pasaban los datos en el punto más cercano del espacio, no en la misma partícula | la potencia que sale de la sangre y la que entra en la pared diferían un 26 % | integrar la misma cantidad a los dos lados de la interfaz |
+| Un equilibrio inicial de la pared que no convergía seguía adelante, con la carga a medias | exigir que Newton converja: la malla real se detiene | un cálculo que prepara a otro termina bien o detiene el programa |
+| Un programa movía el corazón al revés que los demás | comparar el mismo caso en los cuatro programas | leer juntas las copias de una fórmula: la que discrepa se explica |
+| El esfuerzo de pared con BDF2 usaba la velocidad que advecta el paso siguiente | canal con solución exacta: entre 0,5 y 1,4 veces | lo que se escribe de un paso se calcula con la velocidad de ese paso |
+| El esfuerzo viscoelástico se imponía nulo también donde la sangre sale | canal desarrollado: 2,7 veces el esfuerzo de la pared | una condición de transporte se impone solo donde el fluido entra |
+| El último ciclo quedaba incompleto cuando el paso no divide el período | contar ciclos en la salida | se cuenta el tiempo, no los pasos redondeados |
+| Una opción mal escrita, o que ya nadie leía, no avisaba | dar al programa un nombre inventado | un nombre desconocido detiene el programa; una opción sin efecto se borra |
+| Dos ramas que quitaban copias a la vez crearon tres pares de cabeceras iguales | buscar repeticiones otra vez después de unirlas | la limpieza se repite sobre el código ya unido |
 
 ## 9. Congelado
 
@@ -283,7 +292,9 @@ Una vez al mes se traen las correcciones de las ramas de cada caso:
    mejora medida, modelo nuevo, sin relación.
 4. Traer **solo** lo que traiga su prueba, o escribirla. Lo que no se pueda comprobar se anota como pendiente.
 5. Compilar con `-DRODIN_BUILD_COPOS_TESTS=ON` y pasar `ctest -L copos` completo antes y después. Actualizar la tabla, el registro y este protocolo.
-6. Una optimización como mucho, y solo si hay una que valga la pena. «Nada que cambiar» es un resultado válido.
+6. Una optimización como mucho, y solo si hay una que valga la pena. La lista de lo que falta está en el
+   [manual](doc/manual/manual.pdf), en «Qué se puede mejorar». «Nada que cambiar» es un resultado válido.
+7. Poner al día el manual: la ficha de cada programa que cambió.
 
 La revisión trabaja en una rama propia y no reescribe la historia de nadie.
 

@@ -1,0 +1,28 @@
+\begin{figure}[!ht]
+\centering
+\pgfplotsset{panel/.style={width=0.49\textwidth,height=58mm,axis lines=left,tick align=outside,
+  tick label style={font=\sffamily\scriptsize},label style={font=\sffamily\footnotesize},
+  title style={font=\sffamily\footnotesize,align=center},xlabel={tiempo (s)},xmin=0,xmax=0.84,
+  grid=major,grid style={gris!18},unbounded coords=jump,clip mode=individual}}
+\begin{tikzpicture}
+\begin{axis}[panel,name=a,title={Energía usada / trabajo recibido},ymin=0,ymax=1.4]
+\addplot[gris,densely dashed,forget plot] coordinates {(0,1) (0.84,1)};
+\addplot[azul,very thick] table[x=t,y=con] {figuras/energia-frontera.dat};
+\addplot[rojo,very thick] table[x=t,y=sin] {figuras/energia-frontera.dat};
+\node[font=\sffamily\scriptsize,color=rojo,anchor=west,align=left] at (axis cs:0.36,1.27) {sin amortiguar lo que entra:\\se detiene en 0{,}34 s};
+\node[font=\sffamily\scriptsize,color=azul,anchor=north east,align=right] at (axis cs:0.82,0.70) {\code{LeftAtrium2D}};
+\end{axis}
+\begin{semilogyaxis}[panel,at={(a.south east)},xshift=13mm,anchor=south west,title={Mayor esfuerzo del polímero (Pa)},
+  ymin=1e-3,ymax=1e8,restrict y to domain*=-20:18.4]
+\addplot[azul,very thick] table[x=t,y=implicito] {figuras/energia-esfuerzo.dat};
+\addplot[rojo,very thick] table[x=t,y=semi] {figuras/energia-esfuerzo.dat};
+\node[font=\sffamily\scriptsize,color=rojo,anchor=east,align=right] at (axis cs:0.60,2e5) {semi-implícito:\\$6\cdot10^{23}$ Pa en 0{,}64 s};
+\node[font=\sffamily\scriptsize,color=azul,anchor=north,align=center] at (axis cs:0.45,0.03) {implícito: termina el ciclo};
+\end{semilogyaxis}
+\end{tikzpicture}
+\caption{Dos maneras de explotar, en el canal plano con presión de $\pm600$ Pa que se invierte. Izquierda: el fluido que entra
+trae energía sin límite si no se amortigua ($48\times8$ celdas). Derecha: el esquema semi-implícito
+\code{LeftAtrium2D\_viscous\_logarithmic} pasa de su límite de Courant en la malla de $96\times16$; el implícito no. Los
+datos salen de \code{plane\_atrium\_energy.py}.}
+\label{fig:energia}
+\end{figure}

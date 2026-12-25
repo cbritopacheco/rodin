@@ -1,0 +1,8 @@
+generado/
+*.aux
+*.fdb_latexmk
+*.fls
+*.listing
+*.log
+*.out
+*.toc

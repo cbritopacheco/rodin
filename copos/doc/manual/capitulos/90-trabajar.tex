@@ -1,0 +1,85 @@
+\chapter{Trabajar en COPOS}\label{ch:trabajar}
+
+\section{Antes de cambiar algo}
+
+\begin{enumerate}
+\item Lee \code{copos/PROTOCOLO.md}. Se lee en diez minutos y evita repetir errores ya pagados.
+\item Busca por qué la línea es así: \code{git log -S'texto' -{}- archivo}. Lo raro suele tener un motivo.
+\item Guarda el ejecutable y las salidas de antes. Son la base de comparación.
+\item Escribe qué número debe moverse y cuál no. Si después se mueve otro, no se sigue hasta explicarlo.
+\end{enumerate}
+
+\section{Los niveles de verificación}
+
+Van de lo barato a lo caro. Un cambio pasa los que tocan su término y todos los anteriores.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lL{49mm}Y@{}}
+\toprule
+\cabecera{Nivel} & \cabecera{Pregunta} & \cabecera{Cómo se responde} \\
+\midrule
+V0 núcleo & ¿las derivadas puntuales son exactas? & diferencias finitas en 60 dígitos \\
+V1 jacobiano & ¿la matriz es la derivada del residuo? & diferencias centradas; el error baja como $h^2$, bloque a bloque \\
+V2 identidades & ¿se conservan masa, energía, constantes? & a redondeo, o acotado si el esquema solo da eso \\
+V3 orden & ¿converge a la solución exacta? & orden observado en $h$ y en $\Delta t$ con solución manufacturada \\
+V4 límites & ¿reproduce lo conocido? & Poiseuille, Womersley, esfera gruesa, límite newtoniano \\
+V5 procesos & ¿da lo mismo con 1, 2 y 3? & diferencia al nivel del solver lineal \\
+V6 dispositivo & ¿CPU y GPU coinciden? & mismas cifras \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{nota}[Solución manufacturada]
+Se elige una solución $u^*$, se calcula en papel la fuerza que la hace solución de la ecuación, y se corre el programa con
+esa fuerza en dos o más mallas. Si el error se divide por cuatro cuando $h$ se divide por dos, el orden es 2. El orden
+\textbf{no ve constantes}: una fórmula con un factor equivocado puede converger con el orden correcto a otra solución.
+Por eso cada prueba lleva también un control y compara valores.
+\end{nota}
+
+\section{Una prueba sin control no prueba nada}
+
+Toda prueba de COPOS lleva una versión equivocada a propósito que debe fallar. Si ninguna formulación equivocada la hace
+fallar, la prueba no protege. Al escribir una:
+
+\begin{enumerate}
+\item se prueba el código que usa el solver, no una copia;
+\item se ve fallar con el error dentro, y pasar sin él;
+\item el control cambia \textbf{una} cosa y nada más;
+\item se cuenta con \code{ctest -N} que la prueba está en la lista.
+\end{enumerate}
+
+\section{Agregar un solver}
+
+\begin{enumerate}
+\item Copia la estructura del programa más parecido, no su contenido. Lo que ya está en \code{include/Copos} se incluye.
+\item Ponlo en \code{copos/solvers/<aplicación>/<cpu|gpu>/} y agrégalo en \code{copos/solvers/CMakeLists.txt}:
+\begin{orden}
+copos_program(MiSolver PETSC MPI SOURCES atrium/cpu/MiSolver.cpp)
+\end{orden}
+\item En el comentario inicial: las ecuaciones, las condiciones de borde y los signos.
+\item Escribe su salida pensando en la energía: velocidad en cada paso, y en la tabla \code{.csv} el tiempo, los caudales
+  (positivos hacia fuera) y las presiones. Así \code{solver\_energy.py} lo lee sin cambios.
+\item Pasa los niveles V0 a V5 y la prueba de energía \textbf{en dos mallas}.
+\item Agrégalo a los tres mapas: \code{copos/README.md}, la tabla de \code{benchmarks/README.md} y este manual.
+\end{enumerate}
+
+\section{Hacerlo más rápido}
+
+\begin{enumerate}
+\item Se perfila primero, con \code{-log\_view}. Se ataca lo que más pesa.
+\item Se cuentan iteraciones y ensamblados antes que segundos: no dependen de la máquina.
+\item Los resultados tienen que ser idénticos. Si cambian, no es una optimización: es un cambio numérico.
+\item Se mide en igualdad y se repite. Una ganancia menor que la dispersión se descarta.
+\end{enumerate}
+
+Dos ideas que ya dieron resultado: guardar para toda la malla un coeficiente caro, porque Rodin la recorre una vez por
+integral; y reensamblar solo lo que cambió.
+
+\section{Commits y ramas}
+
+\begin{itemize}
+\item Corregir, optimizar y limpiar van en commits separados. El mensaje dice \textbf{por qué} y cómo se comprobó.
+\item Nunca se suben \code{*.h5}, \code{*.xdmf} ni \code{*.log}.
+\item El formato se revisa con \code{python3 dev/check\_format.py -{}-base origin/develop} y \code{python3 dev/style\_lint.py}.
+\item Un cambio que sirve a toda la biblioteca se propone en \code{develop}, no en COPOS.
+\end{itemize}

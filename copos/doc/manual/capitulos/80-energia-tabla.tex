@@ -1,0 +1,39 @@
+La fracción de la tabla es la energía que tiene el fluido más la que salió, dividida por el trabajo de las presiones. En las
+lesiones, donde el caudal es impuesto, la última columna da la parte del trabajo que se queda el esquema. Cada fila es
+un cálculo que parte del reposo.
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}L{62mm}L{42mm}L{46mm}@{}}
+\toprule
+\cabecera{Programa y caso} & \cabecera{Mallas} & \cabecera{Resultado} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\code{LeftAtrium2D}, $\pm600$ Pa que se invierten & $48\times8$; $96\times16$; $192\times32$ & sano: 0{,}89; 0{,}88; 0{,}88 \\
+el mismo, sin amortiguar lo que entra (control) & $48\times8$ & \textbf{gana energía}: 1{,}27. Se detiene en 0{,}34 s \\
+\code{…\_logarithmic\_implicit} & $48\times8$; $96\times16$; $192\times32$ & sano: 0{,}90; 0{,}89; 0{,}89 \\
+\code{…\_logarithmic}, $\Delta t=0{,}02$ s & $48\times8$; $96\times16$ & sano: 0{,}90; \textbf{explota} con Courant sobre 4 \\
+\code{…\_viscous} & $48\times8$; $96\times16$ & conformación imposible en parte de la malla; \textbf{explota} \\
+\midrule
+\code{Atrium} P1, un ciclo, CPU & $12^3$; $24^3$ cubos & sano: 0{,}14; 0{,}15. Con las impedancias, 0{,}86; 0{,}89 \\
+\code{Atrium} P1, un ciclo, dispositivo & $12^3$ & sano: las mismas cifras que en CPU \\
+\code{Atrium} P1, modo Newton & $12^3$ & sano: 0{,}14 \\
+\midrule
+\code{ArterialLesion2D}, $\mathrm{Wi}=1$ & 8; 16; 32 celdas de alto & no crea. Se queda el 15; 14; 14\,\% \\
+\code{ArterialLesion2D}, $\mathrm{Wi}=5$ & 8; 16 & no crea. 15; 15\,\% \\
+\code{ArterialLesionAxi}, $\mathrm{Wi}=1$ & 6; 12; 24 celdas de radio & no crea. 8; 7; 7\,\% \\
+\code{ArterialLesionAxi}, $\mathrm{Wi}=5$ & 6; 12 & no crea. 8; 7\,\% \\
+\code{ArterialLesion3D}, $\mathrm{Wi}=1$ & gruesa; fina & no crea en total. 15; 11\,\%. En la gruesa, un paso gana $5\cdot10^{-4}$; en la fina, ninguno \\
+\code{ArterialLesion3D}, $\mathrm{Wi}=5$ & fina & no crea. 11\,\% \\
+\midrule
+coronarias poroelásticas y FSI explícita P1P1 & tubo de prueba & sano: 0{,}9995. Ningún paso gana \\
+la poroelástica explícita sin amortiguar (control) & tubo de prueba & \textbf{gana energía} en 178 de 200 pasos \\
+FSI monolítica & tubo de prueba & sano: 0{,}994. Ningún paso gana \\
+\code{CoronaryArtery}, los dos modos & tubo de prueba & sano: 0{,}998. Ningún paso gana \\
+\end{longtable}
+\end{center}
+
+Las filas de las coronarias cubren la sangre. No cubren la energía que pueda crear el acoplamiento explícito con la pared:
+esa parte se estudia en \code{CouplingEnergyTest}. Que la parte del esquema baje al refinar es buena señal: la
+estabilización pesa menos cuando la malla resuelve mejor.

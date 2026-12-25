@@ -1,0 +1,59 @@
+\chapter{Qué es COPOS}
+
+COPOS (corazón, probabilidad, optimización, vascular) es la parte cardiovascular de Rodin. Rodin es una biblioteca de
+elementos finitos en C++: mallas, espacios, integrales, solvers lineales. COPOS usa esa biblioteca para resolver
+problemas del corazón y de los vasos: flujo en la aurícula izquierda y en las coronarias, sangre viscoelástica en
+arterias con estrechamientos, paredes que se deforman y ventrículos de cero dimensiones.
+
+Este manual es para quien llega por primera vez. Dice qué hay en cada archivo, qué se espera de él, cómo saber si una
+corrida está sana y qué queda por mejorar. No hace falta leerlo entero:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}Yl@{}}
+\toprule
+\cabecera{Si quieres…} & \cabecera{lee} \\
+\midrule
+compilar y ver una primera corrida & capítulo \ref{ch:pasos} \\
+saber en qué carpeta está cada cosa & capítulo \ref{ch:orden} \\
+elegir el programa para tu problema & capítulo \ref{ch:elegir} \\
+entender las ecuaciones que se repiten en todos & capítulo \ref{ch:matematica} \\
+la ficha de un programa: opciones, salidas, qué esperar & parte \ref{pt:programas} \\
+usar o cambiar una cabecera compartida & capítulo \ref{ch:cabeceras} \\
+saber si un solver explota & capítulo \ref{ch:energia} \\
+cambiar un solver o agregar uno nuevo & capítulo \ref{ch:trabajar} \\
+resolver un error & capítulo \ref{ch:problemas} \\
+saber qué falta y qué revisar & capítulos \ref{ch:mejoras} y \ref{ch:revision} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Qué documentos hay y cuál manda}
+
+\begin{itemize}
+\item \code{copos/PROTOCOLO.md}: cómo se trabaja. Niveles de verificación, protocolo de energía, reglas de formulación,
+  registro de errores. \textbf{Manda sobre este manual.}
+\item \code{copos/README.md}: el mapa corto de solvers y los comandos.
+\item \code{copos/benchmarks/README.md}: qué demuestra cada prueba, con sus números y su control.
+\item \code{doc/agents/}: las reglas para escribir código en Rodin.
+\item Este manual: la puerta de entrada. Junta lo anterior y describe cada programa.
+\end{itemize}
+
+\section{Qué se puede creer de un resultado}
+
+COPOS distingue siempre tres cosas:
+
+\begin{description}[style=nextline,leftmargin=1.4em]
+\item[Medido] Se ejecutó y hay un número.
+\item[Deducido] Sale de leer el código o de una cuenta en papel.
+\item[Sin contrastar] No se ha podido comprobar todavía.
+\end{description}
+
+En las fichas, «qué se espera» son números medidos, salvo que se diga otra cosa. «Límites» reúne lo que el programa no
+hace y lo que nadie ha comprobado. Un programa que termina sin error no es por eso un resultado correcto: el capítulo
+\ref{ch:energia} explica qué mirar.
+
+\begin{aviso}[Lo congelado]
+Los archivos con cinéticas de reacción, trombosis, proteínas o fármacos, y los valores de los parámetros medidos, están
+\textbf{congelados}: se copiaron byte a byte y no se revisan ni se optimizan aquí. Este manual solo dice que existen y
+cómo se compilan. En COPOS se corrige matemática y código. Una duda sobre ese contenido se informa; no se cambia.
+\end{aviso}

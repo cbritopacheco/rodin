@@ -1,0 +1,405 @@
+{
+ "programs": [
+  {
+   "name": "ArterialLesion3D_viscous_logarithmic_implicit",
+   "files": [
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ArterialLesion3D_viscous_logarithmic_implicit.cpp",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ArterialLesion3D_viscous_logarithmic_implicit.h"
+   ],
+   "one_line": "Flujo pulsátil 3D de sangre newtoniana, pseudoplástica o viscoelástica en una arteria con estenosis o aneurisma idealizado.",
+   "when_to_use": "Úsalo cuando el flujo puede perder la simetría axial: chorro desviado detrás de una estenosis, remolinos en un aneurisma, perturbaciones que crecen de un ciclo a otro. También sirve para comparar fluidos (`newtonian`, `cy`, `gsptt`, `owens`) en la misma geometría. No lo uses si el flujo es axisimétrico: `ArterialLesionAxi_viscous_logarithmic_implicit` resuelve lo mismo en el plano meridiano y cuesta mucho menos. Para un canal plano está `ArterialLesion2D_viscous_logarithmic_implicit`. La pared es rígida: no hay interacción fluido-estructura. Para seguir partículas en el resultado usa `Pathlines3D`.",
+   "equations": [
+    "\\rho\\left(\\partial_t \\mathbf{u} + (\\mathbf{u}\\cdot\\nabla)\\mathbf{u}\\right) - \\nabla\\cdot\\left(2\\eta_s\\,\\varepsilon(\\mathbf{u}) + \\boldsymbol{\\sigma}\\right) + \\nabla p = 0, \\qquad \\nabla\\cdot\\mathbf{u} = 0",
+    "\\boldsymbol{\\sigma} = \\frac{\\eta_p}{\\lambda_0}\\left(e^{\\boldsymbol{\\psi}} - \\mathbf{I}\\right), \\qquad f = 1 + \\epsilon\\,\\frac{\\lambda}{\\lambda_0}\\left(\\mathrm{tr}\\,e^{\\boldsymbol{\\psi}} - 3\\right)",
+    "\\partial_t\\boldsymbol{\\psi} + (\\mathbf{u}\\cdot\\nabla)\\boldsymbol{\\psi} - \\mathrm{Dexp}_{\\boldsymbol{\\psi}}^{-1}\\left[\\mathbf{L}e^{\\boldsymbol{\\psi}} + e^{\\boldsymbol{\\psi}}\\mathbf{L}^{T} - 2\\left(1-\\tfrac{\\lambda_0}{\\lambda}\\right)\\varepsilon(\\mathbf{u})\\right] + \\frac{f}{\\lambda}\\left(\\mathbf{I} - e^{-\\boldsymbol{\\psi}}\\right) = 0, \\qquad \\mathbf{L} = \\nabla\\mathbf{u}",
+    "\\partial_t a + \\mathbf{u}\\cdot\\nabla a = 1"
+   ],
+   "method": "La incógnita viscoelástica es $\\boldsymbol{\\psi}$, el logaritmo del tensor de conformación, que así es siempre definido positivo. Todos los campos usan tetraedros $P_1$ y se estabilizan con subescalas ortogonales (VMS) dinámicas, guardadas en cada punto de cuadratura. El tiempo se integra con BDF1 o BDF2 de paso variable; la velocidad de convección es la del paso anterior (BDF1) o la extrapolada (BDF2). En cada paso se resuelve $(\\mathbf{u}, p, \\boldsymbol{\\psi})$ a la vez con Newton y jacobiano exacto; un paso que falla se repite con un paso menor. Con los fluidos `cy` y `newtonian` solo se resuelve $(\\mathbf{u}, p)$, con un único sistema lineal por paso. Los sistemas lineales se resuelven por defecto con LU directo de MUMPS, a través de PETSc.",
+   "inputs": "Malla de tetraedros en formato MEDIT con `Dimension 3`, en unidades del diámetro $D$ (el programa la escala con `-al_diameter`). El eje del vaso es $x$. Etiquetas de contorno: 1 entrada, 2 salida, 3 pared del vaso, 5 pared de la lesión; 10 es el volumen. En el repositorio están `resources/examples/viscoelastic_fluids/S75_pipe_xcoarse.mesh` (estenosis del 75 %, 22531 tetraedros) y `pipe_verification_rf0.5.mesh` (tubo recto, 7575 tetraedros). La primera es la malla por defecto. Otras geometrías se generan con `make_lesion_mesh_3d.py <caso> <rf> <salida.mesh>` (necesita `gmsh`), con los casos `H`, `S25`, `S50`, `S75`, `A125`, `A150` y `A200`. Para una prueba rápida, `verification/make_check_mesh.py salida.mesh` crea un tubo de 576 tetraedros sin `gmsh`. La onda de caudal es opcional (`-al_waveform`): un texto con dos columnas, tiempo y caudal, y comentarios con `#`; solo se usa su forma, el periodo sale de $Wo$. En el repositorio está `waveform_cca.dat`, de la carótida común.",
+   "options": [
+    {
+     "option": "-al_mesh",
+     "default_value": "`../resources/examples/viscoelastic_fluids/S75_pipe_xcoarse.mesh`",
+     "meaning": "Malla de tetraedros en unidades de $D$. La ruta por defecto vale desde la carpeta de compilación."
+    },
+    {
+     "option": "-al_fluid",
+     "default_value": "`sptt`",
+     "meaning": "Fluido: `sptt` (solvente de viscosidad constante), `gsptt` (sPTT cuya viscosidad estacionaria es la de Carreau-Yasuda), `cy` (Carreau-Yasuda sin elasticidad), `newtonian` u `owens` (agregación de glóbulos rojos)."
+    },
+    {
+     "option": "-al_formulation",
+     "default_value": "`psi_rb`",
+     "meaning": "Forma discreta de la ecuación constitutiva: `psi_rb`, `exp` o `psi`. El programa se detiene con una opción que su formulación no usa: `-al_bdf2_extrapolate` es solo de `psi`; `-al_adjoint_reaction` es solo de `psi_rb`; `-al_c1` a `-al_c4` y `-al_subscale_time_residual` no son de `psi`."
+    },
+    {
+     "option": "-al_re, -al_wo",
+     "default_value": "300 y 4 (sin unidad)",
+     "meaning": "$Re = \\rho\\bar U D/\\eta_0$ y $Wo = \\frac{D}{2}\\sqrt{\\omega\\rho/\\eta_0}$. De ellos salen la velocidad media $\\bar U$ y el periodo $T$."
+    },
+    {
+     "option": "-al_wi, -al_de",
+     "default_value": "0 y 0 (se usa `-al_lambda`)",
+     "meaning": "$Wi = \\lambda\\bar U/D$ y $De = \\lambda/T$. Si alguno es positivo fija $\\lambda$; `-al_de` manda sobre `-al_wi`, y este sobre `-al_lambda`."
+    },
+    {
+     "option": "-al_diameter, -al_rho",
+     "default_value": "0.004 m y 1060 kg/m$^3$",
+     "meaning": "Diámetro del vaso y densidad."
+    },
+    {
+     "option": "-al_eta_s, -al_eta_p, -al_lambda, -al_ptt_epsilon",
+     "default_value": "0.00319 Pa s, 0.0004 Pa s, 0.1 s, 0.1",
+     "meaning": "Viscosidad del solvente, viscosidad polimérica, tiempo de relajación y parámetro $\\epsilon$ del modelo sPTT."
+    },
+    {
+     "option": "-al_waveform, -al_amplitude, -al_harmonics",
+     "default_value": "vacío (sinusoide), 0.5, 10",
+     "meaning": "Forma del caudal: archivo con `-al_waveform`, o $1 + A\\sin(\\omega t)$ si no se da. `-al_harmonics` es el número de armónicos que se conservan del archivo."
+    },
+    {
+     "option": "-al_cycles, -al_steps_per_cycle, -al_ramp_cycles",
+     "default_value": "5, 400, 1",
+     "meaning": "Número de ciclos, pasos nominales por ciclo y ciclos de arranque gradual del caudal. `-al_dt` (s) fija el paso directamente."
+    },
+    {
+     "option": "-al_time_order",
+     "default_value": "1",
+     "meaning": "1: BDF1; 2: BDF2."
+    },
+    {
+     "option": "-al_psi_order",
+     "default_value": "4",
+     "meaning": "Grado de cuadratura de los términos de $\\boldsymbol{\\psi}$. Con 2 hay 4 puntos por tetraedro y el ensamblaje cuesta menos; con 4 hay 11."
+    },
+    {
+     "option": "-al_adaptive_dt",
+     "default_value": "1",
+     "meaning": "Repite con medio paso un paso que falla (hasta `-al_max_step_retries`, 6 veces) y vuelve a crecer después de 10 pasos fáciles."
+    },
+    {
+     "option": "-al_output_every",
+     "default_value": "20 pasos",
+     "meaning": "Cada cuántos pasos nominales se guardan los campos. Se guarda además el final de cada ciclo."
+    },
+    {
+     "option": "-al_max_steps",
+     "default_value": "0 (sin límite)",
+     "meaning": "Para después de ese número de pasos; útil para probar y medir tiempos."
+    },
+    {
+     "option": "-al_jacobian_check, -al_jacobian_perturbation",
+     "default_value": "0 (no se comprueba) y 0",
+     "meaning": "Paso en el que se compara la matriz de Newton con diferencias finitas, y tamaño del estado y de la dirección de prueba. Usa 0.3: con 0 la dirección es el incremento de Newton, casi siempre demasiado pequeño, y el veredicto es `VACUOUS`. La ejecución acaba ahí: código 0 si el veredicto es `CONSISTENT`, código 2 si no. No se admite con `cy` ni `newtonian`, cuyo sistema es lineal."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "<base>.xdmf, <base>.r<proceso>.mesh.h5, <base>.<campo>.r<proceso>.<n>.h5 (`-al_xdmf` fija <base>)",
+     "content": "Campos en los nodos, en unidades SI: `velocity`, `pressure`, `logConformationDiag` (xx, yy, zz), `logConformationOff` (xy, xz, yz), `elasticStressDiag`, `elasticStressOff`, `shearStress`, `TAWSS`, `OSI`, `residenceTime`; con `owens`, también `aggregateSize`. `TAWSS` y `OSI` se calculan al cerrar cada ciclo. Se abre el `.xdmf` con ParaView."
+    },
+    {
+     "file": "archivo de `-al_csv`",
+     "content": "Una fila por paso: `t`, `cycle`, caudal pedido (`qTarget`), de entrada y de salida (m$^3$/s), presiones medias y caída `dp` (Pa), `maxU` (m/s), `maxSigma` (Pa), iteraciones de Newton, `dpsi`, `maxTAWSS` (Pa), `maxOSI`, los mismos solo en la lesión, `uyMean` y `uzMean` (medias entre $\\bar U$; miden la pérdida de simetría), `dt` (s), `retries`, `nMin`, `nMax`, `lambdaMax`, `ageMean` y `ageSac` (tiempo de residencia, s)."
+    },
+    {
+     "file": "salida estándar (guárdala como `run.log`)",
+     "content": "Grupos adimensionales, periodo $T$, avisos, y para cada paso mostrado los caudales, las iteraciones de Newton y el tiempo de cada fase. `Pathlines3D` lee el periodo de este archivo."
+    }
+   ],
+   "example": "mpirun -n 2 copos/bin/ArterialLesion3D_viscous_logarithmic_implicit -al_mesh ../resources/examples/viscoelastic_fluids/S75_pipe_xcoarse.mesh -al_fluid cy -al_time_order 2 -al_psi_order 2 -al_steps_per_cycle 200 -al_cycles 1 -al_max_steps 5 -al_xdmf case -al_csv case.csv > run.log",
+   "expected": "El ejemplo (22531 tetraedros, 5 pasos, 2 procesos) tarda cerca de 1 min en una máquina ocupada por otros trabajos, unos 10 s por paso; con 1 proceso usa 31 s de CPU; `qIn` y `qOut` coinciden en todas las cifras y en el paso 5 valen 4.90222e-09 m$^3$/s. Con la malla de `make_check_mesh.py` (576 tetraedros), `cy`, 2 ciclos de 40 pasos, BDF2 y `-al_psi_order 2`, la última fila da `maxTAWSS` = 1.59084 Pa, `maxU` = 0.418772 m/s y `qIn` = `qOut` = 2.47719e-06 m$^3$/s; 1 y 2 procesos dan la misma fila, y los campos `TAWSS` difieren en 2.4e-15 del máximo. En esa malla el fluido por defecto hace 3 pasos en 4.2 s con 1 proceso y usa unos 100 MB; `cy` usa unos 60 MB. Con el fluido `gsptt` de la campaña y `pipe_verification_rf0.5.mesh`, 3 pasos con 2 procesos tardan 45.5 s. Verificación: `verification/run_protocol.sh`, etapa 2, compara el jacobiano con diferencias finitas en 12 variantes; todas salen `CONSISTENT` con error menor que 6e-9 en $\\mathbf{u}$ y 3e-8 en $\\boldsymbol{\\psi}$, y el control sale `INCONSISTENT`; tarda unos 4 minutos. En `ctest` están `ArteryJacobian`, `ArteryJacobianExp`, `ArteryJacobianPsi` y `ArteryJacobianOwens` (la matriz de Newton de este programa en cada formulación), `ArteryJacobianControl` (sin un término la comprobación falla), `ArteryWallShearTest` (el campo `TAWSS` es el mismo con 1 y con 2 procesos), `LogConformationTest` (álgebra del logaritmo) y `ResidenceTimeTest` (tiempo de residencia). `lesion_energy.py` comprueba que el esquema no crea energía.",
+   "limits": "Pared rígida y geometría idealizada: el perfil de entrada supone una sección circular de diámetro $D$ y eje $x$. No hay cota de energía demostrada con paso variable. El esfuerzo en la pared se recupera del gradiente de una velocidad $P_1$, con precisión de primer orden cerca de la pared: refina la capa límite antes de dar valores. Con `gsptt`, la viscosidad del solvente $\\eta_{CY} - \\eta_p/f$ debe ser positiva; el programa lo comprueba y se detiene si no lo es. El LU directo de MUMPS crece deprisa en memoria con la malla: para cientos de miles de tetraedros usa GMRES con Schwarz, como hace `run_3d.sh`. No tiene reinicio: una ejecución interrumpida empieza de nuevo. Con varios procesos, dos ejecuciones iguales pueden repartir las mismas piezas de la malla en otro orden: el CSV coincide, pero el archivo `.r0` de una puede ser el `.r1` de la otra.",
+   "problems": [
+    {
+     "symptom": "El programa no lee la malla y el archivo ocupa pocos cientos de bytes.",
+     "cause": "Es un puntero de Git LFS sin descargar.",
+     "remedy": "Ejecuta `git lfs pull`."
+    },
+    {
+     "symptom": "Aviso `[boundary] the inlet is not the disk of diameter D`.",
+     "cause": "La malla no está en unidades de $D$, o la entrada es un polígono con pocos lados.",
+     "remedy": "Comprueba las unidades de la malla. Con una malla de prueba muy gruesa el aviso es normal: el caudal impuesto es menor que el pedido (`qIn` menor que `qTarget`)."
+    },
+    {
+     "symptom": "Mensajes `rejected ... retrying with dt` y, al final, `[flow] diverged at step`.",
+     "cause": "Newton no converge ni con el paso mínimo: paso demasiado grande para el chorro, malla gruesa en la garganta, o elasticidad alta.",
+     "remedy": "Sube `-al_steps_per_cycle`, refina la malla o alarga `-al_ramp_cycles`. El último estado aceptado queda en el `.xdmf`; `locate_blowup.py` dice dónde crece la tensión."
+    },
+    {
+     "symptom": "El programa se detiene al empezar porque el solvente no es positivo.",
+     "cause": "$\\eta_p$ o $\\lambda$ demasiado grandes para el fluido `gsptt`.",
+     "remedy": "Baja `-al_eta_p`, o sube `-al_ptt_epsilon`."
+    },
+    {
+     "symptom": "Varios procesos van mucho más lentos de lo esperado.",
+     "cause": "OpenMPI fija varios trabajos al mismo núcleo, o BLAS abre hilos propios.",
+     "remedy": "Exporta `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1` y `OMPI_MCA_hwloc_base_binding_policy=none`."
+    },
+    {
+     "symptom": "El programa se detiene con `belongs to the psi formulation only` u otro mensaje parecido.",
+     "cause": "La opción no actúa en la formulación o en el fluido elegidos.",
+     "remedy": "Quita la opción o cambia `-al_formulation`. Una opción mal escrita no detiene el programa: añade `-options_left` para verla."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Config` (en el `.h`)",
+     "role": "Todas las opciones con su valor por defecto y una explicación; incluye `OldroydB`, `CarreauYasuda`, `Owens` y `Labels`. Empieza a leer por aquí."
+    },
+    {
+     "part": "`main`",
+     "role": "Lee las opciones `-al_*`, pone el solver lineal por defecto, crea las carpetas de salida y lanza la simulación."
+    },
+    {
+     "part": "`deriveParameters`",
+     "role": "Pasa de $Re$, $Wo$, $Wi$ y $De$ a $\\bar U$, $T$, $\\lambda$ y $\\Delta t$, y comprueba que las opciones son compatibles."
+    },
+    {
+     "part": "`PulsatilePipeInflow`",
+     "role": "Caudal en serie de Fourier y perfil exacto de Womersley de cada modo, con funciones de Bessel."
+    },
+    {
+     "part": "`computeDevelopedProfile`",
+     "role": "Perfil medio de entrada de un fluido pseudoplástico, por integración en el radio."
+    },
+    {
+     "part": "`run`",
+     "role": "Bucle de tiempo: control del paso, cierre de ciclo, CSV y salida de campos."
+    },
+    {
+     "part": "`solveFlow`",
+     "role": "Un paso de tiempo: estabilización, iteraciones de Newton, predicción de la convergencia y reutilización del precondicionador."
+    },
+    {
+     "part": "`setupFlowPsiRB`, `setupFlowExp`, `setupFlowTwoField`, `setupFlow`",
+     "role": "Las formas débiles: una función por formulación. `setupFlow` elige y contiene la forma `psi`."
+    },
+    {
+     "part": "`inletVelocity`, `assignFlow`, `setHistory`, `logModel`",
+     "role": "Piezas que comparten todas las formas: velocidad de entrada, condición de $\\boldsymbol{\\psi}$ en la entrada, historia de BDF y parámetros del fluido."
+    },
+    {
+     "part": "`LogStore` y `logPointAt`",
+     "role": "Guardan los datos caros de cada punto de cuadratura (autovalores, exponencial y derivadas) mientras no cambie la iteración."
+    },
+    {
+     "part": "`updateStabilization`, `advanceSubscales`, `nextVelocitySubscales`, `sweepSubscales`, `SubscaleStore`",
+     "role": "Parámetros $\\tau$, proyecciones ortogonales y subescalas dinámicas. `sweepSubscales` recorre los puntos de cuadratura y guarda las subescalas del paso siguiente."
+    },
+    {
+     "part": "`solveStructure`, `solveResidence`, `computeWallShear`, `closeCycle`",
+     "role": "Tamaño de agregado (`owens`), tiempo de residencia, esfuerzo en la pared, y `TAWSS` y `OSI` de cada ciclo."
+    },
+    {
+     "part": "`checkJacobian`",
+     "role": "Comparación del jacobiano con diferencias finitas (`-al_jacobian_check`). Su resultado decide el código de salida."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Llevar a un archivo común la entrada pulsátil, el perfil desarrollado y las utilidades repetidas con los programas `Axi` y `2D`.",
+     "why": "Hay unas 260 líneas idénticas: una corrección en una copia no llega a la otra.",
+     "priority": "media"
+    },
+    {
+     "what": "Añadir reinicio desde el último estado guardado.",
+     "why": "Las ejecuciones de campaña duran horas y una interrupción obliga a empezar de cero.",
+     "priority": "media"
+    },
+    {
+     "what": "Reducir los 3 KB por punto de `LogPoint`.",
+     "why": "La mitad de esos datos solo la usa la formulación `exp`.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "Pathlines3D",
+   "files": [
+    "copos/solvers/arteries/cpu/Pathlines3D/Pathlines3D.cpp",
+    "copos/include/Copos/Transport/KaplanMeier.h"
+   ],
+   "one_line": "Sigue partículas en la velocidad guardada por el programa 3D y mide cuánto tiempo pasan en la lesión y en el saco.",
+   "when_to_use": "Úsalo después de una ejecución de `ArterialLesion3D_viscous_logarithmic_implicit` que haya guardado al menos un ciclo completo y casi periódico. Da trayectorias, tiempos de residencia y curva de vaciado de la lesión. No resuelve el flujo ni lee la salida de otros programas: necesita tetraedros, un vaso recto y un campo llamado `velocity`. Si solo quieres un mapa de la edad de la sangre, usa el campo `residenceTime` que ya calcula el programa 3D.",
+   "equations": [
+    "\\frac{d\\mathbf{X}}{dt} = \\mathbf{u}(\\mathbf{X}(t), t), \\qquad \\mathbf{u}(\\mathbf{x}, t + T) = \\mathbf{u}(\\mathbf{x}, t)",
+    "\\mathbf{u}(\\mathbf{x}, t) = (1-\\theta)\\,\\mathbf{u}_k(\\mathbf{x}) + \\theta\\,\\mathbf{u}_{k+1}(\\mathbf{x}), \\qquad \\theta = \\frac{t - t_k}{t_{k+1} - t_k}",
+    "t_{\\max} = \\max\\left(n_{\\mathrm{transits}}\\,\\frac{L}{\\bar U},\\; n_{\\mathrm{horizon}}\\,T\\right)"
+   ],
+   "method": "El programa une las piezas de todos los procesos en una sola malla y carga las velocidades del último ciclo, que repite de forma periódica. Encuentra solo el eje del vaso, la entrada y la salida (por el signo del caudal medio) y la lesión (pared que se aparta más de un 5 % del radio del vaso). Reparte las semillas en la entrada de manera uniforme y las suelta en varias fases del ciclo. Cada subpaso congela la velocidad en su instante medio, lo que da segundo orden en el tiempo, y avanza la partícula celda a celda con Runge-Kutta de orden 4 (`Rodin::Variational::Flow`). La curva de vaciado usa el estimador de Kaplan-Meier: una trayectoria que se detiene sin llegar a la salida cuenta como presente hasta ese momento, no como salida. Una trayectoria termina en la salida (`outlet`), en la pared (`wall`, límite del cálculo) o por tiempo (`trapped`).",
+   "inputs": "La carpeta de un caso 3D con `case.xdmf` y sus archivos `.h5`; por eso el programa 3D debe haberse lanzado con `-al_xdmf case` dentro de esa carpeta. También `run.log`, la salida estándar del programa 3D, de donde lee el periodo; si falta, da `-pl_period`. Las longitudes están en metros y los tiempos en segundos. No necesita la malla original ni etiquetas de contorno. Conviene guardar al menos 20 instantes por ciclo.",
+   "options": [
+    {
+     "option": "-pl_case",
+     "default_value": "ninguno (obligatoria)",
+     "meaning": "Carpeta que contiene `case.xdmf`."
+    },
+    {
+     "option": "-pl_out",
+     "default_value": "`<carpeta>/pathlines`",
+     "meaning": "Comienzo del nombre de los archivos de salida. El programa crea la carpeta si no existe."
+    },
+    {
+     "option": "-pl_seeds",
+     "default_value": "200",
+     "meaning": "Semillas en la entrada. Se colocan dentro del 97 % del radio."
+    },
+    {
+     "option": "-pl_releases",
+     "default_value": "8",
+     "meaning": "Fases de suelta, repartidas por igual en el ciclo."
+    },
+    {
+     "option": "-pl_substeps",
+     "default_value": "4",
+     "meaning": "Subpasos por intervalo entre instantes guardados. Se toma el intervalo mediano. Un cruce de la lesión se coloca en el centro de su subpaso, así que este número fija también la precisión del tiempo dentro."
+    },
+    {
+     "option": "-pl_transits",
+     "default_value": "3 (veces $L/\\bar U$)",
+     "meaning": "Tiempo máximo de seguimiento, en tiempos medios de tránsito."
+    },
+    {
+     "option": "-pl_horizon",
+     "default_value": "6 ciclos",
+     "meaning": "Tiempo mínimo antes de dar por atrapada una partícula. Manda el mayor de los dos límites."
+    },
+    {
+     "option": "-pl_period",
+     "default_value": "0 s (se lee de `run.log`)",
+     "meaning": "Periodo del ciclo."
+    },
+    {
+     "option": "-pl_cycles",
+     "default_value": "1",
+     "meaning": "Número de ciclos finales cuyos instantes se usan."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "pathlines.csv",
+     "content": "Una fila por trayectoria: fase y tiempo de suelta, semilla y su posición, final (`outlet`, `wall`, `trapped`), tiempo de residencia (s), longitud (m), velocidad máxima, y tiempo y permanencia en la lesión y en el saco, con la fase de entrada (-1 si no entró)."
+    },
+    {
+     "file": "pathlines_residence.csv",
+     "content": "Para cada fase de suelta: número de trayectorias de cada final, y media, mediana, percentil 90 y máximo de la residencia de las que salen."
+    },
+    {
+     "file": "pathlines_lesion.csv",
+     "content": "Para la lesión y, si es un aneurisma, para el saco: cuántas entran, fracción censurada, tiempo dentro (mediana, percentil 90 y media), y del vaciado el tiempo en que ha salido el 90 %, la vida media y las fracciones que quedan tras 1, 2 y 4 ciclos. Los tiempos van en ciclos. Un `nan` indica que esa fracción no llega a salir. Solo se escribe si hay lesión."
+    },
+    {
+     "file": "pathlines_washout.csv",
+     "content": "Curva de vaciado: fracción que queda en función del tiempo desde la entrada, en ciclos, con el estimador de Kaplan-Meier. Solo se escribe si hay lesión."
+    },
+    {
+     "file": "pathlines.xdmf y pathlines.*.h5",
+     "content": "Las trayectorias como líneas, para ParaView, con los campos `time`, `speed`, `seed`, `release`, `residence`, `age`, `lesionTime_T` y `sacTime_T`."
+    }
+   ],
+   "example": "copos/bin/Pathlines3D -pl_case . -pl_seeds 200 -pl_releases 4",
+   "expected": "Con un tubo recto de 576 tetraedros, `cy`, 2 ciclos de 40 pasos y salida cada 4, el ejemplo tarda 1.4 s: 199 semillas dentro de la malla, 792 trayectorias llegan a la salida, 4 quedan `trapped` y ninguna acaba en la pared. Una salida de 2 procesos da el mismo recuento y los mismos caudales que la de 1: la malla se une bien (171 vértices, 576 tetraedros). Con 1000 semillas y 8 sueltas, 7984 trayectorias tardan 5.2 s de CPU. En un aneurisma de prueba que dobla el diámetro (1728 tetraedros, 300 semillas, 4 sueltas) entran en el saco 605 de 1084 trayectorias, con un tiempo dentro de mediana 0.125 $T$ y una vida media de 0.125 $T$. En `ctest`, `KaplanMeierTest` compara el estimador con una tabla publicada de 21 tiempos, 12 de ellos censurados, y `PathlinesShearTest` corre el programa en una velocidad con trayectorias exactas: el error de la residencia es menor que 1e-4 ciclos.",
+   "limits": "Es un programa de un solo proceso y sin hilos. Guarda en memoria todas las velocidades del ciclo y todas las muestras de las trayectorias. Solo acepta tetraedros y vasos rectos y largos, porque el eje sale de la dirección principal de los vértices. Supone que el flujo ya es periódico: usa al menos dos ciclos, y mejor cuatro o cinco. Las trayectorias `wall` son un límite del cálculo y no entran en las estadísticas de la lesión. Si muchas trayectorias quedan censuradas, la vida media puede no existir (`nan`): alarga `-pl_horizon`. Que todas salgan no prueba que los tiempos sean precisos: repite con el doble de `-pl_substeps`.",
+   "problems": [
+    {
+     "symptom": "`no case.xdmf in <carpeta>`",
+     "cause": "La salida del programa 3D tiene otro nombre.",
+     "remedy": "Lanza el programa 3D con `-al_xdmf case` dentro de la carpeta del caso."
+    },
+    {
+     "symptom": "`period not found in run.log: give -pl_period <s>`",
+     "cause": "No se guardó la salida estándar del programa 3D como `run.log`.",
+     "remedy": "Da el periodo con `-pl_period`; aparece como `T=` en la línea `[inflow]`."
+    },
+    {
+     "symptom": "Termina con `Fatal error:` y un mensaje.",
+     "cause": "Un dato de entrada no vale: falta `-pl_case`, un número está fuera de su intervalo o la carpeta de salida no se puede crear.",
+     "remedy": "El mensaje dice la causa. Una opción mal escrita no detiene el programa: añade `-options_left` para verla."
+    },
+    {
+     "symptom": "Tarda mucho y llena la memoria.",
+     "cause": "El número de muestras crece con las semillas, las sueltas, los instantes por ciclo y los subpasos.",
+     "remedy": "Baja `-pl_substeps` o `-pl_seeds`, y comprueba el subpaso en la línea `[integrate]`."
+    },
+    {
+     "symptom": "Aviso `[layout] less than a cycle of snapshots`.",
+     "cause": "Se guardó menos de un ciclo.",
+     "remedy": "Alarga la simulación 3D; con ese aviso el campo se repite con un periodo falso."
+    },
+    {
+     "symptom": "`neither cap has a negative mean flux: no inflow found`",
+     "cause": "Los instantes elegidos no tienen caudal neto.",
+     "remedy": "Usa `-pl_cycles 1` y comprueba el caudal en el CSV del programa 3D."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Config` y `main`",
+     "role": "Las nueve opciones `-pl_*` y su lectura."
+    },
+    {
+     "part": "`run`",
+     "role": "El orden de las etapas; es el mejor punto de entrada."
+    },
+    {
+     "part": "`readLayout`",
+     "role": "Lee `case.xdmf` y el periodo, y elige los instantes del último ciclo."
+    },
+    {
+     "part": "`buildMesh`",
+     "role": "Une las piezas de los procesos, crea la malla y calcula el eje del vaso."
+    },
+    {
+     "part": "`loadVelocity` y `velocityAt`",
+     "role": "Cargan las velocidades y las interpolan en el tiempo de forma periódica."
+    },
+    {
+     "part": "`findCaps` y `findLesion`",
+     "role": "Encuentran la entrada, la salida, el radio del vaso y el tramo de la lesión."
+    },
+    {
+     "part": "`seed`",
+     "role": "Reparte las semillas en un disco de Fibonacci y las localiza en la malla."
+    },
+    {
+     "part": "`integrate`",
+     "role": "Bucle principal: avanza cada trayectoria y decide cómo termina."
+    },
+    {
+     "part": "`regions`",
+     "role": "Tiempo dentro de la lesión y del saco, con la primera entrada y la última salida."
+    },
+    {
+     "part": "`write`, `openTable` y `writeLesion`",
+     "role": "Escriben los CSV, la curva de vaciado y el archivo para ParaView."
+    },
+    {
+     "part": "`Copos::Transport::KaplanMeier`",
+     "role": "Fracción que queda tras un tiempo, y tiempo en que ha salido una fracción dada."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Repartir las trayectorias entre hilos.",
+     "why": "Son independientes y el trazado es el 85 % del coste. Antes hay que comprobar que `Rodin::Variational::Flow` admite hilos.",
+     "priority": "media"
+    }
+   ]
+  }
+ ],
+ "support": [
+  {
+   "file": "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ArterialLesion3D_viscous_logarithmic_implicit.h",
+   "role": "Declara la clase del programa 3D, su configuración (`Config`, con todas las opciones y sus valores por defecto) y la entrada pulsátil `PulsatilePipeInflow`. El comentario inicial explica la geometría, las condiciones de contorno, los fluidos y la estabilización.",
+   "used_by": "Solo `ArterialLesion3D_viscous_logarithmic_implicit.cpp`. El programa `ArterialLesionAxi_viscous_logarithmic_implicit` tiene una copia idéntica de `PulsatilePipeInflow`.",
+   "notes": "La lista de opciones está al comienzo del `.cpp`; la explicación de cada una está en `Config`."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/Pathlines3D/pathlines_figures.py",
+   "role": "Figuras y tabla de las trayectorias.",
+   "used_by": "`launch_aneurysm_v3.sh`, o a mano.",
+   "notes": "Calcula la curva de vaciado de `pathlines.csv` con el mismo estimador que el programa."
+  }
+ ]
+}

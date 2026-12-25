@@ -1,0 +1,133 @@
+\chapter{Cómo está organizado}\label{ch:orden}
+
+\section{Tres capas}
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\small,
+  caja/.style={draw=azul!55,fill=azul!5,rounded corners=2pt,align=left,inner sep=7pt,text width=118mm},
+  >={Stealth[length=2.2mm]}]
+\node[caja] (b) {\textbf{Pruebas}\quad\code{copos/benchmarks}\\ Demuestran cada fórmula, con un control que debe fallar.};
+\node[caja,below=7mm of b] (s) {\textbf{Solvers}\quad\code{copos/solvers/<aplicación>/<cpu|gpu>}\\
+  Un archivo \code{.cpp} por programa: geometría, física, bucle de tiempo y salida.};
+\node[caja,below=7mm of s] (h) {\textbf{Cabeceras compartidas}\quad\code{copos/include/Copos}\\
+  Una fórmula, un sitio: estabilización, log-conformación, paredes, ventrículo 0D.};
+\node[caja,below=7mm of h,fill=fondo,draw=gris!60] (r) {\textbf{Rodin}\quad\code{src/Rodin}\\
+  Mallas, espacios, integrales, PETSc, MPI, Kokkos, HDF5. También el ventrículo 0D, en \code{src/Rodin/Heart}.};
+\draw[->] (b) -- node[right,font=\sffamily\scriptsize]{corren o incluyen} (s);
+\draw[->] (s) -- node[right,font=\sffamily\scriptsize]{incluyen} (h);
+\draw[->] (h) -- node[right,font=\sffamily\scriptsize]{usan} (r);
+\end{tikzpicture}
+\end{center}
+
+La regla que ordena todo: \textbf{una fórmula que usan dos programas vive en una cabecera compartida}. Antes cada programa
+tenía su copia, y el mismo error llegó a estar en siete.
+
+\section{Las carpetas}
+
+\begin{orden}
+copos/
+  PROTOCOLO.md            cómo se trabaja (manda sobre todo lo demás)
+  README.md               mapa corto y comandos
+  CMakeLists.txt          funciones copos_link y copos_program
+  include/Copos/
+    Flow/                 estabilización, flujo que entra, log-conformación, corte
+    Coronary/             interfaz sangre-pared, preesfuerzo, malla móvil, capas, salidas
+    Solid/                pared graduada de Yeoh
+    Transport/            advección-difusión, tiempo de residencia, Kaplan-Meier
+    Ventricle/            ventrículo poroelástico y pared esférica
+    Run/                  opciones, lectura y reparto de mallas, avisos, series de tiempo
+    Species/              [congelado]
+  solvers/
+    ventricle/cpu/        ventrículo 0D
+    coronary/cpu/         flow/  solid/  fsi/  poroelastic/
+    arteries/cpu/         lesiones 2D, 3D y axisimétrica; trayectorias
+    atrium/cpu/           aurícula 3D y plana; viscoelastic/
+    atrium/gpu/           lo que corre en el dispositivo
+    species/cpu/          [congelado]
+  benchmarks/             pruebas por tema: energy, flow, fsi, arteries, atrium,
+                          transport, ventricle, run, scripts
+  doc/manual/             este manual
+\end{orden}
+
+\section{De dónde viene: la antigua carpeta \code{examples/Heart}}
+
+En \code{develop} los programas del corazón están en \code{examples/Heart}, y los viscoelásticos en
+\code{examples/viscoelastic\_fluids}. En COPOS se movieron a \code{copos/}, ordenados por aplicación y por dispositivo. Los
+nombres de los programas no cambiaron. Las mallas siguen en \code{resources/examples/Heart} y
+\code{resources/examples/viscoelastic\_fluids}.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}L{66mm}Y@{}}
+\toprule
+\cabecera{Antes} & \cabecera{Ahora, dentro de \code{copos/}} \\
+\midrule
+\code{examples/Heart/CCMLC2014\_0D.cpp} y \code{PoroelasticSphere\_0D} & \code{solvers/ventricle/cpu/} \\
+\code{examples/Heart/CoronaryArtery.cpp} y \code{CoronaryArtery/CoupledLV0DCoronary3D} & \code{solvers/coronary/cpu/flow/} \\
+\code{examples/Heart/CoronarySolid.cpp}, \code{CoronaryArterySolid\_*} & \code{solvers/coronary/cpu/solid/} \\
+\code{examples/Heart/CoronaryArtery\_FSI\_*} & \code{solvers/coronary/cpu/fsi/} \\
+\code{examples/Heart/CoronaryArtery/*.h} compartidas & \code{include/Copos/\{Flow,Coronary,Run,Solid\}/} \\
+\code{examples/Heart/Atrium.\{h,cpp\}}, \code{AtriumHost.cpp} & \code{solvers/atrium/cpu/} \\
+\code{examples/Heart/AtriumDevice*} & \code{solvers/atrium/gpu/} \\
+\code{examples/viscoelastic\_fluids/*} & \code{solvers/arteries/cpu/} y \code{benchmarks/arteries/} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{nota}[Al integrar \code{develop}]
+Git sigue un archivo movido solo si su contenido se parece. Después de cada integración se busca \emph{por nombre} cada
+función que llegó y se comprueba que está en \code{copos/}. Un merge sin conflictos ya perdió cambios una vez.
+\end{nota}
+
+\section{Cómo leer el nombre de un programa}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+\cabecera{Parte} & \cabecera{Significa} \\
+\midrule
+\code{\_0D} & sin malla: un sistema de ecuaciones en el tiempo \\
+\code{\_FSI} & fluido y pared a la vez (\emph{fluid-structure interaction}) \\
+\code{\_Explicit} & fluido y pared se resuelven por separado, una vez por paso, con condición de Robin \\
+\code{\_Monolithic} & fluido y pared en un solo sistema, con Newton \\
+\code{\_PoroElastic} & la pared es un medio poroso con sangre dentro \\
+\code{\_Seq}, \code{\_MPI} & con un proceso; pensado para varios (lee la ficha: no todos lo admiten) \\
+\code{\_P1P1} & velocidad y presión lineales, con estabilización \\
+\code{\_viscous} & sangre viscoelástica; la incógnita es el esfuerzo \\
+\code{\_viscous\_logarithmic} & igual, con la conformación escrita como una exponencial, semi-implícito \\
+\code{\_logarithmic\_implicit} & la incógnita es el logaritmo de la conformación; todo implícito, con Newton \\
+\code{Kokkos…} & corre en el dispositivo (GPU, o CPU con Kokkos) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Cómo está hecho un programa por dentro}
+
+Casi todos siguen el mismo orden, y conviene leerlos así:
+
+\begin{enumerate}
+\item El comentario inicial: qué ecuaciones resuelve y con qué condiciones de borde.
+\item La estructura de configuración (\code{Config}): todos los parámetros con su valor y unidad.
+\item La lectura de opciones: qué se puede cambiar sin recompilar.
+\item La preparación: malla, espacios, funciones y formas.
+\item El bucle de tiempo.
+\item La salida: \code{.csv} y \code{.xdmf}.
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize,node distance=5mm and 6mm,
+  p/.style={draw=azul!55,fill=azul!5,rounded corners=2pt,align=center,minimum height=9mm,text width=25mm},
+  >={Stealth[length=2mm]}]
+\node[p] (a) {ventrículo 0D o\\presiones del paso};
+\node[p,right=of a] (b) {flujo: ensamblar\\y resolver};
+\node[p,right=of b] (c) {subescalas y\\proyecciones};
+\node[p,right=of c] (d) {esfuerzo de pared,\\caudales};
+\node[p,below=of c] (e) {pared y malla\\(si se mueve)};
+\node[p,right=of e] (f) {escalares\\(si los hay)};
+\node[p,left=of e] (g) {salida};
+\draw[->] (a)--(b); \draw[->] (b)--(c); \draw[->] (c)--(d); \draw[->] (d)--(f); \draw[->] (f)--(e); \draw[->] (e)--(g);
+\draw[->] (g) -| node[pos=0.25,above]{paso siguiente} (a);
+\end{tikzpicture}
+\end{center}
+
+El orden importa. Las proyecciones se calculan \textbf{antes} de actualizar los parámetros de estabilización
+(capítulo \ref{ch:matematica}), y un paso rechazado se repite entero.

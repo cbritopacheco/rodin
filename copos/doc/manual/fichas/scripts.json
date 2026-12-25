@@ -1,0 +1,498 @@
+[
+ {
+  "file": "benchmarks/energy/solver_energy.py",
+  "role": "Comprueba con la salida de un programa que el flujo no gana energía. Calcula en cada paso $\\frac{\\rho}{2}\\|u^n\\|^2+\\sum_k\\Delta t_k F^k$ y lo compara con el trabajo $W^n$ de las presiones de entrada y de salida.",
+  "command": "`python3 copos/benchmarks/energy/solver_energy.py CARPETA --pressures pIn pv`",
+  "needs": "La carpeta de una corrida hecha con un solo proceso y con la velocidad escrita en cada paso (`-atrium_output_every 1` o `-la2d_output_every 1`). Python con `numpy` y `h5py`.",
+  "writes": "Nada en disco. Imprime una tabla y el veredicto. Termina con código 1 si aparece «GAINS ENERGY».",
+  "notes": "Para `LeftAtrium2D` las columnas de presión son `pPV pMV`. La norma usa los valores en los vértices: es exacta solo con elementos P1. Es una condición necesaria: la disipación puede esconder una ganancia pequeña. Otras opciones: `--density` (por defecto 1060) y `--tolerance` (por defecto $10^{-3}$)."
+ },
+ {
+  "file": "benchmarks/energy/lesion_energy.py",
+  "role": "Hace el balance de energía de los programas de lesiones viscoelásticas. Suma la energía cinética y la elástica, $w=\\frac{\\eta_p}{2\\lambda}\\,\\mathrm{tr}(c-\\log c-I)$ con $c=e^{\\psi}$, y comprueba que el resto $W-E-\\sum\\Delta t\\,D$ no sea negativo.",
+  "command": "`python3 copos/benchmarks/energy/lesion_energy.py CARPETA --lambda 0.06`",
+  "needs": "Una corrida con un solo proceso y con `-al_output_every 1`. Los parámetros del fluido tienen que ser los de la corrida: `--lambda` es obligatorio; `--density`, `--solvent`, `--polymer` y `--epsilon` tienen los valores por defecto de los programas. Python con `numpy` y `h5py`.",
+  "writes": "Nada en disco. Imprime una tabla y termina con código 1 si se crea energía.",
+  "notes": "Para el caso axisimétrico añada `--axisymmetric`. Para BDF2 añada `--time-order 2`. No sirve para el fluido de Carreau–Yasuda (`-al_fluid cy`). El balance cierra con un error del orden del tamaño de la malla: antes de culpar al programa por un exceso pequeño, compare dos mallas."
+ },
+ {
+  "file": "benchmarks/energy/plane_atrium_energy.py",
+  "role": "Crea un canal recto con las etiquetas de la aurícula plana, corre un ciclo de un programa `LeftAtrium2D` con presión de entrada sinusoidal y juzga el resultado con `solver_energy.py`.",
+  "command": "`python3 copos/benchmarks/energy/plane_atrium_energy.py build/copos/bin/LeftAtrium2D CARPETA`",
+  "needs": "Un programa `LeftAtrium2D` compilado. Python con `numpy` y `h5py`.",
+  "writes": "En `CARPETA/run`: `channel.mesh`, `inlet.dat`, `outlet.dat`, `run.log` y la salida del programa.",
+  "notes": "Borra y rehace `CARPETA/run`. Opciones: `--refine`, `--amplitude` (Pa, por defecto 600) y `--time-step` (s, por defecto 0.02); lo demás se pasa al programa. `ctest` lo corre como prueba."
+ },
+ {
+  "file": "benchmarks/scripts/test_plots.py",
+  "role": "Compara los números de los guiones de figuras con valores exactos: la media de una fase del ciclo, la viscosidad aparente, el latido de cada fila, el balance de sangre de la pared y el volumen de las salidas. Cada prueba tiene un control que falla.",
+  "command": "`python3 copos/benchmarks/scripts/test_plots.py`",
+  "needs": "Python con `numpy`, `pandas` y `matplotlib`.",
+  "writes": "Nada en disco.",
+  "notes": "Tarda un segundo. `ctest -R PlotScripts` hace lo mismo si CMake encontró esos paquetes."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/run_3d.sh",
+  "role": "Corre casos pulsátiles 3D de una geometría a un número de Reynolds, un fluido tras otro. Es el guion que usan los demás para el programa 3D.",
+  "command": "`FLUIDS=\"CY R\" NP=8 OUT=$HOME/Results/prueba bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/run_3d.sh 300 S75`",
+  "needs": "El programa `ArterialLesion3D_viscous_logarithmic_implicit` compilado y la malla `<geometría>_pipe_<nivel>.mesh` en `resources/examples/viscoelastic_fluids` (o en `MESHDIR`). El nivel se elige con `MESH_LEVEL`, por defecto `inter`.",
+  "writes": "En `$OUT/3D/Re<Re>_Wo<Wo>/<geometría>/<fluido>/`: `run.log`, `case.csv`, `case.xdmf` con sus archivos h5, `params.txt` y una marca `DONE` o `FAILED`. Además `summary.csv` por cada pareja de $Re$ y $Wo$.",
+  "notes": "Fluidos: `N` newtoniano, `CY` Carreau–Yasuda, `R` sPTT generalizado con la misma viscosidad estacionaria que `CY`, `D` sPTT débilmente elástico, `O` Owens, `NP` sPTT con $Wi=0.01$. Por defecto usa 30 procesos y 4 ciclos (6 para `R`). Los casos con `DONE` no se repiten. Con `RETRY=1` un caso que falla se repite con MUMPS y con el doble de pasos. Del repositorio solo se puede usar la malla `S75_pipe_xcoarse.mesh` (`MESH_LEVEL=xcoarse`). El guion explica todas las variables en su cabecera."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/run_mac_test.sh",
+  "role": "Prueba corta del caso 3D más difícil (estenosis del 75 %, $Re=600$, $Wo=5.5$) en un ordenador portátil. Corre a la vez varias variantes de la estabilización y las compara.",
+  "command": "`VARIANTS=\"old D\" bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/run_mac_test.sh`",
+  "needs": "Una carpeta de compilación configurada, `build` por defecto. Usa la malla `S75_pipe_xcoarse.mesh`, que está en el repositorio. Para las otras mallas hace falta Gmsh.",
+  "writes": "En `$HOME/Results/mac_test/<malla>`: una carpeta por variante, `summary.txt` con el último instante, el esfuerzo máximo y el estado, y `blowup.txt` si hay `numpy` y `h5py`.",
+  "notes": "Compila el programa antes de correr; con `SKIP_BUILD=1` no lo hace. Borra la carpeta de una variante antes de repetirla. La variante `R01` se detiene al empezar, porque el programa rechaza ese fluido."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/run_diag_R.sh",
+  "role": "Caso de diagnóstico del fluido `R` en una carótida con estenosis del 75 % ($Re=639$, $Wo=4$, onda de la carótida común). Si falla, busca dónde crece el esfuerzo.",
+  "command": "`SKIP_BUILD=1 BUILD=build NP=8 bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/run_diag_R.sh`",
+  "needs": "La carpeta de compilación `build-gcc12` (cámbiela con `BUILD`), la malla `S75_pipe_layersc.mesh` y el archivo `waveform_cca.dat`.",
+  "writes": "En `$HOME/Results/diag_...` (el nombre lleva los parámetros), o en `OUT3D`: las salidas de `run_3d.sh` y el resultado de `locate_blowup.py`.",
+  "notes": "Escrito para una sola máquina (pc9): 32 procesos por defecto. La malla se genera con `make_lesion_mesh_3d.py S75 0.7 S75_pipe_layersc.mesh -setnumber layers 1`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/diag_re300.sh",
+  "role": "Corre a la vez tres variantes de la formulación (`base`, `nodiv`, `psi`) con el fluido `R` a $Re=300$ y la onda de la carótida, para saber cuál falla y dónde.",
+  "command": "`NP=8 bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/diag_re300.sh S75`",
+  "needs": "El programa 3D compilado. Si falta la malla `layersc` la crea con Gmsh.",
+  "writes": "En `$HOME/Results/diag_re300`: una carpeta y un registro por variante, y `blowup.txt` en cada una.",
+  "notes": "Escrito para una sola máquina: 32 procesos por variante, 96 en total. Tarda horas."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/check_3d_mesh.py",
+  "role": "Revisa una malla 3D de una lesión: etiquetas, orientación, volumen, áreas, posición de la pared y calidad de los tetraedros, frente a la geometría exacta.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/check_3d_mesh.py S75 S75_pipe_inter.mesh`",
+  "needs": "El nombre del caso (`H`, `S25`, `S50`, `S75`, `A125`, `A150`, `A200`) y la malla MEDIT, en unidades de $D$. Python con `numpy`.",
+  "writes": "Nada en disco. Imprime las medidas y `OK` o `PROBLEMS`; en el segundo caso termina con código 1.",
+  "notes": "Los límites son 2 % para las áreas y 1 % para el volumen. Las mallas muy gruesas no los cumplen, porque un polígono tiene menos área que su círculo: las dos mallas 3D del repositorio dan `PROBLEMS` solo por esto y se pueden usar."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/locate_blowup.py",
+  "role": "Dice dónde están los valores extremos del esfuerzo elástico, de la velocidad y de $\\psi$ en cada instante escrito por el programa 3D: posición $x/D$, $r/D$, distancia a la pared y región.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/locate_blowup.py CARPETA --geo S75 --last 5`",
+  "needs": "La carpeta con `case.xdmf` y sus archivos h5, de cualquier número de procesos. Python con `numpy` y `h5py`.",
+  "writes": "Nada en disco. Imprime los nodos con mayor $|\\sigma|$.",
+  "notes": "Opciones: `--D` (diámetro en metros), `--top` y `--sigma` (umbral en Pa). Solo sirve para fluidos con esfuerzo elástico."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/make_lesion_mesh_3d.py",
+  "role": "Genera con Gmsh la malla 3D de un vaso recto, una estenosis o un aneurisma idealizados, y la escribe en formato MEDIT.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/make_lesion_mesh_3d.py S75 0.85 S75_pipe_inter.mesh`",
+  "needs": "El módulo `gmsh` de Python, `numpy` y el archivo `lesion_3D.geo`, que está en la misma carpeta.",
+  "writes": "La malla pedida. Con `all <rf> CARPETA [sufijo]` escribe la de todas las geometrías.",
+  "notes": "Casos: `H` (sano), `S25`, `S50`, `S75` (estenosis en tanto por ciento de área), `A125`, `A150`, `A200` (dilatación en tanto por ciento de diámetro). El segundo dato es el factor de refinamiento: un número mayor da celdas más pequeñas. Los parámetros de `lesion_3D.geo` se cambian con `-setnumber NOMBRE VALOR`; por ejemplo, `-setnumber layers 1` refina las capas de la pared y del chorro. Longitudes en unidades de $D$. Etiquetas: 1 entrada, 2 salida, 3 pared, 5 pared de la lesión."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/postprocess_3d.py",
+  "role": "Resume una campaña 3D completa: caída de presión, esfuerzos en la pared, índice oscilatorio, espectros y diferencias entre los fluidos, con tablas y figuras.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/postprocess_3d.py $HOME/Results/arteries_v2/3D --out FIGURAS`",
+  "needs": "La carpeta raíz con las corridas de `run_3d.sh`. Python con `numpy`, `scipy`, `h5py` y `matplotlib`.",
+  "writes": "`summary_cases.csv`, `summary_cases.tex`, `comparison.csv`, `comparison.tex` y, por caso, `axial_profiles.csv`, `timeseries.csv`, `spectra.csv` y figuras PNG.",
+  "notes": "Solo usa los casos con la marca `DONE`; con `--include-running` toma también los que no han terminado. Se puede elegir con `--arteries`, `--geos` y `--fluids`. Con `--no-figures` hace solo las tablas."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_protocol.sh",
+  "role": "Prueba que tiene que pasar todo cambio del programa 3D. Tiene cuatro etapas: núcleo algebraico, matriz de Newton frente a diferencias finitas, tiempos sobre una malla fija y resultados con 1, 2 y 3 procesos.",
+  "command": "`HISTORY= EXE3D=build/copos/bin/ArterialLesion3D_viscous_logarithmic_implicit bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_protocol.sh`",
+  "needs": "El programa 3D compilado. Usa la malla `pipe_verification_rf0.5.mesh`, que está en el repositorio. Python con `numpy`. La primera etapa compila una prueba pequeña.",
+  "writes": "Una carpeta temporal, o `OUT`. Añade una fila a `performance_history.csv`, que es un archivo del repositorio; con `HISTORY=` (vacío) no la añade.",
+  "notes": "El código de salida es el número de fallos. `STAGES=\"2 4\"` corre solo esas etapas. `BASE_EXE` da un programa de referencia para comparar tiempos y resultados. Un ensayo está hecho para fallar: es el control negativo de la etapa 2."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/check_sources.sh",
+  "role": "Busca variables, funciones y tipos sin usar en el programa 3D y construye una versión con las comprobaciones internas de Rodin activas.",
+  "command": "`bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/check_sources.sh build /tmp/driver_assert`",
+  "needs": "Una carpeta de compilación hecha con Ninja y ya compilada.",
+  "writes": "El programa con comprobaciones, en la ruta que se da como segundo argumento. Sirve como `ASSERT_EXE` de `run_protocol.sh`.",
+  "notes": "Termina con código 0 si no sobra nada y el programa se construye."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_benchmark.py",
+  "role": "Lee los tiempos y los resultados de una o dos corridas del programa 3D, los imprime y dice si los resultados coinciden.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_benchmark.py BASE NUEVO --steps 3 --tol 1e-5`",
+  "needs": "Una o dos carpetas con `run.log` y `case.csv`. Solo la biblioteca estándar de Python.",
+  "writes": "Imprime una tabla. Con `--history ARCHIVO` añade una fila a ese csv.",
+  "notes": "Con dos carpetas termina con código 1 si la diferencia relativa pasa de `--tol`. Lo llama `run_protocol.sh`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/make_check_mesh.py",
+  "role": "Escribe una malla estructurada muy gruesa de un tubo, suficiente para comprobar la matriz de Newton.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/make_check_mesh.py malla.mesh`",
+  "needs": "Solo la biblioteca estándar de Python.",
+  "writes": "La malla MEDIT: 576 tetraedros con el número de capas por defecto.",
+  "notes": "Un segundo argumento cambia el número de capas a lo largo del tubo. No sirve para calcular un flujo."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/make_pipe_axi_mesh.py",
+  "role": "Escribe, sin Gmsh, la malla del semiplano meridiano de un tubo recto para el programa axisimétrico.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/make_pipe_axi_mesh.py 1 tubo.mesh --lu 2 --ld 12`",
+  "needs": "Python con `numpy`.",
+  "writes": "La malla MEDIT, con triángulos de tamaño $h=0.1\\,D/rf$, donde $rf$ es el primer argumento.",
+  "notes": "Etiquetas: 1 entrada, 2 salida, 3 pared, 4 eje, 5 pared con $|x|\\le D$."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_sptt_pipe.sh",
+  "role": "Verifica el programa 3D con el flujo estacionario desarrollado en un tubo recto, que tiene solución exacta para los fluidos sPTT y Oldroyd-B. Corre varias mallas y calcula los órdenes de convergencia.",
+  "command": "`RF_LIST=\"0.5 0.7\" NP=4 PARALLEL=0 OUT=$HOME/Results/verif bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_sptt_pipe.sh`",
+  "needs": "El programa 3D compilado; elija otro con `EXE3D`. Gmsh para las mallas que faltan (en el repositorio solo está la de `0.5`). Python con `numpy` y `h5py`; `scipy` y `matplotlib` para la figura.",
+  "writes": "En `$OUT`: una carpeta por caso, `summary.csv`, `table.txt`, `table.tex` y `profiles.pdf`.",
+  "notes": "Con los valores por defecto corre todo a la vez y usa 76 núcleos durante una o dos horas. Con `PARALLEL=0` corre un caso tras otro."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_womersley.sh",
+  "role": "Verifica los programas 3D y axisimétrico con el flujo pulsátil de un fluido Oldroyd-B en un tubo recto, que tiene solución exacta. Estudia el error en espacio y en tiempo, con BDF1 y BDF2.",
+  "command": "`DRIVER=axi STUDY=time NP=2 OUT=$HOME/Results/womersley bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_womersley.sh`",
+  "needs": "El programa correspondiente compilado. Para `DRIVER=axi` crea sus mallas sin Gmsh; para `DRIVER=3d` necesita Gmsh. Python con `numpy` y `h5py`; `scipy` y `matplotlib` son opcionales.",
+  "writes": "En `$OUT`: una carpeta por corrida, `tables.txt`, `womersley_table.tex`, `womersley.pdf` y `summary.csv`.",
+  "notes": "Los números de pasos por ciclo tienen que ser múltiplos de 8. Las corridas con `DONE` no se repiten. Una corrida axisimétrica con la malla más gruesa y 16 pasos por ciclo tarda unos minutos en un núcleo."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_sptt_pipe.py",
+  "role": "Compara una corrida estacionaria del programa 3D en un tubo con la solución exacta del fluido sPTT. Da los errores relativos $L^2$ de la velocidad y del esfuerzo en la zona desarrollada.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_sptt_pipe.py CARPETA --eta-s 1.795e-3 --eta-p 1.795e-3 --eps 0.25 --re 10 --wi 0.5`",
+  "needs": "La carpeta con `case.xdmf` y los parámetros con los que se corrió. Python con `numpy` y `h5py`.",
+  "writes": "Imprime una línea de parejas `clave=valor`. Con `--profile ARCHIVO` escribe los perfiles en un csv.",
+  "notes": "Lo llama `run_sptt_pipe.sh`. La solución se evalúa con el caudal que de verdad lleva el tubo."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_womersley.py",
+  "role": "Compara el último ciclo de una corrida pulsátil, 3D o axisimétrica, con la solución exacta del fluido Oldroyd-B.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_womersley.py CARPETA`",
+  "needs": "La carpeta de la corrida, con sus campos y el registro. Python con `numpy` y `h5py`.",
+  "writes": "Imprime una línea de parejas `clave=valor`.",
+  "notes": "Con `--ref CARPETA2` mide la diferencia con otra corrida sobre la misma malla, que es el error de tiempo solo. Lo llama `run_womersley.sh`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/plot_sptt_pipe.py",
+  "role": "Dibuja los perfiles calculados y exactos de la verificación con el flujo estacionario sPTT.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/plot_sptt_pipe.py CARPETA`",
+  "needs": "La carpeta de salida de `run_sptt_pipe.sh`. Python con `numpy` y `matplotlib`.",
+  "writes": "`profiles.pdf` en la misma carpeta.",
+  "notes": "Lo llama `run_sptt_pipe.sh`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/plot_womersley.py",
+  "role": "Dibuja las curvas de error en espacio y en tiempo de la verificación pulsátil.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/plot_womersley.py CARPETA`",
+  "needs": "La carpeta de salida de `run_womersley.sh`, con `summary.csv`. Python con `numpy` y `matplotlib`.",
+  "writes": "`womersley.pdf` en la misma carpeta.",
+  "notes": "Lo llama `run_womersley.sh`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/sptt_pipe.py",
+  "role": "Módulo con la solución exacta del flujo estacionario de un fluido sPTT en un tubo.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/sptt_pipe.py`",
+  "needs": "Python con `numpy`.",
+  "writes": "Nada. Si se ejecuta directamente se comprueba a sí mismo en menos de un segundo.",
+  "notes": "Lo usan `compare_sptt_pipe.py` y `plot_sptt_pipe.py`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/womersley_ob.py",
+  "role": "Módulo con la solución exacta del flujo pulsátil de un fluido Oldroyd-B en un tubo.",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/womersley_ob.py`",
+  "needs": "Python con `numpy`.",
+  "writes": "Nada. Si se ejecuta directamente se comprueba a sí mismo en menos de un segundo.",
+  "notes": "Lo usa `compare_womersley.py`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_re.sh",
+  "role": "Corre casos pulsátiles axisimétricos a un número de Reynolds, para varias geometrías y fluidos, uno tras otro.",
+  "command": "`FLUIDS=\"N CY\" NP=4 bash copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_re.sh 300 S75`",
+  "needs": "El programa `ArterialLesionAxi_viscous_logarithmic_implicit` compilado y la malla `<geometría>_axi_<nivel>.mesh`; el nivel por defecto es `medium`.",
+  "writes": "En `$OUT/Re<Re>_Wo<Wo>/<geometría>/<fluido>/` (`OUT` es `$HOME/Results/axi` por defecto): `run.log`, `case.csv`, `case.xdmf` con sus h5, `params.txt` y `DONE` o `FAILED`. Además `summary.csv`.",
+  "notes": "Usa BDF1 por defecto; para BDF2 dé `TIME_ORDER=2`. Por defecto usa 30 procesos. En el fluido `R` el valor de $\\varepsilon$ es siempre 0.2: la variable `EPS_R` no tiene efecto aquí. En macOS, si se da `OUT`, los resultados quedan una carpeta más adentro. En el repositorio solo está la malla `H_axi_coarse.mesh`."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_queue.sh",
+  "role": "Corre una lista de trabajos de `run_axi_re.sh`, varios a la vez.",
+  "command": "`MAXJOBS=2 NP=4 bash copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_queue.sh trabajos.txt`",
+  "needs": "Un archivo con un trabajo por línea: Reynolds, geometría, fluidos separados por comas y, si se quiere, pasos por ciclo y archivo de onda. Ejemplo: `600 S75 N,CY 1600`.",
+  "writes": "Las salidas de `run_axi_re.sh` y un registro por trabajo en `$OUT/logs`.",
+  "notes": "Las demás variables se pasan a `run_axi_re.sh`. Se puede volver a lanzar: los casos terminados no se repiten."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_sweep.sh",
+  "role": "Barrido axisimétrico en geometría, $Re$ y $Wi$ con el fluido sPTT. Tiene también una prueba corta en un tubo recto.",
+  "command": "`NP=2 bash copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_sweep.sh check`",
+  "needs": "El programa axisimétrico compilado. La prueba `check` usa `H_axi_coarse.mesh`, que está en el repositorio; el barrido necesita las mallas `medium`.",
+  "writes": "En `$HOME/Results/axi_sweep/<geometría>/Re<Re>_Wi<Wi>/`: `run.log`, `case.csv`, campos, `params.txt` y la marca del estado. Además `summary.csv`.",
+  "notes": "`check` es un buen primer ensayo: tarda pocos minutos. Sin argumentos corre los grupos 1 y 2, que son muchas horas."
+ },
+ {
+  "file": "solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_convergence.sh",
+  "role": "Corre el mismo caso (estenosis del 75 %, $Re=600$, $Wi=4$) en tres mallas, para medir el error de espacio.",
+  "command": "`NP=4 bash copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_convergence.sh`",
+  "needs": "El programa axisimétrico compilado y las mallas `S75_axi_coarse`, `S75_axi_medium` y `S75_axi_fine`.",
+  "writes": "En `$HOME/Results/axi_convergence/S75_Re600_Wi4/<nivel>/`: `run.log`, `case.csv`, campos y `DONE`.",
+  "notes": "Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. Los factores son 0.35, 0.5 y 0.7 en `make_lesion_mesh.py --axi`. No calcula órdenes: solo corre los casos. En macOS, si se da `OUT`, los resultados quedan una carpeta más adentro."
+ },
+ {
+  "file": "solvers/arteries/cpu/make_lesion_mesh.py",
+  "role": "Genera con Gmsh la malla 2D de una lesión, plana o del semiplano meridiano, para los programas plano y axisimétrico.",
+  "command": "`python3 copos/solvers/arteries/cpu/make_lesion_mesh.py S75 0.5 S75_axi_medium.mesh --axi`",
+  "needs": "El módulo `gmsh` de Python, `numpy` y el archivo `.geo` de la misma carpeta.",
+  "writes": "La malla MEDIT. Con `all <rf> CARPETA [sufijo] --axi` escribe la de todas las geometrías.",
+  "notes": "Casos: `H`, `S25`, `S50`, `S75`, `A125`, `A150`, `A200`. Factores usados: 0.35 `coarse`, 0.5 `medium`, 0.7 `fine`. Etiquetas: 1 entrada, 2 salida, 3 pared, 4 eje (solo con `--axi`), 5 pared de la lesión."
+ },
+ {
+  "file": "solvers/arteries/cpu/check_axi_mesh.py",
+  "role": "Revisa una malla axisimétrica: dimensión, etiquetas, orientación y posición de la pared.",
+  "command": "`python3 copos/solvers/arteries/cpu/check_axi_mesh.py resources/examples/viscoelastic_fluids/H_axi_coarse.mesh`",
+  "needs": "Una o varias mallas. El nombre del archivo tiene que empezar por el caso, como en `S75_axi_medium.mesh`. Python con `numpy`.",
+  "writes": "Nada en disco. Imprime el resultado de cada malla.",
+  "notes": "Las longitudes de la malla están en unidades de $D$ y el eje es la recta $y=0$. Para las mallas 3D use `check_3d_mesh.py`."
+ },
+ {
+  "file": "solvers/arteries/cpu/plot_kolmogorov.py",
+  "role": "Dibuja los resultados de la prueba `test_kolmogorov_viscoelastic`: energía, traza del tensor de conformación, medias frente a $Wi$ y espectro.",
+  "command": "`python3 copos/solvers/arteries/cpu/plot_kolmogorov.py kf_steady_Wi8.csv kf_transition_Wi16.csv`",
+  "needs": "Los csv de la prueba, con su nombre original, porque de él se lee $Wi$. Python con `numpy` y `matplotlib`.",
+  "writes": "`kf_kolmogorov.png` en la carpeta actual.",
+  "notes": "Las medias y los espectros usan la segunda mitad de cada corrida. Supone $U_0=4$ y $L=1/4$, como la prueba."
+ },
+ {
+  "file": "solvers/arteries/cpu/plot_test_viscoelastic.py",
+  "role": "Dibuja las curvas de error en espacio y en tiempo de la prueba `test_viscoelastic_implicit`.",
+  "command": "`python3 copos/solvers/arteries/cpu/plot_test_viscoelastic.py vt_space.csv vt_time.csv`",
+  "needs": "Los csv que escribe la prueba. Python con `matplotlib`.",
+  "writes": "`vt_convergence.png` en la carpeta actual.",
+  "notes": "Si falta un csv, deja vacío su panel."
+ },
+ {
+  "file": "solvers/arteries/cpu/launch_arteries_pc9.sh",
+  "role": "Lanza en segundo plano una campaña 3D con los números de Reynolds y Womersley de cinco arterias, dos geometrías y tres fluidos. Lleva una cola que respeta el número de núcleos.",
+  "command": "`bash copos/solvers/arteries/cpu/launch_arteries_pc9.sh plan`",
+  "needs": "Programas 3D y axisimétrico; mallas `S75_pipe_layers`, `A200_pipe_layers`, `S75_pipe_layerswo` y `A200_pipe_layerswo`. Python con `numpy`.",
+  "writes": "En `$HOME/Results/arteries_v2`: las carpetas de `run_3d.sh` y los registros en `logs`.",
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `plan` muestra la cola sin correr nada, `start` la lanza, `status` muestra el avance y `stop` lo detiene todo. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. Los números se calculan con $\\rho=1050$ kg/m³ y el programa usa 1060: las velocidades y los periodos reales cambian cerca de un 1 %, y el periodo hasta un 2.3 %."
+ },
+ {
+  "file": "solvers/arteries/cpu/launch_aneurysm_v3.sh",
+  "role": "Lanza la campaña del aneurisma `A200`: cinco puntos de $Re$ y $Wo$ por tres fluidos. Después calcula las trayectorias con `Pathlines3D` y hace las figuras.",
+  "command": "`nohup bash copos/solvers/arteries/cpu/launch_aneurysm_v3.sh > campania.log 2>&1 &`",
+  "needs": "Los programas `ArterialLesion3D_viscous_logarithmic_implicit` y `Pathlines3D`, y las mallas `A200_pipe_layers` y `A200_pipe_layerswo`.",
+  "writes": "En `$HOME/Results/aneurysm_v3`: los casos, los registros, `pathlines.csv` por caso y las figuras.",
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Corre 3 casos a la vez con 60 procesos cada uno. Modos: `start`, `status`, `stop`. Después de `stop` compruebe con `ps` que no queda ningún `run_3d.sh`: puede arrancar de nuevo el programa. Si queda, deténgalo antes que al programa. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
+ },
+ {
+  "file": "solvers/arteries/cpu/launch_pc9_200.sh",
+  "role": "Lanza en segundo plano una campaña con tres fases en este orden: verificación, casos 3D y barrido axisimétrico.",
+  "command": "`bash copos/solvers/arteries/cpu/launch_pc9_200.sh plan`",
+  "needs": "Los programas 3D y axisimétrico; mallas `S75_pipe_inter`, `A200_pipe_inter` y las seis `*_axi_medium`.",
+  "writes": "En `$HOME/Results/pc9_200`: verificación, casos y registros.",
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `plan`, `start`, `status`, `stop`. `SKIP_VERIF`, `SKIP_3D` y `SKIP_AXI` con valor 1 quitan una fase. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
+ },
+ {
+  "file": "solvers/arteries/cpu/launch_bdf2_pc9.sh",
+  "role": "Lanza casos 3D y una cola axisimétrica con BDF2, o la verificación con soluciones exactas.",
+  "command": "`bash copos/solvers/arteries/cpu/launch_bdf2_pc9.sh status`",
+  "needs": "Los programas 3D y axisimétrico; mallas `S75_pipe_inter`, `A200_pipe_inter` y las seis `*_axi_medium`.",
+  "writes": "En `$HOME/Results/axi_jfm_bdf2`: casos, `verification` y `logs`.",
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `all`, `3d`, `axi`, `status`, `verif`, `verif3d`, `stop3d`. Los casos duran días. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
+ },
+ {
+  "file": "solvers/arteries/cpu/launch_pc9.sh",
+  "role": "Lanza en segundo plano casos sueltos, 3D y axisimétricos, con las mallas `medium`.",
+  "command": "`bash copos/solvers/arteries/cpu/launch_pc9.sh axi`",
+  "needs": "Los programas 3D y axisimétrico; mallas `S75_pipe_medium`, `A200_pipe_medium` y las `*_axi_medium` de cada modo.",
+  "writes": "En `$HOME/Results/axi_jfm`: los casos y los registros en `logs`.",
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `all`, `axi`, `3d`, `3d-restart`, `3d-one`, `3d-a200`, `axi-wave`. `3d-restart` y `3d-one` detienen los casos 3D que estén corriendo. No tiene `status` ni `stop`. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
+ },
+ {
+  "file": "solvers/arteries/cpu/Pathlines3D/pathlines_figures.py",
+  "role": "Estudia cuánto tiempo pasa la sangre en el saco del aneurisma, a partir de las trayectorias de `Pathlines3D`. Calcula la probabilidad de entrar $P_{in}$, la supervivencia $S(\\tau)$, el tiempo de vida medio $t_{1/2}$ y los intervalos de confianza del 95 %.",
+  "command": "`python3 copos/solvers/arteries/cpu/Pathlines3D/pathlines_figures.py RAIZ --no-render`",
+  "needs": "Carpetas `RAIZ/<arteria>/<régimen>/A200/<N|CY|R>/` con `pathlines.csv`, `pathlines_lesion.csv` y `params.txt`. Python con `numpy` y `matplotlib`. Para las vistas 3D, `pvpython` de ParaView.",
+  "writes": "En `pathlines_figures`, junto a `RAIZ` (o en `--out`): `sac_residence.csv`, `sac_residence_diff.csv`, sus versiones `.tex` y las figuras `fig_washout`, `fig_sac_time_pdf`, `fig_entry_phase` y `fig_sac_entry_phase` en PDF y PNG.",
+  "notes": "Sin `--no-render` busca `pvpython`. Los intervalos se calculan con remuestreo; `--boot` da el número de muestras. Solo trata la geometría `A200`."
+ },
+ {
+  "file": "solvers/atrium/cpu/LeftAtrium2D/make_la2d_mesh.py",
+  "role": "Convierte una malla plana escrita en tres dimensiones, con $z=0$, en una malla de dos dimensiones. Orienta los triángulos con área positiva y muestra las etiquetas.",
+  "command": "`python3 copos/solvers/atrium/cpu/LeftAtrium2D/make_la2d_mesh.py resources/examples/Heart/LeftAtrium2D/RectLAA.mesh RectLAA2D.mesh`",
+  "needs": "Una malla MEDIT con `Dimension 3`. La del ejemplo está en Git LFS: antes hay que ejecutar `git lfs pull`. Solo la biblioteca estándar de Python.",
+  "writes": "La malla con `Dimension 2`.",
+  "notes": "El resultado, `RectLAA2D.mesh`, ya está en la misma carpeta de `resources`: solo hace falta para una malla nueva. Se detiene si algún $|z|$ pasa de $10^{-12}$. Etiquetas de la aurícula plana: 6, 8, 10 y 12 venas pulmonares; 14 válvula mitral; 2, 3 y 4 orejuela; 1, 5, 7, 9, 11 y 13 pared."
+ },
+ {
+  "file": "solvers/atrium/cpu/LeftAtrium2D/valve_check.py",
+  "role": "Mide cuánta sangre cruza la válvula mitral mientras está cerrada en la aurícula plana. También ajusta el modelo $L\\,\\dot q+R\\,q=\\Delta p(t)$, donde $L$ es la inercia de la sangre y $R$ su resistencia.",
+  "command": "`python3 copos/solvers/atrium/cpu/LeftAtrium2D/valve_check.py LeftAtrium2D.csv`",
+  "needs": "El csv de `LeftAtrium2D` o de una de sus variantes viscoelásticas, con el último ciclo completo. Python con `numpy`.",
+  "writes": "Nada en disco. Imprime $L$, $R$, la calidad del ajuste, la parte del volumen que pasa con la válvula abierta y cerrada, y el retraso del caudal respecto a la presión.",
+  "notes": "La válvula se considera cerrada cuando las presiones de las venas y de la válvula son iguales. El ajuste no tiene sentido si la diferencia de presión es constante."
+ },
+ {
+  "file": "solvers/dashboard.py",
+  "role": "Módulo común de los dos guiones que dibujan una corrida del ventrículo o de la coronaria. Lee el csv, numera los latidos, hace las figuras, escribe las tablas y sigue una corrida en marcha.",
+  "command": "`from dashboard import series, beats, loops, main`",
+  "needs": "Python con `numpy`, `pandas` y `matplotlib`. Usa el estilo de `examples/plot_style.py`.",
+  "writes": "Nada: no se ejecuta solo.",
+  "notes": "Para dibujar otro programa basta un guion con tres cosas: `derive` (columnas nuevas y unidades), la lista de ventanas y `metrics` (las medidas de un latido). Si el programa está escribiendo el csv, no lee la última línea hasta que está completa."
+ },
+ {
+  "file": "solvers/coronary/cpu/flow/Plot.py",
+  "role": "Dibuja una corrida de `CoronaryArtery`: ventrículo, caudal coronario, microcirculación, variables activas y errores de conservación. Escribe una tabla con las medidas de cada latido.",
+  "command": "`python3 copos/solvers/coronary/cpu/flow/Plot.py CoronaryArtery.csv --outdir figuras`",
+  "needs": "El archivo `CoronaryArtery.csv` del programa. Python con `numpy`, `pandas` y `matplotlib`.",
+  "writes": "En la carpeta de salida (`CoronaryArtery_figures`, junto al csv, por defecto): una figura PNG por ventana, `beats.csv` con las medidas de cada latido y `summary.csv` con la estadística de cada columna.",
+  "notes": "`--show` abre las ventanas y no guarda nada. `--watch 5` sigue una corrida y lee el csv cada 5 s. Tres medidas dicen si los números son buenos: `relative flow balance` (lo que entra en el dominio 3D menos lo que sale), `storage error` (el volumen de la microcirculación frente a sus caudales) y el mínimo de `MicrovascularVolume`, que debe ser positivo. En una corrida correcta las dos primeras valen unos $10^{-6}$ y $10^{-4}$. Las salidas 36 a 39 están escritas en el archivo. Una fila del csv es el final de su paso, así que la fila de $t=0.85$ s pertenece al primer latido. El periodo (0.85 s) y la sístole (de 0.15 a 0.45 s) están en `dashboard.py`."
+ },
+ {
+  "file": "solvers/coronary/cpu/flow/nonnewtonian_comparison.py",
+  "role": "Compara la resistencia de las salidas de `CoronaryArtery` con sangre de Carreau–Yasuda y con sangre newtoniana. Dibuja la viscosidad aparente del tubo frente al ritmo de cizalla nominal $4Q/(\\pi R^3)$.",
+  "command": "`python3 copos/solvers/coronary/cpu/flow/nonnewtonian_comparison.py CoronaryArtery.csv`",
+  "needs": "Python con `numpy` y `matplotlib`. El csv es opcional: con él se marca el intervalo de cizalla de las arteriolas y de las vénulas de esa corrida.",
+  "writes": "`nonnewtonian_comparison.png` en la carpeta actual. Imprime la viscosidad aparente para cinco valores de la cizalla.",
+  "notes": "Lee las constantes de la sangre de `CoupledLV0DCoronary3D.h`: si allí cambian, la figura cambia. Da la misma viscosidad que el programa escribe al empezar (`mu_ap(800)` y `mu_ap(400)`)."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/meshes/make_nostenosis_mesh.py",
+  "role": "Construye las mallas de fluido y de pared sin estenosis en la misma posición que las mallas con estenosis del 80 %.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/meshes/make_nostenosis_mesh.py FSIFluid.mesh FSISolid.mesh Prismatic80.mesh CARPETA`",
+  "needs": "Las tres mallas de `resources/examples/Heart/CoronaryArtery`, que están en Git LFS. Python con `numpy` y `scipy`.",
+  "writes": "`NoStenosisFluid.mesh` y `NoStenosisSolid.mesh`.",
+  "notes": "Normalmente no hace falta: el resultado está comprimido en la misma carpeta (`*.mesh.gz`) y los guiones `run_*.sh` lo descomprimen. La posición de la lesión está escrita en el archivo."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/run_poroelastic_scenarios.sh",
+  "role": "Corre el programa secuencial `CoronaryArtery_Explicit_PoroElastic` para varias geometrías y varios escenarios clínicos.",
+  "command": "`CORES_PER_CASE=2 CYCLES=1 GEOMETRIES=nostenosis SCENARIOS=healthy bash copos/solvers/coronary/cpu/poroelastic/run_poroelastic_scenarios.sh`",
+  "needs": "El programa compilado (`BUILD_FIRST=1` lo compila). Las mallas están en `meshes` y se descomprimen solas.",
+  "writes": "En `$OUT/<geometría>/<escenario>/` (`OUT` es `results/coronary_poroelastic` por defecto): `run.log`, `CoronaryArtery_Explicit_PoroElastic.csv` y los campos XDMF del fluido y de la pared.",
+  "notes": "Escenarios: `healthy` (sano), `aortic_stenosis` (estenosis aórtica), `hyperviscosity` (sangre más viscosa) y `lvh` (hipertrofia). Geometrías: `nostenosis` y `stenosis80`. Por defecto usa 50 núcleos por caso y tres casos a la vez."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/run_poroelastic_scenarios_mpi.sh",
+  "role": "Lo mismo que `run_poroelastic_scenarios.sh` con el programa paralelo `CoronaryArtery_Explicit_PoroElastic_MPI`, o con otro que se dé en `TARGET`.",
+  "command": "`RANKS_PER_CASE=4 CYCLES=1 GEOMETRIES=nostenosis SCENARIOS=healthy bash copos/solvers/coronary/cpu/poroelastic/run_poroelastic_scenarios_mpi.sh`",
+  "needs": "El programa compilado y MPI.",
+  "writes": "Los mismos archivos, en `results/coronary_poroelastic_mpi` por defecto.",
+  "notes": "Por defecto corre seis casos a la vez con 30 procesos cada uno, 180 en total: baje `RANKS_PER_CASE` o use `BATCH=geometry`. `OUTPUT_EVERY` da cada cuántos pasos se escriben los campos. Con `TARGET=CoronaryArtery_Monolithic_PoroElastic_MPI` corre la versión monolítica."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/run_fsi3d_cases.sh",
+  "role": "Corre, uno tras otro, los cuatro escenarios con la interacción fluido–pared monolítica, `CoronaryArtery_Monolithic_PoroElastic_MPI`.",
+  "command": "`CASES=healthy RANKS=4 CYCLES=1 bash copos/solvers/coronary/cpu/poroelastic/run_fsi3d_cases.sh`",
+  "needs": "El programa compilado y MPI. Las mallas se descomprimen solas.",
+  "writes": "En `results/coronary_fsi3d/<geometría>/<escenario>/`: `run.log`, el csv y los campos XDMF.",
+  "notes": "Escenarios: `healthy` (sano), `aortic_stenosis` (estenosis aórtica), `hyperviscosity` (sangre más viscosa) y `lvh` (hipertrofia). Pensado para una máquina de 60 núcleos o más. `SOLVERS=direct` usa MUMPS en lugar de los métodos iterativos. Las figuras se hacen con `compare_poroelastic_results.sh results/coronary_fsi3d`."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/run_0d_study.sh",
+  "role": "Estudio del ventrículo izquierdo 0D con pared porosa: un latido sano, ondas de caudal impuestas, dos leyes de carga sobre las coronarias y cambios de un parámetro cada vez.",
+  "command": "`CYCLES=20 bash copos/solvers/coronary/cpu/poroelastic/run_0d_study.sh resultados_0d`",
+  "needs": "El programa `PoroelasticSphere_0D` compilado. Python con `numpy` y `matplotlib` para las figuras.",
+  "writes": "En la carpeta de salida (`results/poroelastic_0d` por defecto): un csv por caso, `summary.csv` con las medidas del último ciclo y la carpeta `figures`.",
+  "notes": "Al final llama a `plot_0d_study.py`. `CALIBRATION=physiological` usa los parámetros actuales de los programas 3D. `QFIT` es el caudal medio sano, en mL/min."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/run_radial_benchmark.sh",
+  "role": "Compara el modelo 0D del ventrículo, que toma la pared como una lámina, con la pared esférica resuelta en su espesor.",
+  "command": "`CYCLES=15 bash copos/solvers/coronary/cpu/poroelastic/run_radial_benchmark.sh resultados_radial`",
+  "needs": "Los programas `PoroelasticSphere_0D` y `PoroelasticWall_Radial` compilados. Python con `numpy` y `matplotlib`.",
+  "writes": "En la carpeta de salida (`results/radial_benchmark_<calibración>` por defecto): un csv y un registro por modelo, `summary_radial.csv`, `passive_inflation.csv`, `histories.csv`, `prop_fit.csv` y las figuras.",
+  "notes": "Variables: `CELLS` (celdas en el espesor; las figuras necesitan casos con 64), `DT`, `H0LIST` (factores de espesor) y `KSEV` (grado de estenosis aórtica). Al empezar borra los tres primeros resúmenes de una corrida anterior."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/run_storage_tavi.sh",
+  "role": "Estudia con el modelo 0D el efecto de la sangre almacenada en la pared sobre el caudal coronario, y el estado antes y después de implantar una válvula aórtica.",
+  "command": "`CYCLES=15 bash copos/solvers/coronary/cpu/poroelastic/run_storage_tavi.sh resultados_tavi`",
+  "needs": "El programa `PoroelasticSphere_0D` compilado. Python con `numpy` y `matplotlib`. Para la segunda parte, un csv con el gradiente y la presión media de cada grupo de pacientes (`TARGETS`).",
+  "writes": "En la carpeta de salida: las series, los resúmenes, `table_storage_pressure.tex`, `table_tavi.tex` y las figuras.",
+  "notes": "El archivo `tavi_targets.csv` del repositorio tiene esos datos vacíos (`NA`): con él la segunda parte se salta."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/compare_poroelastic_results.sh",
+  "role": "Hace todas las figuras y las tablas de un grupo de corridas de la coronaria con pared porosa: campos 3D, secciones de velocidad, ventrículo, acoplamiento y diagnósticos.",
+  "command": "`bash copos/solvers/coronary/cpu/poroelastic/postprocess/compare_poroelastic_results.sh results/coronary_fsi3d`",
+  "needs": "Las corridas de `run_poroelastic_scenarios.sh`, de su versión `_mpi` o de `run_fsi3d_cases.sh`. Python con `numpy` y `matplotlib`, y para la parte 3D `scipy`, `h5py`, `pyvista` y `pillow`.",
+  "writes": "En `<resultados>/figures`, o en la carpeta que se dé como segundo argumento: figuras PDF y PNG, `metrics_poroelastic.csv` y `.tex`, `metrics_3d.csv` y `diagnostics.csv`.",
+  "notes": "Llama a `render_3d.py`, `sections_3d.py` y `plot_poroelastic.py`. `SKIP_3D=1` hace solo la parte del ventrículo y del acoplamiento, que no necesita los paquetes 3D. Se analiza el último ciclo completo."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/cmame_style.py",
+  "role": "Módulo con el estilo de las figuras: tamaños, colores, unidades y forma de guardar.",
+  "command": "`import cmame_style as st`",
+  "needs": "Python con `matplotlib`.",
+  "writes": "Nada: no se ejecuta.",
+  "notes": "Lo usan los demás guiones de la carpeta y tiene que estar junto a ellos. `CMAME_USETEX=1` compone los textos con el LaTeX instalado."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/plot_poroelastic.py",
+  "role": "Dibuja las curvas del ventrículo y del acoplamiento con la coronaria en el último ciclo, y escribe una tabla de medidas por caso.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/postprocess/plot_poroelastic.py results/coronary_poroelastic_mpi figuras`",
+  "needs": "Los csv de `<geometría>/<escenario>/`. Python con `numpy` y `matplotlib`.",
+  "writes": "`fig_lv_poroelastic`, `fig_coronary_coupling`, `fig_phase_loops`, `fig_scenario_changes`, `fig_numerics`, `metrics_poroelastic.csv` y `.tex`, `diagnostics.csv` y `.txt`.",
+  "notes": "La sístole es la parte del ciclo en que la presión del ventrículo pasa del 10 % de su recorrido. `Qin_dia_sys` es el cociente entre el caudal medio en diástole y en sístole. Si `render_3d.py` ya escribió `metrics_3d.csv` en la misma carpeta, la tabla lo incluye."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/render_3d.py",
+  "role": "Dibuja los campos 3D de las coronarias: esfuerzo en la pared, su media en el ciclo (TAWSS), índice oscilatorio (OSI), líneas de corriente y movimiento de la pared.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/postprocess/render_3d.py results/coronary_fsi3d figuras --width 1200`",
+  "needs": "Los campos XDMF y h5 de las corridas. Python con `numpy`, `matplotlib`, `h5py`, `pyvista` y `pillow`.",
+  "writes": "Figuras `fig3d_*`, las imágenes sueltas en `panels3d` y `metrics_3d.csv`.",
+  "notes": "No necesita pantalla. `--exaggeration` amplía el movimiento de la pared."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/sections_3d.py",
+  "role": "Corta el vaso principal y sus ramas en varias secciones y dibuja en ellas el módulo de la velocidad.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/postprocess/sections_3d.py results/coronary_fsi3d figuras --branches 2 --stations 4`",
+  "needs": "Los campos de las corridas. Python con `numpy`, `scipy`, `matplotlib`, `h5py`, `pyvista` y `pillow`.",
+  "writes": "`fig3d_sections_*`, las imágenes sueltas en `panels_sections` y las líneas centrales en `centerlines_<geometría>.npz`.",
+  "notes": "Reutiliza las líneas centrales guardadas: bórrelas si cambia la malla. `--time` elige `diastole` o `systole`."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/plot_0d_study.py",
+  "role": "Hace las figuras y la tabla del estudio 0D del ventrículo.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/postprocess/plot_0d_study.py resultados_0d`",
+  "needs": "La carpeta de `run_0d_study.sh`. Python con `numpy` y `matplotlib`.",
+  "writes": "En `resultados_0d/figures`: `fig0d_beat`, `fig0d_wave`, `fig0d_laws`, `fig0d_pathologies` y `table0d_summary.tex`.",
+  "notes": "Lo llama `run_0d_study.sh`. Un segundo argumento cambia la carpeta de las figuras."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/plot_radial_benchmark.py",
+  "role": "Hace las figuras y las tablas de la comparación entre el modelo de lámina y la pared resuelta en su espesor.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/postprocess/plot_radial_benchmark.py resultados_radial`",
+  "needs": "La carpeta de `run_radial_benchmark.sh`, con casos de 64 celdas. Python con `numpy` y `matplotlib`.",
+  "writes": "La figura `radial-benchmark`, `table_passive_radial.tex`, `table_thickness_sweep.tex` y `radial_metrics.txt`.",
+  "notes": "Lo llama `run_radial_benchmark.sh`."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/plot_storage_tavi.py",
+  "role": "Hace la figura y las tablas del estudio del almacenamiento y de la válvula aórtica implantada.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/postprocess/plot_storage_tavi.py resultados_tavi`",
+  "needs": "La carpeta de `run_storage_tavi.sh`. Python con `numpy` y `matplotlib`.",
+  "writes": "La figura `recovered-forward-flow`, `table_storage_pressure.tex`, `table_tavi.tex` y `storage_tavi_metrics.txt`.",
+  "notes": "Lo llama `run_storage_tavi.sh`. `--targets` da los datos de los pacientes y `--figures` la carpeta de las figuras."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/postprocess/fix_xdmf_wedges.py",
+  "role": "Corrige el orden de los nodos de los prismas cuadráticos en los archivos de malla `*.mesh.h5`, para que ParaView los dibuje bien.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/postprocess/fix_xdmf_wedges.py results/coronary_fsi3d --dry-run`",
+  "needs": "Una carpeta de resultados con archivos `*.mesh.h5`. Python con `numpy` y `h5py`.",
+  "writes": "Cambia los archivos en su sitio, sin copia. Con `--dry-run` solo dice lo que haría.",
+  "notes": "Se puede repetir: reconoce los archivos que ya tienen el orden correcto y no los toca."
+ },
+ {
+  "file": "solvers/coronary/cpu/poroelastic/wall-layers/compare_layers.py",
+  "role": "Corre `PoroelasticWall_Layers` con seis modelos de pared y tres espesores, con las presiones de una estenosis grave, y mide el volumen que entra y el que retrocede en cada latido.",
+  "command": "`python3 copos/solvers/coronary/cpu/poroelastic/wall-layers/compare_layers.py build/copos/bin/PoroelasticWall_Layers CARPETA`",
+  "needs": "El programa compilado y `higher_severity_forcing.csv`, que está en la misma carpeta. Solo la biblioteca estándar de Python.",
+  "writes": "`<modelo>_h<espesor>.csv`, sus `_diagnostics.csv` y `volumes.csv`.",
+  "notes": "Los factores de espesor son 0.90, 1.00 y 1.05. Son 18 corridas: unos 3 minutos en total."
+ },
+ {
+  "file": "solvers/ventricle/cpu/PoroelasticSphere_0D_Plot.py",
+  "role": "Dibuja una corrida de `PoroelasticSphere_0D`: cavidad, pared, perfusión, variables activas y errores de conservación. Escribe una tabla con las medidas de cada latido, entre ellas el volumen de eyección, la fracción de eyección y el trabajo.",
+  "command": "`python3 copos/solvers/ventricle/cpu/PoroelasticSphere_0D_Plot.py salida.csv --outdir figuras`",
+  "needs": "El csv de `PoroelasticSphere_0D`. Python con `numpy`, `pandas` y `matplotlib`.",
+  "writes": "En la carpeta de salida (`salida_figures`, junto al csv, por defecto): una figura PNG por ventana, `beats.csv` con las medidas de cada latido y `summary.csv` con la estadística de cada columna.",
+  "notes": "No hay que darle parámetros: obtiene el radio, el espesor y la porosidad de referencia de la primera fila del csv. `blood balance` compara la sangre que entra y sale de la pared con la que se guarda; en una corrida correcta vale unos $10^{-7}$. `storage balance` compara la presión de los poros con la de almacenamiento y vale unos $10^{-10}$ mmHg. `--show` abre las ventanas y `--watch 5` sigue una corrida. El principio del archivo explica cada columna. Una fila del csv es el final de su paso, así que la fila de $t=0.85$ s pertenece al primer latido. El periodo (0.85 s) y la sístole (de 0.15 a 0.45 s) están en `dashboard.py`."
+ }
+]

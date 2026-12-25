@@ -1,0 +1,44 @@
+\chapter{Problemas frecuentes}\label{ch:problemas}
+
+\begin{center}\small
+\begin{longtable}{@{}L{46mm}L{50mm}L{54mm}@{}}
+\toprule
+\cabecera{Qué ves} & \cabecera{Por qué} & \cabecera{Qué hacer} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\textsf{\textbf{\color{azul}Al compilar}}}\\[2pt]
+el compilador muere sin un error propio & memoria: un programa grande usa de 3 a 5 GB & menos compilaciones a la vez: \code{-j2}, o \code{-j1} \\
+un programa no aparece en \code{build/copos/bin} & falta PETSc, MPI o Kokkos y CMake no lo agregó & leer la salida de CMake y activar \code{RODIN\_USE\_*} \\
+CMake se detiene por las mallas & son punteros de Git LFS & \code{git lfs pull}, o \code{-DRODIN\_INSTALL\_RESOURCES=OFF} \\[4pt]
+\multicolumn{3}{@{}l}{\textsf{\textbf{\color{azul}Al correr}}}\\[2pt]
+«no se puede leer la malla» & la malla es un puntero de LFS, o la ruta es relativa a otra carpeta & \code{git lfs pull}; correr desde \code{build} o dar la ruta completa \\
+\code{mpirun} se niega como root & protección de Open MPI & \code{OMPI\_ALLOW\_RUN\_AS\_ROOT=1} y \code{…\_CONFIRM=1} \\
+varios ensayos a la vez van lentísimos & Open MPI los fija al mismo núcleo & \code{OMPI\_MCA\_hwloc\_base\_binding\_policy=none} \\
+un caso pequeño tarda veinte veces más & un hilo por núcleo en cada proceso & \code{OMP\_NUM\_THREADS=1}, \code{OPENBLAS\_NUM\_THREADS=1} \\
+el programa muere al empezar con una malla real & memoria: \code{CoronaryArtery} con su malla de fábrica pasa de 5 GB & cerrar otros programas, o probar antes con el tubo de \code{dev/fsi/coronary\_tube.py} \\
+«The prestress of the wall stopped at…» & la pared no encuentra equilibrio con esa presión & más incrementos, \code{-coronary\_prestress\_steps}; revisar los resortes de las salidas \\
+una opción no hace nada & nombre mal escrito: PETSc no avisa & \code{-options\_left} \\[4pt]
+\multicolumn{3}{@{}l}{\textsf{\textbf{\color{azul}En los resultados}}}\\[2pt]
+el programa se detiene porque la velocidad pasa de un máximo & puede ser el flujo del caso, no una explosión & mirar la energía (capítulo \ref{ch:energia}) y repetir con otro solver \\
+la energía crece de golpe & Courant demasiado grande en un esquema semi-implícito, o flujo que entra sin amortiguar & bajar $\Delta t$; comprobar la opción de amortiguación; usar el solver implícito \\
+aviso de tensor de conformación no positivo & la formulación en esfuerzo se salió de su rango & usar \code{…\_logarithmic\_implicit} \\
+el flujo es casi cero en una malla muy gruesa & con P1 y menos de tres celdas a lo ancho no queda ningún nodo libre & refinar, o usar P2 \\
+dos corridas iguales con varios procesos difieren en los últimos dígitos & Scotch reparte la malla con varios hilos & \code{SCOTCH\_PTHREAD\_NUMBER=1} para comparar \\
+el resultado cambia con el número de procesos & el programa es de un proceso, o hay un error & leer su ficha; si admite varios, es un error: informarlo \\
+un solver lineal «converge» y la solución no cambia & parte de la solución anterior y se detiene sin avisar cuando la carga baja mucho & \code{Copos::Flow::configureMassSolver}, o partir de cero \\
+«terminado, código 0» y no hay resultado & el código es el del último comando de la tubería & buscar en el registro la línea de éxito \\
+\end{longtable}
+\end{center}
+
+\section{Si nada de esto sirve}
+
+\begin{enumerate}
+\item Reduce el caso: malla gruesa, un proceso, diez pasos.
+\item Reemplaza el solver iterativo por uno directo: \code{-ksp\_type preonly -pc\_type lu}. Si el error desaparece, el
+  problema es lineal, no de la formulación.
+\item Vuelve al límite conocido: $\lambda\to0$, pared rígida, viscosidad constante.
+\item Compara con el commit anterior: \code{git stash}, compilar y repetir. Después, \code{git bisect}.
+\item Anota lo que encuentres en la sección 8 de \code{PROTOCOLO.md}, en una línea.
+\end{enumerate}

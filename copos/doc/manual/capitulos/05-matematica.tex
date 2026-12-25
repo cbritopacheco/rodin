@@ -1,0 +1,87 @@
+\chapter{La matemática que comparten}\label{ch:matematica}
+
+Este capítulo reúne lo que se repite en los programas de flujo. Las fichas solo dicen qué cambia en cada uno.
+
+\section{Flujo incompresible estabilizado}
+
+En un dominio que puede moverse con velocidad de malla $w$, con $a=u-w$:
+\[
+\rho\Big(\partial_t u+(a\cdot\nabla)u\Big)-\nabla\cdot\big(2\eta\,\varepsilon(u)\big)+\nabla p=0,\qquad \nabla\cdot u=0 .
+\]
+
+\subsubsection{Tiempo} Casi todos usan Euler implícito con la convección linealizada (paso de Oseen): $a$ es la velocidad
+del paso anterior y cada paso es un sistema lineal. El modo Newton, donde existe, usa la velocidad del propio paso.
+
+\subsubsection{Espacio} Dos familias. \textbf{P2/P1} (velocidad cuadrática, presión lineal) es estable para la presión.
+\textbf{P1/P1} es más barata y necesita un término que estabilice la presión.
+
+\subsubsection{Término antisimétrico} Con una velocidad que no tiene divergencia nula punto a punto, la convección crea
+energía. Se suma $\frac{\rho}{2}(\nabla\cdot a)\,u$, y lo que queda solo vive en la frontera.
+
+\subsubsection{Subescalas ortogonales} La estabilización sigue lo que la malla no ve. La parte convectiva guarda por
+celda una subescala $s$ que tiene su propia ecuación en el tiempo:
+\[
+\frac{\rho}{\Delta t}\big(s^{n+1}-s^n\big)+\frac{\rho}{\tau_1}\,s^{n+1}=-\rho\,\Pi^\perp\big[(a\cdot\nabla)u\big],
+\]
+donde $\Pi^\perp$ quita la parte que el espacio de elementos finitos ya representa. Otros dos términos controlan la
+divergencia y, en P1/P1, el gradiente de presión.
+
+\begin{aviso}[Regla de las proyecciones]
+Una proyección retrasada se escribe $\sqrt{\tau^{n+1}}\;\Pi\big[\sqrt{\tau^n}\,b^n\big]$: se proyecta \textbf{antes} de
+actualizar los parámetros. Así un paso nunca recibe más de lo que guardó el anterior. Con los parámetros nuevos dentro de
+$\Pi$ la energía llegaba a crecer.
+\end{aviso}
+
+\section{Fronteras abiertas}\label{sec:fronteras}
+
+Con la normal hacia fuera, la convección deja en la frontera $\frac{\rho}{2}\int_\Gamma(a\cdot n)|u|^2$. Donde el fluido
+\emph{entra} ($a\cdot n<0$) ese término da energía sin límite. Por eso, en \textbf{toda} frontera con presión impuesta,
+también en las entradas, se suma
+\[
+\frac{\rho}{2}\int_\Gamma \max(-a\cdot n,\,0)\;u\cdot v .
+\]
+Es la función \code{Copos::Flow::entering}. La convección, su mitad antisimétrica y este término usan la misma velocidad $a$.
+
+\section{Sangre viscoelástica}
+
+El esfuerzo total es la parte del solvente, $2\eta_s\varepsilon(u)$, más la del polímero, $\sigma$. El tensor de
+conformación $c=I+\frac{\lambda}{\eta_p}\sigma$ mide cuánto está estirado el fluido. Es definido positivo en todo fluido
+real. Los solvers \code{…\_logarithmic*} lo escriben $c=e^{\psi}$, que es positivo por construcción:
+\[
+\sigma=\frac{\eta_p}{\lambda_0}\big(e^{\psi}-I\big),
+\]
+\[
+\partial_t\psi+u\cdot\nabla\psi-(\Omega\psi-\psi\Omega)-2B+\frac{f}{\lambda}\big(I-e^{-\psi}\big)=0,
+\]
+donde $\Omega$ y $B$ salen de descomponer $\nabla u$ en los ejes de $\psi$ y $f$ es el factor de Phan-Thien y Tanner
+($f=1$ da el modelo de Oldroyd-B). Con $\lambda\to0$ el fluido es newtoniano, de viscosidad $\eta_s+\eta_p$: es una
+buena primera prueba de cualquier cambio.
+
+\section{Pared y malla que se mueve}
+
+La malla del fluido sigue a la pared. Dos reglas evitan los errores más caros:
+
+\begin{itemize}
+\item \textbf{Una sola velocidad en la interfaz}, $(d^{n+1}-d^n)/\Delta t$, para el fluido, la pared y la malla.
+\item \textbf{La geometría del paso completo.} El cambio de volumen de cada celda es el que ocurre entre $t^n$ y
+  $t^{n+1}$, no $\nabla\cdot w$ en la malla nueva. Así un flujo uniforme sigue siendo uniforme.
+\end{itemize}
+
+En el acoplamiento explícito los dos lados se pasan una condición de Robin y la reacción de la interfaz,
+\[
+\lambda^{k}=\lambda^{k-1}+\alpha\,\big(u^k-\dot d^{\,k}\big),
+\]
+y no una tracción proyectada, que cambia la carga.
+
+\section{Ventrículo de cero dimensiones}
+
+Es un sistema de nueve ecuaciones diferenciales y algebraicas: radio de la cavidad, presiones del ventrículo, de la
+aorta y distal, y las variables de la fibra. Avanza con BDF2 de \textbf{paso variable} y Newton escalado fila por fila,
+porque mezcla pascales con metros. En los programas acoplados da la presión de entrada y recibe el caudal que sale.
+
+\section{Cuadratura}
+
+Rodin elige el orden de integración a partir del grado de lo que integra. Una función escrita como código (una lambda, una
+ley de viscosidad) no tiene grado, y tampoco lo declaran \code{VectorFunction} ni \code{voigt()}. En esos casos el orden
+elegido es demasiado bajo y no hay aviso. \textbf{Se fija \code{setOrder} siempre que haya una de ellas}, y el mismo en el
+residuo y en su tangente. El error medido por no hacerlo llegó al 17\,\% en el esfuerzo de pared.

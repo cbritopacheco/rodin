@@ -1,0 +1,63 @@
+\chapter{Elegir un programa}\label{ch:elegir}
+
+\section{Por problema}
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}L{62mm}L{60mm}L{26mm}@{}}
+\toprule
+\cabecera{Necesitas…} & \cabecera{Programa} & \cabecera{Procesos} \\
+\midrule
+\endhead
+un ciclo cardiaco completo en segundos, sin geometría & \code{PoroelasticSphere\_0D} o \code{CCMLC2014\_0D} & 1 \\
+flujo en una coronaria con pared rígida & \code{CoronaryArtery} & MPI \\
+flujo en una coronaria con pared que se mueve & \code{CoronaryArtery\_FSI\_Explicit\_P1P1\_PETSc\_Seq} para empezar;
+  \code{CoronaryArtery\_FSI\_PETSc\_MPI} si el acoplamiento explícito no basta & 1; MPI \\
+coronaria y ventrículo en lazo cerrado, con la pared porosa & \code{CoronaryArtery\_Explicit\_PoroElastic\_MPI} o el
+  \code{Monolithic} & MPI \\
+solo la pared del ventrículo, para ensayar parámetros & \code{PoroelasticWall\_Radial}, \code{PoroelasticWall\_Layers} & 1 \\
+solo la pared de la coronaria & \code{CoronarySolid}, \code{CoronaryArterySolid\_PETSc\_MPI} & 1; MPI \\
+sangre viscoelástica en un estrechamiento con simetría de giro & \code{ArterialLesionAxi\_…}: el más barato & MPI \\
+lo mismo en un canal plano & \code{ArterialLesion2D\_…} & MPI \\
+lo mismo en una geometría 3D & \code{ArterialLesion3D\_…} & MPI \\
+trayectorias de partículas en un campo ya calculado & \code{Pathlines3D} & 1 \\
+aurícula izquierda en 3D & \code{Atrium} & MPI \\
+aurícula 3D en GPU & \code{Atrium -atrium\_device 1}, o los programas \code{KokkosAtrium*} & GPU \\
+corte plano de la aurícula, newtoniano generalizado & \code{LeftAtrium2D} & MPI \\
+corte plano de la aurícula, viscoelástico & \code{LeftAtrium2D\_viscous\_logarithmic\_implicit} & MPI \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section{Entre los cuatro solvers planos de la aurícula}
+
+Resuelven la misma sección con el mismo canal de prueba. La diferencia que importa es hasta dónde son fiables:
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}L{47mm}L{42mm}Y@{}}
+\toprule
+\cabecera{Programa} & \cabecera{Fluido} & \cabecera{Cuándo es fiable} \\
+\midrule
+\code{LeftAtrium2D} & viscosidad según el corte & estable en las tres mallas probadas \\
+\code{…\_logarithmic\_implicit} & viscoelástico & estable en las tres mallas probadas. \textbf{El recomendado} \\
+\code{…\_logarithmic} & viscoelástico & solo con Courant $\max|u|\,\Delta t/h<4$ \\
+\code{…\_viscous} & viscoelástico & solo con $\lambda\max|u|/H$ pequeño (menor que 0{,}2 en la malla fina probada) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Aquí $h$ es el tamaño de la celda, $\Delta t$ el paso, $\lambda$ el tiempo de relajación y $H$ el semiancho del canal.
+
+\section{Explícito o monolítico}
+
+El acoplamiento explícito resuelve fluido y pared una vez por paso. Es más barato y no tiene una cota de energía
+demostrada con la pared de los solvers. El monolítico resuelve todo junto con Newton: cuesta más por paso y es más robusto.
+En el tubo de prueba los dos difieren un 0{,}03\,\% en desplazamiento. Se empieza con el explícito y se compara
+algún paso con el monolítico antes de una campaña larga.
+
+\section{CPU o GPU}
+
+Los programas de dispositivo se han comprobado con Kokkos \textbf{sobre CPU}. Los dos caminos de \code{Atrium} dan las mismas
+cifras (diferencia relativa de $10^{-14}$ a $10^{-13}$ en las mallas de prueba). En la rama actual no se ha corrido
+en una GPU real: antes de una campaña se repite \code{copos/solvers/atrium/gpu/gpu\_tests.sh} en la máquina.
+
+No hay solver de GPU para el ventrículo 0D, las coronarias ni las arterias.

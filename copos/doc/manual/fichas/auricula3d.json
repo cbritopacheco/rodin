@@ -1,0 +1,1025 @@
+{
+ "programs": [
+  {
+   "name": "Atrium",
+   "files": [
+    "copos/solvers/atrium/cpu/Atrium.cpp",
+    "copos/solvers/atrium/cpu/Atrium.h",
+    "copos/solvers/atrium/cpu/AtriumHost.cpp",
+    "copos/solvers/atrium/ventricle.inc",
+    "copos/solvers/atrium/gpu/AtriumDevice.h",
+    "copos/solvers/atrium/gpu/AtriumDeviceSetup.cpp",
+    "copos/solvers/atrium/gpu/AtriumDeviceAssemble.cpp",
+    "copos/solvers/atrium/gpu/AtriumDeviceProject.cpp",
+    "copos/solvers/atrium/gpu/AtriumDeviceShear.cpp"
+   ],
+   "one_line": "Flujo de sangre 3D en la aurícula izquierda con paredes fijas, ventrículo 0D, válvula mitral y esfuerzo en la pared (TAWSS y OSI).",
+   "when_to_use": "Es el programa principal de la aurícula 3D. Úselo para velocidad, presión, caudales y esfuerzo en la pared, con uno o varios procesos MPI, en CPU o en GPU. Para una prueba rápida en dos dimensiones use `LeftAtrium2D`. Para un cálculo newtoniano más simple, sobre todo en GPU, use `KokkosAtriumFlowPETSc`. Para pared que se mueve hace falta el programa que usa los archivos de `gpu/fsi`. El programa también puede transportar escalares, cuyas constantes están congeladas; `-atrium_kinetics 0` lo apaga.",
+   "equations": [
+    "\\rho\\frac{u^{n+1}-u^n}{\\Delta t}+\\rho\\,(\\nabla u^{n+1})\\,u^n+\\frac{\\rho}{2}(\\nabla\\cdot u^n)\\,u^{n+1}-\\nabla\\cdot\\big(2\\mu(u^n)\\,\\varepsilon(u^{n+1})\\big)+\\nabla p^{n+1}=0,\\qquad \\nabla\\cdot u^{n+1}=0",
+    "\\mu(\\dot\\gamma)=\\mu_\\infty+(\\mu_0-\\mu_\\infty)\\big[1+(\\lambda\\dot\\gamma)^a\\big]^{(n-1)/a}",
+    "-\\sigma n=\\big(\\bar p+A\\sin(2\\pi t/T)\\big)\\,n+Z\\,u\\ \\ \\text{(venas)},\\qquad -\\sigma n=\\big(p_v+R_m\\,|\\Gamma_m|\\,u\\cdot n\\big)\\,n\\ \\ \\text{(mitral)}",
+    "\\mathrm{TAWSS}=\\frac1T\\int_0^T|\\tau_w|\\,dt,\\qquad \\mathrm{OSI}=\\frac12\\left(1-\\frac{\\left|\\int_0^T\\tau_w\\,dt\\right|}{\\int_0^T|\\tau_w|\\,dt}\\right)"
+   ],
+   "method": "El espacio es `P1`/`P1` estabilizado o `P2`/`P1`, según `-atrium_order`. El tiempo avanza con Euler implícito y la convección usa la velocidad del paso anterior (Oseen); con `-atrium_newton 1` se itera con Newton. La estabilización usa subescalas ortogonales separadas, con una subescala convectiva que se guarda por celda y se integra en el tiempo. En cada abertura se amortigua la energía cinética que entra. Cada paso resuelve un sistema de velocidad y presión con `fgmres` y un complemento de Schur; el bloque de velocidad usa multigrid con la válvula abierta e `ILU` con la válvula cerrada. El esfuerzo en la pared se obtiene proyectando el gradiente de velocidad y luego la tracción tangencial.",
+   "inputs": "Una malla de tetraedros en formato MEDIT. La malla por defecto es `resources/examples/Heart/Atrium/Coarse.mesh`, en milímetros, que el programa pasa a metros con `-atrium_mesh_scale`. Etiquetas de las caras: 1, 2, 3 y 5 son las venas pulmonares, 4 es la pared y 6 es el plano mitral. La malla se guarda con Git LFS: si el archivo pesa unos cientos de bytes, falta `git lfs pull`. Para refinar la malla use `KokkosAtriumRemesh`. No lee otros archivos de datos: la presión de las venas es una onda seno y el ventrículo tiene sus parámetros en `ventricle.inc`.",
+   "options": [
+    {
+     "option": "-atrium_mesh",
+     "default_value": "../resources/examples/Heart/Atrium/Coarse.mesh",
+     "meaning": "Archivo de malla."
+    },
+    {
+     "option": "-atrium_mesh_scale",
+     "default_value": "1e-3",
+     "meaning": "Factor que lleva la malla a metros."
+    },
+    {
+     "option": "-atrium_dt",
+     "default_value": "1e-3 s",
+     "meaning": "Paso de tiempo. No hace falta que divida al período de 0,85 s: los ciclos se cuentan por tiempo."
+    },
+    {
+     "option": "-atrium_flow_cycles",
+     "default_value": "2",
+     "meaning": "Ciclos cardíacos de flujo antes de activar el transporte de escalares."
+    },
+    {
+     "option": "-atrium_species_cycles",
+     "default_value": "10",
+     "meaning": "Ciclos con transporte de escalares, después de los anteriores. No cuentan con `-atrium_kinetics 0`."
+    },
+    {
+     "option": "-atrium_steps",
+     "default_value": "todos",
+     "meaning": "Número máximo de pasos. Sirve para pruebas cortas."
+    },
+    {
+     "option": "-atrium_pin",
+     "default_value": "1200 Pa",
+     "meaning": "Presión media de las venas. La amplitud de la onda es fija, 200 Pa."
+    },
+    {
+     "option": "-atrium_order",
+     "default_value": "1",
+     "meaning": "Grado de la velocidad: 1 es `P1`/`P1` estabilizado y 2 es `P2`/`P1`."
+    },
+    {
+     "option": "-atrium_newton",
+     "default_value": "0",
+     "meaning": "Con 1 resuelve la convección con Newton en cada paso (`-atrium_newton_rtol` 1e-6, `-atrium_newton_max_it` 25)."
+    },
+    {
+     "option": "-atrium_vms",
+     "default_value": "1",
+     "meaning": "Activa la estabilización por subescalas. Los factores son `-atrium_vms_scale` (1), `-atrium_graddiv_scale` (1) y `-atrium_pspg_scale` (1 en `P1`, 0 en `P2`)."
+    },
+    {
+     "option": "-atrium_device",
+     "default_value": "0",
+     "meaning": "Con 1 ensambla y resuelve el flujo con Kokkos. Requiere haber compilado con Kokkos y su módulo PETSc."
+    },
+    {
+     "option": "-atrium_output_every",
+     "default_value": "10",
+     "meaning": "Pasos entre escrituras de campos. Con 0 escribe solo al final de cada ciclo."
+    },
+    {
+     "option": "-atrium_pc_reuse",
+     "default_value": "1",
+     "meaning": "Reutiliza el precondicionador entre pasos. Lo reconstruye si las iteraciones crecen más que `-atrium_pc_refresh_ratio` (1,5)."
+    },
+    {
+     "option": "-atrium_kinetics",
+     "default_value": "1",
+     "meaning": "Transporte de escalares después de los ciclos de flujo. Con 0 el cálculo termina al acabar los ciclos de flujo."
+    },
+    {
+     "option": "-atrium_species_temam",
+     "default_value": "1",
+     "meaning": "Factor del término que hace antisimétrico el transporte de los escalares."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "Atrium.csv",
+     "content": "Una fila por paso: `t` (s), `cycle` (empieza en 0), `pIn`, `pv`, `par`, `pd` (Pa), `valveOpen`, `qIn`, `qOut` (m³/s, positivos hacia fuera: `qIn` negativo es sangre que entra), `maxU` (m/s), `maxTAWSS` (Pa), `maxOSI` y los extremos de los escalares. `maxTAWSS` y `maxOSI` valen 0 hasta que termina el primer ciclo."
+    },
+    {
+     "file": "Atrium.xdmf",
+     "content": "Índice para ParaView, junto con archivos `.h5` por proceso. Campos: `velocity`, `pressure`, `shearStress`, `TAWSS`, `OSI`, `activation` y los escalares."
+    },
+    {
+     "file": "salida de consola",
+     "content": "Por paso: velocidad máxima, presiones, estado de la válvula, caudales, esfuerzo máximo, iteraciones, residuo y tiempo de cada fase en la línea `[timing]`."
+    }
+   ],
+   "example": "mpirun -n 8 ./copos/bin/Atrium -atrium_mesh ../resources/examples/Heart/Atrium/Coarse.mesh -atrium_flow_cycles 2 -atrium_kinetics 0",
+   "expected": "En cada paso `qIn` y `qOut` son casi iguales con signo contrario, porque la pared es rígida y la sangre incompresible. El solver lineal converge en unas 10 a 25 iteraciones; con `-atrium_newton 1` son unas 3 pasadas por paso. En una caja de prueba de 10 368 celdas un paso `P1` tarda cerca de 0,7 s en un núcleo, y una quinta parte es el cálculo del esfuerzo en la pared. Uno y dos procesos dan las mismas cifras en `Atrium.csv`. El camino CPU y el camino Kokkos dan las mismas cifras impresas. Un ciclo completo tiene 850 pasos con el valor por defecto de `-atrium_dt`.",
+   "limits": "La pared no se mueve. El acoplamiento con el ventrículo va en un solo sentido: el ventrículo recibe una onda de presión auricular prescrita y no el caudal 3D. La válvula abre o cierra según la presión media del plano mitral del paso anterior. El tiempo es de primer orden. Los nombres de salida son fijos, así que dos cálculos en la misma carpeta se pisan. `AtriumRunTest` prueba el programa entero en una caja, sin escalares. La energía y el modo Newton se miden a mano (`copos/benchmarks/README.md`). El ventrículo reducido no converge con pasos de 0,055 s o más. No hay resultados de referencia en GPU real.",
+   "problems": [
+    {
+     "symptom": "`[flow] diverged at step N: max|u| = ...` y el programa termina.",
+     "cause": "La velocidad pasó de 5 m/s: paso de tiempo grande, malla muy gruesa o etiquetas mal puestas.",
+     "remedy": "Revise la escala y las etiquetas 1, 2, 3, 4, 5 y 6; baje `-atrium_dt`; mire los últimos pasos en `Atrium.csv`."
+    },
+    {
+     "symptom": "Los caudales y la velocidad son prácticamente cero con la válvula abierta.",
+     "cause": "En `P1` una abertura de una sola celda de ancho tiene todos sus vértices en el borde de la pared, donde la velocidad es cero.",
+     "remedy": "Refine las aberturas o use `-atrium_order 2`."
+    },
+    {
+     "symptom": "El solver directo falla con `-atrium_order 2`.",
+     "cause": "El bloque de presión es casi nulo y la factorización propia de PETSc no lo admite.",
+     "remedy": "Use `-pc_factor_mat_solver_type mumps`."
+    },
+    {
+     "symptom": "`-atrium_... is ..., but it must be at least ...` y el programa termina.",
+     "cause": "La opción tiene un valor sin sentido, por ejemplo un paso de tiempo negativo.",
+     "remedy": "Corrija el valor. El encabezado de `Atrium.cpp` da la lista de opciones."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`AtriumBase::Config` en `Atrium.h`",
+     "role": "Parámetros con sus valores: fluido, aberturas, tiempo y solver."
+    },
+    {
+     "part": "`readConfig`, `setFlowSolver` y `main` en `Atrium.cpp`",
+     "role": "Leen las opciones `-atrium_*`, fijan el solver por defecto y eligen el grado de la velocidad."
+    },
+    {
+     "part": "`Atrium<K>::run`",
+     "role": "Bucle en el tiempo: ventrículo, válvula, flujo, esfuerzo, caudales, cierre de ciclo y salida."
+    },
+    {
+     "part": "`setupFlow`",
+     "role": "Escribe la forma débil del paso, las aberturas y la pared."
+    },
+    {
+     "part": "`solveFlow`",
+     "role": "Avanza la subescala, ensambla, resuelve y repite si se pide Newton."
+    },
+    {
+     "part": "`setupWallShear` y `computeWallShear`",
+     "role": "La primera ensambla una vez las matrices de las proyecciones. La segunda proyecta en cada paso el gradiente y la tracción tangencial y acumula el ciclo."
+    },
+    {
+     "part": "`closeCycle`",
+     "role": "Calcula TAWSS, OSI y activación al terminar un ciclo."
+    },
+    {
+     "part": "`advance0D` y `ventricle.inc`",
+     "role": "Ventrículo reducido, sus parámetros y la onda que lo activa."
+    },
+    {
+     "part": "`makeMesh`",
+     "role": "Lee la malla en el proceso raíz, la parte con Scotch y la reparte."
+    },
+    {
+     "part": "`AtriumDeviceFlow` en `AtriumDevice.h`",
+     "role": "El mismo paso de flujo sobre Kokkos, que se usa con `-atrium_device 1`."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Usar el caudal 3D en el ventrículo.",
+     "why": "Hoy el ventrículo no siente la aurícula; `KokkosAtriumFlow` ya acopla en los dos sentidos.",
+     "priority": "media"
+    },
+    {
+     "what": "Una opción para el nombre de las salidas.",
+     "why": "Evita que dos cálculos se pisen.",
+     "priority": "media"
+    },
+    {
+     "what": "Una prueba automática de la energía y del modo Newton.",
+     "why": "Hoy se miden a mano.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "KokkosAtriumFlow",
+   "files": [
+    "copos/solvers/atrium/gpu/AtriumFlow.cpp",
+    "copos/solvers/atrium/ventricle.inc",
+    "copos/include/Copos/Run/Settings.h"
+   ],
+   "one_line": "Flujo newtoniano 3D en la aurícula con paredes fijas y ventrículo 0D acoplado, ensamblado y resuelto en el dispositivo con Kokkos.",
+   "when_to_use": "Úselo para un cálculo rápido y simple en una sola GPU o en CPU con Kokkos, cuando basta una viscosidad constante. Con una GPU y malla grande prefiera `KokkosAtriumFlowPETSc`, que gasta mucha menos memoria. Para viscosidad variable, esfuerzo en la pared, varios procesos o velocidad `P2` use `Atrium`.",
+   "equations": [
+    "\\frac{\\rho}{\\Delta t}(u-u^n,v)+\\frac{\\rho}{2}\\big[((\\nabla u)u^n,v)-(u,(\\nabla v)u^n)\\big]+\\mu(\\nabla u,\\nabla v)-(p,\\nabla\\cdot v)+(\\nabla\\cdot u,q)+S=L(v)",
+    "S=\\rho\\,(\\tau(\\nabla u)u^n,(\\nabla v)u^n)+\\frac{1}{\\rho}(\\tau\\nabla p,\\nabla q),\\qquad \\tau=\\left[\\Big(\\frac{2}{\\Delta t}\\Big)^2+\\Big(\\frac{2|u^n|}{h}\\Big)^2+\\Big(\\frac{4\\nu}{h^2}\\Big)^2\\right]^{-1/2}",
+    "L(v)=-\\langle p_{pv}\\,n,v\\rangle_{\\text{venas}}-\\langle p_{v}\\,n,v\\rangle_{\\text{mitral}}-Z_{pv}\\langle u,v\\rangle_{\\text{venas}}-\\frac{|\\Gamma_m|}{K}\\langle u\\cdot n,v\\cdot n\\rangle_{\\text{mitral}}"
+   ],
+   "method": "Usa elementos `P1` para velocidad y presión. Cada paso es un solo sistema lineal con la velocidad convectiva del paso anterior (Oseen) y Euler implícito. La convección es antisimétrica, así que no crea ni quita energía aunque el flujo cambie de sentido en una abertura. El ventrículo lee la presión $p_v+Q/K$ del plano mitral, donde $Q$ es el caudal, y devuelve la presión $p_v$: el acoplamiento va en los dos sentidos. Se resuelve con cuDSS o RocSolverRF si están disponibles y, si no, con `GMRES` y Jacobi.",
+   "inputs": "Una malla de tetraedros en formato MEDIT, en milímetros, por ejemplo `resources/examples/Heart/Atrium/Coarse.mesh` (Git LFS). Etiquetas: 1, 2, 3 y 5 venas, 4 pared, 6 plano mitral. No lee otros datos. Los argumentos son `clave=valor`, sin guiones.",
+   "options": [
+    {
+     "option": "cycles",
+     "default_value": "2",
+     "meaning": "Número de ciclos cardíacos."
+    },
+    {
+     "option": "steps",
+     "default_value": "850",
+     "meaning": "Pasos por ciclo."
+    },
+    {
+     "option": "period",
+     "default_value": "0.85 s",
+     "meaning": "Duración del ciclo."
+    },
+    {
+     "option": "rho",
+     "default_value": "1060 kg/m³",
+     "meaning": "Densidad."
+    },
+    {
+     "option": "mu",
+     "default_value": "0.0049 Pa·s",
+     "meaning": "Viscosidad, constante."
+    },
+    {
+     "option": "p_in",
+     "default_value": "1200 Pa",
+     "meaning": "Presión media de las venas."
+    },
+    {
+     "option": "p_in_amplitude",
+     "default_value": "200 Pa",
+     "meaning": "Amplitud de la onda seno de las venas."
+    },
+    {
+     "option": "ramp",
+     "default_value": "0.25 ciclos",
+     "meaning": "Tramo inicial en que la presión sube desde cero."
+    },
+    {
+     "option": "z_in",
+     "default_value": "1000 Pa·s/m",
+     "meaning": "Impedancia de las venas."
+    },
+    {
+     "option": "lv",
+     "default_value": "1",
+     "meaning": "Con 0 quita el ventrículo y usa `p_out` en el plano mitral."
+    },
+    {
+     "option": "p_out",
+     "default_value": "0 Pa",
+     "meaning": "Presión del plano mitral cuando `lv=0`."
+    },
+    {
+     "option": "output, output_every",
+     "default_value": "AtriumFlow, 17",
+     "meaning": "Nombre de las salidas y pasos entre campos."
+    },
+    {
+     "option": "tolerance, max_iterations, restart",
+     "default_value": "1e-8, 5000, 200",
+     "meaning": "Tolerancia relativa, iteraciones máximas y reinicio de `GMRES`. El máximo se redondea a un número entero de reinicios. Con cuDSS o RocSolverRF estas claves no existen y el programa se detiene."
+    },
+    {
+     "option": "scale",
+     "default_value": "1e-3",
+     "meaning": "Factor que lleva la malla a metros."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "<output>.csv",
+     "content": "Una fila por paso: `t` (s), `cycle`, `pVenous`, `pOut` (Pa), `valveOpen`, `qIn`, `qOut` (m³/s; `qIn` positivo es sangre que entra), `pInletMean`, `pOutletMean` (Pa), `maxSpeedComponent` (m/s), `assembly`, `solve` (s) e `iterations`, que en este programa vale siempre -1."
+    },
+    {
+     "file": "<output>.xdmf",
+     "content": "Índice para ParaView con sus archivos `.h5`: `velocity` y `pressure`."
+    }
+   ],
+   "example": "./copos/bin/KokkosAtriumFlow ../resources/examples/Heart/Atrium/Coarse.mesh cycles=1 steps=850 output=AtriumFlow",
+   "expected": "Al inicio imprime el tamaño de la malla y las áreas de venas y mitral: compruebe que no son cero. En una caja de prueba de 10 368 celdas, con `steps=85`, un ciclo tarda uno o dos minutos en CPU y el programa termina bien, con `qIn` y `qOut` iguales en 5 o más cifras cuando la válvula está abierta. La válvula cierra hacia 0,2 s y vuelve a abrir antes de 0,6 s. Los resultados coinciden con los de `KokkosAtriumFlowPETSc` en unas cinco cifras.",
+   "limits": "Un solo proceso. Sangre newtoniana, `P1`/`P1`, primer orden en el tiempo. La estabilización no usa el residuo ni subescalas ortogonales, así que es más difusiva que la de `Atrium`. No calcula esfuerzo en la pared. La factorización directa gasta unos 43 kB por incógnita: `Coarse.mesh` no cabe en una GPU de 12 GB.",
+   "problems": [
+    {
+     "symptom": "`The lumped ventricle did not converge at t = ...` y termina.",
+     "cause": "El ventrículo no recibe sangre. Pasa cuando una abertura tiene una sola celda de ancho: todos sus vértices están en la pared y el caudal es cero.",
+     "remedy": "Mire `qOut` en el `.csv`. Si es del orden de 1e-17 o menor con la válvula abierta, refine las aberturas."
+    },
+    {
+     "symptom": "Se agota la memoria de la GPU al resolver.",
+     "cause": "La factorización directa.",
+     "remedy": "Use `KokkosAtriumFlowPETSc`."
+    },
+    {
+     "symptom": "`qIn` y `qOut` difieren en la tercera cifra con la válvula cerrada.",
+     "cause": "La tolerancia de `GMRES` es relativa a un lado derecho muy grande frente al caudal de fuga.",
+     "remedy": "Baje `tolerance`, por ejemplo a `1e-10`."
+    },
+    {
+     "symptom": "`Unknown key: ...` y el programa termina.",
+     "cause": "La clave no existe en este programa o está mal escrita.",
+     "remedy": "Compare la clave con la lista. Escriba `clave=valor` sin espacios ni guiones."
+    },
+    {
+     "symptom": "`The linear solver failed at step N`.",
+     "cause": "`GMRES` no llegó a `tolerance` en `max_iterations` iteraciones.",
+     "remedy": "Suba `max_iterations` o `restart`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Parameters` y `parse`",
+     "role": "Parámetros con sus valores y lectura de `clave=valor`."
+    },
+    {
+     "part": "`ventricle.inc`",
+     "role": "Onda de activación, parámetros y arranque del ventrículo, comunes a los programas de la aurícula."
+    },
+    {
+     "part": "principio de `run`",
+     "role": "Lee la malla, la escala y mide áreas y volumen."
+    },
+    {
+     "part": "elección del solver",
+     "role": "PETSc, cuDSS, RocSolverRF o `GMRES`, según la compilación."
+    },
+    {
+     "part": "bucle en el tiempo de `run`",
+     "role": "Rampa, ventrículo, válvula, $\\tau$ por celda (`StabilisationTime`), sistema, caudales y salida."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Avisar cuando una abertura no tiene vértices libres.",
+     "why": "El fallo aparece como un problema del ventrículo y confunde.",
+     "priority": "media"
+    },
+    {
+     "what": "Escribir el número de iteraciones de `GMRES`.",
+     "why": "La columna `iterations` vale siempre -1.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "KokkosAtriumFlowPETSc",
+   "files": [
+    "copos/solvers/atrium/gpu/AtriumFlow.cpp",
+    "copos/solvers/atrium/ventricle.inc",
+    "copos/include/Copos/Run/Settings.h"
+   ],
+   "one_line": "El mismo flujo newtoniano que `KokkosAtriumFlow`, con la matriz y el solver iterativo de PETSc en el dispositivo.",
+   "when_to_use": "Es la opción recomendada para el flujo newtoniano en una sola GPU con mallas grandes, porque no factoriza la matriz. También sirve para probar solvers de PETSc sin tocar el código. Para viscosidad variable, esfuerzo en la pared o varios procesos use `Atrium`.",
+   "equations": [
+    "\\frac{\\rho}{\\Delta t}(u-u^n,v)+\\frac{\\rho}{2}\\big[((\\nabla u)u^n,v)-(u,(\\nabla v)u^n)\\big]+\\mu(\\nabla u,\\nabla v)-(p,\\nabla\\cdot v)+(\\nabla\\cdot u,q)+S=L(v)",
+    "\\tau=\\left[\\Big(\\frac{2}{\\Delta t}\\Big)^2+\\Big(\\frac{2|u^n|}{h}\\Big)^2+\\Big(\\frac{4\\nu}{h^2}\\Big)^2\\right]^{-1/2}",
+    "p_{at}=p_v+\\frac{Q}{K},\\qquad K=K_{at}\\ \\text{si}\\ p_{at}>p_v,\\quad K=K_p\\ \\text{si no}"
+   ],
+   "method": "Resuelve las mismas ecuaciones que `KokkosAtriumFlow`; el archivo fuente es el mismo, compilado con `RODIN_ATRIUM_PETSC`. La matriz se ensambla en el dispositivo en formato COO sobre una matriz de PETSc de tipo Kokkos. Por defecto resuelve con `bcgs` y Jacobi, y parte de la solución del paso anterior. Cualquier opción de PETSc se puede cambiar en la línea de comandos; los bloques se llaman `u` y `p`.",
+   "inputs": "Los mismos que `KokkosAtriumFlow`: una malla MEDIT de tetraedros en milímetros, por ejemplo `resources/examples/Heart/Atrium/Coarse.mesh`, con venas 1, 2, 3 y 5, pared 4 y mitral 6. Requiere PETSc compilado con Kokkos.",
+   "options": [
+    {
+     "option": "cycles, steps",
+     "default_value": "2, 850",
+     "meaning": "Ciclos y pasos por ciclo."
+    },
+    {
+     "option": "period",
+     "default_value": "0.85 s",
+     "meaning": "Duración del ciclo."
+    },
+    {
+     "option": "rho, mu",
+     "default_value": "1060 kg/m³, 0.0049 Pa·s",
+     "meaning": "Densidad y viscosidad."
+    },
+    {
+     "option": "p_in, p_in_amplitude",
+     "default_value": "1200 Pa, 200 Pa",
+     "meaning": "Presión media y amplitud en las venas."
+    },
+    {
+     "option": "ramp, z_in",
+     "default_value": "0.25 ciclos, 1000 Pa·s/m",
+     "meaning": "Rampa inicial e impedancia de las venas."
+    },
+    {
+     "option": "lv, p_out",
+     "default_value": "1, 0 Pa",
+     "meaning": "Ventrículo, o presión fija en el plano mitral con `lv=0`."
+    },
+    {
+     "option": "output, output_every",
+     "default_value": "AtriumFlow, 17",
+     "meaning": "Nombre de las salidas y pasos entre campos."
+    },
+    {
+     "option": "tolerance",
+     "default_value": "1e-8",
+     "meaning": "Tolerancia relativa del solver lineal."
+    },
+    {
+     "option": "max_iterations",
+     "default_value": "5000",
+     "meaning": "Iteraciones máximas. Si se alcanzan, el programa termina con el motivo."
+    },
+    {
+     "option": "-ksp_type, -pc_type y demás",
+     "default_value": "bcgs, jacobi",
+     "meaning": "Opciones de PETSc, con guion. Por ejemplo `-ksp_type bcgsl -ksp_bcgsl_ell 4`."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "<output>.csv",
+     "content": "Las mismas columnas que `KokkosAtriumFlow`; aquí `iterations` es el número real de iteraciones."
+    },
+    {
+     "file": "<output>.xdmf",
+     "content": "`velocity` y `pressure`, con sus archivos `.h5`."
+    }
+   ],
+   "example": "./copos/bin/KokkosAtriumFlowPETSc ../resources/examples/Heart/Atrium/Coarse.mesh cycles=1 steps=850 output=AtriumFlow -ksp_type bcgsl -ksp_bcgsl_ell 4",
+   "expected": "En una caja de prueba de 10 368 celdas un ciclo con `steps=85` termina en un minuto en CPU, con 100 a 140 iteraciones por paso. Los caudales y presiones coinciden con `KokkosAtriumFlow` en unas cinco cifras, y `qIn` y `qOut` son iguales en todas las cifras impresas, también con la válvula cerrada. Con `Coarse.mesh` el README de la carpeta da unos 6,3 GB de memoria, unas 420 iteraciones y 1,8 s por paso en una RTX 3060.",
+   "limits": "Los mismos que `KokkosAtriumFlow`, salvo la memoria. Un solo proceso. La clave `restart` no existe aquí: con `-ksp_type gmres` use `-ksp_gmres_restart`.",
+   "problems": [
+    {
+     "symptom": "`The linear solver failed at step 1: DIVERGED_BREAKDOWN` en la malla real.",
+     "cause": "`bcgs` con Jacobi se rompe en matrices grandes de este problema.",
+     "remedy": "Use `-ksp_type bcgsl -ksp_bcgsl_ell 4`."
+    },
+    {
+     "symptom": "`DIVERGED_ITS after N iterations`.",
+     "cause": "Se alcanzó `max_iterations`.",
+     "remedy": "Súbalo o cambie el precondicionador; el encabezado del archivo trae un ejemplo con complemento de Schur."
+    },
+    {
+     "symptom": "`The lumped ventricle did not converge`.",
+     "cause": "El caudal mitral es cero porque las aberturas son demasiado gruesas.",
+     "remedy": "Refine las aberturas de la malla."
+    },
+    {
+     "symptom": "El programa no se compila.",
+     "cause": "Rodin no encontró un PETSc con Kokkos.",
+     "remedy": "Compile PETSc con Kokkos y vuelva a configurar; el README de la carpeta indica las opciones."
+    },
+    {
+     "symptom": "`Unknown key: ...` y el programa termina.",
+     "cause": "La clave no existe en este programa o está mal escrita.",
+     "remedy": "Compare la clave con la lista. Escriba `clave=valor` sin espacios ni guiones."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Parameters` y `parse`",
+     "role": "Parámetros y claves."
+    },
+    {
+     "part": "`ventricle.inc`",
+     "role": "Ventrículo reducido."
+    },
+    {
+     "part": "configuración del `KSP`",
+     "role": "Tipo de matriz, solver por defecto, tolerancias y arranque con la solución anterior."
+    },
+    {
+     "part": "bucle en el tiempo de `run`",
+     "role": "Ventrículo, válvula, ensamblaje, resolución, caudales y salida."
+    },
+    {
+     "part": "`toHost`",
+     "role": "Copia la solución al anfitrión para escribirla."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Cambiar el solver por defecto a uno que no falle en la malla real.",
+     "why": "El valor por defecto se rompe en el primer paso con `Coarse.mesh`, según el README.",
+     "priority": "alta"
+    },
+    {
+     "what": "Una prueba automática corta con una caja sintética.",
+     "why": "Ninguna prueba de `ctest` ejecuta este programa.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "KokkosAtriumRemesh",
+   "files": [
+    "copos/solvers/atrium/gpu/atrium_remesh.cpp",
+    "copos/include/Copos/Run/Settings.h"
+   ],
+   "one_line": "Remalla la aurícula con MMG: celdas finas en una esfera, por ejemplo la orejuela, y gruesas en el resto, hasta un número de celdas dado.",
+   "when_to_use": "Úselo antes de un cálculo 3D, para refinar la orejuela sin pagar una malla fina en toda la aurícula, o para obtener una malla uniforme con otro número de celdas. No sirve para mover la malla durante un cálculo.",
+   "equations": [
+    "h(x)=h_f+(h_c-h_f)\\,s\\!\\left(\\frac{|x-c|-r}{b\\,r}\\right),\\qquad h_c=\\alpha\\,h_f",
+    "s(t)=t^2(3-2t)\\ \\text{para}\\ 0\\le t\\le 1,\\quad s=0\\ \\text{antes},\\quad s=1\\ \\text{después}",
+    "h_f\\leftarrow h_f\\left(\\frac{N}{N^*}\\right)^{1/3}"
+   ],
+   "method": "MMG recibe un mapa de tamaños, no un número de celdas. Por eso el programa itera: adapta la malla original, cuenta las celdas $N$ y corrige el tamaño según la meta $N^*$. Siempre parte de la malla original para no acumular errores. Se detiene cuando el error es menor que `tolerance` o cuando se acaban las pasadas, y guarda la malla más cercana a la meta de todas las pasadas. Al final compara el volumen con el original.",
+   "inputs": "Una malla de tetraedros en formato MEDIT, en cualquier unidad. `region` va en la misma unidad que la malla: centro $c$ y radio $r$. Para `Coarse.mesh` son milímetros. Las etiquetas de las caras se conservan. Requiere compilar Rodin con MMG; no usa la GPU.",
+   "options": [
+    {
+     "option": "in",
+     "default_value": "obligatorio",
+     "meaning": "Malla de entrada."
+    },
+    {
+     "option": "out",
+     "default_value": "obligatorio",
+     "meaning": "Malla de salida."
+    },
+    {
+     "option": "cells",
+     "default_value": "1500000",
+     "meaning": "Número de celdas buscado."
+    },
+    {
+     "option": "region",
+     "default_value": "ninguna",
+     "meaning": "Esfera fina `x,y,z,r`, en la unidad de la malla. Sin ella la malla es uniforme."
+    },
+    {
+     "option": "ratio",
+     "default_value": "2.5",
+     "meaning": "Tamaño grueso dividido por tamaño fino, $\\alpha$."
+    },
+    {
+     "option": "band",
+     "default_value": "1",
+     "meaning": "Ancho de la transición, $b$, en radios de la esfera."
+    },
+    {
+     "option": "gradation",
+     "default_value": "1.3",
+     "meaning": "Razón máxima de tamaño entre celdas vecinas."
+    },
+    {
+     "option": "hausdorff",
+     "default_value": "0",
+     "meaning": "Distancia máxima a la superficie original, en la unidad de la malla. Con 0 usa un décimo del tamaño fino."
+    },
+    {
+     "option": "passes",
+     "default_value": "4",
+     "meaning": "Número máximo de pasadas."
+    },
+    {
+     "option": "tolerance",
+     "default_value": "0.03",
+     "meaning": "Error relativo admitido en el número de celdas."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "el archivo dado en `out`",
+     "content": "La malla adaptada, en formato MEDIT y en la misma unidad."
+    },
+    {
+     "file": "salida de consola",
+     "content": "Por pasada: tamaño fino y grueso, vértices, celdas y error respecto de la meta. Al final, el volumen nuevo y el original."
+    }
+   ],
+   "example": "./copos/bin/KokkosAtriumRemesh in=../resources/examples/Heart/Atrium/Coarse.mesh out=AtriumFine.mesh cells=1500000 region=44,188.4,-197.3,13 ratio=2.5",
+   "expected": "La primera pasada da celdas de más, entre 40 y 140 % en las cajas probadas, y las siguientes bajan el error. Una caja llevada a 100 000 celdas tardó medio minuto y quedó a 1 % en dos pasadas. El volumen final debe ser casi igual al original.",
+   "limits": "Si ninguna pasada llega a la tolerancia, guarda la más cercana y termina con código de error. Con metas pequeñas frente a la malla original la convergencia es lenta e irregular. No comprueba la calidad de las celdas. No tiene prueba automática.",
+   "problems": [
+    {
+     "symptom": "`region=... no es x,y,z,r con r > 0`.",
+     "cause": "`region` no tiene cuatro números o el radio no es positivo.",
+     "remedy": "Escriba `region=x,y,z,r` sin espacios."
+    },
+    {
+     "symptom": "`ninguna pasada cumple tolerance` y código de salida 1.",
+     "cause": "Se acabaron las pasadas lejos de la meta.",
+     "remedy": "El mensaje da el error de la malla guardada. Si le sirve, repita con una `tolerance` mayor que ese error; si no, dé más `passes` u otra meta."
+    },
+    {
+     "symptom": "`el volumen cambio mas de 2 %, baja hausdorff` y código de salida 1.",
+     "cause": "La superficie nueva se aparta de la original.",
+     "remedy": "Dé un valor menor de `hausdorff`. La malla ya quedó escrita: no la use."
+    },
+    {
+     "symptom": "`Unknown key: ...` y el programa termina.",
+     "cause": "La clave no existe en este programa o está mal escrita.",
+     "remedy": "Compare la clave con la lista. Escriba `clave=valor` sin espacios ni guiones."
+    },
+    {
+     "symptom": "No aparece el ejecutable.",
+     "cause": "Rodin se configuró sin MMG.",
+     "remedy": "Active MMG en la configuración y recompile."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Settings` y `Sphere::parse`",
+     "role": "Leen `clave=valor` y la esfera."
+    },
+    {
+     "part": "`ramp`",
+     "role": "Transición suave entre los dos tamaños."
+    },
+    {
+     "part": "primera estimación en `remesh`",
+     "role": "Tamaño a partir del volumen y del número de celdas, con $N h^3/6=V$."
+    },
+    {
+     "part": "bucle de pasadas",
+     "role": "Mapa de tamaños, llamada a MMG, conteo y corrección. Conserva la malla más cercana."
+    },
+    {
+     "part": "controles finales",
+     "role": "Terminan con error si el volumen cambió más de 2 % o si ninguna pasada cumple la tolerancia."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Una prueba con una caja: volumen, etiquetas y número de celdas.",
+     "why": "El programa no tiene ninguna.",
+     "priority": "media"
+    },
+    {
+     "what": "Informar la calidad mínima de las celdas.",
+     "why": "Una celda muy aplastada arruina el cálculo de flujo.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "TestAtriumFSI_membrane",
+   "files": [
+    "copos/solvers/atrium/gpu/test_membrane.cpp",
+    "copos/solvers/atrium/gpu/fsi/membrane.inc",
+    "copos/solvers/atrium/gpu/Check.h",
+    "copos/solvers/atrium/gpu/SerialKokkos.h"
+   ],
+   "one_line": "Prueba de la ley de membrana de la pared: fuerzas, matriz tangente, movimientos rígidos, amortiguamiento y ley de Laplace.",
+   "when_to_use": "Ejecútela cada vez que cambie `membrane.inc`. No necesita GPU, malla ni Rodin compilado con Kokkos. Para el preesfuerzo use `TestAtriumFSI_wall` y para la malla móvil `TestAtriumFSI_ale`.",
+   "equations": [
+    "W=\\frac{a}{2b}\\big[e^{b(I_1-3)}-1\\big]+\\frac{a_f}{2b_f}\\big[e^{b_f(I_4-1)^2}-1\\big],\\qquad I_1=\\operatorname{tr}C+\\frac{1}{\\det C}",
+    "f=-\\frac{\\partial E}{\\partial x},\\qquad K=-\\frac{\\partial f}{\\partial x}",
+    "p=\\frac{2T}{R}"
+   ],
+   "method": "Toma triángulos deformados y compara la fuerza con la derivada numérica de la energía, y la matriz con la derivada numérica de la fuerza. Comprueba que un movimiento rígido no cambia la energía y no disipa. Comprueba la parte de tracción de la tensión. Al final estira la membrana por igual en dos direcciones y aplica la ley de Laplace de una esfera.",
+   "inputs": "Ninguna. Los triángulos y los parámetros están en el archivo.",
+   "options": [
+    {
+     "option": "(ninguna)",
+     "default_value": "-",
+     "meaning": "El programa no lee opciones."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "salida de consola",
+     "content": "Una línea por comprobación, con `ok` o el fallo y el valor medido. La última línea cuenta los fallos. El código de salida es 0 si todo pasa."
+    }
+   ],
+   "example": "./copos/bin/TestAtriumFSI_membrane",
+   "expected": "16 comprobaciones con `ok` en menos de un segundo. Los errores relativos de la fuerza y de la matriz son del orden de 1e-9, y la matriz es simétrica hasta el redondeo. Una lámina estirada 15 % sostiene unos 650 Pa en una esfera de 3 cm. El control, una matriz sin los términos de la tensión, se aparta 12 % de las diferencias finitas.",
+   "limits": "Prueba la ley elemento por elemento, no una pared completa.",
+   "problems": [
+    {
+     "symptom": "El ejecutable no existe.",
+     "cause": "Las pruebas de COPOS no se compilaron.",
+     "remedy": "Configure con `-DRODIN_BUILD_COPOS_TESTS=ON`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`SerialKokkos.h`",
+     "role": "Permite compilar `membrane.inc` en serie, sin dispositivo."
+    },
+    {
+     "part": "comparación con diferencias finitas",
+     "role": "Fuerza y matriz."
+    },
+    {
+     "part": "movimientos rígidos y amortiguamiento",
+     "role": "Invarianza y disipación."
+    },
+    {
+     "part": "parte de tracción",
+     "role": "Direcciones que se conservan y que se anulan."
+    },
+    {
+     "part": "tensión biaxial",
+     "role": "Comparación con la ley de Laplace."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "TestAtriumFSI_wall",
+   "files": [
+    "copos/solvers/atrium/gpu/test_wall.cpp",
+    "copos/solvers/atrium/gpu/fsi/prestress.inc",
+    "copos/solvers/atrium/gpu/fsi/membrane.inc",
+    "copos/solvers/atrium/gpu/Check.h",
+    "copos/solvers/atrium/gpu/SerialKokkos.h"
+   ],
+   "one_line": "Prueba del preesfuerzo de la pared y de sus fibras: la geometría de la imagen queda en equilibrio con la presión.",
+   "when_to_use": "Ejecútela cuando cambie `prestress.inc` o `membrane.inc`. No necesita GPU ni malla. No prueba el movimiento en el tiempo: para eso está `TestAtriumFSI_ale`.",
+   "equations": [
+    "T=\\frac{pR}{2}",
+    "\\sum_t f_t(M_t)+p\\,A\\,n+r=0"
+   ],
+   "method": "Construye una esfera de triángulos y busca, con Newton amortiguado (Levenberg-Marquardt), el preestiramiento $M$ de cada triángulo que equilibra la presión sin mover la geometría. Compara la tensión con la ley de Laplace. Luego fija un casquete, genera fibras alrededor de un eje y repite. En los dos casos comprueba que las fuerzas suman cero al agregar la reacción $r$.",
+   "inputs": "Ninguna. La esfera se genera en el programa. Necesita Eigen al compilar.",
+   "options": [
+    {
+     "option": "(ninguna)",
+     "default_value": "-",
+     "meaning": "El programa no lee opciones."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "salida de consola",
+     "content": "Una línea por comprobación con el valor medido, el número de iteraciones y el rango de preestiramientos. El código de salida es 0 si todo pasa."
+    }
+   ],
+   "example": "./copos/bin/TestAtriumFSI_wall",
+   "expected": "10 comprobaciones con `ok` en menos de un segundo. La esfera converge en 18 iteraciones con preestiramiento entre 1,13 y 1,17; el caso con fibras, en 11. El equilibrio con la reacción se cumple hasta el redondeo. El control, una presión 1 % mayor, deja la pared fuera de equilibrio.",
+   "limits": "Solo una geometría esférica. La uniformidad de la tensión se acepta con una dispersión amplia.",
+   "problems": [
+    {
+     "symptom": "No compila por falta de Eigen.",
+     "cause": "El archivo usa las matrices dispersas de Eigen.",
+     "remedy": "Configure el proyecto completo, que ya busca Eigen."
+    }
+   ],
+   "structure": [
+    {
+     "part": "generador de la esfera",
+     "role": "Vértices, triángulos y normales."
+    },
+    {
+     "part": "suma de fuerzas",
+     "role": "Fuerzas elásticas, presión y reacción por vértice."
+    },
+    {
+     "part": "caso isótropo",
+     "role": "Preesfuerzo y ley de Laplace."
+    },
+    {
+     "part": "caso con fibras y casquete fijo",
+     "role": "Dirección de las fibras y equilibrio."
+    }
+   ],
+   "improvements": []
+  },
+  {
+   "name": "TestAtriumFSI_ale",
+   "files": [
+    "copos/solvers/atrium/gpu/test_ale.cpp",
+    "copos/solvers/atrium/gpu/fsi/wall.inc",
+    "copos/solvers/atrium/gpu/fsi/mesh.inc",
+    "copos/solvers/atrium/gpu/fsi/blockjacobi.inc",
+    "copos/solvers/atrium/gpu/Check.h"
+   ],
+   "one_line": "Prueba de la pared móvil con Kokkos: flujo uniforme en malla que se mueve, energía de un paso, términos de la pared, movimiento de la malla y precondicionador por vértice.",
+   "when_to_use": "Ejecútela cuando cambie el flujo en malla móvil, `wall.inc`, `mesh.inc` o `blockjacobi.inc`. Solo existe si se compiló con Kokkos y su módulo PETSc.",
+   "equations": [
+    "\\rho\\,\\frac{V^{n+1}-V^n}{\\Delta t}\\,u-\\rho\\int_{\\partial K}(w\\cdot n)\\,u=0\\quad\\text{para } u \\text{ constante}",
+    "F\\,v=u-w",
+    "\\Big(\\frac{M_s}{\\Delta t}+\\Delta t\\,K_T+K_v\\Big)u^{n+1}=\\frac{M_s}{\\Delta t}u^n+f(d^n)+r"
+   ],
+   "method": "Mueve los vértices de una caja y ensambla el operador de flujo real sobre esa malla. Comprueba que un flujo uniforme se conserva, que la convección es antisimétrica y que la energía cinética de un paso cierra. Comprueba la velocidad llevada a la malla de referencia con un movimiento afín y con uno curvo en dos mallas. Compara los términos de la pared con el residuo no lineal y mide que el error es de segundo orden. Luego da a la pared un movimiento afín y comprueba que la malla, su velocidad, las normales, el volumen y las celdas lo siguen hasta el redondeo; con un vértice fuera de lugar las cinco comprobaciones fallan. Por último resuelve con el precondicionador por vértice una matriz diagonal por bloques.",
+   "inputs": "Ninguna. La caja se genera en el programa.",
+   "options": [
+    {
+     "option": "--kokkos-num-threads=N",
+     "default_value": "el de Kokkos",
+     "meaning": "Hilos de Kokkos, si la compilación los usa. El programa no tiene opciones propias."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "salida de consola",
+     "content": "Una línea por comprobación con el valor medido y los cocientes entre dos mallas o dos pasos. El código de salida es 0 si todo pasa."
+    }
+   ],
+   "example": "OMP_PROC_BIND=false ./copos/bin/TestAtriumFSI_ale",
+   "expected": "17 comprobaciones con `ok` en un segundo. El flujo uniforme se conserva hasta 3e-15 y la convección es antisimétrica hasta 3e-16. Al dividir el tamaño por dos, el error del movimiento curvo se multiplica por 0,30; al dividir el paso, el de la pared por 0,24.",
+   "limits": "La caja es pequeña. No prueba `makeWall`, que lee la pared de una malla.",
+   "problems": [
+    {
+     "symptom": "La prueba no aparece en `ctest`.",
+     "cause": "Se compiló sin Kokkos o sin PETSc con Kokkos.",
+     "remedy": "Use una compilación con los dos y con `-DRODIN_BUILD_COPOS_TESTS=ON`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Box`",
+     "role": "Malla de prueba y su movimiento."
+    },
+    {
+     "part": "conservación del flujo uniforme",
+     "role": "Compara los volúmenes del esquema con los geométricos, que son el control."
+    },
+    {
+     "part": "convección y energía",
+     "role": "Antisimetría y cierre de un paso."
+    },
+    {
+     "part": "velocidad de referencia",
+     "role": "Movimiento afín exacto y convergencia con uno curvo."
+    },
+    {
+     "part": "términos de la pared",
+     "role": "Paso linealizado contra el residuo no lineal."
+    },
+    {
+     "part": "movimiento de la malla",
+     "role": "Un paso con la pared en movimiento afín, y el control con un vértice fuera de lugar."
+    },
+    {
+     "part": "precondicionador por vértice",
+     "role": "Inversa exacta de una matriz por bloques, y Jacobi simple como control."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Probar `makeWall` con una malla sintética.",
+     "why": "La lectura de la pared, sus bordes fijos y su orientación no tienen prueba.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "AtriumRunTest",
+   "files": [
+    "copos/benchmarks/flow/AtriumRunTest.cpp",
+    "copos/benchmarks/Box.h",
+    "copos/solvers/atrium/cpu/AtriumHost.cpp",
+    "copos/solvers/atrium/cpu/Atrium.h"
+   ],
+   "one_line": "Prueba del solver `Atrium` entero, con velocidad `P1`, en una caja con una vena y el plano mitral.",
+   "when_to_use": "Ejecútela cuando cambie `AtriumHost.cpp`, `AtriumDevice.h` o `ventricle.inc`. No necesita GPU ni malla. No prueba los escalares ni el grado 2.",
+   "equations": [
+    "N=\\left\\lceil n\\,T/\\Delta t\\right\\rceil",
+    "Q_{in}+Q_{out}=0"
+   ],
+   "method": "Escribe la malla de un cubo de 4 cm y corre el solver con MUMPS. Usa un paso de 0,04 s, que no divide al período $T$ de 0,85 s, y comprueba el número de pasos y el ciclo de cada fila del CSV. Comprueba que el caudal que entra es el que sale. Compilada con Kokkos, corre también el paso en el dispositivo y lo compara con la CPU.",
+   "inputs": "Ninguna. La malla se genera en el programa.",
+   "options": [
+    {
+     "option": "-ksp_type, -pc_type",
+     "default_value": "preonly, lu",
+     "meaning": "Solver de PETSc. La línea de comandos cambia el solver directo."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "salida de consola",
+     "content": "Informe de GoogleTest. El código de salida es 0 si todo pasa."
+    },
+    {
+     "file": "atrium_box.*",
+     "content": "Malla, CSV y campos de la última corrida, en la carpeta temporal."
+    }
+   ],
+   "example": "ctest --test-dir build/copos -R AtriumRunTest",
+   "expected": "2 pruebas con `OK` en unos 10 s, o 3 si se compila con Kokkos. El cálculo de dos ciclos hace 43 pasos y termina en 1,72 s. En el primer paso entran 7,6e-5 m³/s y sale lo mismo hasta las seis cifras del CSV.",
+   "limits": "La caja es pequeña y la solución exacta no se conoce: la prueba no mide el error del flujo.",
+   "problems": [
+    {
+     "symptom": "PETSc avisa que no encuentra MUMPS.",
+     "cause": "PETSc se configuró sin MUMPS.",
+     "remedy": "Dé otro solver con `-ksp_type` y `-pc_type`, o configure PETSc con MUMPS."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`writeMesh`",
+     "role": "Cubo con sus aberturas y sus etiquetas."
+    },
+    {
+     "part": "`run`",
+     "role": "Corre el solver y lee el CSV."
+    },
+    {
+     "part": "`CyclesFollowThePeriod`",
+     "role": "Número de pasos y ciclo de cada uno. El control es la cuenta con pasos redondeados, que deja incompleto el último ciclo."
+    },
+    {
+     "part": "`TheFluidThatEntersLeaves`",
+     "role": "Balance de los caudales."
+    },
+    {
+     "part": "`DeviceGivesTheFlowOfTheHost`",
+     "role": "Dispositivo contra CPU, solo con Kokkos."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Probar también el grado 2 y los escalares.",
+     "why": "Hoy se comparan a mano.",
+     "priority": "media"
+    }
+   ]
+  }
+ ],
+ "support": [
+  {
+   "file": "copos/solvers/atrium/cpu/Atrium.h",
+   "role": "Declara `AtriumBase`, con todos los parámetros en `Config`, y la clase `Atrium<K>`, donde `K` es el grado de la velocidad. Es el primer archivo que conviene leer.",
+   "used_by": "`Atrium.cpp`, `AtriumHost.cpp` y los cuatro `AtriumDevice*.cpp`.",
+   "notes": "Unidades SI. Las funciones que empiezan por `device` están definidas en la carpeta `gpu`; sin Kokkos, `AtriumHost.cpp` da versiones que solo avisan. Los parámetros del flujo sin opción se cambian aquí; los del ventrículo, en `ventricle.inc`."
+  },
+  {
+   "file": "copos/solvers/atrium/cpu/AtriumHost.cpp",
+   "role": "Contiene el cálculo en CPU: malla, forma débil, solver, ventrículo, esfuerzo en la pared, caudales, salidas y el bucle en el tiempo.",
+   "used_by": "El ejecutable `Atrium`.",
+   "notes": "Se compila dos veces, con `RODIN_EXAMPLES_ATRIUM_K` igual a 1 y a 2, para repartir la memoria del compilador. `setupSpecies` y `solveSpecies` son el transporte de escalares, cuyas constantes están congeladas."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/AtriumDevice.h",
+   "role": "Define `AtriumDeviceFlow<K>`: el mismo paso de flujo y el mismo esfuerzo en la pared que en CPU, escritos para Kokkos y PETSc.",
+   "used_by": "Los cuatro `AtriumDevice*.cpp`; se activa con `-atrium_device 1`.",
+   "notes": "Si cambia una forma en `AtriumHost.cpp`, cámbiela también aquí y compare los dos caminos: deben dar las mismas cifras. Los coeficientes de estabilización, la viscosidad y la subescala se guardan por celda en el dispositivo."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/AtriumDeviceSetup.cpp",
+   "role": "Construye el objeto de dispositivo con los espacios, las formas y los solvers.",
+   "used_by": "`Atrium` con Kokkos.",
+   "notes": "Los cuatro archivos `AtriumDevice*.cpp` están separados solo para que el compilador de la GPU trabaje con unidades pequeñas."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/AtriumDeviceAssemble.cpp",
+   "role": "Ensambla y resuelve el sistema de flujo en el dispositivo.",
+   "used_by": "`solveFlow` de `Atrium`.",
+   "notes": "Ofrece `deviceAssemble` y `deviceSolve` a la clase de CPU."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/AtriumDeviceProject.cpp",
+   "role": "Lleva al dispositivo el estado del paso, avanza la subescala y calcula las proyecciones de la estabilización.",
+   "used_by": "`solveFlow` de `Atrium`.",
+   "notes": "Las proyecciones reutilizan su matriz de masa y solo calculan el lado derecho."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/AtriumDeviceShear.cpp",
+   "role": "Calcula en el dispositivo el esfuerzo en la pared, los caudales y los acumuladores del ciclo, y copia a la CPU los que se escriben.",
+   "used_by": "`computeWallShear`, `computeFluxes` y el cierre de ciclo de `Atrium`.",
+   "notes": "Las copias a la CPU ocurren solo en los pasos con salida y al final de cada ciclo."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/fsi/membrane.inc",
+   "role": "Ley de la pared como membrana delgada en tensión plana: energía de Demiray con una familia de fibras y amortiguamiento. Da la fuerza y la matriz de cada triángulo.",
+   "used_by": "`prestress.inc`, `wall.inc`, `TestAtriumFSI_membrane` y `TestAtriumFSI_wall`.",
+   "notes": "`law` da la tensión y su derivada, `element` la fuerza y la matriz, y `tensilePart` quita la compresión. `Geometric` elige qué parte geométrica entra en la matriz: `Full`, `Tensile` o `None`. Para agregar otra ley se cambia `law` y se repite la prueba de diferencias finitas."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/fsi/prestress.inc",
+   "role": "Calcula las fibras de la pared y el preestiramiento que equilibra la presión sobre la geometría de la imagen.",
+   "used_by": "`wall.inc`, `TestAtriumFSI_wall` y el programa con pared móvil.",
+   "notes": "La imagen no está descargada: sin este paso la pared se inflaría al empezar. Trabaja en CPU con Eigen, una sola vez. El residuo que queda se guarda como una fuerza de reacción constante, de modo que el inicio es un equilibrio exacto."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/fsi/mesh.inc",
+   "role": "Extiende el desplazamiento de la pared al interior de la malla resolviendo una ecuación de Laplace en el dispositivo.",
+   "used_by": "El programa con pared móvil y `TestAtriumFSI_ale`, que incluye el archivo.",
+   "notes": "`makeMeshMotion` ensambla el laplaciano una vez y `extend` lo resuelve con gradiente conjugado y Jacobi, tolerancia 1e-5 y hasta 2000 iteraciones; devuelve las usadas. `TestAtriumFSI_ale` comprueba que reproduce un movimiento afín."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/fsi/wall.inc",
+   "role": "Une la pared con el flujo: masa, rigidez, amortiguamiento y lecho elástico de la membrana dentro de la ecuación de la velocidad, y movimiento de los vértices.",
+   "used_by": "El programa con pared móvil y `TestAtriumFSI_ale`.",
+   "notes": "`assembleWall` agrega $(M_s/\\Delta t+\\Delta t K_T+K_v)$ a la matriz; la pared no agrega incógnitas. `moveMesh` mueve la malla, `cellVolumes` calcula volúmenes y `referenceVelocity` da $F^{-1}(u-w)$, la velocidad vista desde la malla de referencia. `wallNormals` da las normales de la pared movida."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/fsi/blockjacobi.inc",
+   "role": "Precondicionador de PETSc con un bloque de velocidad 3 por 3 por vértice y la diagonal de la presión.",
+   "used_by": "El programa con pared móvil y `TestAtriumFSI_ale`.",
+   "notes": "Hace falta porque la rigidez de la pared une las tres componentes de la velocidad de un vértice, y Jacobi simple no lo ve. Se instala solo si no se da `-pc_type`."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/CMakeLists.txt",
+   "role": "Define los ejecutables y las pruebas de la carpeta `gpu`.",
+   "used_by": "CMake.",
+   "notes": "Hay tres niveles: pruebas en CPU que no necesitan Kokkos, `KokkosAtriumRemesh`, que solo pide MMG, y los programas de dispositivo, que piden Kokkos y algunos PETSc con Kokkos. Para agregar un programa use `copos_device_program` y para una prueba `copos_device_test`, que le pone la etiqueta `copos`. Sin Kokkos el archivo termina antes de los programas de dispositivo, sin error."
+  },
+  {
+   "file": "copos/solvers/atrium/ventricle.inc",
+   "role": "Ventrículo reducido que cierra el plano mitral: onda de activación, parámetros y estado inicial.",
+   "used_by": "`AtriumHost.cpp`, `AtriumFlow.cpp` y, a través de `rheology/flow.inc`, los programas de reología y de pared móvil.",
+   "notes": "Se incluye dentro del espacio de nombres anónimo de cada programa, que declara antes el alias `Ventricle`. Los valores son parámetros cardíacos: un cambio aquí afecta a todos los programas de la aurícula 3D."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/Check.h",
+   "role": "Comprobaciones de los programas de prueba de la carpeta: imprime `ok` o `FAIL`, cuenta los fallos y da el código de salida.",
+   "used_by": "Todos los `test_*.cpp` de `gpu`.",
+   "notes": "Tome los máximos con `larger` y los mínimos con `smaller`: conservan un valor que no es un número, y la comprobación falla."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/SerialKokkos.h",
+   "role": "Versión en serie de las pocas funciones de Kokkos que usan los `.inc`.",
+   "used_by": "Los `test_*.cpp` que no necesitan Kokkos.",
+   "notes": "Permite probar los núcleos del dispositivo en la CPU, sin compilar Rodin. No sirve para medir tiempos."
+  }
+ ]
+}

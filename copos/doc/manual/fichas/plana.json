@@ -1,0 +1,1150 @@
+{
+ "programs": [
+  {
+   "name": "LeftAtrium2D",
+   "files": [
+    "copos/solvers/atrium/cpu/LeftAtrium2D.cpp",
+    "copos/solvers/atrium/cpu/PlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/PlaneAtrium.h"
+   ],
+   "one_line": "Flujo de sangre en una sección plana de la aurícula izquierda con su orejuela, movido por dos presiones medidas, con esfuerzo de pared por ciclo.",
+   "when_to_use": "Es el programa para empezar con la aurícula: plano, rápido y el más robusto de los cuatro `LeftAtrium2D`. Úselo para probar presiones, mallas, pasos de tiempo e índices de pared con una viscosidad que depende del corte. No sirve para esfuerzos elásticos: para eso está `LeftAtrium2D_viscous_logarithmic_implicit`. No sirve para geometrías de paciente ni paredes que se mueven: para eso está `Atrium`.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\varepsilon(u)\\right)+\\nabla p=0,\\qquad \\nabla\\cdot u=0",
+    "\\mu(\\dot\\gamma)=\\mu_\\infty+(\\mu_0-\\mu_\\infty)\\left[1+(\\lambda_c\\dot\\gamma)^a\\right]^{(n-1)/a},\\qquad \\dot\\gamma=\\sqrt{2\\,\\varepsilon(u):\\varepsilon(u)}",
+    "\\sigma n=-p_{pv}(t)\\,n-Z\\,(u\\cdot n)\\,n-Z_t\\,u_t-\\tfrac{\\rho}{2}\\max(-u\\cdot n,0)\\,u\\quad\\text{(venas)},\\qquad \\sigma n=-p_{mv}(t)\\,n-\\tfrac{\\rho}{2}\\max(-u\\cdot n,0)\\,u\\quad\\text{(mitral)}",
+    "\\mathrm{TAWSS}=\\frac1T\\int_0^T|\\tau_w|\\,dt,\\qquad \\mathrm{OSI}=\\frac12\\left(1-\\frac{\\left|\\int_0^T\\tau_w\\,dt\\right|}{\\int_0^T|\\tau_w|\\,dt}\\right)"
+   ],
+   "method": "Velocidad y presión son P1 en triángulos. El tiempo avanza con Euler implícito y un solo sistema lineal por paso: la velocidad que transporta y la viscosidad se toman del paso anterior. La convección, la divergencia y el gradiente de presión se estabilizan con subescalas ortogonales; la subescala de la convección tiene memoria en cada celda. El término $\\frac{\\rho}{2}\\max(-u\\cdot n,0)\\,u$ quita la energía que traería el fluido que entra, así que el esquema no gana energía. El sistema se resuelve con el método directo MUMPS. El esfuerzo de pared se obtiene de un gradiente proyectado en los nodos, con una matriz de masa que se factoriza una sola vez, y los índices se cierran al final de cada ciclo.",
+   "inputs": "Malla MEDIT de dos dimensiones, en metros. La de fábrica es `resources/examples/Heart/LeftAtrium2D/RectLAA2D.mesh`, guardada con Git LFS (`git lfs pull`). Si parte de una malla plana escrita como tridimensional, aplánela con `make_la2d_mesh.py`. Marcas del borde: 6, 8, 10 y 12 venas; 14 válvula mitral; 1, 5, 7, 9, 11 y 13 pared; 2, 3 y 4 orejuela. Dos archivos de presión, `PulmonaryVeinPressureSR.dat` y `MitralValvePressureSR.dat`, en la misma carpeta: dos columnas, tiempo en s y presión en Pa, un período completo. Los dos deben tener el mismo período, que es el del ciclo. Sin la malla real, `copos/benchmarks/energy/plane_atrium_energy.py` crea un canal con las mismas marcas y lo corre.",
+   "options": [
+    {
+     "option": "-la2d_mesh",
+     "default_value": "../resources/examples/Heart/LeftAtrium2D/RectLAA2D.mesh",
+     "meaning": "Archivo de malla. La ruta se cuenta desde la carpeta donde se ejecuta."
+    },
+    {
+     "option": "-la2d_mesh_scale",
+     "default_value": "1",
+     "meaning": "Factor que pasa las coordenadas a metros."
+    },
+    {
+     "option": "-la2d_pv",
+     "default_value": "../resources/examples/Heart/LeftAtrium2D/PulmonaryVeinPressureSR.dat",
+     "meaning": "Presión en las cuatro venas (s, Pa)."
+    },
+    {
+     "option": "-la2d_mv",
+     "default_value": "../resources/examples/Heart/LeftAtrium2D/MitralValvePressureSR.dat",
+     "meaning": "Presión en la válvula mitral (s, Pa)."
+    },
+    {
+     "option": "-la2d_dt",
+     "default_value": "1e-3",
+     "meaning": "Paso de tiempo en s. Si no divide el período, el programa usa el más cercano que lo divide y avisa."
+    },
+    {
+     "option": "-la2d_flow_cycles",
+     "default_value": "2",
+     "meaning": "Ciclos de solo flujo, al comienzo."
+    },
+    {
+     "option": "-la2d_species_cycles",
+     "default_value": "10",
+     "meaning": "Ciclos siguientes, con transporte de escalares. Con 0 el programa termina tras los de flujo."
+    },
+    {
+     "option": "-la2d_kinetics",
+     "default_value": "true",
+     "meaning": "Con 0 no se transportan escalares."
+    },
+    {
+     "option": "-la2d_output_every",
+     "default_value": "20",
+     "meaning": "Pasos entre dos escrituras del XDMF. Con 0 solo se escribe al final de cada ciclo."
+    },
+    {
+     "option": "-la2d_inlet_impedance",
+     "default_value": "20",
+     "meaning": "Resistencia $Z$ de las venas, en Pa s/m. Gasta parte de la presión: cambia el caudal."
+    },
+    {
+     "option": "-la2d_backflow_scale",
+     "default_value": "1",
+     "meaning": "Factor del término que amortigua lo que entra. Con 0 el esquema gana energía: solo sirve como control."
+    },
+    {
+     "option": "-la2d_vms",
+     "default_value": "true",
+     "meaning": "Estabilización de la convección y la divergencia."
+    },
+    {
+     "option": "-la2d_vms_scale, -la2d_graddiv_scale, -la2d_pspg_scale",
+     "default_value": "1",
+     "meaning": "Factores de las tres estabilizaciones, para estudios de sensibilidad."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "LeftAtrium2D.csv",
+     "content": "Una fila por paso: tiempo y ciclo, presiones `pPV` y `pMV` y su diferencia `dp` (Pa), caudales `qIn` y `qOut` y los de cada vena (m²/s por metro de profundidad; negativos si el fluido entra), `pOutletMean`, `maxU`, la velocidad de referencia `uScale`, `maxTAWSS`, `maxOSI` y los máximos de los escalares."
+    },
+    {
+     "file": "LeftAtrium2D.xdmf y archivos .h5",
+     "content": "Campos para ParaView: `velocity`, `pressure`, `shearStress`, `TAWSS`, `OSI`, `activation` y los escalares. `TAWSS` y `OSI` cambian solo al cerrar un ciclo y valen cero fuera de la pared."
+    }
+   ],
+   "example": "mpirun -n 4 ./copos/bin/LeftAtrium2D -la2d_dt 1e-3 -la2d_kinetics 0 -la2d_flow_cycles 3 -la2d_species_cycles 0",
+   "expected": "El registro muestra `qIn` y `qOut` iguales con signo contrario y `max|u|` menor que `uScale`, la velocidad $\\sqrt{2\\,\\Delta p/\\rho}$. Caso de control: canal de 48 × 8 celdas de la prueba `PlaneAtriumEnergy`, ±600 Pa, $\\Delta t=0{,}02$ s, un ciclo. Al final, `qIn` = 6,46·10⁻³ m²/s, `maxU` = 0,439 m/s, `maxTAWSS` = 1,24 Pa y una energía usada de 0,891 del trabajo de las presiones. Esos 40 pasos gastan 0,9 s de CPU y 54 MB. Con uno y dos procesos el CSV es el mismo en todas sus cifras. Pruebas de `ctest`: `PlaneAtriumEnergy`, `PlaneAtriumEnergyControl` (debe ganar energía), `ExactFlowTest`, `StabilizedFlowTest`, `BackflowTest`, `GeneralizedNewtonianTest` y `WallRecoveryTest`.",
+   "limits": "Es una sección plana: los caudales son por metro de profundidad y no se comparan con los de una aurícula real. Las paredes no se mueven. La precisión en el tiempo es de primer orden. El programa se detiene si una componente de la velocidad pasa de 1 m/s. Los nombres de los archivos de salida son fijos: corra cada caso en su propia carpeta. También transporta escalares; sus constantes están congeladas y no se tratan en este manual.",
+   "problems": [
+    {
+     "symptom": "`diverged at step ...` con `max|u|` apenas por encima de 1 m/s.",
+     "cause": "La diferencia de presión pide más de 1 m/s, el límite fijo del programa.",
+     "remedy": "Compare `uScale` con 1 m/s al inicio del registro. Si la presión es la correcta, hay que cambiar `maxVelocity` en el código."
+    },
+    {
+     "symptom": "El programa rechaza la malla porque su espacio no es de dos dimensiones.",
+     "cause": "La malla está escrita con tres coordenadas, aunque $z=0$.",
+     "remedy": "Aplánela con `make_la2d_mesh.py`."
+    },
+    {
+     "symptom": "Excepción al empezar: los períodos de las dos presiones son distintos.",
+     "cause": "Las dos tablas no cubren el mismo ciclo.",
+     "remedy": "Escriba las dos con el mismo último tiempo."
+    },
+    {
+     "symptom": "Aviso `the time step does not divide the period`.",
+     "cause": "El período no es un múltiplo de `-la2d_dt`, y los índices de pared son medias de ciclos completos.",
+     "remedy": "El programa sigue con el paso más cercano que lo divide y lo escribe. Para elegirlo usted, dé 1e-3, 2e-3 o 4e-3 s si el período es 0,8 s."
+    },
+    {
+     "symptom": "La malla no se puede leer y su archivo tiene tres líneas.",
+     "cause": "Es un puntero de Git LFS.",
+     "remedy": "Ejecute `git lfs pull` en el repositorio."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`LeftAtrium2D.cpp`",
+     "role": "Lo propio de este programa: la viscosidad de Carreau-Yasuda, la forma débil del flujo y su paso (`setupFlow`, `solveFlow`)."
+    },
+    {
+     "part": "`PlaneAtrium.h`",
+     "role": "La clase base de los cuatro programas planos. Declara las opciones, las marcas del borde, `Config` con los valores de fábrica y los campos comunes. Léalo primero."
+    },
+    {
+     "part": "Constructor de `PlaneAtrium`",
+     "role": "Lee las opciones, las presiones y la malla, y ajusta el paso de tiempo al período."
+    },
+    {
+     "part": "`addBoundaryConditions`",
+     "role": "Presiones, resistencia de las venas, amortiguación de lo que entra y pared en reposo. Es la misma para los cuatro programas."
+    },
+    {
+     "part": "`setupFields`",
+     "role": "Valores iniciales, campos de salida y velocidad de referencia."
+    },
+    {
+     "part": "`computeFluxes`, `writeTableRow` y `report`",
+     "role": "Caudales, fila del CSV y registro."
+    },
+    {
+     "part": "`run`",
+     "role": "Bucle de tiempo de los cuatro programas: flujo, esfuerzo de pared, caudales, cierre del ciclo y escritura."
+    },
+    {
+     "part": "`copos/include/Copos/Run`: `TimeSeries.h`, `DistributedMesh.h`",
+     "role": "Señal periódica leída de un archivo, y lectura y reparto de la malla."
+    },
+    {
+     "part": "`copos/include/Copos/Flow`: `PlanarWallShear.h`, `BoundaryFunctional.h`",
+     "role": "Esfuerzo de pared con `TAWSS` y `OSI`, e integrales sobre el borde."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Agregar BDF2.",
+     "why": "El tiempo es de primer orden y los índices de pared dependen de la historia del ciclo.",
+     "priority": "baja"
+    },
+    {
+     "what": "Opciones para el nombre de las salidas y el límite de velocidad.",
+     "why": "Hoy dos corridas en la misma carpeta se pisan y el límite pide recompilar.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "LeftAtrium2D_viscous",
+   "files": [
+    "copos/solvers/atrium/cpu/viscoelastic/LeftAtrium2D_viscous.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.h",
+    "copos/solvers/atrium/cpu/PlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/PlaneAtrium.h"
+   ],
+   "one_line": "La sección plana de la aurícula con sangre Oldroyd-B, resolviendo el esfuerzo elástico directamente. Sirve solo con elasticidad débil.",
+   "when_to_use": "Úselo como referencia de la formulación más simple, con $\\lambda\\,\\max|u|/H$ menor que 0,2, donde $H$ es la mitad del ancho del conducto. Por encima de ese valor la conformación deja de ser positiva y el resultado no tiene sentido físico. Para flujo auricular con $\\lambda=0{,}06$ s use `LeftAtrium2D_viscous_logarithmic_implicit`. Si no interesa la elasticidad, use `LeftAtrium2D`.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(2\\eta_s\\,\\varepsilon(u)+\\sigma\\right)+\\nabla p=0,\\qquad \\nabla\\cdot u=0",
+    "\\frac{\\sigma}{2\\eta_p}-\\varepsilon(u)+\\frac{\\lambda}{2\\eta_p}\\left(\\partial_t\\sigma+(u\\cdot\\nabla)\\sigma-\\nabla u\\,\\sigma-\\sigma\\,\\nabla u^T\\right)=0",
+    "c=I+\\frac{\\lambda}{\\eta_p}\\,\\sigma,\\qquad c\\ \\text{debe ser definida positiva}"
+   ],
+   "method": "Velocidad, presión y las tres componentes del esfuerzo son P1 y se resuelven juntas, con un solo sistema lineal por paso. El tiempo avanza con Euler implícito y los productos no lineales se linealizan en el paso anterior. Las subescalas ortogonales estabilizan la convección, la presión, la divergencia del esfuerzo y el acople entre velocidad y esfuerzo; sus proyecciones son las del paso anterior, con un peso que no crea energía. El sistema se resuelve con MUMPS. En cada paso se calcula el menor autovalor de $c$.",
+   "inputs": "Las mismas mallas, marcas y presiones que `LeftAtrium2D`. No hay archivos adicionales: las constantes del fluido se dan con opciones.",
+   "options": [
+    {
+     "option": "-la2d_eta_s",
+     "default_value": "3.19e-3",
+     "meaning": "Viscosidad del solvente, en Pa s."
+    },
+    {
+     "option": "-la2d_eta_p",
+     "default_value": "4e-4",
+     "meaning": "Viscosidad del polímero, en Pa s. Debe ser mayor que cero; el programa rechaza el cero."
+    },
+    {
+     "option": "-la2d_lambda",
+     "default_value": "0.06",
+     "meaning": "Tiempo de relajación, en s. Es el que decide si el programa sirve para el caso."
+    },
+    {
+     "option": "-la2d_mesh",
+     "default_value": "../resources/examples/Heart/LeftAtrium2D/RectLAA2D.mesh",
+     "meaning": "Archivo de malla."
+    },
+    {
+     "option": "-la2d_pv y -la2d_mv",
+     "default_value": "PulmonaryVeinPressureSR.dat y MitralValvePressureSR.dat",
+     "meaning": "Presiones en las venas y en la mitral (s, Pa)."
+    },
+    {
+     "option": "-la2d_dt",
+     "default_value": "1e-3",
+     "meaning": "Paso de tiempo en s. Si no divide el período, el programa usa el más cercano que lo divide y avisa."
+    },
+    {
+     "option": "-la2d_flow_cycles y -la2d_species_cycles",
+     "default_value": "2 y 10",
+     "meaning": "Ciclos de solo flujo y ciclos con escalares."
+    },
+    {
+     "option": "-la2d_kinetics",
+     "default_value": "true",
+     "meaning": "Con 0 no se transportan escalares."
+    },
+    {
+     "option": "-la2d_output_every",
+     "default_value": "20",
+     "meaning": "Pasos entre escrituras del XDMF; 0 solo al final de cada ciclo."
+    },
+    {
+     "option": "-la2d_inlet_impedance",
+     "default_value": "20",
+     "meaning": "Resistencia de las venas, en Pa s/m."
+    },
+    {
+     "option": "-la2d_pressure_scale, -la2d_stress_div_scale, -la2d_stress_scale",
+     "default_value": "1",
+     "meaning": "Factores de las estabilizaciones de la presión, de la divergencia del esfuerzo y del acople."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "LeftAtrium2D_viscous.csv",
+     "content": "Las columnas de `LeftAtrium2D` más `maxSigma`, el mayor valor del esfuerzo elástico (Pa), y `minConformation`, el menor autovalor de $c$. Si es negativo, el esfuerzo ya no es válido."
+    },
+    {
+     "file": "LeftAtrium2D_viscous.xdmf y archivos .h5",
+     "content": "Los campos de `LeftAtrium2D` más `elasticStress`, con las componentes $xx$, $xy$, $yy$."
+    }
+   ],
+   "example": "mpirun -n 4 ./copos/bin/LeftAtrium2D_viscous -la2d_dt 1e-3 -la2d_lambda 0.005 -la2d_kinetics 0 -la2d_flow_cycles 3 -la2d_species_cycles 0",
+   "expected": "`minConformation` se mantiene positivo. Verificado con un flujo desarrollado: canal de 4 mm de ancho, 24 × 12 celdas, 8 Pa constantes, $\\lambda=0{,}004$ s. Contra la solución exacta, la velocidad central queda 0,7 % baja; en la pared, $\\sigma_{xy}$ queda 5 % bajo y $\\sigma_{xx}$ 10 % bajo. En el canal de la prueba `PlaneAtriumViscousEnergy` usa 0,901 del trabajo, pero ahí la conformación se pierde: esa prueba mira la energía, no el esfuerzo. Sus 40 pasos con 768 celdas gastan 5 s de CPU y 59 MB. La prueba `PlaneAtriumViscousChannel` compara su esfuerzo con el exacto de un canal desarrollado en dos mallas: el error de `maxSigma` baja de 0,16 a 0,07. Otras pruebas de `ctest`: las de flujo de `LeftAtrium2D`.",
+   "limits": "Con $\\lambda\\,\\max|u|/H$ mayor que 0,4 (canal de 48 × 8 celdas) o 0,2 (96 × 16) la conformación deja de ser positiva, y reducir $\\Delta t$ no lo evita. Con mallas finas y flujo fuerte explota. No se impone el esfuerzo del fluido que entra. No tiene la relajación Phan-Thien-Tanner: donde el flujo se estira con más de $1/(2\\lambda)$ el esfuerzo crece sin límite.",
+   "problems": [
+    {
+     "symptom": "Aviso `the conformation tensor is no longer positive definite`.",
+     "cause": "La elasticidad es demasiado fuerte para resolver el esfuerzo sin logaritmo.",
+     "remedy": "Descarte los esfuerzos desde ese instante y pase a `LeftAtrium2D_viscous_logarithmic_implicit`."
+    },
+    {
+     "symptom": "`diverged` tras decenas de pasos, con `maxSigma` creciendo sin parar.",
+     "cause": "El mismo problema en su etapa final. En el canal de 4 mm con $\\lambda=0{,}06$ s ocurre en el paso 65.",
+     "remedy": "El mismo. Reducir el paso de tiempo no ayuda."
+    },
+    {
+     "symptom": "El programa termina con `eta_s, eta_p and lambda must be positive`.",
+     "cause": "`-la2d_eta_p 0`: las ecuaciones dividen por esa viscosidad.",
+     "remedy": "Para el límite newtoniano dé un valor pequeño, como 1e-9, o use `LeftAtrium2D`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "Comentario inicial de `LeftAtrium2D_viscous.cpp`",
+     "role": "La ecuación del esfuerzo y el intervalo en que sirve."
+    },
+    {
+     "part": "Comentario inicial de `ViscoelasticPlaneAtrium.h`",
+     "role": "Modelo y estabilización de los tres programas viscoelásticos, con sus referencias. Léalo primero."
+    },
+    {
+     "part": "`addStress`",
+     "role": "Términos de la forma débil que contienen el esfuerzo. Es lo propio de este programa."
+    },
+    {
+     "part": "`solveFlow`",
+     "role": "Un paso: parámetros, sistema lineal, subescalas y menor autovalor de $c$."
+    },
+    {
+     "part": "`projectStressTerms`",
+     "role": "Proyecciones del esfuerzo para el paso siguiente."
+    },
+    {
+     "part": "`ViscoelasticPlaneAtrium`: `setupFlow`",
+     "role": "Momento y continuidad con sus subescalas. Después llama a `addStress` y a las condiciones de borde."
+    },
+    {
+     "part": "`ViscoelasticPlaneAtrium`: `updateParameters` y `advanceSubscales`",
+     "role": "Parámetros de estabilización en cada celda, y paso de la subescala y de las proyecciones comunes."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PlanarLogConformation.h`",
+     "role": "Operadores de tensores simétricos: `tensor`, `advection`, `stretch`, `divergence`."
+    },
+    {
+     "part": "`PlaneAtrium`",
+     "role": "Malla, presiones, caudales, índices, CSV y bucle de tiempo: véase `LeftAtrium2D`."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Decidir si el programa se conserva.",
+     "why": "Su intervalo útil es pequeño y `LeftAtrium2D_viscous_logarithmic_implicit` lo cubre. Sirve como referencia de la formulación más simple, y solo son 155 líneas propias.",
+     "priority": "baja"
+    },
+    {
+     "what": "Detenerse cuando la conformación deja de ser positiva, salvo que se pida seguir.",
+     "why": "Hoy solo avisa y sigue escribiendo esfuerzos sin sentido.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "LeftAtrium2D_viscous_logarithmic",
+   "files": [
+    "copos/solvers/atrium/cpu/viscoelastic/LeftAtrium2D_viscous_logarithmic.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/LogarithmicPlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/LogarithmicPlaneAtrium.h",
+    "copos/solvers/atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.h",
+    "copos/solvers/atrium/cpu/PlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/PlaneAtrium.h"
+   ],
+   "one_line": "La sección plana de la aurícula con sangre viscoelástica en el logaritmo de la conformación y un solo sistema lineal por paso.",
+   "when_to_use": "Úselo si quiere la conformación siempre positiva al menor costo y puede pagar pasos de tiempo pequeños: el número de Courant $\\max|u|\\,\\Delta t/h$ debe ser menor que 4. Si la malla es fina o el flujo cambia rápido, use `LeftAtrium2D_viscous_logarithmic_implicit`: es más caro por paso, pero no explotó en ninguna de las mallas probadas.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(2\\eta_s\\,\\varepsilon(u)+\\sigma\\right)+\\nabla p=0,\\qquad \\nabla\\cdot u=0",
+    "\\sigma=\\frac{\\eta_p}{\\lambda_0}\\left(e^{\\psi}-I\\right),\\qquad f=1+\\epsilon\\,\\frac{\\lambda}{\\lambda_0}\\left(\\mathrm{tr}\\,e^{\\psi}-2\\right)",
+    "\\frac{f\\,(e^{\\psi}-I)}{2\\lambda_0}-\\varepsilon(u)+\\frac{\\lambda}{2\\lambda_0}\\left(\\partial_t e^{\\psi}+(u\\cdot\\nabla)e^{\\psi}-\\nabla u\\,e^{\\psi}-e^{\\psi}\\nabla u^T+2\\varepsilon(u)\\right)=0"
+   ],
+   "method": "La incógnita es $\\psi$, el logaritmo de la conformación, así que $e^{\\psi}$ es siempre positiva. Velocidad, presión y $\\psi$ son P1 y se resuelven juntas. El tiempo avanza con Euler implícito. La exponencial se linealiza con su derivada exacta alrededor del paso anterior y se hace un solo sistema lineal; con `-la2d_conformation_its` se repite. La estabilización es la de `LeftAtrium2D_viscous`, con proyecciones del paso anterior. El sistema se resuelve con MUMPS.",
+   "inputs": "Las mismas mallas, marcas y presiones que `LeftAtrium2D`.",
+   "options": [
+    {
+     "option": "-la2d_eta_s",
+     "default_value": "3.19e-3",
+     "meaning": "Viscosidad del solvente, en Pa s."
+    },
+    {
+     "option": "-la2d_eta_p",
+     "default_value": "4e-4",
+     "meaning": "Viscosidad del polímero, en Pa s. Debe ser mayor que cero."
+    },
+    {
+     "option": "-la2d_lambda",
+     "default_value": "0.06",
+     "meaning": "Tiempo de relajación, en s."
+    },
+    {
+     "option": "-la2d_ptt_epsilon",
+     "default_value": "0.1",
+     "meaning": "Parámetro $\\epsilon$ de Phan-Thien-Tanner, sin unidad. Limita el esfuerzo al estirar; 0 es Oldroyd-B."
+    },
+    {
+     "option": "-la2d_dt",
+     "default_value": "1e-3",
+     "meaning": "Paso de tiempo en s. Cumpla $\\max|u|\\,\\Delta t/h<4$. Si no divide el período, el programa usa el más cercano que lo divide y avisa."
+    },
+    {
+     "option": "-la2d_conformation_its",
+     "default_value": "1",
+     "meaning": "Máximo de repeticiones del sistema en cada paso. Con 1 es semi-implícito."
+    },
+    {
+     "option": "-la2d_conformation_tol",
+     "default_value": "1e-4",
+     "meaning": "Cambio relativo de $\\psi$ con el que se dejan de repetir."
+    },
+    {
+     "option": "-la2d_lambda0_factor y -la2d_lambda0_min",
+     "default_value": "1 y 0",
+     "meaning": "Definen $\\lambda_0=\\max(k\\lambda,\\lambda_{0,\\min})$, que solo escala la incógnita."
+    },
+    {
+     "option": "-la2d_mesh, -la2d_pv, -la2d_mv",
+     "default_value": "los de LeftAtrium2D",
+     "meaning": "Malla y presiones."
+    },
+    {
+     "option": "-la2d_flow_cycles y -la2d_species_cycles",
+     "default_value": "2 y 10",
+     "meaning": "Ciclos de solo flujo y ciclos con escalares."
+    },
+    {
+     "option": "-la2d_kinetics",
+     "default_value": "true",
+     "meaning": "Con 0 no se transportan escalares."
+    },
+    {
+     "option": "-la2d_output_every",
+     "default_value": "20",
+     "meaning": "Pasos entre escrituras del XDMF; 0 solo al final de cada ciclo."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "LeftAtrium2D_viscous_logarithmic.csv",
+     "content": "Las columnas de `LeftAtrium2D` más `maxSigma`, el mayor valor del esfuerzo elástico (Pa), `iterations`, las repeticiones del paso, y `dpsi`, el cambio relativo de $\\psi$ en la última."
+    },
+    {
+     "file": "LeftAtrium2D_viscous_logarithmic.xdmf y archivos .h5",
+     "content": "Los campos de `LeftAtrium2D` más `logConformation` ($\\psi$) y `elasticStress` ($\\sigma$), con componentes $xx$, $xy$, $yy$."
+    }
+   ],
+   "example": "mpirun -n 4 ./copos/bin/LeftAtrium2D_viscous_logarithmic -la2d_dt 1e-3 -la2d_kinetics 0 -la2d_flow_cycles 3 -la2d_species_cycles 0",
+   "expected": "Verificado con un flujo desarrollado: canal de 4 mm, 24 × 12 celdas, 8 Pa constantes, $\\lambda=0{,}06$ s. Contra la solución exacta, la velocidad central queda 1,2 % baja, $\\sigma_{xy}$ en la pared 3 % bajo y $\\sigma_{xx}$ en la pared 6 % bajo. En el canal de la prueba `PlaneAtriumLogarithmicEnergy` (±600 Pa, $\\Delta t=0{,}02$ s) usa 0,902 del trabajo, con `maxU` de 0,457 m/s y `maxTAWSS` de 0,814 Pa al final. Sus 40 pasos con 768 celdas gastan 8 s de CPU. La prueba `PlaneAtriumLogarithmicChannel` compara su esfuerzo con el exacto de un canal desarrollado en dos mallas: el error de `maxSigma` baja de 0,11 a 0,05.",
+   "limits": "Explota si el número de Courant pasa de 4 o 5: con el canal de 48 × 8 celdas y $\\Delta t=0{,}05$ s ocurre en el segundo paso. No se impone la conformación del fluido que entra. Los picos del esfuerzo dependen de la malla y de la formulación: en ese canal, durante la aceleración, `maxSigma` llega a 0,31 Pa aquí y a 0,83 Pa en el programa implícito con el mismo paso. La precisión en el tiempo es de primer orden.",
+   "problems": [
+    {
+     "symptom": "`maxSigma` pasa de valores normales a miles de Pa en un paso, y luego `diverged` con velocidad infinita.",
+     "cause": "Número de Courant mayor que 4.",
+     "remedy": "Reduzca `-la2d_dt` o use el programa implícito."
+    },
+    {
+     "symptom": "Aviso `[flow] ... iterations end with max|dpsi| = ...`.",
+     "cause": "Se pidieron varias repeticiones y la última quedó más de cien veces por encima de la tolerancia.",
+     "remedy": "Reduzca el paso de tiempo o use el programa implícito, cuyo Newton converge en 3 o 4 iteraciones."
+    }
+   ],
+   "structure": [
+    {
+     "part": "Comentario inicial de `LeftAtrium2D_viscous_logarithmic.cpp`",
+     "role": "La ecuación de $e^{\\psi}$, su linealización y el límite de Courant."
+    },
+    {
+     "part": "`addConstitutiveEquation`",
+     "role": "La ecuación de $\\psi$ en la forma débil. Es lo propio de este programa."
+    },
+    {
+     "part": "`projectStressTerms`",
+     "role": "Proyecciones de la advección y del estiramiento para el paso siguiente."
+    },
+    {
+     "part": "`LogarithmicPlaneAtrium.h`",
+     "role": "Lo común con el programa implícito: el modelo, sus opciones y las repeticiones de un paso (`solveFlow`)."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PlanarLogConformation.h`",
+     "role": "La ley: exponencial, sus derivadas y el Jacobiano, guardados para toda la malla."
+    },
+    {
+     "part": "`ViscoelasticPlaneAtrium` y `PlaneAtrium`",
+     "role": "Momento, continuidad y estabilización; malla, presiones, índices, CSV y bucle de tiempo."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Imprimir el número de Courant y avisar cuando pasa de 4.",
+     "why": "Es la causa conocida de sus explosiones y hoy hay que calcularlo a mano.",
+     "priority": "media"
+    },
+    {
+     "what": "Imponer la conformación del fluido que entra, solo donde entra.",
+     "why": "La ecuación la necesita. El programa implícito ya la impone, y solo donde el fluido entra.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "LeftAtrium2D_viscous_logarithmic_implicit",
+   "files": [
+    "copos/solvers/atrium/cpu/viscoelastic/LeftAtrium2D_viscous_logarithmic_implicit.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/LogarithmicPlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/LogarithmicPlaneAtrium.h",
+    "copos/solvers/atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.h",
+    "copos/solvers/atrium/cpu/PlaneAtrium.cpp",
+    "copos/solvers/atrium/cpu/PlaneAtrium.h"
+   ],
+   "one_line": "La sección plana de la aurícula con sangre viscoelástica, logaritmo de la conformación y Newton en cada paso. Es el viscoelástico recomendado.",
+   "when_to_use": "Es el primero que se debe probar si interesa el esfuerzo elástico en la aurícula: no perdió la conformación positiva ni explotó en las tres mallas del canal de prueba. Cuesta varias veces más por paso que `LeftAtrium2D_viscous_logarithmic`. Sin elasticidad, use `LeftAtrium2D`. Para vasos con lesión, use los programas `ArterialLesion`.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(2\\eta_s\\,\\varepsilon(u)+\\sigma\\right)+\\nabla p=0,\\qquad \\nabla\\cdot u=0",
+    "\\sigma=\\frac{\\eta_p}{\\lambda_0}\\left(e^{\\psi}-I\\right),\\qquad f=1+\\epsilon\\,\\frac{\\lambda}{\\lambda_0}\\left(\\mathrm{tr}\\,e^{\\psi}-2\\right)",
+    "\\partial_t\\psi+(u\\cdot\\nabla)\\psi=\\left(D\\exp_\\psi\\right)^{-1}\\left[\\nabla u\\,e^{\\psi}+e^{\\psi}\\nabla u^T-2\\left(1-\\tfrac{\\lambda_0}{\\lambda}\\right)\\varepsilon(u)\\right]-\\frac{f}{\\lambda}\\left(I-e^{-\\psi}\\right)"
+   ],
+   "method": "Velocidad, presión y $\\psi$ son P1 y se resuelven juntas. El tiempo avanza con Euler implícito. La ecuación se escribe para $\\psi$ y no para $e^{\\psi}$, y en cada paso se resuelve con Newton, con derivadas exactas y un límite al cambio de $\\psi$ por iteración. La convección de la cantidad de movimiento usa la velocidad del paso anterior. Donde entra sangre, en las venas y en la mitral, una integral de borde impone fluido relajado, $\\psi=0$. La estabilización es la de los otros dos programas viscoelásticos. Cada iteración es un sistema lineal con MUMPS.",
+   "inputs": "Las mismas mallas, marcas y presiones que `LeftAtrium2D`.",
+   "options": [
+    {
+     "option": "-la2d_eta_s",
+     "default_value": "3.19e-3",
+     "meaning": "Viscosidad del solvente, en Pa s."
+    },
+    {
+     "option": "-la2d_eta_p",
+     "default_value": "4e-4",
+     "meaning": "Viscosidad del polímero, en Pa s. Debe ser mayor que cero."
+    },
+    {
+     "option": "-la2d_lambda",
+     "default_value": "0.06",
+     "meaning": "Tiempo de relajación, en s."
+    },
+    {
+     "option": "-la2d_ptt_epsilon",
+     "default_value": "0.1",
+     "meaning": "Parámetro $\\epsilon$ de Phan-Thien-Tanner, sin unidad; 0 es Oldroyd-B."
+    },
+    {
+     "option": "-la2d_dt",
+     "default_value": "1e-3",
+     "meaning": "Paso de tiempo en s. Si no divide el período, el programa usa el más cercano que lo divide y avisa."
+    },
+    {
+     "option": "-la2d_conformation_its",
+     "default_value": "6",
+     "meaning": "Máximo de iteraciones de Newton por paso."
+    },
+    {
+     "option": "-la2d_conformation_tol",
+     "default_value": "1e-6",
+     "meaning": "Newton termina cuando el cambio relativo de $\\psi$ es menor."
+    },
+    {
+     "option": "-la2d_newton_max_step",
+     "default_value": "2",
+     "meaning": "Mayor cambio de $\\psi$ en una iteración. Bájelo si Newton oscila."
+    },
+    {
+     "option": "-la2d_inlet_conformation",
+     "default_value": "true",
+     "meaning": "El fluido que entra por las venas o por la mitral llega relajado, $\\psi=0$. No actúa donde el fluido sale. Con 0 no se impone nada."
+    },
+    {
+     "option": "-la2d_mesh, -la2d_pv, -la2d_mv",
+     "default_value": "los de LeftAtrium2D",
+     "meaning": "Malla y presiones."
+    },
+    {
+     "option": "-la2d_flow_cycles y -la2d_species_cycles",
+     "default_value": "2 y 10",
+     "meaning": "Ciclos de solo flujo y ciclos con escalares."
+    },
+    {
+     "option": "-la2d_kinetics",
+     "default_value": "true",
+     "meaning": "Con 0 no se transportan escalares."
+    },
+    {
+     "option": "-la2d_output_every",
+     "default_value": "20",
+     "meaning": "Pasos entre escrituras del XDMF; 0 solo al final de cada ciclo."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "LeftAtrium2D_viscous_logarithmic_implicit.csv",
+     "content": "Las columnas de `LeftAtrium2D` más `maxSigma`, el mayor valor del esfuerzo elástico (Pa), `iterations`, las iteraciones de Newton del paso, y `dpsi`, el cambio relativo de $\\psi$ en la última."
+    },
+    {
+     "file": "LeftAtrium2D_viscous_logarithmic_implicit.xdmf y archivos .h5",
+     "content": "Los campos de `LeftAtrium2D` más `logConformation` ($\\psi$) y `elasticStress` ($\\sigma$), con componentes $xx$, $xy$, $yy$."
+    }
+   ],
+   "example": "mpirun -n 4 ./copos/bin/LeftAtrium2D_viscous_logarithmic_implicit -la2d_dt 1e-3 -la2d_kinetics 0 -la2d_flow_cycles 3 -la2d_species_cycles 0",
+   "expected": "Newton converge en 3 a 5 iteraciones y `|dpsi|` baja de forma cuadrática. En el canal de la prueba `PlaneAtriumImplicitEnergy` (48 × 8 celdas, ±600 Pa, $\\Delta t=0{,}02$ s) usa 0,902 del trabajo y al final `maxU` = 0,458 m/s y `maxTAWSS` = 0,807 Pa; con 96 × 16 y 192 × 32 celdas usa 0,89. Con un flujo desarrollado (canal de 4 mm, 24 × 12 celdas, $\\lambda=0{,}06$ s) la velocidad central queda 0,6 % baja y $\\sigma_{xx}$ en la pared 5 % bajo contra la solución exacta. Los 40 pasos con 768 celdas gastan 25 s de CPU. La prueba `PlaneAtriumImplicitChannel` compara su esfuerzo con el exacto de un canal desarrollado en dos mallas: el error de `maxSigma` baja de 0,10 a 0,05, también si el fluido sale por las venas. Otras pruebas de `ctest`: `LogConformationTest`, `PlanarLogConformationTest`, `ViscoelasticChannelTest`, `ViscoelasticPressureTest` y `ViscoelasticEnergyTest`.",
+   "limits": "El fluido entra relajado: el esfuerzo elástico necesita una distancia de unas $\\lambda\\max|u|$ para desarrollarse. La precisión en el tiempo es de primer orden. El programa se detiene si una componente de la velocidad pasa de 1 m/s.",
+   "problems": [
+    {
+     "symptom": "Aviso `[flow] ... iterations end with max|dpsi| = ...`.",
+     "cause": "El paso de tiempo es grande para el cambio de $\\psi$, y Newton queda más de cien veces por encima de la tolerancia.",
+     "remedy": "Reduzca `-la2d_dt`. Subir `-la2d_conformation_its` ayuda si `|dpsi|` aún baja."
+    },
+    {
+     "symptom": "El programa tarda mucho por paso.",
+     "cause": "Ensamblar el sistema de Newton es la mayor parte del tiempo.",
+     "remedy": "Use más procesos. Con mallas gruesas y pasos pequeños, `LeftAtrium2D_viscous_logarithmic` cuesta la mitad o menos."
+    }
+   ],
+   "structure": [
+    {
+     "part": "Comentario inicial de `LeftAtrium2D_viscous_logarithmic_implicit.cpp`",
+     "role": "La ecuación de $\\psi$, Newton y lo que cambia en la estabilización."
+    },
+    {
+     "part": "`addConstitutiveEquation`",
+     "role": "La ecuación de $\\psi$ escrita en el punto de Newton, y la condición de la sangre que entra. Es lo propio de este programa."
+    },
+    {
+     "part": "`projectStressTerms`",
+     "role": "Proyección de la advección de $\\psi$ para el paso siguiente."
+    },
+    {
+     "part": "`LogarithmicPlaneAtrium.h`",
+     "role": "Lo común con `LeftAtrium2D_viscous_logarithmic`: el modelo, sus opciones y las iteraciones de un paso, con el límite al cambio de $\\psi$ (`solveFlow`)."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PlanarLogConformation.h`",
+     "role": "La ley: exponencial, inversa de su derivada y Jacobiano, guardados para toda la malla."
+    },
+    {
+     "part": "`ViscoelasticPlaneAtrium` y `PlaneAtrium`",
+     "role": "Momento, continuidad y estabilización; malla, presiones, índices, CSV y bucle de tiempo."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Reducir el tiempo de ensamblado.",
+     "why": "Es la mayor parte del paso. Conviene medir qué términos se pueden dejar fijos dentro de Newton sin cambiar la solución.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "ArterialLesion2D_viscous_logarithmic_implicit",
+   "files": [
+    "copos/solvers/arteries/cpu/ArterialLesion2D_viscous_logarithmic_implicit.cpp",
+    "copos/solvers/arteries/cpu/PlaneArtery.cpp",
+    "copos/solvers/arteries/cpu/PlaneArtery.h"
+   ],
+   "one_line": "Flujo pulsátil viscoelástico en un canal plano con una estenosis o un aneurisma, controlado por números adimensionales.",
+   "when_to_use": "Úselo para estudiar el modelo y la numérica en una lesión plana: es más barato que el 3D y no tiene los términos del eje. Un canal no es un vaso: para comparar con un tubo use `ArterialLesionAxi_viscous_logarithmic_implicit`, y para lesiones sin simetría el `ArterialLesion3D_viscous_logarithmic_implicit`. Los fluidos `cy` y `gsptt` no están aquí, solo en el axisimétrico.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(2\\eta_s\\,\\varepsilon(u)+\\frac{\\eta_p}{\\lambda_0}(e^{\\psi}-I)\\right)+\\nabla p=0,\\qquad \\nabla\\cdot u=0",
+    "\\partial_t\\psi+(u\\cdot\\nabla)\\psi=\\left(D\\exp_\\psi\\right)^{-1}\\left[\\nabla u\\,e^{\\psi}+e^{\\psi}\\nabla u^T-2\\left(1-\\tfrac{\\lambda_0}{\\lambda}\\right)\\varepsilon(u)\\right]-\\frac{f}{\\lambda}\\left(I-e^{-\\psi}\\right)",
+    "Re=\\frac{\\rho\\bar U D}{\\eta_s+\\eta_p},\\qquad Wo=\\frac D2\\sqrt{\\frac{\\rho\\,\\omega}{\\eta_s+\\eta_p}},\\qquad Wi=\\frac{\\lambda\\bar U}{D},\\qquad De=\\frac{\\lambda\\,\\omega}{2\\pi}",
+    "u_{\\mathrm{in}}(y,t)=\\bar U\\,r(t)\\,\\mathrm{Re}\\sum_{n\\ge 0}c_n\\,\\phi_n(y)\\,e^{in\\omega t},\\qquad q(t)=1+A\\sin\\omega t\\ \\text{ de fábrica}"
+   ],
+   "method": "El programa calcula la velocidad media, el período y el paso de tiempo a partir de $Re$ y $Wo$. La entrada recibe el perfil pulsátil desarrollado de un canal, con la viscosidad compleja del fluido, y una rampa durante los primeros ciclos. Velocidad, presión y $\\psi$ son P1, con Euler implícito y Newton en cada paso, como en `LeftAtrium2D_viscous_logarithmic_implicit`. La salida es una presión constante con el término que amortigua lo que entra. Cada iteración se resuelve con MUMPS. Al final de cada ciclo se calculan `TAWSS` y `OSI` en la pared.",
+   "inputs": "Malla MEDIT de dos dimensiones en unidades del diámetro $D$; el programa la multiplica por `-al_diameter`. Marcas: 1 entrada, 2 salida, 3 pared del vaso, 5 pared de la lesión. La malla de fábrica no está en el repositorio. Créela con `python3 ../copos/solvers/arteries/cpu/make_lesion_mesh.py S75 0.35 ../resources/examples/viscoelastic_fluids/S75_planar_coarse.mesh`, que pide `gmsh` y su módulo de Python. Casos: `H` (sano), `S25`, `S50`, `S75` (estenosis), `A125`, `A150`, `A200` (aneurismas). El segundo número es el refinamiento. Una curva de caudal medida se da con `-al_waveform`: dos columnas, tiempo y caudal, un período; solo se usa su forma. Hay un ejemplo en `resources/examples/viscoelastic_fluids/waveform_cca.dat`.",
+   "options": [
+    {
+     "option": "-al_mesh",
+     "default_value": "../resources/examples/viscoelastic_fluids/S75_planar_coarse.mesh",
+     "meaning": "Malla en unidades de $D$."
+    },
+    {
+     "option": "-al_re",
+     "default_value": "300",
+     "meaning": "Número de Reynolds; fija la velocidad media."
+    },
+    {
+     "option": "-al_wo",
+     "default_value": "4",
+     "meaning": "Número de Womersley; fija el período."
+    },
+    {
+     "option": "-al_amplitude",
+     "default_value": "0.5",
+     "meaning": "Amplitud $A$ del caudal. Con 0 el flujo es estacionario; con más de 1 la entrada se invierte."
+    },
+    {
+     "option": "-al_wi, -al_de, -al_lambda",
+     "default_value": "0, 0, 0.06 s",
+     "meaning": "Elasticidad. `-al_de` manda sobre `-al_wi`, y este sobre `-al_lambda`."
+    },
+    {
+     "option": "-al_eta_s y -al_eta_p",
+     "default_value": "3.19e-3 y 4e-4",
+     "meaning": "Viscosidades del solvente y del polímero, en Pa s. Las dos deben ser mayores que cero."
+    },
+    {
+     "option": "-al_ptt_epsilon",
+     "default_value": "0.1",
+     "meaning": "Parámetro de Phan-Thien-Tanner; 0 es Oldroyd-B."
+    },
+    {
+     "option": "-al_steps_per_cycle",
+     "default_value": "400",
+     "meaning": "Pasos por ciclo."
+    },
+    {
+     "option": "-al_cycles y -al_ramp_cycles",
+     "default_value": "5 y 1",
+     "meaning": "Ciclos totales y ciclos en que el caudal sube desde cero."
+    },
+    {
+     "option": "-al_waveform y -al_harmonics",
+     "default_value": "vacío y 10",
+     "meaning": "Archivo de caudal en lugar del seno, y armónicos que se conservan."
+    },
+    {
+     "option": "-al_output_every",
+     "default_value": "20",
+     "meaning": "Pasos entre escrituras del XDMF; 0 solo al final de cada ciclo."
+    },
+    {
+     "option": "-al_xdmf y -al_csv",
+     "default_value": "nombre del programa",
+     "meaning": "Nombres de los archivos de salida."
+    },
+    {
+     "option": "-al_conformation_its y -al_conformation_tol",
+     "default_value": "6 y 1e-6",
+     "meaning": "Máximo de iteraciones y tolerancia de Newton."
+    },
+    {
+     "option": "-al_diameter",
+     "default_value": "4e-3",
+     "meaning": "Ancho del canal, en m."
+    },
+    {
+     "option": "-al_trace_newton",
+     "default_value": "false",
+     "meaning": "Escribe cada iteración de Newton en todos los pasos."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "ArterialLesion2D_viscous_logarithmic_implicit.csv",
+     "content": "Una fila por paso: `qTarget`, `qIn` y `qOut` (m²/s, positivos hacia la salida), `pInletMean`, `pOutletMean` y `dp` (Pa), `maxU`, `maxSigma`, `newtonIts`, `dpsi`, `maxTAWSS` y `maxOSI` en toda la pared, y `maxTAWSSLesion` y `maxOSILesion` en la de la lesión."
+    },
+    {
+     "file": "ArterialLesion2D_viscous_logarithmic_implicit.xdmf y archivos .h5",
+     "content": "`velocity`, `pressure`, `logConformation`, `elasticStress`, `TAWSS`, `OSI` y `shearStress`."
+    }
+   ],
+   "example": "mpirun -n 4 ./copos/bin/ArterialLesion2D_viscous_logarithmic_implicit -al_mesh ../resources/examples/viscoelastic_fluids/S75_planar_coarse.mesh -al_re 300 -al_wo 4 -al_amplitude 0.5 -al_wi 1 -al_cycles 3",
+   "expected": "`qIn` y `qOut` son iguales y difieren de `qTarget` menos del 1 % (con 12 celdas de ancho, 1 %). Newton usa 3 o 4 iteraciones. Corrida corta: canal de 6 diámetros con la garganta reducida al 65 %, 1728 celdas, $Re=100$, $Wo=4$, $Wi=1$, 20 pasos y un ciclo de rampa. Al final, `dp` = 26,2 Pa, `maxU` = 0,167 m/s, `maxSigma` = 0,356 Pa y `maxTAWSS` = 0,556 Pa, con 30 s de CPU y 93 MB. Los pasos comparados con uno y dos procesos son iguales. Pruebas de `ctest`: `PulsatileInflowTest`, `PlanarWallShearTest`, `LogConformationTest`, `PlanarLogConformationTest`, `ViscoelasticChannelTest`, `ViscoelasticPressureTest` y `ViscoelasticEnergyTest`. Con `lesion_energy.py` el balance de energía cierra sin ganancia.",
+   "limits": "Es un canal, no un tubo: la caída de presión y el esfuerzo de pared no son los de una arteria. La entrada impone $\\psi=0$, así que el esfuerzo del polímero necesita una distancia de unas $\\lambda\\bar U$ para desarrollarse. La precisión en el tiempo es de primer orden. Con $Wo=0$ se detiene: para flujo estacionario use `-al_amplitude 0`. El caudal sube en el primer ciclo: no use los índices de ese ciclo.",
+   "problems": [
+    {
+     "symptom": "No encuentra la malla.",
+     "cause": "La malla de fábrica no viene en el repositorio.",
+     "remedy": "Créela con `make_lesion_mesh.py`."
+    },
+    {
+     "symptom": "Aviso de que `|A| > 1` invierte la entrada.",
+     "cause": "Se impone $\\psi=0$ donde el fluido sale.",
+     "remedy": "Use una amplitud de 1 o menos. Si necesita invertir el flujo, no use el esfuerzo cerca de la entrada."
+    },
+    {
+     "symptom": "Excepción: `The inlet has an area of ... times that of the vessel`.",
+     "cause": "El ancho de la entrada no es $D$: malla en otra unidad o malla axisimétrica.",
+     "remedy": "Use la malla plana en unidades de $D$, sin `--axi`."
+    },
+    {
+     "symptom": "`diverged`, con `max|u|` mayor que 20 veces la velocidad media.",
+     "cause": "Paso de tiempo grande o malla gruesa en la garganta.",
+     "remedy": "Suba `-al_steps_per_cycle` o refine la malla."
+    },
+    {
+     "symptom": "El programa termina con `eta_s and eta_p must be positive`.",
+     "cause": "Una de las dos viscosidades es cero, y las ecuaciones dividen por ellas.",
+     "remedy": "Para un fluido newtoniano dé un `-al_eta_p` pequeño, como 1e-9."
+    }
+   ],
+   "structure": [
+    {
+     "part": "Comentario inicial de `PlaneArtery.h`",
+     "role": "Modelo, números adimensionales, condiciones de borde y opciones de los dos programas de lesiones en malla plana. Léalo primero."
+    },
+    {
+     "part": "`setupFlow`",
+     "role": "Forma débil de velocidad, presión y $\\psi$ en el punto de Newton. Es lo propio de este programa."
+    },
+    {
+     "part": "`solveFlow` y `advanceSubscales`",
+     "role": "Un paso, y el paso de la estabilización al siguiente."
+    },
+    {
+     "part": "`getSection`",
+     "role": "Longitud, caudal y presión media de la entrada o de la salida."
+    },
+    {
+     "part": "`PlaneArtery`: `setScales`",
+     "role": "Pasa de $Re$, $Wo$, $Wi$ o $De$ a velocidad, período, paso y $\\lambda$, y lee la forma del caudal."
+    },
+    {
+     "part": "`PlaneArtery`: `updateParameters`",
+     "role": "Parámetros de estabilización en cada celda."
+    },
+    {
+     "part": "`PlaneArtery`: `solveNewton` y `moveIterates`",
+     "role": "Iteraciones de Newton, con el límite al cambio de $\\psi$ y el aviso si no llegan a la tolerancia."
+    },
+    {
+     "part": "`PlaneArtery`: `run`, `closeCycle` y `writeTableRow`",
+     "role": "Bucle de tiempo, índices de cada ciclo y fila del CSV."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PulsatileInflow.h`",
+     "role": "Armónicos del caudal y perfil exacto de cada uno, en un canal y en un tubo. Lo comparten los tres programas de lesiones."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PlanarWallShear.h`",
+     "role": "Esfuerzo de pared, `TAWSS` y `OSI`. Su matriz de masa se factoriza una sola vez."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PlanarLogConformation.h`",
+     "role": "La ley del polímero y su Jacobiano."
+    },
+    {
+     "part": "`copos/include/Copos/Run`: `DistributedMesh.h`, `Options.h`, `DistributedProgram.h`",
+     "role": "Lectura y reparto de la malla, opciones y función `main`, que devuelve un código de error si la corrida falla."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Compartir con la aurícula las formas de momento y de $\\psi$.",
+     "why": "El esquema es el de `LeftAtrium2D_viscous_logarithmic_implicit`; solo cambian la entrada y la salida.",
+     "priority": "media"
+    },
+    {
+     "what": "Llevar aquí BDF2 y la entrada desarrollada del axisimétrico.",
+     "why": "Con $\\lambda\\bar U/D$ grande la entrada relajada contamina la lesión.",
+     "priority": "baja"
+    }
+   ]
+  },
+  {
+   "name": "ArterialLesionAxi_viscous_logarithmic_implicit",
+   "files": [
+    "copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/ArterialLesionAxi_viscous_logarithmic_implicit.cpp",
+    "copos/solvers/arteries/cpu/PlaneArtery.cpp",
+    "copos/solvers/arteries/cpu/PlaneArtery.h"
+   ],
+   "one_line": "Flujo pulsátil en un tubo axisimétrico con estenosis o aneurisma, con tres fluidos: viscoelástico, viscosidad variable o ambos.",
+   "when_to_use": "Es la opción normal para lesiones simétricas: da la caída de presión y el esfuerzo de pared de un tubo al costo de un problema plano. Use `ArterialLesion3D_viscous_logarithmic_implicit` si la lesión no es simétrica o el flujo puede perder la simetría aguas abajo. Use `ArterialLesion2D_viscous_logarithmic_implicit` solo para estudios en canal.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(2\\eta_s(\\dot\\gamma)\\,\\varepsilon(u)+\\frac{\\eta_p}{\\lambda_0}(e^{\\psi}-I)\\right)+\\nabla p=0,\\qquad \\partial_z u_z+\\partial_r u_r+\\frac{u_r}{r}=0",
+    "\\partial_t\\psi+(u\\cdot\\nabla)\\psi=\\left(D\\exp_\\psi\\right)^{-1}\\left[\\nabla u\\,e^{\\psi}+e^{\\psi}\\nabla u^T-c\\,\\varepsilon(u)\\right]-\\frac f\\lambda\\left(I-e^{-\\psi}\\right),\\qquad c=2\\left(1-\\tfrac{\\lambda_0}{\\lambda}\\right)",
+    "\\partial_t\\psi_\\theta+u\\cdot\\nabla\\psi_\\theta=\\left(2-c\\,e^{-\\psi_\\theta}\\right)\\frac{u_r}{r}-\\frac f\\lambda\\left(1-e^{-\\psi_\\theta}\\right)",
+    "\\eta_{CY}(\\dot\\gamma)=\\eta_\\infty+(\\eta_0-\\eta_\\infty)\\left[1+(\\lambda_{CY}\\dot\\gamma)^a\\right]^{(n-1)/a},\\qquad \\eta_s=\\eta_{CY}-\\frac{\\eta_p}{f(\\dot\\gamma)}\\ \\text{(gsptt)}"
+   ],
+   "method": "Resuelve medio plano meridiano con $y=r\\ge 0$ y todas las integrales pesadas con $r$. Las incógnitas son velocidad, presión, $\\psi$ en el plano y su componente circular, todas P1. Con `sptt` y `gsptt` hay Newton en cada paso; con `cy` no hay esfuerzo elástico y basta un sistema lineal por paso, con la viscosidad en la velocidad que transporta. El tiempo avanza con Euler implícito o con BDF2. La estabilización es la de las subescalas ortogonales, con proyecciones pesadas con el radio. En el eje, $u_r=0$ se impone con una penalización. Los sistemas se resuelven con MUMPS.",
+   "inputs": "Malla MEDIT del medio plano en unidades de $D$, con el eje en $y=0$ y la pared en $y=0{,}5$. Marcas: 1 entrada, 2 salida, 3 pared, 4 eje, 5 pared de la lesión. La malla de fábrica es el tubo sano `resources/examples/viscoelastic_fluids/H_axi_coarse.mesh`, guardada con Git LFS (`git lfs pull`). Las de lesiones no están en el repositorio. Por ejemplo, cree `S75_axi_medium.mesh` con `python3 ../copos/solvers/arteries/cpu/make_lesion_mesh.py S75 0.5 ../resources/examples/viscoelastic_fluids/S75_axi_medium.mesh --axi` y revísela con `check_axi_mesh.py`. La curva de caudal es la de `ArterialLesion2D_viscous_logarithmic_implicit`.",
+   "options": [
+    {
+     "option": "-al_mesh",
+     "default_value": "../resources/examples/viscoelastic_fluids/H_axi_coarse.mesh",
+     "meaning": "Malla del medio plano, en unidades de $D$. La de fábrica es el tubo sano."
+    },
+    {
+     "option": "-al_fluid",
+     "default_value": "sptt",
+     "meaning": "`sptt`: viscoelástico con solvente constante. `cy`: Carreau-Yasuda sin memoria. `gsptt`: viscoelástico con solvente Carreau-Yasuda; exige $\\lambda_0=\\lambda$."
+    },
+    {
+     "option": "-al_re, -al_wo, -al_amplitude",
+     "default_value": "300, 4, 0.5",
+     "meaning": "Reynolds, Womersley y amplitud del caudal."
+    },
+    {
+     "option": "-al_eta_ref",
+     "default_value": "0",
+     "meaning": "Viscosidad que define $Re$ y $Wo$, en Pa s. Con 0 es $\\eta_s+\\eta_p$ para `sptt` y $\\eta_\\infty$ para los otros. Fíjela para comparar fluidos con el mismo flujo."
+    },
+    {
+     "option": "-al_wi, -al_de, -al_lambda",
+     "default_value": "0, 0, 0.06 s",
+     "meaning": "Elasticidad; `-al_de` manda sobre `-al_wi`, y este sobre `-al_lambda`."
+    },
+    {
+     "option": "-al_eta_s, -al_eta_p, -al_ptt_epsilon",
+     "default_value": "3.19e-3, 4e-4, 0.1",
+     "meaning": "Viscosidades en Pa s, mayores que cero, y parámetro de Phan-Thien-Tanner. `-al_eta_s` solo actúa con `sptt`; con `cy` no actúa ninguna."
+    },
+    {
+     "option": "-al_cy_eta_zero, -al_cy_eta_inf, -al_cy_lambda, -al_cy_n, -al_cy_a",
+     "default_value": "0.056, 0.00345, 1.902, 0.22, 1.25",
+     "meaning": "Constantes de Carreau-Yasuda (Pa s, Pa s, s, sin unidad, sin unidad)."
+    },
+    {
+     "option": "-al_time_order",
+     "default_value": "1",
+     "meaning": "1 es Euler implícito; 2 es BDF2."
+    },
+    {
+     "option": "-al_steps_per_cycle, -al_cycles, -al_ramp_cycles",
+     "default_value": "400, 5, 1",
+     "meaning": "Pasos por ciclo, ciclos totales y ciclos de rampa."
+    },
+    {
+     "option": "-al_inlet_developed_conformation",
+     "default_value": "false",
+     "meaning": "Con 1, el polímero entra con el esfuerzo de un flujo desarrollado. Úselo si $\\lambda\\bar U/D$ es grande."
+    },
+    {
+     "option": "-al_conformation_its y -al_conformation_tol",
+     "default_value": "6 y 1e-6",
+     "meaning": "Newton: iteraciones y tolerancia. Para `gsptt` con $\\lambda$ grande use 10."
+    },
+    {
+     "option": "-al_waveform y -al_harmonics",
+     "default_value": "vacío y 10",
+     "meaning": "Curva de caudal medida y armónicos que se conservan."
+    },
+    {
+     "option": "-al_output_every, -al_xdmf, -al_csv",
+     "default_value": "20 y el nombre del programa",
+     "meaning": "Frecuencia y nombres de las salidas."
+    },
+    {
+     "option": "-al_trace_newton",
+     "default_value": "false",
+     "meaning": "Escribe cada iteración de Newton en todos los pasos."
+    },
+    {
+     "option": "-al_outlet_pressure",
+     "default_value": "0",
+     "meaning": "Presión de la salida, en Pa. Solo suma una constante a la presión: no cambia la velocidad."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "ArterialLesionAxi_viscous_logarithmic_implicit.csv",
+     "content": "Las columnas de `ArterialLesion2D_viscous_logarithmic_implicit`, con caudales en m³/s (el tubo entero)."
+    },
+    {
+     "file": "ArterialLesionAxi_viscous_logarithmic_implicit.xdmf y archivos .h5",
+     "content": "`velocity` ($u_z$, $u_r$), `pressure`, `TAWSS`, `OSI` y `shearStress`. Con `sptt` y `gsptt`, también `logConformation`, `logConformationTheta`, `elasticStress` y `elasticStressTheta`."
+    }
+   ],
+   "example": "mpirun -n 4 ./copos/bin/ArterialLesionAxi_viscous_logarithmic_implicit -al_mesh ../resources/examples/viscoelastic_fluids/H_axi_coarse.mesh -al_re 100 -al_wo 4 -al_amplitude 0.5 -al_wi 1 -al_cycles 3 -al_steps_per_cycle 200",
+   "expected": "`qIn` y `qOut` son iguales y quedan un poco por debajo de `qTarget` (0,4 % con 12 celdas en el radio, 0,9 % con 8). Newton usa 4 o 5 iteraciones. Corridas cortas: tubo de 6 diámetros con la garganta al 65 % del diámetro, $Re=100$, $Wo=4$, 20 pasos y un ciclo de rampa. Con `sptt`, $Wi=1$ y 1152 celdas: `dp` = 49,1 Pa y `maxTAWSS` = 1,20 Pa, 31 s de CPU y 81 MB. Con `gsptt`, $\\eta_p=0{,}05$ Pa s y $\\lambda=4{,}83$ s: `dp` = 51,7 Pa, `maxTAWSS` = 1,26 Pa y `maxSigma` = 8,6 Pa. Con `cy`, BDF2 y 2592 celdas: `dp` = 52,1 Pa y 4 s de CPU. En un tubo recto con `cy`, el `README.md` de la carpeta da una caída de presión 0,4 % menor que la semianalítica. En `ctest`, `AxisymmetricWallViscosityTest` corre este programa en un tubo con `cy`, BDF2 y una presión de salida de 10 kPa, y compara el esfuerzo de pared con $\\eta(\\dot\\gamma)\\,\\dot\\gamma$. `AxisymmetricWomersleyTest` lo compara con el flujo pulsátil exacto de un tubo newtoniano: con BDF2, 16 pasos por ciclo y 32 celdas en el radio, el error de la velocidad es 0,7 %. `AxisymmetricOldroydTest` hace lo mismo con un fluido de Oldroyd-B en una malla gruesa: 4,7 %. Las otras pruebas son las del programa plano; el orden del esfuerzo del polímero en el tubo se midió a mano.",
+   "limits": "Supone simetría: no ve el paso a turbulencia ni un chorro que se dobla. Con `cy` y `gsptt` los armónicos del perfil de entrada usan $\\eta_\\infty$. Con $\\lambda$ de varios segundos hacen falta muchos ciclos: compruebe la periodicidad en el CSV. Con BDF2 queda un error de primer orden en el paso, que baja con la malla: viene de la estabilización, que usa proyecciones del paso anterior. Con 16 pasos por ciclo, el error de la velocidad en un tubo pulsátil es 1,4 % con 16 celdas en el radio y 0,7 % con 32.",
+   "problems": [
+    {
+     "symptom": "Excepción: `The inlet has an area of ... times that of the vessel`.",
+     "cause": "La malla es la del canal plano o no está en unidades de $D$.",
+     "remedy": "Cree la malla con `--axi`, en unidades de $D$."
+    },
+    {
+     "symptom": "Excepción al empezar con `gsptt`: el polímero es más viscoso que la sangre.",
+     "cause": "$\\eta_{CY}<\\eta_p/f$ para algún corte.",
+     "remedy": "Baje `-al_eta_p` o suba `-al_lambda` o `-al_ptt_epsilon`."
+    },
+    {
+     "symptom": "La caída de presión con `gsptt` es menor que con `cy`, aun sin lesión.",
+     "cause": "El polímero entra relajado y el tubo no alcanza para desarrollarlo.",
+     "remedy": "Use `-al_inlet_developed_conformation 1`."
+    },
+    {
+     "symptom": "`maxTAWSS` está en la entrada y no en la lesión.",
+     "cause": "Es el máximo de toda la pared.",
+     "remedy": "Use `maxTAWSSLesion` y `maxOSILesion`."
+    },
+    {
+     "symptom": "Un caso con $Re$ o $Wi$ altos termina en `diverged`.",
+     "cause": "El paso de tiempo es grande para la garganta.",
+     "remedy": "Duplique `-al_steps_per_cycle`. El script `run_axi_re.sh` lo hace solo, una vez."
+    }
+   ],
+   "structure": [
+    {
+     "part": "Comentario inicial de `PlaneArtery.h`",
+     "role": "Modelo, números adimensionales, condiciones de borde y opciones de los dos programas de lesiones en malla plana. Léalo primero."
+    },
+    {
+     "part": "Comentario inicial del `.cpp`",
+     "role": "Términos del radio, condición en el eje, los tres fluidos y las opciones propias."
+    },
+    {
+     "part": "Constructor y `setCarreauYasudaInflow`",
+     "role": "Fluido y viscosidad de referencia, y perfil medio de Carreau-Yasuda en la entrada."
+    },
+    {
+     "part": "`carreauYasuda`, `getSteadyPTTFactor` y `getSolventViscosity`",
+     "role": "Viscosidad del solvente en cada punto, para una velocidad dada."
+    },
+    {
+     "part": "`addFlow`",
+     "role": "Momento, continuidad y condiciones de borde. Es la misma para los tres fluidos."
+    },
+    {
+     "part": "`addStress` y `addConstitutiveEquation`",
+     "role": "Esfuerzo del polímero y ecuaciones de $\\psi$, con las componentes circulares. Solo para `sptt` y `gsptt`."
+    },
+    {
+     "part": "`solveFlow`",
+     "role": "Un paso: un sistema lineal para `cy`, Newton para los otros, y el avance de los campos."
+    },
+    {
+     "part": "`advanceSubscales` y `projectSplitTerms`",
+     "role": "Proyecciones de la estabilización, pesadas con el radio."
+    },
+    {
+     "part": "`advanceHistory`",
+     "role": "Historia de Euler o BDF2 y velocidad que transporta."
+    },
+    {
+     "part": "`PlaneArtery`: `setScales`",
+     "role": "Pasa de $Re$, $Wo$, $Wi$ o $De$ a velocidad, período, paso y $\\lambda$, y lee la forma del caudal."
+    },
+    {
+     "part": "`PlaneArtery`: `updateParameters`",
+     "role": "Parámetros de estabilización en cada celda."
+    },
+    {
+     "part": "`PlaneArtery`: `solveNewton` y `moveIterates`",
+     "role": "Iteraciones de Newton, con el límite al cambio de $\\psi$ y el aviso si no llegan a la tolerancia."
+    },
+    {
+     "part": "`PlaneArtery`: `run`, `closeCycle` y `writeTableRow`",
+     "role": "Bucle de tiempo, índices de cada ciclo y fila del CSV."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PulsatileInflow.h`",
+     "role": "Armónicos del caudal y perfil exacto de cada uno, en un canal y en un tubo. Lo comparten los tres programas de lesiones."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PlanarWallShear.h`",
+     "role": "Esfuerzo de pared, `TAWSS` y `OSI`. Su matriz de masa se factoriza una sola vez."
+    },
+    {
+     "part": "`copos/include/Copos/Flow/PlanarLogConformation.h`",
+     "role": "La ley del polímero y su Jacobiano."
+    },
+    {
+     "part": "`copos/include/Copos/Run`: `DistributedMesh.h`, `Options.h`, `DistributedProgram.h`",
+     "role": "Lectura y reparto de la malla, opciones y función `main`, que devuelve un código de error si la corrida falla."
+    },
+    {
+     "part": "`README.md` de la carpeta",
+     "role": "Los tres fluidos, la verificación en un tubo recto y los scripts."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Prueba automática del esfuerzo del polímero en el tubo.",
+     "why": "`AxisymmetricOldroydTest` mira la velocidad de un flujo pulsátil exacto. El orden del esfuerzo se ha medido a mano.",
+     "priority": "media"
+    }
+   ]
+  }
+ ],
+ "support": [
+  {
+   "file": "copos/solvers/atrium/cpu/LeftAtrium2D/make_la2d_mesh.py",
+   "role": "Convierte la malla plana `RectLAA.mesh`, escrita con tres coordenadas, en una malla de dos. También orienta los triángulos y cuenta las marcas del borde.",
+   "used_by": "Los cuatro programas `LeftAtrium2D`, que solo aceptan mallas de dos dimensiones.",
+   "notes": "Uso: `python3 ../copos/solvers/atrium/cpu/LeftAtrium2D/make_la2d_mesh.py entrada.mesh salida.mesh`. Solo pide Python. Se detiene si algún punto tiene $z\\neq 0$. La malla ya convertida, `RectLAA2D.mesh`, está en el repositorio."
+  },
+  {
+   "file": "copos/solvers/atrium/cpu/LeftAtrium2D/valve_check.py",
+   "role": "Ajusta una inercia y una resistencia al caudal de la mitral en el último ciclo de una corrida, y mide la parte del volumen que la cruza cuando las dos presiones son iguales, es decir, con la válvula cerrada.",
+   "used_by": "A mano, después de una corrida de un programa `LeftAtrium2D`.",
+   "notes": "Uso: `python3 ../copos/solvers/atrium/cpu/LeftAtrium2D/valve_check.py LeftAtrium2D.csv`. Lee las columnas `t`, `cycle`, `dp` y `qOut`. Pide `numpy`."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/make_lesion_mesh.py",
+   "role": "Crea las mallas de estenosis y aneurismas en unidades de $D$: canal completo, o medio plano axisimétrico con `--axi`.",
+   "used_by": "`ArterialLesion2D_viscous_logarithmic_implicit`, `ArterialLesionAxi_viscous_logarithmic_implicit` y los scripts `run_axi_*.sh`.",
+   "notes": "Pide el programa `gmsh`, su módulo de Python y `numpy`. Con `all` crea los siete casos en una carpeta. Refinamientos usados: 0,35 grueso, 0,5 medio y 0,7 fino (unos 15, 29 y 56 mil vértices en el caso axisimétrico `S75`)."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/lesion_2D.geo",
+   "role": "Geometría de `gmsh`: pared en forma de coseno, zonas refinadas en la lesión, la estela y la pared.",
+   "used_by": "`make_lesion_mesh.py`.",
+   "notes": "El vaso empieza 10 diámetros antes del centro de la lesión y termina 25 después. El tamaño de las celdas baja con el radio de la garganta. Las marcas son las de los programas."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/check_axi_mesh.py",
+   "role": "Revisa una malla axisimétrica: dos dimensiones, marcas y perfil de la pared contra la fórmula.",
+   "used_by": "A mano, después de `make_lesion_mesh.py --axi`.",
+   "notes": "Deduce el caso del nombre del archivo, por ejemplo `S75_axi_medium.mesh`: conserve ese formato. Pide `numpy`."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_re.sh",
+   "role": "Corre un número de Reynolds para varios fluidos y geometrías, y anota cada caso en `summary.csv`.",
+   "used_by": "`run_axi_queue.sh`, `launch_pc9.sh` y `launch_pc9_200.sh`.",
+   "notes": "Se puede detener y volver a lanzar: salta los casos con el archivo `DONE`. Si un caso explota, lo repite una vez con el doble de pasos. Pide las mallas `*_axi_medium.mesh`. Con `FLUIDS=\"N CY\"` corre solo esos fluidos."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_queue.sh",
+   "role": "Lanza una lista de trabajos de `run_axi_re.sh`, con un máximo de trabajos a la vez.",
+   "used_by": "A mano, en una máquina de muchos núcleos.",
+   "notes": "La lista tiene una línea por trabajo: Reynolds, geometría, fluidos, pasos por ciclo y curva de caudal. Ajuste `MAXJOBS` y `NP` a los núcleos."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_sweep.sh",
+   "role": "Barrido de estenosis, Reynolds y Weissenberg con el fluido `sptt`. Con el argumento `check` corre un tubo recto y compara la caída de presión con Poiseuille.",
+   "used_by": "A mano.",
+   "notes": "`check` es la manera más rápida de validar una instalación: usa `H_axi_coarse.mesh`, que está en el repositorio."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_convergence.sh",
+   "role": "Corre el caso `S75` en tres mallas con el mismo paso de tiempo, para estudiar el error de la malla.",
+   "used_by": "A mano.",
+   "notes": "Hay que crear antes las tres mallas con `make_lesion_mesh.py`. No compara resultados: solo produce los CSV."
+  },
+  {
+   "file": "copos/benchmarks/energy/plane_atrium_energy.py",
+   "role": "Crea un canal con las marcas de la aurícula plana, corre un ciclo con presión que se invierte y revisa que el programa no gane energía.",
+   "used_by": "Las pruebas `PlaneAtriumEnergy`, `PlaneAtriumViscousEnergy`, `PlaneAtriumLogarithmicEnergy`, `PlaneAtriumImplicitEnergy` y `PlaneAtriumEnergyControl`.",
+   "notes": "Es la forma más simple de probar un programa sin la malla real: `python3 ../copos/benchmarks/energy/plane_atrium_energy.py ./copos/bin/LeftAtrium2D salida`. Pide `h5py`. Las opciones del programa se agregan al final."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/README.md",
+   "role": "Los tres fluidos del programa axisimétrico, su verificación en un tubo recto y los scripts de la carpeta.",
+   "used_by": "Lectura.",
+   "notes": "La tabla compara la caída de presión y `TAWSS` con la solución semianalítica de Carreau-Yasuda."
+  },
+  {
+   "file": "copos/solvers/atrium/cpu/PlaneAtrium.h",
+   "role": "Clase base de los cuatro programas de la aurícula plana: opciones, malla, presiones, condiciones de borde, caudales, índices, CSV y bucle de tiempo.",
+   "used_by": "`LeftAtrium2D` y, por medio de `ViscoelasticPlaneAtrium`, los tres viscoelásticos.",
+   "notes": "Un programa nuevo deriva de esta clase y escribe dos funciones: `setupFlow`, con la forma débil de su fluido, y `solveFlow`, con un paso."
+  },
+  {
+   "file": "copos/solvers/atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.h",
+   "role": "Lo que comparten los tres fluidos viscoelásticos: viscosidades, momento, continuidad, parámetros de estabilización y subescalas.",
+   "used_by": "Los tres programas `LeftAtrium2D` viscoelásticos.",
+   "notes": "Un programa derivado escribe `addStress`, con los términos del esfuerzo, y `projectStressTerms`."
+  },
+  {
+   "file": "copos/solvers/atrium/cpu/viscoelastic/LogarithmicPlaneAtrium.h",
+   "role": "Lo que comparten los dos programas con el logaritmo de la conformación: el modelo de Phan-Thien-Tanner, el acople con el momento y las iteraciones de un paso.",
+   "used_by": "`LeftAtrium2D_viscous_logarithmic` y `LeftAtrium2D_viscous_logarithmic_implicit`.",
+   "notes": "Cada programa escribe `addConstitutiveEquation`, su ecuación de $\\psi$."
+  },
+  {
+   "file": "copos/benchmarks/atrium/plane_atrium_channel.py",
+   "role": "Corre un programa viscoelástico de la aurícula plana en un canal con presión constante, en dos mallas, y compara `maxSigma` con el esfuerzo exacto.",
+   "used_by": "Las pruebas `PlaneAtriumViscousChannel`, `PlaneAtriumLogarithmicChannel`, `PlaneAtriumImplicitChannel`, `PlaneAtriumImplicitReversedChannel` y `PlaneAtriumChannelControl`.",
+   "notes": "Con `--drop` negativo el fluido sale por las venas. Pide `h5py`."
+  },
+  {
+   "file": "copos/benchmarks/arteries/axisymmetric_womersley.py",
+   "role": "Compara la velocidad de `ArterialLesionAxi_viscous_logarithmic_implicit` con el flujo pulsátil exacto de un tubo, con dos pasos de tiempo. Con `--deborah` el fluido es de Oldroyd-B.",
+   "used_by": "Las pruebas `AxisymmetricWomersleyTest`, `AxisymmetricOldroydTest` y sus dos controles.",
+   "notes": "Tarda unos 10 s de CPU. La malla y la lectura de los campos están en `pipe.py`, de la misma carpeta. Pide `h5py`."
+  },
+  {
+   "file": "copos/benchmarks/arteries/axisymmetric_wall_viscosity.py",
+   "role": "Compara el esfuerzo de pared del mismo programa con $\\eta(\\dot\\gamma)\\,\\dot\\gamma$, con Carreau-Yasuda, BDF2 y una presión de salida de 10 kPa.",
+   "used_by": "Las pruebas `AxisymmetricWallViscosityTest` y `AxisymmetricWallViscosityControl`.",
+   "notes": "Tarda unos 2 s de CPU. Usa también `pipe.py`."
+  },
+  {
+   "file": "copos/solvers/arteries/cpu/PlaneArtery.h",
+   "role": "Clase base de los dos programas de lesiones en malla plana: opciones, números adimensionales, malla, caudal de la entrada, parámetros de estabilización, Newton, índices, CSV y bucle de tiempo.",
+   "used_by": "`ArterialLesion2D_viscous_logarithmic_implicit` y `ArterialLesionAxi_viscous_logarithmic_implicit`.",
+   "notes": "Un programa derivado escribe `setupFlow`, `solveFlow`, la viscosidad del solvente, el factor $f$ y las integrales de una sección (`getSection`)."
+  }
+ ]
+}
