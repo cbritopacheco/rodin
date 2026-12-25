@@ -134,7 +134,7 @@ import sys, math
 rows = []
 for line in open(sys.argv[1]):
     rows.append(dict(kv.split("=", 1) for kv in line.split()))
-keys = ["case", "rf", "h_over_D", "err_u", "err_sigma", "err_G", "err_tauw_mean", "err_Q_region_vs_nominal", "n_wall_zero"]
+keys = ["case", "rf", "h_over_D", "err_u", "err_sigma", "err_G", "err_tauw_mean", "err_Q_region_vs_nominal"]
 seen = {}
 for r in rows:
     seen[(r["case"], float(r["rf"]))] = r

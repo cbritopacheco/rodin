@@ -99,20 +99,6 @@ error of the developed flow from the inflow error, which comes from the
 polygonal inlet and the developing region. The difference
 `err_Q_region_vs_nominal` is printed for reference.
 
-## Known issue: TAWSS = 0 at partition interfaces
-
-In the 3D output, `TAWSS`, `OSI` and probably `shearStress` are zero at some
-wall vertices that lie on MPI partition interfaces. On 2 ranks this affected 27
-of 484 wall vertices in the region. The likely cause is that
-`GridFunction::project(Region::Boundary, ..., onWall)` writes only the facets
-local to each rank, and no ghost-to-owner update follows. The maxima written
-to the CSV and the log (`maxTAWSS`, `maxTAWSSLesion`) are not affected. The
-fields shown in ParaView are affected, and so is anything averaged over wall
-nodes. `compare_sptt_pipe.py` excludes those vertices and counts them in
-`n_wall_zero`. Until the driver is fixed, do not average TAWSS or OSI from the
-3D XDMF without excluding exact zeros, and do not show the TAWSS field from
-runs with many ranks without checking for this.
-
 ## Expected behaviour of the wall shear stress
 
 The driver computes the WSS as the tangential part of (2η_s ε(u_rec) + σ)·n
@@ -138,7 +124,7 @@ BDF2:
 - **Newton.** It starts from (u*, p*, ψ*). It converges in 2 to 4 iterations, like BDF1.
 - **First step.** It takes x^{−1} = x^0. This is exact here because the runs start from rest with the (1 − cos) ramp.
 
-**Stabilisation projections** (`-al_bdf2_extrapolate <mask>`). The split-OSS projections are explicit. With BDF1 they are lagged at step n. Each lagged projection leaves an O(Δt) error times its weight. The mask picks which ones are taken at the extrapolation instead:
+**Stabilisation projections** (`-al_bdf2_extrapolate <mask>`, in 3D only with `-al_formulation psi`). The split-OSS projections are explicit. With BDF1 they are lagged at step n. Each lagged projection leaves an O(Δt) error times its weight. The mask picks which ones are taken at the extrapolation instead:
 
 | projection | bit | weight | at the extrapolation |
 |---|---|---|---|
@@ -222,6 +208,6 @@ DRIVER=axi bash run_womersley.sh        # axisymmetric driver, meshes generated
 
 - **Parameters.** Re = 10, Wo = 3, q = 1 + 0.5 sin ωt, β = 0.5, λω = 1. The flow is ramped over half a cycle, then 4 cycles are run, and the last one is compared at 8 phases over 5 ≤ x/D ≤ 10. The periodicity residual is about 1e-8.
 - **Space study.** BDF2 with 128 steps per cycle on each mesh. The 3D meshes are rf 0.7, 1.0 and 1.4; the axisymmetric ones are h/D = 0.1, 0.05 and 0.025.
-- **Other masks.** `BDF2_EXTRAP=<mask>` passes `-al_bdf2_extrapolate`. Use a different `OUT` for each mask.
+- **Other masks.** `BDF2_EXTRAP=<mask>` passes `-al_bdf2_extrapolate`. The 3D driver accepts it only with `PETSC_OPTS="-al_formulation psi"`. Use a different `OUT` for each mask.
 - **Time study.** On one mesh, BDF1 and BDF2 with 16, 32, 64 and 128 steps per cycle. The self-convergence differences d = ‖x_Δt − x_Δt/2‖ at t = 4T exclude the spatial error.
 - **Results.** `tables.txt`, `womersley_table.tex` (two complete LaTeX tables), `womersley.pdf` and `summary.csv`.

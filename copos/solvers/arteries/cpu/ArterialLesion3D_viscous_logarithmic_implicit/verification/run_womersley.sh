@@ -30,7 +30,8 @@
 #    OUT=$HOME/Results/axi_jfm/verification/womersley_<driver>
 #    BUILD (build-gcc12 if present, else build)  EXE=<driver>  MPIRUN=mpirun
 #    PETSC_OPTS="..."  PYTHON=python3 (numpy, h5py; scipy and matplotlib optional)
-#    BDF2_EXTRAP=<mask> -al_bdf2_extrapolate of the drivers (default: theirs)
+#    BDF2_EXTRAP=<mask> -al_bdf2_extrapolate of the drivers (default: theirs); in 3D
+#                       it needs PETSC_OPTS="-al_formulation psi"
 #  A run that has finished leaves DONE and is not repeated. Results:
 #    $OUT/space.txt, $OUT/time.txt (tables with observed orders),
 #    $OUT/womersley_table.tex, $OUT/womersley.pdf, $OUT/summary.csv
