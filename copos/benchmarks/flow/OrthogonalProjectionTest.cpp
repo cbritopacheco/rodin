@@ -23,6 +23,10 @@
  * **Small fields.** Each solve starts from the last projection. The control
  * restores the divergence test of PETSc, which takes a load a million times
  * smaller for a divergence, stops at iteration 0 and leaves the old values.
+ *
+ * **Kept matrix.** The matrix of the last product is used again. A projection
+ * after another one, and after a change of product, has to be that of a new
+ * object.
  */
 
 #include <cassert>
@@ -131,6 +135,44 @@ namespace
 
     projection.project(f);
     EXPECT_GT(getError(), 1.0e-3);
+  }
+
+  TEST(OrthogonalProjection, KeptMatrixIsThatOfTheProduct)
+  {
+    const auto mesh = Copos::Benchmarks::makeUnitBox<2>(Cells);
+    P1 fes(mesh);
+    // One on the first cell, where the radius changes most.
+    const RealFunction f(
+      [](const Point& p) -> Real { return p.getPolytope().getIndex() == 0 ? 1 : 0; });
+    OrthogonalProjection<decltype(fes)> reused(fes, "kept_");
+    const auto getDistance = [&](const auto& project) {
+      OrthogonalProjection<decltype(fes)> fresh(fes, "kept_");
+      project(fresh);
+      project(reused);
+      return Copos::Benchmarks::integrate(
+        mesh, MassOrder, [&](const IntegrationPoint& ip) {
+          const Point& p = ip.getPoint();
+          return std::abs(fresh.get().getValue(p) - reused.get().getValue(p));
+        });
+    };
+    const auto plain = [&](auto& projection) { projection.project(f, MassOrder); };
+    const auto weighted = [&](
+                            auto& projection) { projection.project(F::y, f, MassOrder); };
+    EXPECT_LT(getDistance(plain), RoundOff);
+    EXPECT_LT(getDistance(plain), RoundOff);
+    EXPECT_LT(getDistance(weighted), RoundOff);
+    EXPECT_LT(getDistance(weighted), RoundOff);
+    EXPECT_LT(getDistance(plain), RoundOff);
+
+    // Control: the two products give different projections.
+    OrthogonalProjection<decltype(fes)> other(fes, "kept_");
+    weighted(other);
+    EXPECT_GT(Copos::Benchmarks::integrate(mesh, MassOrder,
+                [&](const IntegrationPoint& ip) {
+                  const Point& p = ip.getPoint();
+                  return std::abs(other.get().getValue(p) - reused.get().getValue(p));
+                }),
+      1.0e-5);
   }
 
   TEST(OrthogonalProjection, SmallFieldIsFollowed)

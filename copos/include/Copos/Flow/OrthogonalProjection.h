@@ -14,17 +14,17 @@
  * (a vector space of dimension d(d+1)/2). A Voigt field is projected component
  * by component, so the factor 2 that the Frobenius product puts on the
  * off-diagonal entries does not enter the projection.
+ *
+ * The mesh of the space does not move, so the mass matrix is assembled once.
  */
 #ifndef RODIN_EXAMPLES_HEART_ORTHOGONALPROJECTION_H
 #define RODIN_EXAMPLES_HEART_ORTHOGONALPROJECTION_H
 
-#include <cassert>
 #include <string>
-
-#include <petscsys.h>
 
 #include <Rodin/PETSc.h>
 #include <Rodin/Solver.h>
+#include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/MassSolver.h"
@@ -58,9 +58,7 @@ namespace Rodin::Examples::Heart
       OrthogonalProjection& project(const Expression& f)
       {
         m_problem = Variational::Integral(m_trial, m_test) - Variational::Integral(f, m_test);
-        m_problem.solve(m_ksp);
-        m_projection.setData(m_trial.getSolution().getData());
-        return *this;
+        return solve({});
       }
 
       /**
@@ -80,14 +78,13 @@ namespace Rodin::Examples::Heart
         auto load = Variational::Integral(f, m_test);
         load.setOrder(order);
         m_problem = Variational::Integral(m_trial, m_test) - load;
-        m_problem.solve(m_ksp);
-        m_projection.setData(m_trial.getSolution().getData());
-        return *this;
+        return solve({});
       }
 
       /**
        * @brief Pi_h[f] in a weighted product: (w pi, v) = (w f, v) for all v.
        * @param weight Weight w > 0, such as the radius of an axisymmetric form.
+       *        One object always takes the same one: its matrix is kept.
        * @param f Function to project.
        * @param order Quadrature order of both sides. If it integrates the left
        *        one exactly, the projection does not increase the weighted norm.
@@ -102,9 +99,7 @@ namespace Rodin::Examples::Heart
         auto load = Variational::Integral(weight * f, m_test);
         load.setOrder(order);
         m_problem = mass - load;
-        m_problem.solve(m_ksp);
-        m_projection.setData(m_trial.getSolution().getData());
-        return *this;
+        return solve(order);
       }
 
       /// @brief The last projection, usable inside any form.
@@ -113,11 +108,31 @@ namespace Rodin::Examples::Heart
       GridFunctionType& get() { return m_projection; }
 
     private:
+      /**
+       * @brief Assembles the load, and the matrix only if it is not the last one.
+       * @param weightedOrder Order of the weighted matrix, empty without weight.
+       * @return This projection.
+       */
+      OrthogonalProjection& solve(const Optional<size_t>& weightedOrder)
+      {
+        if (m_hasMatrix && weightedOrder == m_weightedOrder)
+          m_problem.assemble(Variational::AssemblyTarget::RHS);
+        else
+          m_problem.assemble();
+        m_hasMatrix = true;
+        m_weightedOrder = weightedOrder;
+        m_problem.solve(m_ksp);
+        m_projection.setData(m_trial.getSolution().getData());
+        return *this;
+      }
+
       TrialFunctionType m_trial;
       TestFunctionType m_test;
       ProblemType m_problem;
       Solver::KSP m_ksp;
       GridFunctionType m_projection;
+      bool m_hasMatrix = false;         ///< Whether the matrix is assembled.
+      Optional<size_t> m_weightedOrder; ///< Order of the weighted matrix.
   };
 }
 
