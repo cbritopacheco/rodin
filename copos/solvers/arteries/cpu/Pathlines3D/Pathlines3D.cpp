@@ -1061,6 +1061,6 @@ int main(int argc, char** argv)
     readOption("-pl_period", cfg.period, 0.0);
     readOption("-pl_cycles", cfg.cycles, 1);
     Pathlines3D(cfg).run();
-      return 0;
+    return 0;
   });
 }
