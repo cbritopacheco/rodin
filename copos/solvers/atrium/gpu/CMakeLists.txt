@@ -11,7 +11,8 @@ if (RODIN_BUILD_COPOS_TESTS)
   # Checks of PTAGX-c on the CPU. The tests compile the solver's own pieces
   # (ptagx/*.inc) with Kokkos stubbed out by a serial loop, so they need
   # neither a device nor Rodin and run in about a second.
-  foreach(check formulation chem film mesh residence distal e1 v24 indices)
+  foreach(check formulation chem film mesh residence distal e1 v24 indices
+      column column3d)
     add_executable(TestPTAGX_${check} test_${check}.cpp $<TARGET_OBJECTS:CoposBanner>)
     target_include_directories(TestPTAGX_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     copos_device_test(PTAGX_${check} transport TestPTAGX_${check})
@@ -32,6 +33,12 @@ if (RODIN_BUILD_COPOS_TESTS)
   endforeach()
   target_link_libraries(TestAtriumFSI_wall PRIVATE Eigen3::Eigen)
 endif()
+
+# The column_g6 closure on a real mesh of the atrium, without flow and on the CPU:
+#   PTAGXColumnAtrium Coarse.mesh [seconds] [out.csv]
+# It is not a test, because it needs the mesh in resources/examples/Heart/Atrium.
+copos_program(PTAGXColumnAtrium SOURCES column_atrium.cpp)
+target_include_directories(PTAGXColumnAtrium PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Graded remeshing of the atrium towards the appendage, to a target cell count.
 # Needs MMG but not the device.

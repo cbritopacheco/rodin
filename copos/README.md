@@ -71,5 +71,6 @@ Python con `numpy`, `pandas` y `matplotlib`. Cada script explica sus opciones al
 | aurícula, reología | `KokkosAtriumRheologyPETSc` | newtoniano, Carreau-Yasuda y log-conformación por características |
 | aurícula, transporte y pared | `KokkosAtriumThrombosisPETSc` | los fluidos anteriores, escalares sobre un ciclo grabado y pared de membrana |
 | mallas | `KokkosAtriumRemesh` | refinamiento graduado (CPU, MMG) |
+| aurícula, cierre de pared | `PTAGXColumnAtrium` | columnas del modelo de especies sobre la malla real, sin flujo (CPU); su estudio está en `solvers/atrium/gpu/ptagx_pared/` |
 
 No hay solver de GPU para ventrículo (un sistema denso de 9×9 por paso no lo necesita), coronarias ni arterias.
