@@ -38,6 +38,7 @@
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
 
 #ifndef RODIN_EXAMPLES_ATRIUM_K
@@ -1060,7 +1061,8 @@ namespace Rodin::Examples::Heart
 
       if (isRoot())
       {
-        Alert::Info() << "---- Step " << (step + 1) << "/" << totalSteps << "  cycle "
+        Alert::Info() << Copos::Run::progress(step + 1, totalSteps) << "---- Step " << (step + 1)
+                      << "/" << totalSteps << "  cycle "
                       << (cycle + 1) << "/" << totalCycles << "  t = " << m_t
                       << " s  (dt = " << m_cfg.dt << " s"
                       << (cycle < m_cfg.flowCycles ? ", warm-up" : "") << ") ----"

@@ -2,7 +2,7 @@
 # =============================================================================
 #  install_rodin_gpu.sh
 #
-#  Rodin (rama model/AtriumKokkos) en una máquina Linux con GPU NVIDIA:
+#  Rodin (rama COPOS) en una máquina Linux con GPU NVIDIA:
 #  CUDA Toolkit, Kokkos y Kokkos-Kernels 5.2.2, cuDSS, PETSc 3.26.0 con CUDA y
 #  Kokkos (MUMPS, ScaLAPACK, METIS, ParMETIS, PT-Scotch, hypre), Rodin, la
 #  malla Coarse.mesh y una prueba corta en la GPU. La arquitectura se lee de la
@@ -22,9 +22,9 @@
 set -Eeuo pipefail
 MODE=${1:-build}
 PREFIX=${PREFIX:-$HOME/gpu}
-BRANCH=${BRANCH:-model/AtriumKokkos}
+BRANCH=${BRANCH:-COPOS}
 REPO=${REPO:-https://github.com/cbritopacheco/rodin}
-TARGETS=${TARGETS:-"KokkosAtriumFlow KokkosAtriumFlowPETSc KokkosAtriumRheologyPETSc"}
+TARGETS=${TARGETS:-"KokkosAtriumFlow KokkosAtriumFlowPETSc KokkosAtriumRheologyPETSc KokkosAtriumThrombosisPETSc"}
 KOKKOS_VERSION=5.2.2
 PETSC_VERSION=3.26.0
 MESH_URL=https://media.githubusercontent.com/media/cbritopacheco/rodin/model/Atrium/resources/examples/Heart/Atrium/Coarse.mesh

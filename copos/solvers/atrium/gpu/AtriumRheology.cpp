@@ -250,6 +250,8 @@
 
 #include <petscmat_kokkos.hpp>
 
+#include "Copos/Run/Progress.h"
+
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
 #elif defined(KOKKOS_ENABLE_HIP)
@@ -1423,7 +1425,8 @@ int main(int argc, char** argv)
         fillOutput();
         xdmf.write(time).flush();
         csv.flush();
-        std::cout << "Step " << step << " / " << last << "  t=" << time
+        std::cout << Copos::Run::progress(step, last) << "Step " << step << " / " << last
+                  << "  t=" << time
                   << " s  p_pv=" << pIn << "  p_out=" << pOut << " Pa  valve "
                   << (valveOpen ? "open" : "closed") << "  qIn=" << qIn
                   << "  qOut=" << qOut << " m^3/s  max|u_i|=" << speed << " m/s";
@@ -1437,6 +1440,8 @@ int main(int argc, char** argv)
                   << assemblySeconds << " s  solve " << solveSeconds
                   << " s  its=" << iterations << std::endl;
       }
+      else
+        Copos::Run::tick(step, last);
     }
     std::cout << "Rheology " << rheologyTime.count() << " s, assembly "
               << assembly.count() << " s, solve " << solve.count() << " s in " << total

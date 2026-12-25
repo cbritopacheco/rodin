@@ -78,6 +78,7 @@
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Solid/ExtrudedWall.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Solid/Prestressed.h"
 
 using namespace Rodin;
@@ -512,7 +513,8 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
-        Alert::Info() << "Step " << step << " of " << cfg.steps << ": veins "
+        Alert::Info() << Copos::Run::progress(step, cfg.steps) << "Step " << step << " of "
+                      << cfg.steps << ": veins "
                       << veinPressure << " Pa, ventricle " << ventriclePressure
                       << " Pa, valve " << (isOpen ? "open" : "closed") << ", flows "
                       << veinFlow << " and " << mitralFlow << " m^3/s, volume " << volume

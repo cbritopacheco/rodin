@@ -248,3 +248,19 @@ Keys of `KokkosAtriumRheologyPETSc`, besides those above: `fluid`, `stab`,
 the paragraphs above. Its flow solver is BiCGStab(4) with Jacobi unless PETSc
 options say otherwise; `solver=schur` sets FGMRES with a Schur factorisation and
 algebraic multigrid on the pressure.
+
+## Campaigns
+
+The scripts next to the programs run whole campaigns with
+`KokkosAtriumThrombosisPETSc` and take up a run that fell where it stopped.
+
+| script | what it sweeps |
+|---|---|
+| `run_thrombosis.sh` | one flow, then the species for several doses and rhythms |
+| `run_surrogado.sh` | 20 flows on a fixed wall: venous pressure, stiffness of the ventricle, haematocrit (`diseno_surrogado.py`) |
+| `run_surrogado_pared.sh` | 20 flows per geometry on the moving wall (`wall=membrane`, no contraction): those three, the period, the stiffness of the wall and the degree of mitral stenosis, `mitral_scale` (`diseno_surrogado_pared.py`, geometries in `mallas_surrogado.txt`) |
+
+Both surrogate campaigns keep the indices of the last cycle (TAWSS, OSI, ECAP,
+RRT, activation and residence time) in one table; the one of the moving wall
+also keeps the cycle itself (`cycle_out`), the largest displacement of the wall
+and the change of volume of the cavity.

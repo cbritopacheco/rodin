@@ -77,6 +77,8 @@ foreach(check passive-inflation passive-equilibrium-shell)
 endforeach()
 
 copos_benchmark(TimeSeriesTest SUBJECT run SOURCES run/TimeSeriesTest.cpp)
+# The heart that fills in the line of each step, and that a file never sees.
+copos_benchmark(ProgressTest SUBJECT run SOURCES run/ProgressTest.cpp)
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
 copos_benchmark(SettingsTest SUBJECT run SOURCES run/SettingsTest.cpp)

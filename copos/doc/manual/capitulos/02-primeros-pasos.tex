@@ -60,6 +60,17 @@ errores, así que no se mezcla con los datos, y solo del primer proceso.
 \includegraphics[width=.86\textwidth]{figuras/banner.png}
 \end{center}
 
+Los programas que avanzan en el tiempo ponen una viñeta al inicio de la línea de cada paso: un corazón de puntos que
+se forma desde la punta a medida que corre el caso, un copo que cae hacia él y el porcentaje calculado. Solo sale en una
+terminal: en un archivo o en una tubería la línea queda como antes, de modo que lo que leen los scripts no cambia. La
+variable \code{COPOS\_PROGRESS=1} la pide también en los archivos (para seguir un caso con \code{tail -f}) y
+\code{COPOS\_PROGRESS=0} la quita. Los programas de dispositivo escriben su línea solo cada \code{output\_every}
+pasos; entre una y otra, en la terminal, el corazón sigue llenándose en el mismo sitio.
+
+\begin{center}
+\includegraphics[width=.86\textwidth]{figuras/vineta.png}
+\end{center}
+
 La última línea que imprime resume el ciclo: volúmenes, presiones y caudal coronario medio.
 
 \section{La primera corrida con flujo}

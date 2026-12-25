@@ -96,6 +96,7 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Solid/GradedYeoh.h"
 
 using namespace Rodin;
@@ -626,7 +627,7 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
-        Alert::Info() << "Coronary explicit ALE FSI step " << step << " / " << cfg.nsteps
+        Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Coronary explicit ALE FSI step " << step << " / " << cfg.nsteps
                       << "  (coupling iterations: " << cfg.coupling.iterations << ")"
                       << Alert::Raise;
         printState(ventricle, heartMotion);

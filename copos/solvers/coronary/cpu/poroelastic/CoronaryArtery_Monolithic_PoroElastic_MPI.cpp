@@ -83,6 +83,7 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Solid/GradedYeoh.h"
 
 using namespace Rodin;
@@ -642,7 +643,7 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
-        Alert::Info() << "Coronary monolithic ALE FSI step " << step << " / "
+        Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Coronary monolithic ALE FSI step " << step << " / "
                       << cfg.nsteps << Alert::Raise;
         printState(ventricle, heartMotion);
       }

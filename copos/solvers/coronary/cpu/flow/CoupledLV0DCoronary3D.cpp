@@ -38,6 +38,7 @@
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/LinearSolve.h"
+#include "Copos/Run/Progress.h"
 #include "CoupledLV0DCoronary3D.h"
 
 namespace Rodin::Examples::Heart
@@ -1690,9 +1691,10 @@ namespace Rodin::Examples::Heart
 
       if (isRoot())
       {
-        Alert::Info() << "━━━ Step " << (acceptedStep + 1) << "  t = " << t_current
-                      << " s" << " / " << finalTime << " s" << "  (dt = " << dt << " s)"
-                      << " ━━━" << Alert::Raise;
+        const Real part = (t_current - startTime) / (finalTime - startTime);
+        Alert::Info() << Copos::Run::progress(part) << "━━━ Step " << (acceptedStep + 1)
+                      << "  t = " << t_current << " s" << " / " << finalTime << " s"
+                      << "  (dt = " << dt << " s)" << " ━━━" << Alert::Raise;
       }
 
       // A step that the 3D flow rejects is repeated as a whole. The ventricle, the

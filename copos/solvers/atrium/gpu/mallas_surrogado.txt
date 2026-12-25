@@ -1,0 +1,16 @@
+# Geometrías de la campaña con pared móvil (run_surrogado_pared.sh): una fila
+# por malla, campos separados por espacios, sin espacios dentro de un campo.
+#
+#   geometria   nombre corto de la carpeta de resultados;
+#   malla       camino del .mesh (atributos: venas 1 2 3 5, mitral 6, pared 4);
+#   region      orejuela, x,y,z,r en unidades de la malla;
+#   wall_apex   parche hacia el que giran las fibras, x,y,z,r; "auto" usa el
+#               del ejecutable, que vale para la familia de Coarse.mesh.
+#
+# Las dos columnas geométricas son de cada malla: al añadir una geometría
+# nueva hay que darlas (ParaView: coordenadas del centro de la orejuela y de
+# su punta). Una malla mediana a partir de Coarse.mesh:
+#   KokkosAtriumRemesh Coarse.mesh Media.mesh <celdas objetivo>
+#
+# geometria  malla                        region               wall_apex
+coarse       $HOME/gpu/meshes/Coarse.mesh 44,188.4,-197.3,13   auto

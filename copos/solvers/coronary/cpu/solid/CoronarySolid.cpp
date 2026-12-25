@@ -40,6 +40,7 @@
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Run/Options.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Run/Program.h"
 
 using namespace Rodin;
@@ -166,7 +167,7 @@ int main(int argc, char** argv)
         u.getData() += du.getSolution().getData();
         p.getData() += dp.getSolution().getData();
       }
-      std::cout << "Step " << step << ", time " << step * dt
+      std::cout << Copos::Run::progress(step, nSteps) << "Step " << step << ", time " << step * dt
                 << ", Newton iterations = " << it << std::endl;
 
       acc = (1.0 / (beta * dt * dt)) * (u - uPred);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pone al día el PC de la GPU con model/AtriumKokkos y comprueba PTAGX-c v2.4:
+# Pone al día el PC de la GPU con la rama COPOS y comprueba PTAGX-c v2.4:
 #
 #   1. trae la rama a ~/gpu/rodin (la copia de install_rodin_gpu.sh);
 #   2. compila y corre los tests de CPU (segundos, sin GPU);
@@ -10,13 +10,13 @@
 # Si algo falla se detiene ahí. No corre el atrio: eso es run_fa_fine.sh.
 #
 # Uso:  bash gpu_tests.sh
-# Variables: PREFIX (~/gpu), BRANCH (model/AtriumKokkos), PULL (1; 0 no toca
+# Variables: PREFIX (~/gpu), BRANCH (COPOS), PULL (1; 0 no toca
 # el código), JOBS (núcleos).
 set -uo pipefail
 PREFIX=${PREFIX:-$HOME/gpu}
 SRC=${SRC:-$PREFIX/rodin}
 BUILD=${BUILD:-$SRC/build-cuda}
-BRANCH=${BRANCH:-model/AtriumKokkos}
+BRANCH=${BRANCH:-COPOS}
 PULL=${PULL:-1}
 JOBS=${JOBS:-$(nproc)}
 

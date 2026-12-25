@@ -64,6 +64,7 @@
 #include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Run/Program.h"
 #include "PETSc/PDEs/ReferenceALEFluid.h"
 
@@ -471,7 +472,7 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
-        Alert::Info() << "Coronary monolithic ALE FSI step " << step << " / "
+        Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Coronary monolithic ALE FSI step " << step << " / "
                       << cfg.nsteps << Alert::Raise;
       }
 

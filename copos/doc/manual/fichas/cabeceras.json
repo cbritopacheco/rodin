@@ -1276,6 +1276,12 @@
    "notes": "Sale por la salida de errores y solo del primer proceso. `NO_COLOR` quita los colores."
   },
   {
+   "file": "copos/include/Copos/Run/Progress.h",
+   "role": "Viñeta del avance de una corrida: un corazón de veinte puntos que se forma desde la punta, un copo que cae y el porcentaje. `Copos::Run::progress(paso, pasos)` devuelve el texto que va al inicio de la línea de cada paso, y `Copos::Run::tick(paso, pasos)` la redibuja en el sitio en los pasos que no escriben línea.",
+   "used_by": "Los programas que avanzan en el tiempo: aurícula (CPU y dispositivo), coronarias, lesiones.",
+   "notes": "Vacía si la salida no es una terminal. `COPOS_PROGRESS=1` la pide siempre y `COPOS_PROGRESS=0` nunca; `NO_COLOR` la deja sin colores, y sin UTF-8 una barra hace de corazón. Prueba: `ProgressTest`."
+  },
+  {
    "file": "copos/run/Logo.h",
    "role": "El símbolo y las letras de COPOS en píxeles, para la terminal. Se retocan a mano: cada fila es un texto.",
    "used_by": "`Banner.cpp`.",

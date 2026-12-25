@@ -32,7 +32,7 @@ ONLY=${ONLY:-GNPo L2 L05 L01 L20}
 SOLVER=${SOLVER:-auto}
 WAIT=${WAIT:-600}
 REPO=https://github.com/cbritopacheco/rodin
-BRANCH=${BRANCH:-model/AtriumKokkos}
+BRANCH=${BRANCH:-COPOS}
 HEART=copos/solvers/atrium/gpu
 log() { echo "[$(date '+%d %H:%M')] $*"; }
 die() { log "ERROR: $*"; exit 1; }

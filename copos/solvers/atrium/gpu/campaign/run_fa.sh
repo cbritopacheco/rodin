@@ -47,7 +47,7 @@ log "GPU libre; $(df -BG --output=avail . | tail -1 | tr -dc 0-9) GB libres; pot
 
 # 1. Driver y malla.
 if ! grep -aq 'checkpoint_every' "$BIN"; then
-  log "recompilando Rodin desde la rama model/AtriumKokkos"
+  log "recompilando Rodin desde la rama COPOS"
   SKIP_TEST=1 bash "$HOME/install_rodin_gpu.sh" build > build.log 2>&1 || { log "la compilación falló: ver $DIR/build.log"; exit 1; }
   source "$HOME/gpu/env.sh"
   grep -aq 'checkpoint_every' "$BIN" || { log "el driver no tiene checkpoint_every: ¿se hizo git push de la rama?"; exit 1; }

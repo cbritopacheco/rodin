@@ -70,6 +70,7 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Solid/GradedYeoh.h"
 
 using namespace Rodin;
@@ -806,7 +807,8 @@ int runExplicitCoronaryArtery(
       const Real slipPower = boundary.integrate(
         Dot(interfaceTraction, uCur - meshVelocity), BoundaryFluid::FSI);
 
-      Alert::Info() << "Step " << step << " of " << cfg.nsteps << ": pressure from "
+      Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Step " << step << " of "
+                    << cfg.nsteps << ": pressure from "
                     << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "
                     << inflow + outflow << " m^3/s, power of the slip " << slipPower
                     << " W, displacement of the heart " << heartMotion << " m, "

@@ -93,6 +93,7 @@
 #include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Transport/ResidenceTime.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -4635,7 +4636,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real elapsed = secondsSince(runStart);
         const Real remainingTime = std::max<Real>(endTime - m_t, 0.0);
 
-        Alert::Info() << "---- Step " << step << "/" << nominalSteps << "  cycle "
+        Alert::Info() << Copos::Run::progress(step, nominalSteps) << "---- Step " << step << "/"
+                      << nominalSteps << "  cycle "
                       << (cycle + 1) << "/" << m_cfg.cycles << "  t = " << m_t << " s"
                       << "  dt = " << m_dt << " s" << Alert::Raise;
         Alert::Info() << "[3D] q=" << m_inflowNow << "  qIn=" << m_qIn

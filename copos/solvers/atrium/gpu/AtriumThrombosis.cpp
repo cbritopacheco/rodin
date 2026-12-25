@@ -320,7 +320,9 @@
  * eta_inf (0.0049), cy_lambda (6.1529), cy_n (0.2081), cy_a (1.4173: the
  * Carreau-Yasuda constants, e.g. those of another haematocrit), lv_stiffness
  * (1: factor on C0 and C2 of the passive law of the lumped ventricle, its
- * diastolic stiffness), output (AtriumThrombosis),
+ * diastolic stiffness), mitral_scale (1: fraction of the orifice that a mitral
+ * stenosis leaves; it scales the valve conductance of the lumped ventricle, open
+ * and closed, and with it the impedance of the plane), output (AtriumThrombosis),
  * output_every (17), tolerance (1e-8), max_iterations (5000), pc_lag (1:
  * steps between two set-ups of the preconditioner), restart (none),
  * checkpoint_every (steps per cycle), tracers (0), region (none),
@@ -378,6 +380,8 @@
 
 #include <Eigen/Sparse>
 #include <petscmat_kokkos.hpp>
+
+#include "Copos/Run/Progress.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
@@ -444,6 +448,7 @@ namespace
       Real lambdaH = 0.005;
       Rheology blood;            ///< Carreau-Yasuda constants (eta_zero ... cy_a).
       Real ventricleStiffness = 1; ///< lv_stiffness: factor on the passive law.
+      Real mitralScale = 1;        ///< mitral_scale: open fraction of the mitral area.
       std::string output = "AtriumThrombosis";
       std::string restart;
       size_t checkpointEvery = 0; ///< Steps between checkpoints; 0: one cycle.
@@ -1162,6 +1167,9 @@ namespace
     real("lv_stiffness", P.ventricleStiffness);
     if (!(P.ventricleStiffness > 0))
       throw std::invalid_argument("lv_stiffness is positive.");
+    real("mitral_scale", P.mitralScale);
+    if (!(P.mitralScale > 0) || P.mitralScale > 1)
+      throw std::invalid_argument("mitral_scale is in (0, 1].");
     real("tolerance", P.tolerance);
     count("max_iterations", P.maxIterations);
     count("pc_lag", P.preconditionerLag);
@@ -1336,6 +1344,8 @@ namespace
       P.membrane = false;
       P.cycleOut.clear();
     }
+    if (P.mitralScale != 1 && !P.ventricle)
+      throw std::invalid_argument("mitral_scale needs the lumped ventricle (lv=1).");
     if (P.membrane)
     {
       if (P.fluid != Fluid::Newtonian && P.fluid != Fluid::CarreauYasuda)
@@ -1977,6 +1987,12 @@ int main(int argc, char** argv)
       P.membrane ? wallPressure : (P.rampCycles > 0 ? Real(0) : P.inletPressureMean);
     Ventricle::Input input =
       ventricleInput(P.period, &atrialPressure, P.ventricleStiffness);
+    // A mitral stenosis leaves a fraction of the orifice: the conductance of the
+    // valve, open and closed, scales with it, and the impedance of the plane,
+    // mitralArea / K, follows. The ventricle then receives exactly the flow rate
+    // that crosses the plane, as without the scale.
+    input.Kat *= P.mitralScale;
+    input.Kp *= P.mitralScale;
     Ventricle ventricle(input);
     {
       Ventricle::State s0;
@@ -2745,7 +2761,8 @@ int main(int argc, char** argv)
         }
         xdmf.write(time).flush();
         csv.flush();
-        std::cout << "Step " << step << " / " << last << "  t=" << time
+        std::cout << Copos::Run::progress(step, last) << "Step " << step << " / " << last
+                  << "  t=" << time
                   << " s  p_pv=" << pIn << "  p_out=" << pOut << " Pa  valve "
                   << (valveOpen ? "open" : "closed") << "  qIn=" << qIn
                   << "  qOut=" << qOut << " m^3/s  max|u_i|=" << speed << " m/s";
@@ -2764,6 +2781,8 @@ int main(int argc, char** argv)
                   << assemblySeconds << " s  solve " << solveSeconds
                   << " s  its=" << iterations << std::endl;
       }
+      else
+        Copos::Run::tick(step, last);
     }
     // The species live on the reference mesh.
     if (P.membrane)

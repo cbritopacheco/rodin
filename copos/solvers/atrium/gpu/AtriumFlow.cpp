@@ -92,6 +92,7 @@
 #define DEVICE_SOLVER
 #endif
 
+#include "Copos/Run/Progress.h"
 #include "Copos/Run/Settings.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
@@ -510,7 +511,8 @@ namespace
       {
         xdmf.write(time).flush();
         csv.flush();
-        std::cout << "Step " << step << " / " << total << "  t=" << time
+        std::cout << Copos::Run::progress(step, total) << "Step " << step << " / " << total
+                  << "  t=" << time
                   << " s  p_pv=" << pIn << "  p_out=" << pOut << " Pa  valve "
                   << (valveOpen ? "open" : "closed") << "  qIn=" << qIn
                   << "  qOut=" << qOut << " m^3/s  max|u_i|=" << speed
@@ -518,6 +520,8 @@ namespace
                   << " s  solve " << std::chrono::duration<double>(t2 - t1).count()
                   << " s  its=" << iterations << std::endl;
       }
+      else
+        Copos::Run::tick(step, total);
     }
     std::cout << "Assembly " << assembly.count() << " s, solve " << solve.count()
               << " s in " << total << " steps" << std::endl;

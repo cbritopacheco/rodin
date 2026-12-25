@@ -45,6 +45,7 @@
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Run/Program.h"
 
 using namespace Rodin;
@@ -189,8 +190,8 @@ int main(int argc, char** argv)
         throw std::runtime_error(
           "The wall did not converge in step " + std::to_string(step) + ".");
       if (isRoot)
-        std::cout << "Step " << step << ", time " << step * dt
-                  << ", Newton iterations = " << snes.getIterationNumber() << std::endl;
+        std::cout << Copos::Run::progress(step, nSteps) << "Step " << step << ", time "
+                  << step * dt << ", Newton iterations = " << snes.getIterationNumber() << std::endl;
 
       acc = u;
       acc -= uPred;

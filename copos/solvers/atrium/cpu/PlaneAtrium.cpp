@@ -17,6 +17,7 @@
 #include "Copos/Flow/CellSize.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/GhostedVector.h"
+#include "Copos/Run/Progress.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -387,8 +388,8 @@ namespace Rodin::Examples::Heart
       flow << (i > 0 ? ", " : "") << m_qInPatch[i];
     flow << ")  qOut=" << m_qOut << " m^2/s";
 
-    Alert::Info() << "---- Step " << (m_step + 1) << '/' << (cycles * m_stepsPerCycle)
-                  << "  cycle " << (cycle + 1) << '/' << cycles << "  t = " << m_t << " s"
+    Alert::Info() << Copos::Run::progress(m_step + 1, cycles * m_stepsPerCycle) << "---- Step "
+                  << (m_step + 1) << '/' << (cycles * m_stepsPerCycle) << "  cycle " << (cycle + 1) << '/' << cycles << "  t = " << m_t << " s"
                   << (cycle < m_cfg.flowCycles ? "  (without species)" : "")
                   << Alert::Raise;
     Alert::Info() << flow.str() << Alert::Raise;

@@ -24,6 +24,7 @@
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
+#include "Copos/Run/Progress.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -348,7 +349,8 @@ namespace Rodin::Examples::ViscoelasticFluids
 
   void PlaneArtery::report(int cycle, Real secondsLeft) const
   {
-    Alert::Info() << "---- Step " << (m_step + 1) << '/'
+    Alert::Info() << Copos::Run::progress(m_step + 1, m_cfg.cycles * m_cfg.stepsPerCycle)
+                  << "---- Step " << (m_step + 1) << '/'
                   << (m_cfg.cycles * m_cfg.stepsPerCycle) << "  cycle " << (cycle + 1)
                   << '/' << m_cfg.cycles << "  t = " << m_t << " s" << Alert::Raise;
     Alert::Info() << "[flow] q=" << m_flowRate << "  qIn=" << -m_inlet.flowRate
