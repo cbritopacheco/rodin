@@ -446,9 +446,8 @@ namespace Rodin::Examples::ViscoelasticFluids
             " 1/s the polymer is more viscous than the blood: lower eta_p or raise "
             "ptt_epsilon.");
 
-    m_radius.project(RealFunction([](const Point& p) -> Real {
-      return std::max<Real>(p.getPhysicalCoordinates()(1), 0.0);
-    }));
+    m_radius.project(
+      RealFunction([](const Point& p) -> Real { return p.getPhysicalCoordinates()(1); }));
   }
 
   Real ArterialLesionAxiViscousLogImplicit::getSteadyPTTFactor(Real g) const
