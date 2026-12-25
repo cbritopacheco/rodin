@@ -16,13 +16,11 @@
 #include <cstdio>
 #include <vector>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real fabs(Real x) { return std::fabs(x); }
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 /// std::vector with the operator() of a Kokkos view.
 template <class T>
 struct V
@@ -34,18 +32,6 @@ struct V
 #include "ptagx/chemistry.inc"
 #include "ptagx/film.inc"
 #include "ptagx/foot.inc"
-
-static int failures = 0;
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-54s got %.8g want %.8g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-54s %.8g\n", what, got);
-}
 
 struct Mesh
 {
@@ -245,8 +231,8 @@ int main()
       }
       Real d = 0;
       for (int k = 0; k < 3; ++k)
-        d = std::max(d, std::fabs(Y[k] - X[k]));
-      worst = std::max(worst, d);
+        d = larger(d, std::fabs(Y[k] - X[k]));
+      worst = larger(worst, d);
       if (d > 1e-10 || opening)
         ++wrong;
     }
@@ -266,7 +252,7 @@ int main()
     {
       sum += b[a];
       if (b[a] > 1e-12)
-        zMin = std::min(zMin, open.x[open.cv[4 * c + a] + 2 * open.nodes]);
+        zMin = smaller(zMin, open.x[open.cv[4 * c + a] + 2 * open.nodes]);
     }
     check(!opening && std::fabs(sum - 1) < 1e-12 && zMin < 1e-12,
       "a foot below the floor comes back to the wall", zMin, 0);
@@ -318,6 +304,5 @@ int main()
       "the layer concentration scales as 1/h (it is sub-grid)", max2 / max1, 2);
   }
 
-  std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

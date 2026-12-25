@@ -29,51 +29,12 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
-#include <memory>
 #include <vector>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-#define KOKKOS_LAMBDA [=]
+#include "Check.h"
+#include "SerialKokkos.h"
 
-/// std::vector with the interface of a Kokkos view: a copy aliases, so that
-/// a lambda capturing it by value writes to the same storage.
-template <class T>
-struct View
-{
-    std::shared_ptr<std::vector<T>> p;
-    View() = default;
-    explicit View(size_t n) : p(std::make_shared<std::vector<T>>(n, T())) {}
-    T& operator()(long i) const { return (*p)[static_cast<size_t>(i)]; }
-    size_t extent(int) const { return p ? p->size() : 0; }
-};
-using RealView = View<Real>;
-using IntView = View<int>;
-
-struct Exec {};
-namespace Kokkos
-{
-  inline Real fabs(Real x) { return std::fabs(x); }
-  template <class E>
-  struct RangePolicy
-  {
-      int first, last;
-      RangePolicy(int a, int b) : first(a), last(b) {}
-  };
-  template <class P, class F>
-  void parallel_for(const char*, P p, F f)
-  {
-    for (int i = p.first; i < p.last; ++i)
-      f(i);
-  }
-  /// Four scalar reducers, the signature measureResidence() uses.
-  template <class P, class F, class... R>
-  void parallel_reduce(const char*, P p, F f, R&... r)
-  {
-    for (int i = p.first; i < p.last; ++i)
-      f(i, r...);
-  }
-}
+using namespace Copos::Check;
 
 /// The members of the solver's Nodal that the two kernels touch.
 struct Nodal
@@ -86,18 +47,6 @@ struct Nodal
 #include "ptagx/foot.inc"
 #include "ptagx/residence.inc"
 #include "ptagx/residence_measure.inc"
-
-static int failures = 0;
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-56s got %.8g want %.8g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-56s %.8g\n", what, got);
-}
 
 // ---------------------------------------------------------------------------
 // A box of nx x ny x nz cells, each cut into six tetrahedra, with the faces at
@@ -341,9 +290,9 @@ static Real uniform(Real dt, int substeps, bool report)
   {
     const Real x = m.xs[i];
     const Real t = m.d.residence(i);
-    worstValue = std::max(worstValue, std::fabs(t - x / U));
+    worstValue = larger(worstValue, std::fabs(t - x / U));
     if (x > far)
-      worstSlope = std::max(worstSlope, std::fabs(t - x / U - offset));
+      worstSlope = larger(worstSlope, std::fabs(t - x / U - offset));
   }
   if (report)
   {
@@ -394,12 +343,12 @@ static void quiescent()
     wallResidence(m.d);
     const Real want = std::min<Real>(n * dt, cap);
     for (int i = 0; i < m.nodes; ++i)
-      worst = std::max(worst, std::fabs(m.d.residence(i) - want));
+      worst = larger(worst, std::fabs(m.d.residence(i) - want));
   }
   check(worst < 1e-12, "tau_R = min(n dt, cap) at every vertex", worst, 0);
   Real above = 0;
   for (int i = 0; i < m.nodes; ++i)
-    above = std::max(above, m.d.residence(i) - cap);
+    above = larger(above, m.d.residence(i) - cap);
   check(above <= 0, "the ceiling is never exceeded", above, 0);
 }
 
@@ -427,7 +376,7 @@ static void wall()
     if (m.onWall[i] != 1)
       continue;
     ++walls;
-    maxWall = std::max(maxWall, m.d.residence(i));
+    maxWall = larger(maxWall, m.d.residence(i));
     // The expected value: the volume-weighted mean of the advected values of
     // the neighbours off the wall, recomputed here from the mesh.
     Real sum = 0, weight = 0;
@@ -442,7 +391,7 @@ static void wall()
         weight += w;
       }
     if (weight > 0)
-      worstWall = std::max(worstWall, std::fabs(m.d.residence(i) - sum / weight));
+      worstWall = larger(worstWall, std::fabs(m.d.residence(i) - sum / weight));
   }
   std::printf("       %d wall vertices, %ld steps of %g s\n", walls, steps, dt);
 
@@ -649,7 +598,7 @@ static void storedFeet()
     wallResidence(stored.d);
   }
   for (int i = 0; i < nodes; ++i)
-    worst = std::max(worst, std::fabs(traced.d.residence(i) - stored.d.residence(i)));
+    worst = larger(worst, std::fabs(traced.d.residence(i) - stored.d.residence(i)));
   check(worst == 0, "stored and traced feet: max |difference| of tau_R", worst, 0);
 }
 
@@ -661,7 +610,5 @@ int main()
   storedFeet();
   spinUp();
   criteria();
-  std::printf("\n%s (%d failures)\n",
-    failures ? "SOME CHECKS FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

@@ -15,21 +15,12 @@
 #include <utility>
 #include <vector>
 
+#include "Check.h"
+
+using namespace Copos::Check;
 using Real = double;
+
 #include "rheology/indices.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-58s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-58s %.6g\n", what, got);
-}
 
 static bool near(Real a, Real b, Real tol = 1e-12)
 {
@@ -127,6 +118,5 @@ int main()
     1200);
   check(near(c.peak, 1e-4), "peak flow", c.peak, 1e-4);
 
-  std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

@@ -9,29 +9,14 @@
 // Owens' model that the drivers rely on.
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <initializer_list>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-  inline Real exp(Real x) { return std::exp(x); }
-  inline Real log(Real x) { return std::log(x); }
-  inline Real pow(Real x, Real y) { return std::pow(x, y); }
-  inline Real fabs(Real x) { return std::fabs(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "rheology/owens.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got)
-{
-  if (!ok)
-    ++failures;
-  std::printf("  %s %-60s %.3g\n", ok ? "ok  " : "FAIL", what, got);
-}
 
 /// dc/dt = L c + c L^T - (c - I)/lambda.
 static Tensor rate(const Tensor& c, const Tensor& L, Real lambda)
@@ -85,8 +70,8 @@ static Real distance(const Tensor& x, const Tensor& y)
   {
     for (int j = 0; j < 3; ++j)
     {
-      d = std::fmax(d, std::fabs(x.a[i][j] - y.a[i][j]));
-      s = std::fmax(s, std::fabs(y.a[i][j]));
+      d = larger(d, std::fabs(x.a[i][j] - y.a[i][j]));
+      s = larger(s, std::fabs(y.a[i][j]));
     }
   }
   return d / s;
@@ -115,13 +100,13 @@ int main()
   for (Real gd = 1e-3; gd < m.gdPeak; gd *= 1.1)
   {
     const Real lhs = m.modulus * m.relaxation(m.steadySize(gd), gd);
-    worst = std::fmax(worst, std::fabs(lhs / (m.viscosity(gd) - m.etaPlasma) - 1));
+    worst = larger(worst, std::fabs(lhs / (m.viscosity(gd) - m.etaPlasma) - 1));
   }
   check(worst < 1e-12, "G lambda(n_st) = eta_CY - eta_p below gd_peak", worst);
   worst = 0;
   for (Real gd = 1e-3; gd < 1e4; gd *= 1.1)
   {
-    worst = std::fmax(worst,
+    worst = larger(worst,
       std::fabs(m.modulus * m.steadyRelaxation(gd) / (m.viscosity(gd) - m.etaPlasma) - 1));
   }
   check(worst < 1e-12, "VE: G lambda = eta_CY - eta_p", worst);
@@ -129,7 +114,7 @@ int main()
   for (Real gd = m.gdPeak; gd < 1e4; gd *= 1.1)
   {
     const Real lhs = m.modulus * m.relaxation(m.steadySize(gd), gd) + m.etaPlasma;
-    worst = std::fmax(worst, std::fabs(lhs / m.viscosity(gd) - 1));
+    worst = larger(worst, std::fabs(lhs / m.viscosity(gd) - 1));
   }
   check(worst < 2e-3, "steady viscosity above gd_peak within 0.2 % of CY", worst);
 
@@ -151,7 +136,7 @@ int main()
                    k4 = f(n + h * k3);
         n += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
       }
-      worst = std::fmax(worst, std::fabs(aggregateSize(n0, nst, b, t) / n - 1));
+      worst = larger(worst, std::fabs(aggregateSize(n0, nst, b, t) / n - 1));
     }
   }
   check(worst < 1e-10, "aggregate size: exact Riccati solution = RK4", worst);
@@ -183,7 +168,7 @@ int main()
       toPsi(c0, psi);
       advance(psi, Ls, lambda, dt, 0);
       const Tensor got = conformation(psi);
-      worst = std::fmax(worst, distance(got, integrate(c0, Ls, lambda, dt)));
+      worst = larger(worst, distance(got, integrate(c0, Ls, lambda, dt)));
     }
   }
   // Simpson's rule on substeps h with h |L|, h/lambda <= 1/2: error O(h^5).
@@ -203,7 +188,7 @@ int main()
     Real psi[6];
     toPsi(c, psi);
     advance(psi, S, lambda, 1e-3, 0);
-    worst = std::fmax(worst, distance(conformation(psi), c));
+    worst = larger(worst, distance(conformation(psi), c));
   }
   check(worst < 1e-5, "steady shear conformation is a fixed point", worst);
 
@@ -221,11 +206,11 @@ int main()
       Tensor c = identity();
       c.a[0][1] = c.a[1][0] = wi;
       c.a[0][0] += 2 * wi * wi;
-      worst = std::fmax(worst, std::fabs(1 + epsilon * 2 * wi * wi - f) / f);
+      worst = larger(worst, std::fabs(1 + epsilon * 2 * wi * wi - f) / f);
       Real psi[6];
       toPsi(c, psi);
       advance(psi, S, lambda, 1e-3, epsilon);
-      worst = std::fmax(worst, distance(conformation(psi), c));
+      worst = larger(worst, distance(conformation(psi), c));
     }
   }
   check(worst < 1e-5, "steady shear of the linear PTT model is a fixed point", worst);
@@ -259,11 +244,11 @@ int main()
         const Real shear = blood.elasticity(k) * c.a[0][1] / gd;
         const Real n1 = blood.elasticity(k) * (c.a[0][0] - c.a[1][1]);
         eta += shear;
-        worst = std::fmax(worst, std::fabs(shear * f / blood.modeEta[k] - 1));
-        worst = std::fmax(
+        worst = larger(worst, std::fabs(shear * f / blood.modeEta[k] - 1));
+        worst = larger(
           worst, std::fabs(n1 * f * f / (2 * blood.modeEta[k] * lambda * gd * gd) - 1));
       }
-      sum = std::fmax(sum, std::fabs(blood.viscosity(gd) / eta - 1));
+      sum = larger(sum, std::fabs(blood.viscosity(gd) / eta - 1));
     }
     check(worst < 1e-3, "PTT modes: steady viscosity and N1 of a shear from rest", worst);
     check(sum < 1e-3, "GNP: the steady viscosity of the modes and the solvent", sum);
@@ -332,6 +317,5 @@ int main()
       "uniaxial extension: c_xx = exact solution", std::fabs(largest / exact - 1));
   }
 
-  std::printf(failures ? "%d checks FAILED\n" : "all checks passed\n", failures);
-  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+  return finish();
 }
