@@ -265,6 +265,8 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | El esfuerzo viscoelástico se imponía nulo también donde la sangre sale | canal desarrollado: 2,7 veces el esfuerzo de la pared | una condición de transporte se impone solo donde el fluido entra |
 | El último ciclo quedaba incompleto cuando el paso no divide el período | contar ciclos en la salida | se cuenta el tiempo, no los pasos redondeados |
 | Una opción mal escrita, o que ya nadie leía, no avisaba | dar al programa un nombre inventado | un nombre desconocido detiene el programa; una opción sin efecto se borra |
+| En las salidas de la arteria el caudal era ∫u·n y la resistencia usaba el área de referencia, aunque la malla se mueve con la pared | el volumen de la luz frente al caudal, con la interfaz convergida: 20 % de error que no bajaba con más correcciones | en una frontera que se mueve el caudal es ∫(u−w)·n con el área actual; un error que no baja al converger está en las ecuaciones |
+| Un solver lineal que terminaba con un código de error se daba por bueno: PETSc deja la razón en 0 | provocar el fallo del precondicionador | converger es una razón mayor que cero, y se mira también el código que devuelve `KSPSolve` |
 | Dos ramas que quitaban copias a la vez crearon tres pares de cabeceras iguales | buscar repeticiones otra vez después de unirlas | la limpieza se repite sobre el código ya unido |
 
 ## 9. Congelado

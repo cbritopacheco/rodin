@@ -304,8 +304,8 @@
      "role": "Copia la iteración de SNES a los campos y calcula el desplazamiento total."
     },
     {
-     "part": "`solveStep` y `commitStep`",
-     "role": "Resuelven un paso y lo guardan como el anterior."
+     "part": "`commitStep`",
+     "role": "Guarda el paso resuelto como el anterior."
     },
     {
      "part": "bucle de inflado",

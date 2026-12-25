@@ -294,8 +294,9 @@ def diagnostics(d, period):
         if k in d:
             out[name] = float(np.mean(d[k][m]))
             out[name.replace("mean", "max")] = float(np.max(d[k]))
-    if "coupling_rel" in d:
-        out["res_max"] = float(np.max(d["coupling_rel"][m]))
+    for k, name in (("coupling_rel", "res_max"), ("coupling_change", "change_max")):
+        if k in d:
+            out[name] = float(np.max(d[k][m]))
     return out
 
 
@@ -313,6 +314,7 @@ DIAGNOSTICS = [
     ("gmres_mean", "Mean GMRES iterations per step", "-", None),
     ("gmres_max", "Max GMRES iterations per step", "-", None),
     ("res_max", "Max final coupling residual (last cycle)", "-", None),
+    ("change_max", "Max change of the wall in the last iteration (last cycle)", "-", None),
 ]
 
 
@@ -357,9 +359,10 @@ def numerics_figure(full, period, path):
                        np.abs(d["q_in"]), 1e-3 * np.max(np.abs(d["q_in"]))),
                    r"$|\int_\Gamma(\mathbf{u}-\mathbf{w})\cdot\mathbf{n}|/|Q_{in}|$ [%]",
                    "line"))
-    if any("coupling_rel" in d for _, _, d in full):
-        panels.append(("coupling_rel", lambda d: d["coupling_rel"],
-                       "Final coupling residual", "log"))
+    panels.append(("coupling_rel", lambda d: d["coupling_rel"],
+                   "Final coupling residual", "log"))
+    panels.append(("coupling_change", lambda d: d["coupling_change"],
+                   "Change of the wall in\nthe last iteration", "log"))
     panels = [p for p in panels if any(p[0] in d for _, _, d in full)]
     if not panels:
         return

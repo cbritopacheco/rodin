@@ -9,7 +9,7 @@ ctest --test-dir build/copos -L energy             # solo un tema
 ctest --test-dir build/copos -R BackflowTest -V    # una, con su salida
 \end{orden}
 
-Los temas son \code{flow}, \code{fsi}, \code{arteries}, \code{transport}, \code{ventricle}, \code{energy} y \code{run}.
+Los temas son \code{flow}, \code{fsi}, \code{arteries}, \code{atrium}, \code{transport}, \code{ventricle}, \code{energy} y \code{run}.
 La tabla \ref{tab:pruebas} dice qué prueba corresponde a cada cosa que se cambia.
 
 \begin{table}[htbp]\centering\small
@@ -23,12 +23,20 @@ la estabilización (\code{SplitSubscales.h}, \code{ConvectiveSubscale.h}) & \cod
   \code{ExactFlowTest}, \code{OrthogonalProjectionTest}, y las de \code{energy} \\
 la viscosidad según el corte & \code{GeneralizedNewtonianTest} \\
 la malla que se mueve & \code{MovingMeshTest}, \code{SubscaleRecursionTest} \\
-el esfuerzo en la pared & \code{WallRecoveryTest} \\
-el fluido viscoelástico & \code{LogConformationTest}, \code{PlanarLogConformationTest} y las \code{Viscoelastic*} \\
-el transporte de un escalar o la edad de la sangre & \code{ScalarTransportTest}, \code{ResidenceTimeTest} \\
-el ventrículo 0D & \code{CirculationTest}, \code{ThickSphereTest}, y \code{RodinHeartCCMLC2014Test} de \code{tests/unit} \\
-el acoplamiento entre sangre y pared & \code{CouplingEnergyTest} \\
-la lectura de opciones & \code{OptionsTest} \\
+el esfuerzo en la pared & \code{WallRecoveryTest}, \code{WallStressTest}, \code{PlanarWallShearTest},
+  \code{ArteryWallShearTest}, \code{AtriumRunTest} y \code{AxisymmetricWallViscosityTest} \\
+el fluido viscoelástico & \code{LogConformationTest}, \code{PlanarLogConformationTest}, las \code{Viscoelastic*} y las del
+  canal, \code{PlaneAtrium*Channel} \\
+el caudal que entra en una arteria & \code{PulsatileInflowTest} y las de Womersley \\
+el transporte de un escalar o la edad de la sangre & \code{ScalarTransportTest}, \code{ResidenceTimeTest},
+  \code{KaplanMeierTest} \\
+el ventrículo 0D & \code{CirculationTest}, \code{TerminalCompartmentTest}, \code{ThickSphereTest}, y
+  \code{RodinHeartCCMLC2014Test} de \code{tests/unit} \\
+el acoplamiento entre sangre y pared & \code{InterfaceTest}, \code{CouplingEnergyTest} y las \code{CoronaryTube*}, que
+  corren los programas enteros en un tubo \\
+la lectura de opciones o de señales & \code{OptionsTest}, \code{SettingsTest}, \code{TimeSeriesTest} \\
+el fin de un programa con error & \code{ProgramErrorEndsAll} \\
+las figuras de resultados & \code{PlotScripts} \\
 \bottomrule
 \end{tabularx}
 \end{table}

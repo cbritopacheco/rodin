@@ -783,7 +783,7 @@
      "role": "Parámetros de estabilización en cada celda."
     },
     {
-     "part": "`PlaneArtery`: `solveNewton` y `moveIterates`",
+     "part": "`PlaneArtery`: `solveNewton` y `endIteration`",
      "role": "Iteraciones de Newton, con el límite al cambio de $\\psi$ y el aviso si no llegan a la tolerancia."
     },
     {
@@ -1000,7 +1000,7 @@
      "role": "Parámetros de estabilización en cada celda."
     },
     {
-     "part": "`PlaneArtery`: `solveNewton` y `moveIterates`",
+     "part": "`PlaneArtery`: `solveNewton` y `endIteration`",
      "role": "Iteraciones de Newton, con el límite al cambio de $\\psi$ y el aviso si no llegan a la tolerancia."
     },
     {

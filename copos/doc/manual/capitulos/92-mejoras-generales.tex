@@ -21,12 +21,18 @@ media & Avisar cuando un elemento de la malla móvil se da vuelta.
   & Ningún programa mira el signo de los volúmenes después de mover la malla. \\\addlinespace[2pt]
 media & Una prueba automática de la energía y del modo Newton de \code{Atrium}.
   & Se comparan a mano. \\\addlinespace[2pt]
-baja & Una sola tabla de la viscosidad en los tubos.
-  & \code{PoroelasticLV0D.h} tiene la suya. Cambiarla mueve los últimos dígitos del modelo de referencia. \\\addlinespace[2pt]
-baja & Que \code{CCMLC2014\_0D} use \code{Coronary/Ventricle.h}.
-  & Guarda su copia de las ondas y de los datos. \\\addlinespace[2pt]
+media & Avisar de una opción mal escrita en todos los programas.
+  & PETSc la ignora sin decir nada. Hoy solo \code{Pathlines3D} se detiene, con \code{requireAllRead}. Mientras tanto,
+  \code{-options\_left} las muestra al terminar. \\\addlinespace[2pt]
+baja & Un solo compartimento de los vasos pequeños.
+  & \code{TissueOutlet} y el \code{Compartment} de los modelos 0D resuelven casi la misma ecuación, cada uno con
+  su Newton. Uno recibe el caudal de la salida 3D; el otro, la
+  presión de la aorta. \\\addlinespace[2pt]
+baja & Quitar las dos repeticiones que quedan en \code{src/Rodin}.
+  & En \code{PETSc/Assembly/OpenMP.h} la suma de los vectores de cada celda está escrita tres veces, y las
+  dos tangentes mixtas de desplazamiento y presión se parecen. Se dejaron para no alejar esos archivos de \code{develop}. \\\addlinespace[2pt]
 baja & Cambiar el espacio de nombres \code{Rodin::Examples::Heart} por \code{Copos}.
-  & Lo conservan siete cabeceras de cuando estaban en \code{examples}. \\\addlinespace[2pt]
+  & Lo conservan 18 cabeceras de cuando estaban en \code{examples}. \\\addlinespace[2pt]
 \bottomrule
 \end{longtable}
 \end{center}
@@ -69,7 +75,7 @@ Viscosidad de Darcy: por capas o radial.
 ¿Sigue \code{CoronaryArtery\_Explicit\_PoroElastic}?
   & Su versión \code{\_MPI}, con un proceso, da lo mismo en el tubo de prueba ($10^{-5}$) y tarda un 30\,\% menos. Solo
   cambia \code{coupling\_rel}: una mide el cambio de toda la pared y la otra el de la interfaz. Quitarla
-  ahorraría unas 800 líneas; antes hay que cambiar los scripts que la usan. \\\addlinespace[2pt]
+  ahorraría unas 700 líneas; antes hay que cambiar los scripts que la usan. \\\addlinespace[2pt]
 ¿Siguen \code{CoronaryArtery\_FSI\_Explicit\_PETSc\_MPI} y \code{LeftAtrium2D\_viscous}?
   & El primero hace casi lo mismo que la versión \code{\_Seq} y solo corre con un proceso. El segundo pierde la
   conformación positiva donde el implícito no. \\\addlinespace[2pt]

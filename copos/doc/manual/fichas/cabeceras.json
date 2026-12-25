@@ -563,28 +563,23 @@
    "files": [
     "copos/benchmarks/ventricle/TerminalCompartmentTest.cpp"
    ],
-   "one_line": "Comprueba la viscosidad aparente de un tubo y el compartimento coronario terminal de los modelos 0D.",
-   "when_to_use": "Úsalo al tocar `WRMSTable` o `Compartment` en `PoroelasticLV0D.h`. Para la red completa usa `CirculationTest`.",
+   "one_line": "Comprueba el compartimento coronario terminal de los modelos 0D.",
+   "when_to_use": "Úsalo al tocar `Compartment` en `PoroelasticLV0D.h`. Para la red completa usa `CirculationTest`.",
    "equations": [
-    "\\mu_{ap}(G)=m\\left(\\frac{3n+1}{4n}\\right)^nG^{n-1}\\quad\\text{si }\\mu(g)=m\\,g^{n-1}",
     "C\\,p'=\\frac{d-p}{2R_a}-\\frac{\\max(p,0)}{2R_v}"
    ],
-   "method": "Construye la tabla de viscosidad con un fluido newtoniano y con una ley de potencia, que tienen fórmula exacta. Da tres pasos del compartimento con Euler implícito y los compara con su forma cerrada. El último paso vacía el compartimento y comprueba que la sangre no vuelve de la vena. Un paso muy largo debe dar el flujo estacionario. El control usa un exponente un 1 % distinto.",
+   "method": "Da tres pasos del compartimento con Euler implícito y los compara con su forma cerrada. El último paso vacía el compartimento y comprueba que la sangre no vuelve de la vena. Un paso muy largo debe dar el flujo estacionario.",
    "inputs": "Ninguna.",
    "options": [],
    "outputs": [],
    "example": "./copos/bin/TerminalCompartmentTest",
-   "expected": "3 casos correctos, con tolerancia $10^{-8}$. Unos 0.1 s de CPU. Nombre en ctest: `TerminalCompartmentTest`.",
-   "limits": "Usa parámetros sencillos, no los de los programas. No prueba el acoplamiento con el ventrículo.",
+   "expected": "1 caso correcto, con tolerancia $10^{-8}$. Unos 0.1 s de CPU. Nombre en ctest: `TerminalCompartmentTest`.",
+   "limits": "Usa parámetros sencillos, no los de los programas. No prueba el acoplamiento con el ventrículo. La viscosidad del tubo se prueba en `TubeViscosityTest`.",
    "problems": [],
    "structure": [
     {
      "part": "`newtonian`",
      "role": "Ley de viscosidad constante."
-    },
-    {
-     "part": "`ViscosityOfANewtonianFluid`, `ViscosityOfAPowerLaw`",
-     "role": "Viscosidad aparente y su control."
     },
     {
      "part": "`StepsOfBackwardEuler`",
@@ -1215,9 +1210,9 @@
   },
   {
    "file": "copos/include/Copos/Ventricle/PoroelasticLV0D.h",
-   "role": "Piezas comunes de los programas 0D del ventrículo: calibraciones, viscosidad aparente del tubo (`WRMSTable`) y compartimento coronario terminal (`Compartment`).",
+   "role": "Piezas comunes de los programas 0D del ventrículo: calibraciones y compartimento coronario terminal (`Compartment`).",
    "used_by": "`PoroelasticSphere_0D`, `PoroelasticWall_Layers`, `PoroelasticWall_Radial` y `TerminalCompartmentTest`.",
-   "notes": "`TerminalCompartmentTest` cubre la tabla y el compartimento, no las calibraciones. Los programas 3D usan la tabla de `Copos/Coronary/TubeViscosity.h`."
+   "notes": "`TerminalCompartmentTest` cubre el compartimento, no las calibraciones. La viscosidad del tubo es la de `Copos/Coronary/TubeViscosity.h`."
   },
   {
    "file": "copos/include/Copos/Ventricle/SphericalWall.h",
@@ -1288,18 +1283,18 @@
   {
    "file": "copos/include/Copos/Coronary/TubeViscosity.h",
    "role": "Tabla de la viscosidad aparente de un fluido no newtoniano en un tubo.",
-   "used_by": "`CoronaryArtery`, `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas de `poroelastic/`.",
+   "used_by": "`CoronaryArtery`, `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`, los tres programas de `poroelastic/` y los 0D del ventrículo.",
    "notes": "Vale para cualquier ley dada por la viscosidad y su derivada. Prueba: `TubeViscosityTest`."
   },
   {
    "file": "copos/include/Copos/Coronary/TissueOutlet.h",
    "role": "Salida de los programas poroelásticos: arteriola, capacidad y vena que el músculo comprime.",
    "used_by": "`PoroelasticArtery.h`.",
-   "notes": "La incógnita es la presión transmural."
+   "notes": "La incógnita es la presión transmural. Si su Newton no converge, el programa se detiene."
   },
   {
    "file": "copos/include/Copos/Coronary/PoroelasticArtery.h",
-   "role": "Etiquetas, parámetros, opciones, ventrículo y calibración de los programas poroelásticos.",
+   "role": "Etiquetas, parámetros, opciones, ventrículo, calibración y columnas comunes del CSV de los programas poroelásticos.",
    "used_by": "Los tres programas de `poroelastic/`.",
    "notes": "Cada programa hereda `PoroelasticArtery` y añade las opciones de su acoplamiento."
   },
@@ -1360,13 +1355,13 @@
   {
    "file": "copos/include/Copos/Coronary/Newmark.h",
    "role": "Velocidad y aceleración de la pared a partir de su desplazamiento.",
-   "used_by": "Los tres programas explícitos de `fsi/`.",
+   "used_by": "Los tres programas explícitos de `fsi/` y los tres de `poroelastic/`.",
    "notes": "Con gamma 0,5 y beta 0,25 conserva la energía de una pared lineal. Un gamma mayor amortigua las vibraciones rápidas."
   },
   {
    "file": "copos/include/Copos/Coronary/MeshLift.h",
    "role": "Movimiento de la malla de la sangre: una extensión armónica del desplazamiento de la interfaz.",
-   "used_by": "Los tres programas explícitos de `fsi/`.",
+   "used_by": "Los tres programas explícitos de `fsi/` y los tres de `poroelastic/`.",
    "notes": "Las celdas pequeñas son más rígidas. La matriz se factoriza una vez, porque la extensión se resuelve en la malla de referencia. La velocidad de la malla es el cambio del desplazamiento entre el paso de tiempo."
   },
   {
@@ -1377,14 +1372,14 @@
   },
   {
    "file": "copos/include/Copos/Run/LinearSolve.h",
-   "role": "Resuelve un sistema lineal y detiene el programa si no converge.",
-   "used_by": "Los tres programas explícitos de `fsi/`.",
-   "notes": "El mensaje da el prefijo de las opciones y la razón de PETSc."
+   "role": "Resuelve un sistema lineal y detiene el programa si no converge. También ensambla y resuelve un flujo, y mide los dos tiempos.",
+   "used_by": "Todos los programas coronarios con PETSc salvo los de `solid/`, y los programas planos.",
+   "notes": "El mensaje da el prefijo de las opciones y la razón de PETSc. Una razón igual a cero no es convergencia: PETSc la deja cuando el solver termina con error."
   },
   {
    "file": "copos/include/Copos/Coronary/Harmonic.h",
    "role": "Función suave de una malla con un valor dado en las caras de cada etiqueta.",
-   "used_by": "Los tres programas 3D poroelásticos.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas de `poroelastic/`.",
    "notes": "Las caras sin valor no tienen flujo."
   },
   {
@@ -1414,14 +1409,26 @@
   {
    "file": "copos/include/Copos/Flow/CellSize.h",
    "role": "Longitud de una celda para los parámetros de estabilización.",
-   "used_by": "Los programas planos.",
+   "used_by": "Los programas planos, la lesión 3D, `AtriumHost` y `SubscaleParameters.h`.",
    "notes": "Es la raíz $d$-ésima del volumen de la celda."
+  },
+  {
+   "file": "copos/include/Copos/Flow/SubscaleParameters.h",
+   "role": "Parámetros de estabilización de los flujos viscoelásticos: el tiempo $\\tau_1$ del momento y el parámetro $\\alpha_3$ del esfuerzo, y su cálculo en cada celda.",
+   "used_by": "Las tres lesiones arteriales y las aurículas viscoelásticas.",
+   "notes": "`projectParameters` calcula los cuatro parámetros del momento y de la continuidad. Explica por qué el de $\\nabla p$ lleva la inercia y el de $\\nabla\\cdot\\sigma$ no."
+  },
+  {
+   "file": "copos/include/Copos/Flow/DampedNewton.h",
+   "role": "Mueve los puntos de Newton de $\\psi$ y de la velocidad hacia la solución, con un límite al cambio de $\\psi$.",
+   "used_by": "`PlaneArtery` y `LogarithmicPlaneAtrium`.",
+   "notes": "Se detiene con error si $\\psi$ no es finita. Devuelve el tamaño del cambio y la parte que se aplicó."
   },
   {
    "file": "copos/include/Copos/Run/Options.h",
    "role": "Lee las opciones de la línea de órdenes, con límites.",
    "used_by": "Todos los programas con PETSc.",
-   "notes": "Un valor fuera de los límites detiene el programa. El valor de fábrica se escribe una vez, donde se declara la variable. Lo prueba `OptionsTest`."
+   "notes": "Un valor fuera de los límites detiene el programa. El valor de fábrica se escribe una vez, donde se declara la variable. `requireAllRead(prefijo)` detiene el programa si queda una opción con ese prefijo que nadie leyó: hoy solo la usa `Pathlines3D`. Lo prueba `OptionsTest`."
   },
   {
    "file": "copos/include/Copos/Run/Program.h",
@@ -1431,9 +1438,9 @@
   },
   {
    "file": "copos/include/Copos/Run/GhostedVector.h",
-   "role": "Operaciones con vectores repartidos que guardan copias de los valores vecinos.",
-   "used_by": "Los programas viscoelásticos planos y el axisimétrico.",
-   "notes": ""
+   "role": "Suma y puesta a cero de vectores repartidos que guardan copias de los valores vecinos.",
+   "used_by": "`DampedNewton.h`, `PlanarWallShear.h`, la lesión 3D, la axisimétrica y `AtriumHost`.",
+   "notes": "Refresca las copias después de cada operación. Sin eso, los procesos ven valores distintos en su frontera común."
   }
  ]
 }

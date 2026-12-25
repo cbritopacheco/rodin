@@ -25,8 +25,8 @@ cada paso supone que el anterior salió bien.
 \section{Que sigue siendo simple}
 \begin{itemize}
 \casilla Ninguna función nueva está copiada en dos programas: \code{git grep} por su nombre.
-\casilla El código C++ repetido no crece. En diciembre de 2026 es el 5\,\% de las líneas; antes de la limpieza era el
-  23\,\%. Se mide con
+\casilla El código C++ repetido no crece. En diciembre de 2026 es el 5\,\% de las líneas, y el 3.5\,\% sin los archivos congelados;
+  antes de la limpieza era el 23\,\%. Se mide con
 \begin{orden}
 npx jscpd@4 copos --min-lines 10 --min-tokens 80 --max-lines 10000 --max-size 2mb \
   --format cpp,c-header --ignore "**/species/**,**/Species/**,**/ptagx/**" --reporters console

@@ -13,7 +13,7 @@
     "\\mathbf P\\mathbf n_s + \\alpha \\mathbf v_\\Gamma = \\alpha \\mathbf u_f + \\mathbf T, \\quad J_\\Gamma\\boldsymbol\\sigma\\mathbf n_f + \\alpha \\mathbf u_f = \\alpha \\mathbf v_\\Gamma - \\mathbf T, \\quad \\mathbf T \\leftarrow \\mathbf T + \\alpha(\\mathbf u_f - \\mathbf v_\\Gamma)",
     "C_i \\frac{d p_{tm,i}}{dt} = Q_i - q_{v,i}, \\quad q_{v,i} = \\frac{\\max(p_{tm,i},0)}{R_{v,i}\\chi_{v,i}}, \\quad p_{out,i} = \\tilde p + p_{tm,i} + R_{a,i}\\chi_{a,i} Q_i"
    ],
-   "method": "Fluido con elementos P1/P1, BDF1 y malla móvil (ALE) que cumple la conservación geométrica; subescalas ortogonales dinámicas para la convección y la presión. Pared con elementos P1 en prismas o tetraedros, Newmark y Newton (SNES). Los dos dominios se reparten por separado entre procesos y se comunican en la interfaz con un `VecScatter`. El acoplamiento es Robin-Robin: una sola pasada por paso, o varias con aceleración IQN-ILS. El ventrículo 0D avanza una vez por paso y recibe el caudal de entrada y el drenaje de las salidas del paso anterior. El fluido se resuelve con GMRES(200) y ASM/ILU(1); la pared con MUMPS; el movimiento de la malla con CG y GAMG.",
+   "method": "Fluido con elementos P1/P1, BDF1 y malla móvil (ALE) que cumple la conservación geométrica; subescalas ortogonales dinámicas para la convección y la presión. Pared con elementos P1 en prismas o tetraedros, Newmark y Newton (SNES). Los dos dominios se reparten por separado entre procesos y se comunican en la interfaz con un `VecScatter`. El acoplamiento es Robin-Robin: una sola pasada por paso, o varias con aceleración IQN-ILS. El ventrículo 0D avanza una vez por paso y recibe el caudal de entrada y el drenaje de las salidas del paso anterior. El fluido se resuelve con GMRES(200) y ASM/ILU(1); la pared con MUMPS; el movimiento de la malla con CG y GAMG. Cada salida se mueve con la pared: su caudal es $\\int(u-w)\\cdot n$ y la resistencia de las arteriolas actúa sobre él con el área actual.",
    "inputs": "Dos mallas MEDIT en milímetros (el programa las pasa a metros). Por defecto `resources/examples/Heart/CoronaryArtery/Stenosis80.mesh` (fluido) y `Prismatic80.mesh` (pared). Esos ficheros usan git LFS; las mismas mallas están comprimidas en `copos/solvers/coronary/cpu/poroelastic/meshes/` como `Stenosis80Fluid.mesh.gz` y `Stenosis80Solid.mesh.gz`, junto con las versiones sin estenosis `NoStenosis*`. Etiquetas del fluido: 2 interfaz con la pared, 4 entrada, 7, 8, 9, 10, 14 y 15 salidas. Etiquetas de la pared: 1 interfaz, 150 anillo de entrada, 151 a 156 anillos de salida, 101 zona en contacto con el corazón, 2 y 101 superficie exterior; el programa crea la 99, una banda de anillo fija en los extremos de la interfaz. Los nodos de la interfaz deben coincidir en las dos mallas. El generador de la geometría sin estenosis es `meshes/make_nostenosis_mesh.py`.",
    "options": [
     {
@@ -90,7 +90,7 @@
    "outputs": [
     {
      "file": "<carpeta>/CoronaryArtery_Explicit_PoroElastic.csv",
-     "content": "Una fila por paso. Ventrículo: `lv_y`, `lv_phi`, `lv_pv`, `lv_par`, `lv_pf` (presión de poro), `lv_q_ar`, `lv_q_ven`. Coronaria: `q_in` (negativo cuando entra), `q_out_total`, `q_out_<salida>`, `p_out_<salida>`, `q_tissue`, `ptm_mean`, `stored_volume`. Acoplamiento: `e_interface`, `slip_rms`, `q_interface_slip`, `coupling_rel`, `coupling_its`. Unidades SI."
+     "content": "Una fila por paso. Ventrículo: `lv_y`, `lv_phi`, `lv_pv`, `lv_par`, `lv_pf` (presión de poro), `lv_q_ar`, `lv_q_ven`. Coronaria: `q_in` (negativo cuando entra), `q_out_total`, `q_out_<salida>`, `p_c_<salida>` (presión de los vasos pequeños tras la salida), `q_tissue`, `ptm_mean`, `stored_volume`. Acoplamiento: `e_interface`, `slip_rms`, `q_interface_slip`, `coupling_rel`, `coupling_its`. Unidades SI."
     },
     {
      "file": "<carpeta>/CoronaryArtery_Explicit_PoroElasticfluid.xdmf",
@@ -106,7 +106,7 @@
     }
    ],
    "example": "mpirun -n 8 copos/bin/CoronaryArtery_Explicit_PoroElastic_MPI -coronary_fluid_mesh Stenosis80Fluid.mesh -coronary_solid_mesh Stenosis80Solid.mesh -coronary_results_dir resultados_sano",
-   "expected": "Un proceso y dos procesos coinciden: en un tubo de prueba con 60 pasos la mayor diferencia es $6\\cdot10^{-6}$ relativa. Con la interfaz convergida (`-coronary_coupling_iterations 10`) coincide con el programa monolítico: presiones a $10^{-6}$ y caudales a $10^{-3}$ o mejor. Con una sola pasada, la entrada difiere del monolítico un 17 % en los primeros milisegundos y un 2 % a los 0,06 s. La energía cuadra entre 99,95 y 99,96 % según `PROTOCOLO.md` (revisión a mano). Pruebas de `ctest` que cubren sus piezas: `BackflowTest`, `StabilizedFlowTest`, `OrthogonalProjectionTest`, `MovingMeshTest`, `SubscaleRecursionTest`, `CouplingEnergyTest`; el ventrículo, `RodinHeartPoroelasticSphereTest`. Malla real de estenosis (48508 tetraedros y 21317 prismas): unos 50 s por paso con 2 procesos en una máquina ocupada y 0,65 GB por proceso.",
+   "expected": "Un proceso y dos procesos coinciden: en un tubo de prueba con 60 pasos la mayor diferencia es $6\\cdot10^{-6}$ relativa. Con la interfaz convergida (`-coronary_coupling_iterations 10`) coincide con el programa monolítico: presiones a $10^{-6}$ y caudales a $10^{-3}$ o mejor. Con una sola pasada, la entrada difiere del monolítico un 17 % en los primeros milisegundos y un 2 % a los 0,06 s. La energía cuadra entre 99,95 y 99,96 % según `PROTOCOLO.md` (revisión a mano). `CoronaryTubePoroelastic` corre el programa entero en un tubo: el volumen de la luz sigue al caudal con un error del 0,1 %. Pruebas de `ctest` que cubren sus piezas: `BackflowTest`, `StabilizedFlowTest`, `OrthogonalProjectionTest`, `MovingMeshTest`, `SubscaleRecursionTest`, `CouplingEnergyTest`; el ventrículo, `RodinHeartPoroelasticSphereTest`. Malla real de estenosis (48508 tetraedros y 21317 prismas): unos 50 s por paso con 2 procesos en una máquina ocupada y 0,65 GB por proceso.",
    "limits": "La convección y la geometría del fluido van un paso atrasadas: el orden en tiempo es 1. Las constantes de la ley de Yeoh están escritas en el código. El vaso de la malla se toma como geometría sin carga y se infla con el preesfuerzo. Los programas de coronaria no usan GPU. No hay una prueba automática con la geometría real: se comprueba a mano con una corrida de tres pasos, que describe `copos/benchmarks/README.md`. El arranque real no prueba un latido.",
    "problems": [
     {
@@ -213,11 +213,6 @@
    ],
    "improvements": [
     {
-     "what": "Insertar las matrices por filas en la biblioteca.",
-     "why": "La inserción de un valor cada vez es el 22 % de las instrucciones del programa.",
-     "priority": "alta"
-    },
-    {
      "what": "Llevar a una cabecera común las formas de la pared y del fluido.",
      "why": "Los tres programas de la familia las repiten.",
      "priority": "media"
@@ -237,7 +232,7 @@
     "\\rho_f\\left(\\partial_t \\mathbf u\\big|_{\\mathcal A} + (\\mathbf u-\\mathbf w)\\cdot\\nabla \\mathbf u\\right) - \\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\boldsymbol\\varepsilon(\\mathbf u)\\right) + \\nabla p = \\mathbf 0, \\qquad \\mathbf u = \\frac{\\mathbf d^{n+1}-\\mathbf d^n}{\\Delta t} \\ \\text{en } \\Gamma",
     "\\rho_s\\,\\ddot{\\mathbf d} - \\nabla_0\\cdot\\left(\\mathbf P(\\mathbf F) + \\eta_s \\nabla_0 \\dot{\\mathbf d}\\right) = \\mathbf 0"
    ],
-   "method": "Fluido, pared, ventrículo y salidas son los del programa explícito. Cambia la interfaz: el fluido recibe la velocidad de la pared (Dirichlet) y la pared recibe la carga del fluido (Neumann). La condición de equilibrio se resuelve con Newton; cada sistema de Newton usa GMRES sin formar la matriz, y cada iteración de GMRES cuesta un fluido linealizado y una pared linealizada. La geometría del fluido queda fija dentro de Newton y se corrige con hasta tres pasadas. El fluido y la pared usan MUMPS por defecto y reutilizan la factorización dentro del paso.",
+   "method": "Fluido, pared, ventrículo y salidas son los del programa explícito. Cambia la interfaz: el fluido recibe la velocidad de la pared (Dirichlet) y la pared recibe la carga del fluido (Neumann). La condición de equilibrio se resuelve con Newton; cada sistema de Newton usa GMRES sin formar la matriz, y cada iteración de GMRES cuesta un fluido linealizado y una pared linealizada. La geometría del fluido queda fija dentro de Newton y se corrige con hasta tres pasadas. El fluido y la pared usan MUMPS por defecto y reutilizan la factorización dentro del paso. Cada salida se mueve con la pared: su caudal es $\\int(u-w)\\cdot n$ y la resistencia de las arteriolas actúa sobre él con el área actual.",
    "inputs": "Las mismas mallas y etiquetas que `CoronaryArtery_Explicit_PoroElastic_MPI`: fluido 2 interfaz, 4 entrada, 7, 8, 9, 10, 14 y 15 salidas; pared 1 interfaz, 150 entrada, 151 a 156 salidas, 101 contacto con el corazón. Unidades en milímetros. Copias comprimidas en `copos/solvers/coronary/cpu/poroelastic/meshes/`.",
    "options": [
     {
@@ -312,7 +307,7 @@
     }
    ],
    "example": "mpirun -n 8 copos/bin/CoronaryArtery_Monolithic_PoroElastic_MPI -coronary_fluid_mesh Stenosis80Fluid.mesh -coronary_solid_mesh Stenosis80Solid.mesh -coronary_results_dir resultados_monolitico",
-   "expected": "Uno y dos procesos coinciden en el tubo de prueba (60 pasos): todas las columnas por debajo de $10^{-6}$ relativo salvo el residuo de la interfaz ($2\\cdot10^{-6}$). Trabajo típico en el tubo: 2 pasadas de geometría, 2 iteraciones de Newton y 4 de GMRES por paso. En la malla real, segundo paso: 2 pasadas, 2 Newton, 11 GMRES. Coincide con el explícito convergido (presiones a $10^{-6}$, caudales a $10^{-3}$ o mejor). Sesenta pasos del tubo: 40 s, frente a 18 s del explícito con una pasada. Malla real, 2 procesos: hasta 0,7 GB por proceso. Pruebas de `ctest` de sus piezas: las mismas que el programa explícito, con `CouplingEnergyTest` para la interfaz.",
+   "expected": "Uno y dos procesos coinciden en el tubo de prueba (60 pasos): todas las columnas por debajo de $10^{-6}$ relativo salvo el residuo de la interfaz ($2\\cdot10^{-6}$). Trabajo típico en el tubo: 2 pasadas de geometría, 2 iteraciones de Newton y 4 de GMRES por paso. En la malla real, segundo paso: 2 pasadas, 2 Newton, 11 GMRES. Coincide con el explícito convergido (presiones a $10^{-6}$, caudales a $10^{-3}$ o mejor). Sesenta pasos del tubo: 40 s, frente a 18 s del explícito con una pasada. Malla real, 2 procesos: hasta 0,7 GB por proceso. `CoronaryTubeMonolithic` corre el programa entero en un tubo, con ocho pasadas de geometría: el volumen de la luz sigue al caudal con un error del 0,1 %. Con las tres pasadas de fábrica es del 1 %. Pruebas de `ctest` de sus piezas: las mismas que el programa explícito, con `CouplingEnergyTest` para la interfaz.",
    "limits": "Orden 1 en tiempo. La geometría del fluido no entra en la jacobiana; se corrige con pasadas. El ventrículo 0D y las salidas van un paso atrasados, así que el conjunto con el 0D no es monolítico. No tiene opciones `-coronary_coupling_*` ni `-coronary_robin_*`.",
    "problems": [
     {
@@ -426,7 +421,7 @@
     "\\rho_s\\,\\ddot{\\mathbf d} - \\nabla_0\\cdot\\left(\\mathbf P(\\mathbf F) + \\eta_s \\nabla_0 \\dot{\\mathbf d}\\right) = \\mathbf 0",
     "\\mathbf P\\mathbf n_s + \\alpha \\mathbf v_\\Gamma = \\alpha \\mathbf u_f + \\mathbf T, \\quad J_\\Gamma\\boldsymbol\\sigma\\mathbf n_f + \\alpha \\mathbf u_f = \\alpha \\mathbf v_\\Gamma - \\mathbf T, \\quad \\mathbf T \\leftarrow \\mathbf T + \\alpha(\\mathbf u_f - \\mathbf v_\\Gamma)"
    ],
-   "method": "El mismo modelo y el mismo esquema que la versión MPI: fluido P1/P1 con BDF1 y subescalas ortogonales, pared P1 con Newmark, interfaz Robin-Robin, ventrículo 0D un paso atrasado. La interfaz se copia nodo a nodo entre las dos mallas. Todos los sistemas usan LU con MUMPS, salvo las matrices de masa, que usan CG con Jacobi. No tiene aceleración IQN: si pides varias pasadas, itera sin acelerar.",
+   "method": "El mismo modelo y el mismo esquema que la versión MPI: fluido P1/P1 con BDF1 y subescalas ortogonales, pared P1 con Newmark, interfaz Robin-Robin, ventrículo 0D un paso atrasado. La interfaz se copia nodo a nodo entre las dos mallas. Todos los sistemas usan LU con MUMPS, salvo las matrices de masa, que usan CG con Jacobi. No tiene aceleración IQN: si pides varias pasadas, itera sin acelerar. Cada salida se mueve con la pared: su caudal es $\\int(u-w)\\cdot n$ y la resistencia de las arteriolas actúa sobre él con el área actual.",
    "inputs": "Las mismas dos mallas y las mismas etiquetas que la versión MPI. Mallas en milímetros, con nodos coincidentes en la interfaz.",
    "options": [
     {
@@ -486,7 +481,7 @@
     }
    ],
    "example": "copos/bin/CoronaryArtery_Explicit_PoroElastic -coronary_fluid_mesh Stenosis80Fluid.mesh -coronary_solid_mesh Stenosis80Solid.mesh -coronary_nsteps 10 -coronary_results_dir resultados_secuencial",
-   "expected": "Coincide con la versión MPI de un proceso: en el tubo de prueba, 5 pasos, la mayor diferencia es $3\\cdot10^{-6}$ en caudales y $7\\cdot10^{-6}$ en el factor de viscosidad arterial. Sus piezas se prueban en `StabilizedFlowTest`, `MovingMeshTest`, `OrthogonalProjectionTest` y `CouplingEnergyTest`.",
+   "expected": "Coincide con la versión MPI de un proceso: en el tubo de prueba, 5 pasos, la mayor diferencia es $3\\cdot10^{-6}$ en caudales y $7\\cdot10^{-6}$ en el factor de viscosidad arterial. `CoronaryTubePoroelasticSerial` corre el programa entero en un tubo: el volumen de la luz sigue al caudal con un error del 0,3 % tras 40 pasadas. Sus piezas se prueban en `StabilizedFlowTest`, `MovingMeshTest`, `OrthogonalProjectionTest` y `CouplingEnergyTest`.",
    "limits": "Un solo proceso. Con más de un proceso termina con error. Escribe campos en cada paso. Orden 1 en tiempo.",
    "problems": [
     {

@@ -195,7 +195,7 @@ leyéndolo.
 | ventrículo 0D | `CirculationTest`, `HeartBeatTest`, las de `tests/unit` | — |
 | `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TubeViscosityTest`, `TerminalCompartmentTest`, `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
-| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*` (los tres explícitos de `fsi`); su energía, a mano | la geometría real |
+| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*`; su energía, a mano | la geometría real |
 | poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
