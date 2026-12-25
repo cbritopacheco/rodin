@@ -28,6 +28,8 @@ Entries state what was measured and what was not.
   start of the coupling.
 - `Copos/Coronary/Mesh.h` and `DistributedMesh.h`: loading, clamped ring and motion of
   the meshes.
+- `Copos/Coronary/Prestress.h`, `Newmark.h` and `MeshLift.h`: equilibrium of the wall
+  before the first step, its scheme in time, and the motion of the mesh of the blood.
 - `Copos/Coronary/Interface.h` and `InterfaceScatter.h`: twins of the faces and vertices
   of the interface, and the transfer of nodal values between processes.
 - `Copos/Coronary/Ventricle.h`: ventricle and waveforms of the drivers.
@@ -183,6 +185,31 @@ Its errors against the same kind of reference, with \(\tau_1/\rho\) and with rul
 
 The element length is now \(|K|^{1/3}\) in the poroelastic drivers instead of the
 longest edge.
+
+## Review of the explicit drivers of `fsi`
+
+Synthetic tube, 40 steps with the default options unless the row says another thing.
+The controls restore one of the old formulas.
+
+| Quantity | Old | New |
+| --- | --- | --- |
+| Power that leaves the blood and power that enters the wall, difference, P1/P1 | 26 % | 0 in 6 digits |
+| The same, P2/P1 | 2 % | 0 in 6 digits |
+| Change of the wall in the first step, which starts in equilibrium, P1/P1 | 1.1e-2 | 0 |
+| The same, P2/P1 | 2.0e-2 | 0 |
+| Gap between the meshes at the outlets over the displacement, P1/P1 | 1.2 | 1.6e-16 |
+| Error of the volume of the lumen in 12 steps with 1, 2, 4 and 8 corrections, P2/P1 | | 2.1e-1, 8.7e-2, 2.2e-2, 1.9e-3 |
+
+- A point of the interface passes to the other mesh with its barycentric coordinates.
+  The nearest point in space slides when the interface moves along its own surface.
+- The outlets of the mesh of the blood follow the wall where the wall is on springs.
+- The spring of the contact with the heart measures the displacement from the end of the
+  prestress. The outward normal of the contact points to the heart, so a heart that grows
+  pushes the wall along minus the normal.
+- The resistance of an outlet acts on the new flow. With the flow of the last step the
+  pressures of the outlets jump at every step: 98 % of each change is undone by the next.
+- `copos/benchmarks/fsi/coronary_tube.py` checks these points in a few seconds. The
+  controls are options of the programs.
 
 ## Open items
 
