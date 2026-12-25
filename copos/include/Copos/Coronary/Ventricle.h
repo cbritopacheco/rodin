@@ -17,6 +17,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <ostream>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 
 #include <Rodin/Heart/CCMLC2014.h>
@@ -207,6 +211,50 @@ namespace Copos::Coronary
     s0.w = in.m0(s0.ec);
 
     ventricle.initialize(s0);
+  }
+
+  /**
+   * @brief Advances the ventricle by one step. It stops the program when Newton does
+   *        not converge.
+   * @param[in,out] ventricle Reduced model.
+   * @param[in] dt Time step (s).
+   */
+  inline void advance(Ventricle& ventricle, Rodin::Real dt)
+  {
+    if (!ventricle.step(dt).converged)
+      throw std::runtime_error("The ventricle did not converge at t = " +
+        std::to_string(ventricle.getState().t) + " s.");
+  }
+
+  /**
+   * @brief Writes the names of the columns of `writeHistory`.
+   * @param[in,out] out CSV file.
+   */
+  inline void writeHistoryColumns(std::ostream& out)
+  {
+    out << "t,y,v,pv,par,pd,ec,gamma,beta,w,kc,tauc,V,Q,pat\n";
+  }
+
+  /**
+   * @brief Writes the state of the ventricle in one row, in SI units.
+   *
+   * The last columns are the volume of the cavity, its rate and the atrial pressure.
+   *
+   * @param[in,out] out CSV file.
+   * @param[in] ventricle Reduced model.
+   * @param[in] in Input that built the model.
+   */
+  inline void writeHistory(
+    std::ostream& out, const Ventricle& ventricle, const Ventricle::Input& in)
+  {
+    using Rodin::Real;
+    const auto& s = ventricle.getState();
+    const Real R = in.R0 + s.y;
+    const Real V = (4.0 / 3.0) * std::numbers::pi_v<Real> * R * R * R;
+    const Real Q = 4.0 * std::numbers::pi_v<Real> * R * R * s.v;
+    out << s.t << "," << s.y << "," << s.v << "," << s.pv << "," << s.par << "," << s.pd
+        << "," << s.ec << "," << s.gamma << "," << s.beta << "," << s.w << "," << s.kc
+        << "," << s.tauc << "," << V << "," << Q << "," << in.pAt(s.t) << "\n";
   }
 }
 

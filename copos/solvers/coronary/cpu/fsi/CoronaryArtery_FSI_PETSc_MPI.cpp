@@ -6,59 +6,30 @@
  */
 /**
  * @file CoronaryArtery_FSI_PETSc_MPI.cpp
- * @brief Monolithic PETSc/MPI coronary ALE FSI prototype.
+ * @brief Coronary tree with an elastic wall, coupled in one system, on several
+ *        processes. The pressures come from a ventricle of ordinary differential
+ *        equations.
  *
- * This file follows the monolithic pattern from
- * examples/PETSc/PDEs/MPI_BDF1_ALE_FSI_Monolithic.cpp with a coronary geometry,
- * a Carreau--Yasuda fluid and pressures from a 0D heart model.
+ * The mesh has the blood (cells 1) and the wall (cells 2), with common vertices. Its
+ * faces are: 2 the wall that the blood touches, 4 the inlet, 7 to 10, 14 and 15 the
+ * outlets, 17 the end of the wall at the inlet, which rests on springs. The other ends
+ * of the wall are free. The faces of the wall that touch an inlet or an outlet of the
+ * blood are clamped, so the edge has the velocity and the displacement of both.
  *
- * Mesh assumption:
- *   The input mesh must be a single conforming FSI mesh with cell attributes
+ * SNES solves for the corrections of the velocity (du), of the pressure (dp) and of
+ * the displacement of the step (deta). Every equation is posed on the reference mesh,
+ * which moves for the output only. The fluid is pulled back, see ReferenceALEFluid.h,
+ * and its tangent has the derivatives of the shape and of the viscosity.
  *
- *     1: fluid
- *     2: solid
- *
- *   and boundary/interface attributes
- *
- *     2: coronary FSI wall/interface
- *     4: inlet
- *     7..10, 14, 15: outlets
- *     17: solid ring/support
- *
- *   The current repository only ships the fluid coronary mesh, so this example
- *   needs a conforming coronary FSI mesh before it can run on the real case.
- *
- * Unknowns in the PETSc SNES state are correction variables:
- *
- *   du     fluid velocity correction
- *   dp     fluid pressure correction
- *   deta   solid/fluid-mesh displacement-increment correction
- *
- * The nonlinear state is updated by SNES through:
- *
- *   uState   = current fluid velocity
- *   pState   = current pressure
- *   etaState = current displacement increment d^{n+1} - d^n
- *   dState   = dOld + etaState
- *
- * Every equation is posed on the reference mesh, which moves for output only.
- * The fluid is pulled back, see ReferenceALEFluid.h, and its tangent includes
- * the shape derivatives and the derivative of the viscosity.
- *
- * Fluid and solid share the velocity and its test function, so both the
- * kinematic condition and the balance of tractions hold without interface terms:
- *
- *   fluid + solid momentum tested with v,
- *   (d^{n+1} - d^n) / dt = u^{n+1} in the solid tested with z.
- *
+ * Fluid and solid share the velocity and its test function, so both the kinematic
+ * condition and the balance of tractions hold without interface terms:
+ *   momentum of the fluid and of the solid, tested with v,
+ *   (d^{n+1} - d^n) / dt = u^{n+1} in the solid, tested with z.
  * Time integration is backward Euler in both materials. The mesh velocity on the
  * interface is then the solid velocity, as the geometric conservation law needs.
  *
- * The fluid caps are fixed. The interface faces that touch them are clamped, so
- * the rim has a displacement and a velocity compatible with both.
- *
- * Options: -coronary_fsi_mesh, -coronary_dt, -coronary_nsteps,
- * -coronary_pressurization_steps, -coronary_solid_young_modulus.
+ * Options: -coronary_fsi_mesh, -coronary_dt (s), -coronary_nsteps,
+ * -coronary_pressurization_steps, -coronary_solid_young_modulus (Pa).
  */
 
 #include <algorithm>
@@ -71,17 +42,11 @@
 #include <map>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include <boost/mpi/collectives.hpp>
 #include <boost/mpi/communicator.hpp>
 #include <boost/mpi/environment.hpp>
-
-#include <mpi.h>
-#include <petscmat.h>
-#include <petscsys.h>
-#include <petscvec.h>
 
 #include <Rodin/Alert.h>
 #include <Rodin/Assembly.h>
@@ -115,7 +80,7 @@ namespace
 
   constexpr int RootRank = 0;
 
-  static double beginTimer(MPI_Comm comm, bool isRoot, const std::string& label)
+  double beginTimer(MPI_Comm comm, bool isRoot, const std::string& label)
   {
     MPI_Barrier(comm);
     if (isRoot)
@@ -123,7 +88,7 @@ namespace
     return MPI_Wtime();
   }
 
-  static void endTimer(MPI_Comm comm, bool isRoot, const std::string& label, double start)
+  void endTimer(MPI_Comm comm, bool isRoot, const std::string& label, double start)
   {
     const double local = MPI_Wtime() - start;
     double global = 0.0;
@@ -134,70 +99,6 @@ namespace
       std::cout << std::fixed << std::setprecision(6) << "[timer] end   " << label
                 << " : " << global << " s max/rank" << std::endl;
     }
-  }
-
-  static void printLinearSystemInfo(
-    MPI_Comm comm, bool isRoot, const char* label, ::Mat A, ::Vec x, ::Vec b)
-  {
-    (void)isRoot;
-
-    const char* xtype = PETSC_NULLPTR;
-    const char* btype = PETSC_NULLPTR;
-    const char* atype = PETSC_NULLPTR;
-
-    PetscErrorCode ierr = VecGetType(x, &xtype);
-    if (ierr != PETSC_SUCCESS)
-      xtype = "(VecGetType failed)";
-
-    ierr = VecGetType(b, &btype);
-    if (ierr != PETSC_SUCCESS)
-      btype = "(VecGetType failed)";
-
-    ierr = MatGetType(A, &atype);
-    if (ierr != PETSC_SUCCESS)
-      atype = "(MatGetType failed)";
-
-    PetscInt xLocal = 0, xGlobal = 0;
-    PetscInt bLocal = 0, bGlobal = 0;
-    PetscInt mLocal = 0, nLocal = 0;
-    PetscInt mGlobal = 0, nGlobal = 0;
-
-    ierr = VecGetLocalSize(x, &xLocal);
-    if (ierr != PETSC_SUCCESS)
-      xLocal = -1;
-    ierr = VecGetSize(x, &xGlobal);
-    if (ierr != PETSC_SUCCESS)
-      xGlobal = -1;
-
-    ierr = VecGetLocalSize(b, &bLocal);
-    if (ierr != PETSC_SUCCESS)
-      bLocal = -1;
-    ierr = VecGetSize(b, &bGlobal);
-    if (ierr != PETSC_SUCCESS)
-      bGlobal = -1;
-
-    ierr = MatGetLocalSize(A, &mLocal, &nLocal);
-    if (ierr != PETSC_SUCCESS)
-    {
-      mLocal = -1;
-      nLocal = -1;
-    }
-    ierr = MatGetSize(A, &mGlobal, &nGlobal);
-    if (ierr != PETSC_SUCCESS)
-    {
-      mGlobal = -1;
-      nGlobal = -1;
-    }
-
-    PetscPrintf(comm,
-      "[petsc] %s\n"
-      "        A type=%s local=%" PetscInt_FMT "x%" PetscInt_FMT " global=%" PetscInt_FMT
-      "x%" PetscInt_FMT "\n"
-      "        x type=%s local=%" PetscInt_FMT " global=%" PetscInt_FMT "\n"
-      "        b type=%s local=%" PetscInt_FMT " global=%" PetscInt_FMT "\n",
-      label, atype ? atype : "(null)", mLocal, nLocal, mGlobal, nGlobal,
-      xtype ? xtype : "(null)", xLocal, xGlobal, btype ? btype : "(null)", bLocal,
-      bGlobal);
   }
 
   struct Volume
@@ -211,7 +112,7 @@ namespace
     static constexpr Attribute FSI = 2;
     static constexpr Attribute Inlet = 4;
     static constexpr std::array<Attribute, 6> Outlets{{10, 15, 9, 14, 8, 7}};
-    static constexpr Attribute SolidRing = 17;
+    static constexpr Attribute SolidInlet = 17;
 
     /// @brief Interface faces that touch a fluid cap, tagged at run time.
     static constexpr Attribute FSIRing = 1000;
@@ -222,10 +123,8 @@ namespace
     Real Rp = 1.0e8;
     Real C = 1.0e-11;
     Real Rd = 1.0e9;
-    Real pd = 500.0;
     Real pc = 10500.0;
     Real pout = 11000.0;
-    Real qd = 0.0;
   };
 
   struct Config
@@ -236,7 +135,7 @@ namespace
     Real meshScale = 1.0e-3;
 
     Real dt = 1.0e-3;
-    size_t nsteps = 3 * static_cast<int>(0.85 / 1.0e-3);
+    size_t nsteps = 2550;
 
     Real fluidDensity = 1060.0;
     Real pressurePenalty = 1.0e-12;
@@ -262,24 +161,21 @@ namespace
     size_t pressurizationSteps = 20;
 
     Real ringStiffness = 8.0e4;
-    Real ringDamping = 0;
     Real inactiveRegularization = 1.0e-10;
   };
 
-  static void updateRCR(const Ventricle& model, RCR& bc, Real Q, Real dt)
+  void updateRCR(const Ventricle& model, RCR& bc, Real Q, Real dt)
   {
     const Real cap = bc.C / dt;
     const auto& s = model.getState();
 
-    // The distal reservoir follows the ventricular pressure.
-    bc.pd = s.pv;
-    bc.pc = (cap * bc.pc + Q + bc.pd / bc.Rd) / (cap + 1.0 / bc.Rd);
-    bc.qd = (bc.pc - bc.pd) / bc.Rd;
+    // The far end has the pressure of the ventricle.
+    bc.pc = (cap * bc.pc + Q + s.pv / bc.Rd) / (cap + 1.0 / bc.Rd);
     bc.pout = bc.pc + bc.Rp * Q;
   }
 
   /// @brief Returns the smallest cell size @f$|K|^{1/d}@f$ over all processes.
-  static Real getMinimumCellSize(const MeshType& mesh)
+  Real getMinimumCellSize(const MeshType& mesh)
   {
     Real local = std::numeric_limits<Real>::max();
     for (auto it = mesh.getCell(); it; ++it)
@@ -293,7 +189,7 @@ namespace
    * @brief Reads the options of the command line.
    * @param[in,out] cfg Parameters. They keep their value when the option is absent.
    */
-  static void readOptions(Config& cfg)
+  void readOptions(Config& cfg)
   {
     readOption("-coronary_fsi_mesh", cfg.meshPath);
     readOption("-coronary_solid_young_modulus", cfg.solidYoungModulus);
@@ -332,6 +228,9 @@ int main(int argc, char** argv)
 
     const double makeMeshStart = beginTimer(PETSC_COMM_WORLD, isRoot, "makeMesh");
     MeshType mesh = loadMesh(context, cfg.meshPath, cfg.meshScale, [](LocalMesh& local) {
+      requireFaces(local, {Boundary::FSI, Boundary::Inlet, Boundary::SolidInlet});
+      for (const Attribute outlet : Boundary::Outlets)
+        requireFaces(local, {outlet});
       tagRing(
         local, Boundary::FSI, Boundary::FSIRing, Boundary::Inlet, Boundary::Outlets);
     });
@@ -346,12 +245,9 @@ int main(int argc, char** argv)
     // The displacement uses the velocity space, so (d - d^n) / dt = u is exact.
     using DisplacementFES = VelocityFES;
 
-    const double fesStart =
-      beginTimer(PETSC_COMM_WORLD, isRoot, "construct finite element spaces");
     VelocityFES uh(std::integral_constant<size_t, 2>{}, mesh, dim);
     PressureFES ph(std::integral_constant<size_t, 1>{}, mesh);
     DisplacementFES dh(std::integral_constant<size_t, 2>{}, mesh, dim);
-    endTimer(PETSC_COMM_WORLD, isRoot, "construct finite element spaces", fesStart);
 
     if (isRoot)
     {
@@ -378,8 +274,6 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction etaState(dh);
     PETSc::Variational::GridFunction dState(dh);
     PETSc::Variational::GridFunction uOld(uh);
-    PETSc::Variational::GridFunction pOld(ph);
-    PETSc::Variational::GridFunction etaOld(dh);
     PETSc::Variational::GridFunction dOld(dh);
 
     PETSc::Variational::GridFunction meshVelocity(dh);
@@ -392,23 +286,15 @@ int main(int argc, char** argv)
       return value;
     });
 
-    {
-      const double t0 = beginTimer(PETSC_COMM_WORLD, isRoot, "initialize grid functions");
-
-      uState = zero;
-      pState = 0.0;
-      etaState = zero;
-      dState = zero;
-      uOld = zero;
-      pOld = 0.0;
-      etaOld = zero;
-      dOld = zero;
-      meshVelocity = zero;
-      undeformed = zero;
-      one = 1.0;
-
-      endTimer(PETSC_COMM_WORLD, isRoot, "initialize grid functions", t0);
-    }
+    uState = zero;
+    pState = 0.0;
+    etaState = zero;
+    dState = zero;
+    uOld = zero;
+    dOld = zero;
+    meshVelocity = zero;
+    undeformed = zero;
+    one = 1.0;
 
     uState.setName("Velocity");
     pState.setName("FluidPressure");
@@ -430,13 +316,10 @@ int main(int argc, char** argv)
     xdmf.add("FluidPressure", pState);
     xdmf.add("Displacement", dState);
     xdmf.add("ALEMeshVelocity", meshVelocity);
-    {
-      const double t0 = beginTimer(PETSC_COMM_WORLD, isRoot, "initial XDMF write");
-      xdmf.write(0.0).flush();
-      endTimer(PETSC_COMM_WORLD, isRoot, "initial XDMF write", t0);
-    }
+    xdmf.write(0.0).flush();
 
     std::ofstream csv;
+    csv.exceptions(std::ios::failbit | std::ios::badbit);
     if (isRoot)
     {
       csv.open(cfg.csvPath);
@@ -526,86 +409,65 @@ int main(int argc, char** argv)
     const Real extensionScale =
       extensionWeight * kinematicScale / dt * std::pow(getMinimumCellSize(mesh), 2);
 
+    // Faces where the reference mesh does not move.
+    FlatSet<Attribute> fixedFaces(outletSet);
+    fixedFaces.insert(Boundary::Inlet);
+    fixedFaces.insert(Boundary::FSIRing);
+
     Problem fsi(du, dp, deta, v, q, z);
 
-    {
-      const double t0 =
-        beginTimer(PETSC_COMM_WORLD, isRoot, "build variational FSI form expression");
+    fsi =
+      /* ALE Navier--Stokes on the reference fluid domain. */
+      fluidVU.over(Volume::Fluid) + fluidVP.over(Volume::Fluid) +
+      fluidVD.over(Volume::Fluid) + fluidQU.over(Volume::Fluid) +
+      fluidQD.over(Volume::Fluid) + fluidV.over(Volume::Fluid) +
+      fluidQ.over(Volume::Fluid) +
+      cfg.pressurePenalty * Integral(dp, q).over(Volume::Fluid) +
+      cfg.pressurePenalty * Integral(pState, q).over(Volume::Fluid) +
+      BoundaryIntegral(pin * Dot(v, normal)).over(Boundary::Inlet) +
+      BoundaryIntegral(pout * Dot(v, normal)).over(outletSet) +
+      inletFactor * inletTangent + outletFactor * outletTangent +
+      inletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(Boundary::Inlet) +
+      outletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(outletSet)
 
-      fsi =
-        /* ALE Navier--Stokes on the reference fluid domain. */
-        fluidVU.over(Volume::Fluid) + fluidVP.over(Volume::Fluid) +
-        fluidVD.over(Volume::Fluid) + fluidQU.over(Volume::Fluid) +
-        fluidQD.over(Volume::Fluid) + fluidV.over(Volume::Fluid) +
-        fluidQ.over(Volume::Fluid) +
-        cfg.pressurePenalty * Integral(dp, q).over(Volume::Fluid) +
-        cfg.pressurePenalty * Integral(pState, q).over(Volume::Fluid) +
-        BoundaryIntegral(pin * Dot(v, normal)).over(Boundary::Inlet) +
-        BoundaryIntegral(pout * Dot(v, normal)).over(outletSet) +
-        inletFactor * inletTangent + outletFactor * outletTangent +
-        inletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(Boundary::Inlet) +
-        outletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(outletSet)
+      /* Solid momentum, tested with the same function as the fluid momentum. */
+      + solidInertia * Integral(du, v).over(Volume::Solid) +
+      solidTangent.over(Volume::Solid) +
+      solidInertia * Integral(uState - uOld, v).over(Volume::Solid) +
+      solidInternal.over(Volume::Solid)
 
-        /* Solid momentum, tested with the same function as the fluid momentum. */
-        + solidInertia * Integral(du, v).over(Volume::Solid) +
-        solidTangent.over(Volume::Solid) +
-        solidInertia * Integral(uState - uOld, v).over(Volume::Solid) +
-        solidInternal.over(Volume::Solid)
+      /* Springs on the end of the wall at the inlet. */
+      + cfg.ringStiffness * BoundaryIntegral(deta, v).over(Boundary::SolidInlet) +
+      cfg.ringStiffness * BoundaryIntegral(dState, v).over(Boundary::SolidInlet)
 
-        /* Elastic support and damping of the solid ring. */
-        + cfg.ringStiffness * BoundaryIntegral(deta, v).over(Boundary::SolidRing) +
-        cfg.ringStiffness * BoundaryIntegral(dState, v).over(Boundary::SolidRing) +
-        cfg.ringDamping * BoundaryIntegral(du, v).over(Boundary::SolidRing) +
-        cfg.ringDamping * BoundaryIntegral(uState, v).over(Boundary::SolidRing)
+      /* Solid kinematics and harmonic extension of the displacement. */
+      + (kinematicScale / dt) * Integral(deta, z).over(Volume::Solid) -
+      kinematicScale * Integral(du, z).over(Volume::Solid) +
+      (kinematicScale / dt) * Integral(etaState, z).over(Volume::Solid) -
+      kinematicScale * Integral(uState, z).over(Volume::Solid) +
+      extensionScale * Integral(Jacobian(deta), Jacobian(z)).over(Volume::Fluid) +
+      extensionScale * Integral(Jacobian(etaState), Jacobian(z)).over(Volume::Fluid)
 
-        /* Solid kinematics and harmonic extension of the displacement. */
-        + (kinematicScale / dt) * Integral(deta, z).over(Volume::Solid) -
-        kinematicScale * Integral(du, z).over(Volume::Solid) +
-        (kinematicScale / dt) * Integral(etaState, z).over(Volume::Solid) -
-        kinematicScale * Integral(uState, z).over(Volume::Solid) +
-        extensionScale * Integral(Jacobian(deta), Jacobian(z)).over(Volume::Fluid) +
-        extensionScale * Integral(Jacobian(etaState), Jacobian(z)).over(Volume::Fluid)
+      /* Inactive pressure in the solid. */
+      + cfg.inactiveRegularization * Integral(dp, q).over(Volume::Solid) +
+      cfg.inactiveRegularization * Integral(pState, q).over(Volume::Solid)
 
-        /* Inactive pressure in the solid. */
-        + cfg.inactiveRegularization * Integral(dp, q).over(Volume::Solid) +
-        cfg.inactiveRegularization * Integral(pState, q).over(Volume::Solid)
+      /* Essential conditions of the corrections. */
+      + DirichletBC(du, -uState).on(Boundary::FSIRing) +
+      DirichletBC(deta, -etaState).on(fixedFaces);
 
-        /* Essential conditions of the corrections. */
-        + DirichletBC(du, -uState).on(Boundary::FSIRing) +
-        DirichletBC(deta, -etaState)
-          .on(Boundary::Inlet, Boundary::Outlets[0], Boundary::Outlets[1],
-            Boundary::Outlets[2], Boundary::Outlets[3], Boundary::Outlets[4],
-            Boundary::Outlets[5], Boundary::FSIRing);
+    double start = beginTimer(PETSC_COMM_WORLD, isRoot, "first assembly");
+    fsi.assemble().setFieldSplits();
+    endTimer(PETSC_COMM_WORLD, isRoot, "first assembly", start);
 
-      endTimer(PETSC_COMM_WORLD, isRoot, "build variational FSI form expression", t0);
-    }
-
-    if (isRoot)
-      std::cout << "Setting up solver...\n";
-
-    {
-      const double t0 = beginTimer(PETSC_COMM_WORLD, isRoot, "initial fsi.assemble");
-      fsi.assemble().setFieldSplits();
-      endTimer(PETSC_COMM_WORLD, isRoot, "initial fsi.assemble", t0);
-
-      auto& system = fsi.getLinearSystem();
-      printLinearSystemInfo(PETSC_COMM_WORLD, isRoot, "after initial fsi.assemble",
-        system.getOperator(), system.getSolution(), system.getVector());
-    }
-
-    if (isRoot)
-      std::cout << "Configuring SNES solver...\n";
-
-    const double solverConfigStart =
-      beginTimer(PETSC_COMM_WORLD, isRoot, "construct/configure KSP and SNES");
+    // SNES starts each step from the solution of the last one.
     Solver::KSP ksp(fsi);
     Solver::SNES snes(ksp);
     snes.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
-    endTimer(
-      PETSC_COMM_WORLD, isRoot, "construct/configure KSP and SNES", solverConfigStart);
 
     // The solver works on the reference mesh; only the output sees it deformed.
     const auto writeDeformed = [&](Real time) {
+      meshVelocity = (1.0 / dt) * etaState;
       displaceVertices(mesh, referenceVertices, dState);
       xdmf.write(time).flush();
       displaceVertices(mesh, referenceVertices, undeformed);
@@ -617,27 +479,20 @@ int main(int argc, char** argv)
       etaState.setData(state, fsi.getFieldOffset(2, etaState.getData()));
 
       dState = dOld + etaState;
-      meshVelocity = (1.0 / dt) * etaState;
     });
 
     using FluxLinearForm = LinearForm<PressureFES, ::Vec>;
     PETSc::Variational::TestFunction qFlux(ph);
     FluxLinearForm flux(qFlux);
-
-    const auto solveStep = [&]() {
-      // Initial Newton guess: repeat the previous displacement increment.
-      uState = uOld;
-      pState = pOld;
-      etaState = etaOld;
-      dState = dOld + etaState;
-      meshVelocity = (1.0 / dt) * etaState;
-      snes.solve();
+    // Flow that leaves the blood through the faces of one label.
+    const auto getOutflow = [&](Attribute faces) -> Real {
+      flux = BoundaryIntegral(Dot(uState, normal), qFlux).over(faces);
+      flux.assemble();
+      return flux(one);
     };
 
     const auto commitStep = [&]() {
       uOld.setData(uState.getData());
-      pOld.setData(pState.getData());
-      etaOld.setData(etaState.getData());
       dOld.setData(dState.getData());
     };
 
@@ -651,7 +506,7 @@ int main(int argc, char** argv)
       pinValue = fraction * model.getState().par;
       for (const auto& [tag, bc] : wk)
         outletPressureValue[tag] = fraction * bc.pout;
-      solveStep();
+      snes.solve();
       if (!snes.converged())
         throw std::runtime_error("The pressurization of the vessel did not converge.");
       commitStep();
@@ -659,18 +514,7 @@ int main(int argc, char** argv)
 
     for (size_t step = 1; step <= cfg.nsteps; ++step)
     {
-      if (isRoot)
-        std::cout << "Starting step " << step << " / " << cfg.nsteps << std::endl;
-
-      const double modelStepStart = beginTimer(PETSC_COMM_WORLD, isRoot, "0D model.step");
-      const auto rep = model.step(dt);
-      endTimer(PETSC_COMM_WORLD, isRoot, "0D model.step", modelStepStart);
-      if (!rep.converged)
-      {
-        if (isRoot)
-          std::cerr << "0D model failed at step " << step << '\n';
-        break;
-      }
+      advance(model, dt);
 
       const auto& s = model.getState();
       pinValue = s.par;
@@ -684,70 +528,41 @@ int main(int argc, char** argv)
                       << cfg.nsteps << Alert::Raise;
       }
 
-      const double solveStart = beginTimer(PETSC_COMM_WORLD, isRoot, "snes.solve");
-      solveStep();
-      endTimer(PETSC_COMM_WORLD, isRoot, "snes.solve", solveStart);
-
+      start = beginTimer(PETSC_COMM_WORLD, isRoot, "solve");
+      snes.solve();
+      endTimer(PETSC_COMM_WORLD, isRoot, "solve", start);
       if (!snes.converged())
-      {
-        if (isRoot)
-        {
-          std::cerr << "SNES failed at step " << step << " after "
-                    << snes.getIterationNumber() << " iterations.\n";
-        }
-        break;
-      }
+        throw std::runtime_error("The blood and the wall did not converge in step " +
+          std::to_string(step) + ".");
 
-      const double fluxStart =
-        beginTimer(PETSC_COMM_WORLD, isRoot, "flux assembly/evaluation");
+      const Real qIn = getOutflow(Boundary::Inlet);
       std::map<Attribute, Real> qOut;
       Real qOutSum = 0.0;
-      Real qIn = 0.0;
-
-      flux = BoundaryIntegral(Dot(uState, normal), qFlux).over(Boundary::Inlet);
-      flux.assemble();
-      qIn = flux(one);
-
       for (const Attribute outlet : Boundary::Outlets)
       {
-        flux = BoundaryIntegral(Dot(uState, normal), qFlux).over(outlet);
-        flux.assemble();
-        const Real q = flux(one);
-        qOut[outlet] = q;
-        qOutSum += q;
-      }
-      endTimer(PETSC_COMM_WORLD, isRoot, "flux assembly/evaluation", fluxStart);
-
-      const double rcrStart = beginTimer(PETSC_COMM_WORLD, isRoot, "RCR update");
-      for (const Attribute outlet : Boundary::Outlets)
+        qOut[outlet] = getOutflow(outlet);
+        qOutSum += qOut[outlet];
         updateRCR(model, wk[outlet], qOut[outlet], dt);
-      endTimer(PETSC_COMM_WORLD, isRoot, "RCR update", rcrStart);
+      }
 
       commitStep();
 
-      const double outputStart =
-        beginTimer(PETSC_COMM_WORLD, isRoot, "move mesh + XDMF write");
+      start = beginTimer(PETSC_COMM_WORLD, isRoot, "output");
       writeDeformed(s.t);
-      endTimer(PETSC_COMM_WORLD, isRoot, "move mesh + XDMF write", outputStart);
+      endTimer(PETSC_COMM_WORLD, isRoot, "output", start);
 
-      if (isRoot && csv)
+      if (isRoot)
       {
-        const double csvStart = MPI_Wtime();
         csv << s.t << ',' << s.y << ',' << s.v << ',' << s.pv << ',' << s.par << ','
             << s.pd << ',' << qIn << ',' << qOutSum;
         for (const Attribute outlet : Boundary::Outlets)
           csv << ',' << qOut[outlet] << ',' << wk[outlet].pout;
         csv << '\n';
         csv.flush();
-        std::cout << std::fixed << std::setprecision(6)
-                  << "[timer] end   CSV write : " << (MPI_Wtime() - csvStart)
-                  << " s rank/root" << std::endl;
       }
     }
 
     xdmf.close();
-    if (isRoot && csv)
-      csv.close();
     return EXIT_SUCCESS;
   });
 }

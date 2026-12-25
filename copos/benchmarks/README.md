@@ -132,6 +132,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
 | `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo (solo si se compila con Kokkos): un flujo uniforme lo sigue siendo; un movimiento afín de la pared llega exacto al interior; el Jacobi por vértice invierte una matriz por bloques | volúmenes geométricos en lugar de los del paso; un vértice fuera de lugar; el Jacobi de PETSc |
 | `AtriumFSI_{membrane,wall}` | leyes de la membrana y de la pared de la aurícula, en CPU | matriz sin los términos de la tensión; presión 1 % mayor |
+| `WallStressTest` | tracción y esfuerzo cortante de la sangre en la pared, exactos para una velocidad de gradiente uniforme, también al crecer la malla | el gradiente en lugar de su parte simétrica |
 
 ## Fluidos viscoelásticos
 
@@ -169,6 +170,10 @@ en su propio código.
 | `CirculationTest` | BDF2 de paso variable, orden 2 también con pasos alternados; flujo exacto en un tubo de ley de potencia y de Cross | coeficientes de paso uniforme: orden 1; exponente 1 % distinto |
 | `ThickSphereTest` | inflado de una esfera gruesa, orden 2; cociente de volúmenes de una pared escalada | radio medio, como si fuera delgada |
 | `TerminalCompartmentTest` | viscosidad aparente de un tubo (newtoniana y ley de potencia) y pasos exactos del lecho coronario terminal | exponente 1 % distinto |
+| `HeartBeatTest` | tres latidos con los datos de los programas coronarios: cada paso converge, la válvula aórtica se abre y los latidos se acercan | una sola iteración de Newton |
+| `PoroelasticWall_Layers.passive-inflation` | inflado de una esfera gruesa por capas, orden 2 | — |
+| `PoroelasticWall_Layers.passive-equilibrium-shell` | el mismo inflado con doce puntos de Gauss, a redondeo | con menos puntos no llega al redondeo |
+| `PoroelasticWallPrograms` | caudal coronario medio de `PoroelasticWall_Layers` y `PoroelasticWall_Radial`: cáscara a 10⁻⁶, pared de 16 celdas a 2·10⁻⁵ | la cáscara frente a la pared |
 | `CCMLC2014Test`, `PoroelasticSphereTest` (`tests/unit`) | jacobianos fila a fila frente a diferencias, trayectoria de orden 2 | — |
 
 ## Qué cubre cada solver
@@ -180,10 +185,11 @@ leyéndolo.
 
 | solver | pruebas | sin cubrir |
 |---|---|---|
-| ventrículo 0D | `CirculationTest`, las de `tests/unit` | — |
-| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TerminalCompartmentTest`; los dos se comparan entre sí | la pared por capas no tiene prueba automática |
+| ventrículo 0D | `CirculationTest`, `HeartBeatTest`, las de `tests/unit` | — |
+| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TerminalCompartmentTest`, `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
-| fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*` (los tres explícitos de `fsi`); su energía, a mano | la geometría real |
+| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*` (los tres explícitos de `fsi`); su energía, a mano | la geometría real |
+| poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real |
@@ -193,3 +199,21 @@ leyéndolo.
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
 | `Pathlines3D` | `KaplanMeierTest`, `PathlinesShearTest` | una velocidad que no sea paralela; su trazador, `Variational::Flow`, tiene pruebas en `tests/unit` |
 | `ProteinTest`, `KokkosAtriumRemesh` | — | sin prueba propia |
+
+### Los poroelásticos en la geometría real
+
+Tres pasos sobre la coronaria con estenosis (14 021 vértices de sangre y 21 398 de pared) comprueban a mano que las mallas
+tienen las etiquetas del programa y que cada sistema converge. El preesfuerzo se corta al 2 % de la presión arterial para
+que la corrida dure unos minutos.
+
+```sh
+M=copos/solvers/coronary/cpu/poroelastic/meshes
+gunzip -c $M/Stenosis80Fluid.mesh.gz > fluid.mesh
+gunzip -c $M/Stenosis80Solid.mesh.gz > solid.mesh
+mpirun -n 2 CoronaryArtery_Explicit_PoroElastic_MPI -coronary_fluid_mesh fluid.mesh -coronary_solid_mesh solid.mesh \
+  -coronary_nsteps 3 -coronary_prestress_fraction 0.02 -coronary_prestress_steps 2 -coronary_prestress_ramp_steps 1000
+```
+
+El programa debe terminar con código 0 y una fila del CSV por paso. Con uno y con dos procesos, los caudales del tercer
+paso coinciden a 6·10⁻⁶. `CoronaryArtery_Monolithic_PoroElastic_MPI` acepta las mismas opciones. No es un latido: el
+caudal apenas arranca, y nada de esto se compara con una medida.

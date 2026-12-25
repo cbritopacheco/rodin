@@ -42,13 +42,10 @@
 #define EXAMPLES_HEART_CORONARYARTERY_COUPLEDLV0DCORONARY3D_H
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <cstddef>
 #include <fstream>
 #include <map>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "Rodin/Heart/CCMLC2014.h"
@@ -129,8 +126,9 @@ namespace Rodin::Examples::Heart
           Real ptm = 0.0;
           /// @brief Diagnostic: microvascular pressure, p_c = p_tm + p_im.
           Real pc = 0.0;
-          /// @brief Outlet pressure applied to the 3D model (the p_c + p_im part;
-          ///        the R_a Q part is assembled implicitly, see Ra below).
+
+        /// @brief Diagnostic: mean pressure of the 3D flow on the outlet,
+        ///        p_im + p_tm + R_a Phi_a Q.
           Real pout = 0.0;
           /// @brief Flow leaving the microvascular compartment towards the right
           ///        atrium through the Starling throat.
@@ -504,8 +502,8 @@ namespace Rodin::Examples::Heart
         /// @details Assembled as the normal impedance Z (u.n)(v.n) with
         ///          Z = R_in A_in and A_in measured on the scaled mesh, so the
         ///          area-averaged inlet pressure drop is R_in Q whatever the
-        ///          ostium calibre. The default reproduces the former
-        ///          Z = 500 Pa s/m on the 19.40 mm^2 inlet of Coronary3D.mesh.
+        ///          ostium calibre. The default gives Z = 500 Pa s/m on an
+        ///          inlet of 19.40 mm^2.
         Real inletResistance = 2.578e7;
 
           /// @brief Outlet backflow damping multiplier. Set to 0 to disable.
@@ -514,11 +512,8 @@ namespace Rodin::Examples::Heart
           /// @brief Time-step size.
           Real dt = 1.0e-3;
 
-        /// @brief Number of time steps (three cycles of 0.85 s at dt = 1 ms).
-        /// @details Rounded, not truncated: 0.85 / 1e-3 evaluates to
-        ///          849.999..., which truncation turns into 849 steps per
-        ///          cycle and leaves the last cycle 3 ms short.
-        size_t nsteps = 3 * static_cast<size_t>(std::lround(0.85 / 1.0e-3));
+        /// @brief Number of time steps: three cycles of 0.85 s at dt = 1 ms.
+        size_t nsteps = 2550;
 
           /// @brief Factor applied to dt when the 3D KSP/SNES solve fails.
           Real timeAdaptivityReductionFactor = 0.5;
@@ -663,33 +658,20 @@ namespace Rodin::Examples::Heart
         Real inletTangentialDamping = 1e3;
       };
 
-      explicit CoupledLV0DCoronary3D(const Rodin::Context::MPI& context);
       CoupledLV0DCoronary3D(const Rodin::Context::MPI& context, const Config& cfg);
       ~CoupledLV0DCoronary3D();
 
       CoupledLV0DCoronary3D(const CoupledLV0DCoronary3D&) = delete;
       CoupledLV0DCoronary3D& operator=(const CoupledLV0DCoronary3D&) = delete;
 
-      int run();
+      /**
+       * @brief Calibrates the outlets and opens the files.
+       * @return This object.
+       */
       CoupledLV0DCoronary3D& initialize();
 
-      Config& getConfig() noexcept
-      {
-        return m_cfg;
-      }
-      const Config& getConfig() const noexcept
-      {
-        return m_cfg;
-      }
-
-      Model& getModel() noexcept
-      {
-        return m_model;
-      }
-      const Model& getModel() const noexcept
-      {
-        return m_model;
-      }
+      /// @brief Solves all the steps. A step that does not converge throws an exception.
+      void run();
 
     private:
       struct StepData
@@ -800,7 +782,6 @@ namespace Rodin::Examples::Heart
       PressureTestFunctionType m_r;
 
       VelocityGridFunctionType m_uOld;
-      PressureGridFunctionType m_pOld;
       PressureGridFunctionType m_one;
       PressureTestFunctionType m_qFlux;
 
@@ -816,9 +797,7 @@ namespace Rodin::Examples::Heart
       ScalarProjectionProblemType m_viscosityProjection;
       Rodin::Solver::KSP m_viscosityProjectionKSP;
 
-      // Wall-shear recovery projections. Held as members so that their mass
-      // matrix and preconditioner are assembled once and reused by every call
-      // to computeWallShear().
+      // Projections of the recovered gradient and of the shear stress on the wall.
       VelocityTrialFunctionType m_gradRecTrial;
       VelocityTestFunctionType m_gradRecTest;
       VelocityProjectionProblemType m_gradRecProj;
@@ -839,11 +818,10 @@ namespace Rodin::Examples::Heart
       /// @brief Viscosity of the blood in the small vessels.
       Copos::Coronary::TubeViscosity m_wrms;
 
-      mutable StepData m_stepData;
+      StepData m_stepData;
       std::ofstream m_csv;
       StepTiming m_stepTiming;
       bool m_flowFieldSplitsSet = false;
-      bool m_initialized = false;
   };
 } // namespace Rodin::Examples::Heart
 

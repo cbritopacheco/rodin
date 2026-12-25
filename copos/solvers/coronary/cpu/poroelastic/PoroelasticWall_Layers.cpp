@@ -21,11 +21,13 @@
 #include <string>
 #include <vector>
 
+#include <Rodin/Heart/CCMLC2014/Physics/ActiveRates.h>
+
 #include "Copos/Ventricle/PoroelasticLV0D.h"
 
 using Rodin::Real;
 using namespace Rodin::Examples::Heart;
-using Rodin::Examples::Heart::ZeroD::WRMSTable;
+using Copos::Coronary::TubeViscosity;
 
 namespace
 {
@@ -96,7 +98,7 @@ namespace
     static constexpr Real compliance = 4e-10;
     static constexpr Real venularFraction = 0.13;
 
-    Terminal(const WRMSTable& table, Real resistance, Real initialPtm)
+    Terminal(const TubeViscosity& table, Real resistance, Real initialPtm)
       : table(table),
         ra((1 - venularFraction) * resistance),
         rv(venularFraction * resistance),
@@ -139,7 +141,7 @@ namespace
       phiA = factor(inflow, gammaA);
     }
 
-    const WRMSTable& table;
+    const TubeViscosity& table;
     Real ra, rv, ptm, gammaA, gammaV, phiA, inflow = 0., supply = 0., balance = 0.;
   };
 
@@ -441,16 +443,8 @@ namespace
         const Real down = std::max(0., -material.u(time));
         const Real rate =
           up + w * down + material.alpha * std::hypot(ecRate, material.absRegularization);
-        constexpr std::array<Real, 6> strain = {-.4, .3, .73, 1., 1.3, 2.4};
-        constexpr std::array<Real, 6> recruitment = {0., .38, .74, 1., 1., 0.};
-        Real recruited = 0.;
-        const auto upper = std::upper_bound(strain.begin(), strain.end(), ec);
-        if (upper != strain.begin() && upper != strain.end())
-        {
-          const auto k = std::distance(strain.begin(), upper) - 1;
-          recruited = std::lerp(recruitment[k], recruitment[k + 1],
-            (ec - strain[k]) / (strain[k + 1] - strain[k]));
-        }
+        const Real recruited =
+          Rodin::Heart::CCMLC2014::Physics::computeRecruitment(ec).value;
         residual[i] = ((tauc + material.mu * ecRate) * cube(1 + 2 * ec) -
                         material.Es * (hoopStrain - ec) * (1 + 2 * hoopStrain)) /
           material.Es;
@@ -643,6 +637,9 @@ try
     };
     auto primitive = [](Real stretch) { return 2 / stretch + .5 / std::pow(stretch, 4); };
     const bool shell = std::string(argv[1]) == "--passive-equilibrium-shell";
+    // The cells reach the exact pressure with order 2. The quadrature reaches it with
+    // twelve points and not with fewer.
+    bool passed = true;
     std::cout << (shell ? "quadrature_points" : "cells")
               << ",inner_stretch,exact_pressure_Pa,computed_pressure_Pa,relative_error"
               << (shell ? ",mean_compressive_radial_stress_Pa\n" : "\n");
@@ -652,6 +649,7 @@ try
       const Real outerStretch = std::cbrt(cube(outer) + offset) / outer;
       const Real midStretch = std::cbrt(cube(material.R0) + offset) / material.R0;
       const Real exact = mu * (primitive(outerStretch) - primitive(innerStretch));
+      Real previous = 0, error = 0;
       for (int resolution :
         (shell ? std::array{2, 3, 6, 12} : std::array{16, 32, 64, 128}))
       {
@@ -663,15 +661,20 @@ try
         state[cells + 1] = .5 * (midStretch * midStretch - 1);
         const auto result =
           tissue.evaluateWithStress(state, state, 1., Forcing{}, 0., residual, stress);
+        previous = error;
+        error = (result.mechResidual - exact) / exact;
+        if (shell)
+          passed = passed && (std::abs(error) < 1e-12) == (resolution == 12);
+        else if (previous != 0)
+          passed = passed && std::abs(previous / error - 4) < .5;
         std::cout << std::setprecision(15) << resolution << ',' << innerStretch << ','
-                  << exact << ',' << result.mechResidual << ','
-                  << (result.mechResidual - exact) / exact;
+                  << exact << ',' << result.mechResidual << ',' << error;
         if (shell)
           std::cout << ',' << -result.meanRadialStress;
         std::cout << '\n';
       }
     }
-    return 0;
+    return passed ? 0 : 1;
   }
   if (argc != 8 && argc != 9 && argc != 11)
   {
@@ -701,11 +704,11 @@ try
   if (argc >= 9)
   {
     scenario.wallThickness = std::stod(argv[8]);
-    if (!(scenario.wallThickness > 0 && scenario.wallThickness * 0.0145 < 2 * 0.024))
-      throw std::runtime_error("Wall thickness must give a positive inner radius");
   }
   const auto material = ZeroD::makeInput(scenario, 0., ZeroD::calibration("paper"));
-  const WRMSTable table(scenario.blood());
+  if (!(material.d0 > 0 && material.d0 < 2 * material.R0))
+    throw std::runtime_error("Wall thickness must give a positive inner radius");
+  const TubeViscosity table(scenario.blood());
   const auto input = readForcing(argv[5]);
   std::vector<Forcing> forcing;
   for (int i = 0; i < steps; ++i)

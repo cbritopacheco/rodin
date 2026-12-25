@@ -26,11 +26,14 @@
 #include <ostream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include <Rodin/Alert.h>
 #include <Rodin/Geometry.h>
+#include <Rodin/Solid.h>
 #include <Rodin/Types.h>
 
+#include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/TissueOutlet.h"
 #include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Coronary/WallLayers.h"
@@ -61,13 +64,47 @@ namespace Copos::Coronary
     static constexpr std::array<Attribute, 2> Outer{{2, 101}};
   };
 
+  /// @brief Weight of the contact with the heart on the ends of the wall.
+  inline const std::map<Rodin::Geometry::Attribute, Rodin::Real> ContactWeights{
+    {BoundarySolid::Inlet, 0.0},
+    {BoundarySolid::Outlets[0], 0.75},
+    {BoundarySolid::Outlets[1], 0.75},
+    {BoundarySolid::Outlets[2], 0.75},
+    {BoundarySolid::Outlets[3], 0.95},
+    {BoundarySolid::Outlets[4], 0.85},
+    {BoundarySolid::Outlets[5], 0.45},
+  };
+
+  /// @brief Coordinate across the wall: zero on the inner face and one on the outer one.
+  inline const std::map<Rodin::Geometry::Attribute, Rodin::Real> TransmuralCoordinates{
+    {BoundarySolid::FSI, 0.0},
+    {BoundarySolid::Outer[0], 1.0},
+    {BoundarySolid::Outer[1], 1.0},
+  };
+
+  /**
+   * @brief Stops the program when a mesh has no face for a boundary condition.
+   * @tparam Boundary Labels of the mesh, BoundaryFluid or BoundarySolid.
+   * @param[in] mesh Whole mesh.
+   */
+  template <class Boundary>
+  void requireBoundary(const LocalMesh& mesh)
+  {
+    requireFaces(mesh, {Boundary::FSI, Boundary::Inlet});
+    for (const auto outlet : Boundary::Outlets)
+      requireFaces(mesh, {outlet});
+    if constexpr (std::is_same_v<Boundary, BoundarySolid>)
+      for (const auto outer : Boundary::Outer)
+        requireFaces(mesh, {outer});
+  }
+
   /// @brief Parameters of the artery, in SI units.
   struct PoroelasticArtery
   {
     using Real = Rodin::Real;
 
     std::string scenario = "healthy";
-    std::string resultsDir; ///< results_poroelastic_<scenario> when empty.
+    std::string resultsDir; ///< When empty, a folder named after the scenario.
     std::string fluidMeshPath =
       "../resources/examples/Heart/CoronaryArtery/Stenosis80.mesh";
     std::string solidMeshPath =
@@ -136,6 +173,8 @@ namespace Copos::Coronary
     /// or with true the one of the epicardium, y + (h - h0) / 2.
     bool heartEpicardialDisplacement = false;
 
+    /// Law of the media, with its constants in Pa. The layers multiply its energy.
+    Rodin::Solid::Yeoh wallLaw{80000.0, 400000.0, 5000000.0, 12000000.0};
     Real solidDensity = 1060.0;
     Real solidViscosity = 4.e3;
     Real newmarkBeta = 0.25;
@@ -153,6 +192,17 @@ namespace Copos::Coronary
     Real bViscCondition = 1.0e3;
 
     WallLayers layers;
+
+    /**
+     * @brief Returns the root of the density of the wall by its Young modulus at rest.
+     * @return Impedance of the wall to a wave (Pa s/m).
+     */
+    Real getWallImpedance() const
+    {
+      const Real shear = 2.0 * wallLaw.getMaterialConstantC1();
+      const Real bulk = wallLaw.getBulkModulus();
+      return std::sqrt(solidDensity * (9.0 * bulk * shear / (3.0 * bulk + shear)));
+    }
   };
 
   /**
@@ -332,6 +382,49 @@ namespace Copos::Coronary
       Model::Input m_input;
       Model m_model;
   };
+
+  /**
+   * @brief Prints the factors of the scenario and the folder of the results.
+   * @param[in] scenario Case of the study.
+   * @param[in] folder Folder of the results.
+   */
+  inline void printScenario(
+    const Rodin::Examples::Heart::Scenario& scenario, const std::string& folder)
+  {
+    Rodin::Alert::Info() << "Scenario '" << scenario.name << "': aortic conductance x"
+                         << scenario.aorticConductance << ", blood viscosity x"
+                         << scenario.bloodViscosity << ", wall thickness x"
+                         << scenario.wallThickness << ", passive stiffness x"
+                         << scenario.passiveStiffness << ", vascular compliance x"
+                         << scenario.storageCompliance << ", permeability x"
+                         << scenario.permeability << "  -> " << folder
+                         << Rodin::Alert::Raise;
+  }
+
+  /**
+   * @brief Returns the pressures that set the vessels after the outlets.
+   *
+   * The vessels belong to the artery, so the healthy ventricle sets them in every
+   * scenario.
+   *
+   * @param[in] cfg Parameters, with the scenario.
+   * @param[in] start Pressures at the start of the coupled run.
+   * @param[in] print Whether this process writes the result.
+   * @return Pressures of the healthy ventricle after the same beats.
+   */
+  inline PerfusionPressures getRestingPressures(
+    const PoroelasticArtery& cfg, const PerfusionPressures& start, bool print)
+  {
+    if (cfg.scenario == "healthy" || cfg.zeroDWarmupCycles == 0)
+      return start;
+    const PerfusionPressures rest =
+      CoupledVentricle(Rodin::Examples::Heart::Scenario::make("healthy"), 0.0)
+        .warmUp(cfg, 1.0);
+    if (print)
+      Rodin::Alert::Info() << "[calib] healthy reference budget: p_ar=" << rest.arterial
+                           << " Pa  p~=" << rest.tissue << " Pa" << Rodin::Alert::Raise;
+    return rest;
+  }
 
   /**
    * @brief Sets the resistances, the compliance and the state at rest of the outlets.

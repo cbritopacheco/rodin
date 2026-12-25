@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <initializer_list>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -66,24 +67,35 @@ namespace Copos::Coronary
   }
 
   /**
+   * @brief Labels that the faces of a mesh have.
+   * @tparam MeshType Type of the mesh.
+   * @param[in] mesh Mesh. This process must hold the whole of it.
+   * @return Set of the labels.
+   */
+  template <class MeshType>
+  Rodin::FlatSet<Rodin::Geometry::Attribute> getFaceLabels(const MeshType& mesh)
+  {
+    Rodin::FlatSet<Rodin::Geometry::Attribute> labels;
+    for (auto it = mesh.getFace(); it; ++it)
+      if (const auto label = it->getAttribute())
+        labels.insert(*label);
+    return labels;
+  }
+
+  /**
    * @brief Warns about the boundary conditions without faces.
    *
    * Such a condition has no effect, and no other part of a program tells it.
    *
-   * @tparam MeshType Type of the mesh. This process must hold the whole boundary.
-   * @param[in] mesh Mesh.
+   * @tparam MeshType Type of the mesh.
+   * @param[in] mesh Mesh. This process must hold the whole of it.
    * @param[in] conditions Labels of the faces of each condition, by its name.
    */
   template <class MeshType>
   void warnAboutEmptyConditions(const MeshType& mesh,
     const std::map<std::string, Rodin::FlatSet<Rodin::Geometry::Attribute>>& conditions)
   {
-    Rodin::FlatSet<Rodin::Geometry::Attribute> present;
-    for (auto it = mesh.getBoundary(); it; ++it)
-    {
-      if (const auto label = it->getAttribute())
-        present.insert(*label);
-    }
+    const auto present = getFaceLabels(mesh);
     for (const auto& [name, labels] : conditions)
     {
       if (std::ranges::none_of(
@@ -94,6 +106,23 @@ namespace Copos::Coronary
           << ". This boundary condition has no effect." << Rodin::Alert::Raise;
       }
     }
+  }
+
+  /**
+   * @brief Stops the program when no face has one of the labels.
+   * @tparam MeshType Type of the mesh.
+   * @param[in] mesh Mesh. This process must hold the whole of it.
+   * @param[in] labels Labels that the boundary conditions use.
+   */
+  template <class MeshType>
+  void requireFaces(
+    const MeshType& mesh, std::initializer_list<Rodin::Geometry::Attribute> labels)
+  {
+    const auto present = getFaceLabels(mesh);
+    for (const Rodin::Geometry::Attribute label : labels)
+      if (!present.contains(label))
+        throw std::runtime_error(
+          "No face of the mesh has the label " + std::to_string(label) + ".");
   }
 
   /**

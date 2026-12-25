@@ -35,18 +35,19 @@
  * load is the reference-volume average of the pore pressure p~ = p_P - lambda.
  *
  * Usage: PoroelasticWall_Radial mode=<...> history=<0D csv> bed_Ra=<> bed_Rv=<>
- *          [calibration=paper|physiological] [h0= stiffness= C0= K= viscosity=
- *           contractility= Gven=] [psv=<Pa>] [alpha=0.508] [rscale_rel=1]
- *          [cells=64] [dt=2.5e-4] [max_cycles=80] [tol=1e-6]
- *          [out=<csv>] [summary=<csv>] [label=<name>]
+ *          [scenario=healthy] [calibration=paper|physiological]
+ *          [h0= stiffness= C0= K= viscosity= contractility= Gven=]
+ *          [psv=<Pa>] [alpha=0.508] [rscale_rel=1] [qtarget=<mL/min, 90>]
+ *          [bed_C=<m^3/Pa, 4e-10>] [cells=64] [dt=2.5e-4] [max_cycles=80]
+ *          [tol=1e-6] [out=<csv>] [summary=<csv>] [label=<name>]
  *        PoroelasticWall_Radial mode=inflation [mu=1e4] [cells=64] [stretch=1.05]
+ *          [h0=1] [summary=<csv>]
  * history: CSV written by PoroelasticSphere_0D (columns t, pv, par); its last
  * period is repeated. bed_Ra, bed_Rv: bed resistances [Pa s/m^3] of the run that
  * produced the history (printed by PoroelasticSphere_0D as bed_Ra, bed_Rv).
  */
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -59,6 +60,10 @@
 
 #include <Eigen/Dense>
 
+#include <Rodin/Heart/CCMLC2014/Physics/ActiveRates.h>
+#include <Rodin/Heart/PoroelasticSphere/Physics/Perfusion.h>
+
+#include "Copos/Run/Settings.h"
 #include "Copos/Ventricle/PoroelasticLV0D.h"
 #include "Copos/Ventricle/SphericalWall.h"
 
@@ -68,26 +73,12 @@ using namespace Rodin::Examples::Heart::ZeroD;
 using Vec = Eigen::VectorXd;
 using Mat = Eigen::MatrixXd;
 
+using Copos::Coronary::TubeViscosity;
+using Copos::Run::Settings;
+
 namespace
 {
-  struct Args
-  {
-    std::map<std::string, std::string> kv;
-    bool has(const std::string& k) const
-    {
-      return kv.count(k) > 0;
-    }
-    Real num(const std::string& k, Real d) const
-    {
-      const auto it = kv.find(k);
-      return it == kv.end() ? d : std::stod(it->second);
-    }
-    std::string str(const std::string& k, const std::string& d) const
-    {
-      const auto it = kv.find(k);
-      return it == kv.end() ? d : it->second;
-    }
-  };
+  namespace PoroelasticSphere = Rodin::Heart::PoroelasticSphere;
 
   /// Periodic p_v(t), p_ar(t) from the last period of a 0D CSV.
   struct History
@@ -169,24 +160,6 @@ namespace
   {
     const Model::Input& in;
 
-    static Real recruitment(Real ec)
-    {
-      const Real x[6] = {-0.4, 0.3, 0.73, 1.0, 1.3, 2.4};
-      const Real y[6] = {0.0, 0.38, 0.74, 1.0, 1.0, 0.0};
-      Real v = 0.0;
-      if (ec < x[1])
-        v = (y[1] - y[0]) / (x[1] - x[0]) * (ec - x[1]) + y[1];
-      else if (ec < x[2])
-        v = (y[2] - y[1]) / (x[2] - x[1]) * (ec - x[2]) + y[2];
-      else if (ec < x[3])
-        v = (y[3] - y[2]) / (x[3] - x[2]) * (ec - x[3]) + y[3];
-      else if (ec < x[4])
-        v = y[3];
-      else if (ec < x[5])
-        v = (y[5] - y[4]) / (x[5] - x[4]) * (ec - x[5]) + y[5];
-      return std::max(v, 0.0);
-    }
-
     /// Residuals of (ec, kc, tauc, w) given the 1D strain and BDF rates.
     void residual(Real t, Real E1D, const Real* x, const Real* xd, Real* r) const
     {
@@ -196,7 +169,7 @@ namespace
       r[0] = (tauc + in.mu * ecDot) * h3 - in.Es * (E1D - ec) * (1.0 + 2.0 * E1D);
       const Real u = in.u(t);
       const Real up = std::max(u, 0.0), un = std::max(-u, 0.0);
-      const Real n0 = recruitment(ec);
+      const Real n0 = Rodin::Heart::CCMLC2014::Physics::computeRecruitment(ec).value;
       const Real eps = in.absRegularization;
       const Real rate = up + w * un + in.alpha * std::sqrt(ecDot * ecDot + eps * eps);
       r[1] = xd[1] + rate * kc - n0 * in.k0 * up;
@@ -212,7 +185,7 @@ namespace
   };
 
   // ---------------------------------------------------------------------------
-  // Pore storage, viscosity and shear-rate closure (PerfusionEvaluator).
+  // Pressure and viscosity of the blood in the pores, as in the shell.
   // ---------------------------------------------------------------------------
   struct Pore
   {
@@ -220,14 +193,9 @@ namespace
 
     Real pP(Real phi) const
     {
-      const Real p0 = in.storagePressureScale;
-      const Real dmax = in.storageCompliance * p0;
-      const Real zc = in.storageSaturationGuard;
-      const Real z = (phi - in.phi0) / dmax;
-      if (z < zc)
-        return -p0 * std::log(1.0 - z);
-      const Real d = p0 / (dmax * (1.0 - zc));
-      return -p0 * std::log(1.0 - zc) + d * dmax * (z - zc);
+      Real p = 0, dp = 0;
+      PoroelasticSphere::Physics::PerfusionEvaluator(in).storage(phi, p, dp);
+      return p;
     }
 
     Real nu(Real lr, Real lt, Real phi, Real Qa) const
@@ -238,10 +206,10 @@ namespace
       const Real c = in.poreShearFactor * in.poreShearFactor / (Aw0 * Aw0);
       const Real eps = in.poreViscosity.shearRegularization;
       const Real g = std::sqrt(c * S2 * Qa * Qa + eps * eps);
-      const auto& cy = in.poreViscosity;
-      return cy.etaInf +
-        (cy.eta0 - cy.etaInf) *
-        std::pow(1.0 + std::pow(cy.lambda * g, cy.a), (cy.n - 1.0) / cy.a);
+      Real viscosity = 0, derivative = 0;
+      PoroelasticSphere::Physics::carreauYasuda(
+        in.poreViscosity, g, viscosity, derivative);
+      return viscosity;
     }
   };
 
@@ -604,7 +572,7 @@ namespace
   // ---------------------------------------------------------------------------
   // Passive inflation test.
   // ---------------------------------------------------------------------------
-  int inflation(const Args& a)
+  int inflation(const Settings& a)
   {
     const Real mu = a.num("mu", 1e4);
     const int N = static_cast<int>(a.num("cells", 64));
@@ -638,7 +606,7 @@ namespace
   // ---------------------------------------------------------------------------
   // Periodic simulation with prescribed histories.
   // ---------------------------------------------------------------------------
-  int run(const Args& a)
+  int run(const Settings& a)
   {
     const std::string mode = a.str("mode", "radial");
     const History hist(a.str("history", ""));
@@ -652,7 +620,7 @@ namespace
     Model::Input in = makeInput(Scenario::make(a.str("scenario", "healthy")), 0.0, f);
     Scenario sc = Scenario::make(a.str("scenario", "healthy"));
     sc.bloodViscosity *= f.count("viscosity") ? f["viscosity"] : Real(1);
-    const WRMSTable wrms(sc.blood());
+    const TubeViscosity viscosity(sc.blood());
 
     const Real dt = a.num("dt", 2.5e-4);
     const int spc = static_cast<int>(std::lround(T / dt));
@@ -714,14 +682,6 @@ namespace
           wall.Qa = supply;
           if (!ns.solve(x))
           {
-            if (std::getenv("RADIAL_DEBUG"))
-            {
-              Vec r;
-              F(x, r);
-              std::cerr << "x =\n"
-                        << x.transpose() << "\nres =\n"
-                        << r.transpose() << '\n';
-            }
             failed = true;
             std::cerr << "[" << mode << "] Newton failed at t = " << wall.t << '\n';
             return;
@@ -729,18 +689,11 @@ namespace
           // Load and diagnostics with the rates of this step, then shift.
           const Real pext = pextOf(x);
           Row row = rowOf(x);
-          if (std::getenv("RADIAL_DEBUG") && k % 40 == 0)
-          {
-            std::cerr << "t=" << wall.t << " pv=" << pv << " pext=" << pext
-                      << " phi_min=" << row.phiMin << " phi_mean=" << row.phiMean
-                      << " r_in=" << row.r_in << " ec=" << x[0] << " tauc=" << x[2]
-                      << " Q=" << bed.Q << '\n';
-          }
           wall.xnm1 = wall.xn;
           wall.xn = x;
           if constexpr (requires { wall.storeKinematics(x); })
             wall.storeKinematics(x);
-          bed.update(wrms, par, pext, dt);
+          bed.update(viscosity, par, pext, dt);
           supply = bed.qv;
           row.t = wall.t;
           row.pv = pv;
@@ -828,7 +781,7 @@ namespace
           const Real t = (cycle * spc + k + 1) * dt;
           Real pv, par;
           hist.eval(t, pv, par);
-          bed.update(wrms, par, alpha * pv, dt);
+          bed.update(viscosity, par, alpha * pv, dt);
           rows.push_back({t, pv, par, alpha * pv, bed.Q, bed.qv, 0, 0, 0, 0, 0, 0});
         }
         mismatch = std::abs(bed.ptm - endPrev) / 1e3;
@@ -907,14 +860,13 @@ int main(int argc, char** argv)
 {
   try
   {
-    Args a;
-    for (int i = 1; i < argc; ++i)
-    {
-      const std::string s = argv[i];
-      const auto eq = s.find('=');
-      if (eq != std::string::npos)
-        a.kv[s.substr(0, eq)] = s.substr(eq + 1);
-    }
+    const Settings a(argc, argv,
+      {"mode", "history", "bed_Ra", "bed_Rv", "bed_C", "qtarget", "scenario",
+        "calibration", "h0", "stiffness", "C0", "K", "viscosity", "contractility", "Gven",
+        "psv", "alpha", "rscale_rel", "cells", "dt", "max_cycles", "tol", "out",
+        "summary", "label", "mu", "stretch"});
+    if (!a.getPositional().empty())
+      throw std::runtime_error("Unknown setting '" + a.getPositional().front() + "'.");
     if (a.str("mode", "radial") == "inflation")
       return inflation(a);
     return run(a);

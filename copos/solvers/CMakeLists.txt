@@ -11,7 +11,7 @@ copos_program(CoronaryArtery PETSC MPI SOURCES
   coronary/cpu/flow/CoupledLV0DCoronary3D.cpp)
 
 # Wall alone.
-copos_program(CoronarySolid SOURCES coronary/cpu/solid/CoronarySolid.cpp)
+copos_program(CoronarySolid PETSC SOURCES coronary/cpu/solid/CoronarySolid.cpp)
 copos_program(CoronaryArterySolid_PETSc_MPI PETSC MPI SOURCES
   coronary/cpu/solid/CoronaryArterySolid_PETSc_MPI.cpp)
 

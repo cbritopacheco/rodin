@@ -238,6 +238,8 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Prueba de acoplamiento que crecía en línea recta | el sistema se ensamblaba una sola vez | si falla el caso que tiene teorema, el error está en la prueba |
 | Los drivers poroelásticos arrancaban con −106 mL/min de caudal | en equilibrio el caudal debe ser cero | cuadratura común, paso de flujo compartido y tracción con la carga de la presión |
 | Los mismos drivers explotaban o daban otra presión con dos procesos | comparar uno y dos procesos | el nivel V5 no se omite en un driver con MPI en el nombre |
+| Los mismos drivers, y otros de coronarias, terminaban con código 0 aunque un sistema no convergiera | dejar un solver con una sola iteración | provocar el fallo de cada programa y mirar su código de salida |
+| La presión de salida de `CoronaryArtery` en el CSV estaba 8500 Pa por debajo de la del campo 3D | compararla con la media del campo sobre la cara | lo que el CSV dice de un campo se compara con el campo |
 | Las proyecciones retrasadas usaban los parámetros del paso nuevo en siete programas viscoelásticos | energía total en caja cerrada, seis regímenes | escribir la ley antes que el código |
 | Esfuerzo de pared P2 distinto en CPU y en dispositivo | comparar los dos caminos con P2, no solo con P1 | dos caminos que coinciden en P1 pueden diferir en P2 |
 | Una prueba de transporte aceptaba factores equivocados en los coeficientes | alterar la fórmula y ver que seguía pasando | el orden no ve constantes: comparar también valores |

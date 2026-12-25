@@ -49,6 +49,7 @@ endif()
 copos_benchmark(TubeViscosityTest SUBJECT flow SOURCES flow/TubeViscosityTest.cpp)
 copos_benchmark(InterfaceTest SUBJECT fsi SOURCES fsi/InterfaceTest.cpp)
 copos_benchmark(WindkesselTest SUBJECT fsi SOURCES fsi/WindkesselTest.cpp)
+copos_benchmark(WallStressTest SUBJECT fsi PETSC SOURCES fsi/WallStressTest.cpp)
 copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
 copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
   SOURCES fsi/SubscaleRecursionTest.cpp)
@@ -62,6 +63,14 @@ copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationT
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
 copos_benchmark(TerminalCompartmentTest SUBJECT ventricle
   SOURCES ventricle/TerminalCompartmentTest.cpp)
+copos_benchmark(HeartBeatTest SUBJECT ventricle SOURCES ventricle/HeartBeatTest.cpp)
+# The layered wall compares itself with the exact inflation of a thick sphere.
+foreach(check passive-inflation passive-equilibrium-shell)
+  add_test(NAME PoroelasticWall_Layers.${check}
+    COMMAND PoroelasticWall_Layers --${check})
+  set_tests_properties(PoroelasticWall_Layers.${check}
+    PROPERTIES LABELS "copos;ventricle")
+endforeach()
 
 copos_benchmark(TimeSeriesTest SUBJECT run SOURCES run/TimeSeriesTest.cpp)
 # How the programs read their options and how they end. With an error in one
@@ -156,11 +165,14 @@ if (TARGET test_kolmogorov_viscoelastic)
     PROPERTIES PASS_REGULAR_EXPRESSION "the distance is above")
 endif()
 
-# The plane atrium solvers themselves: their energy under a pressure that reverses,
-# and the stress of a developed channel. In the first control the fluid that enters
-# is not damped, and the second one compares with another relaxation time.
+# The solvers themselves, run and compared by a script.
 find_package(Python3 COMPONENTS Interpreter)
 if (Python3_FOUND)
+  # The two programs of the ventricular wall against each other.
+  add_test(NAME PoroelasticWallPrograms COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/ventricle/wall_programs.py
+    $<TARGET_FILE:PoroelasticWall_Layers> $<TARGET_FILE:PoroelasticWall_Radial>)
+  set_tests_properties(PoroelasticWallPrograms PROPERTIES LABELS "copos;ventricle")
   execute_process(COMMAND ${Python3_EXECUTABLE} -c "import h5py, numpy"
     RESULT_VARIABLE COPOS_H5PY_MISSING OUTPUT_QUIET ERROR_QUIET)
 endif()
@@ -175,6 +187,10 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
         ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
     endif()
   endfunction()
+
+  # The plane atrium: its energy under a pressure that reverses, and the stress of a
+  # developed channel. In the first control the fluid that enters is not damped, and
+  # the second one compares with another relaxation time.
   function(copos_solver_energy name)
     copos_solver_test(${name} energy plane_atrium_energy ${ARGN})
   endfunction()
