@@ -1,0 +1,100 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+/**
+ * @file SubscaleParameters.h
+ * @brief Parameters of the subscales of the viscoelastic flows.
+ */
+#ifndef COPOS_FLOW_SUBSCALEPARAMETERS_H
+#define COPOS_FLOW_SUBSCALEPARAMETERS_H
+
+#include <Rodin/Geometry.h>
+#include <Rodin/Types.h>
+#include <Rodin/Variational.h>
+
+#include "Copos/Flow/CellSize.h"
+
+namespace Copos::Flow
+{
+  /**
+   * @brief Time scale tau_1 of the subscales of the velocity (Codina).
+   * @param[in] h Length of the cell (m).
+   * @param[in] nu Kinematic viscosity of the solvent (m^2/s).
+   * @param[in] speed Speed of the flow (m/s).
+   * @return @f$(4 \nu / h^2 + 2 |u| / h)^{-1}@f$ (s).
+   */
+  inline Rodin::Real getMomentumScale(Rodin::Real h, Rodin::Real nu, Rodin::Real speed)
+  {
+    return 1.0 / (4.0 * nu / (h * h) + 2.0 * speed / h);
+  }
+
+  /**
+   * @brief Parameter alpha_3 of the subscales of the stress (Castillo and Codina).
+   * @param[in] h Length of the cell (m).
+   * @param[in] factor Factor f of the relaxation, 1 for Oldroyd-B.
+   * @param[in] etaP Viscosity of the polymer (Pa s).
+   * @param[in] lambda Relaxation time (s).
+   * @param[in] speed Speed of the flow (m/s).
+   * @param[in] gradient Norm of the gradient of the velocity (1/s).
+   * @return @f$(4 f / (2 \eta_p) + (\lambda |u| / (2 \eta_p h) +
+   *         \lambda |\nabla u| / \eta_p) / 4)^{-1}@f$ (Pa s).
+   */
+  inline Rodin::Real getStressParameter(Rodin::Real h, Rodin::Real factor,
+    Rodin::Real etaP, Rodin::Real lambda, Rodin::Real speed, Rodin::Real gradient)
+  {
+    return 1.0 /
+      (4.0 * factor / (2.0 * etaP) +
+        0.25 * (lambda * speed / (2.0 * etaP * h) + lambda * gradient / etaP));
+  }
+
+  /// @brief Data of the parameters of the momentum and of the continuity.
+  struct FlowParameters
+  {
+    Rodin::Real density = 0.0;    ///< Density (kg/m^3).
+    Rodin::Real dt = 0.0;         ///< Time step (s).
+    Rodin::Real convection = 1.0; ///< Factor of the parameter of the convection.
+    Rodin::Real divergence = 1.0; ///< Factor of the parameter of div u.
+  };
+
+  /**
+   * @brief Computes the parameters of the subscales of the momentum and the continuity.
+   *
+   * The projection of grad p is that of the last step, which leaves
+   * @f$ \alpha_P \, \Delta t \, d(\nabla p)/dt @f$ in the continuity equation. Without
+   * the inertia this is not small when @f$ \Delta t < \tau_1 @f$, and the error of the
+   * pressure does not decay with the step. div sigma enters the constitutive equation,
+   * which has its own time derivative: there the inertia does not lower the error.
+   *
+   * @tparam Cells Type of a field that is constant on each cell.
+   * @tparam Scale Type of the function tau_1.
+   * @param[out] tauK @f$(\rho/\Delta t + \rho/\tau_1)^{-1}@f$, of the convection.
+   * @param[out] alphaP The same, of grad p.
+   * @param[out] alpha1 @f$\tau_1/\rho@f$, of div sigma.
+   * @param[out] alpha2 @f$\rho h^2/(4 \tau_1)@f$, of div u.
+   * @param[in] tau1 Function that gives tau_1 at a point.
+   * @param[in] data Data of the flow.
+   */
+  template <class Cells, class Scale>
+  void projectParameters(Cells& tauK, Cells& alphaP, Cells& alpha1, Cells& alpha2,
+    const Scale& tau1, const FlowParameters& data)
+  {
+    using Rodin::Real;
+    using Rodin::Geometry::Point;
+    using Rodin::Variational::RealFunction;
+    const auto [rho, dt, convection, divergence] = data;
+    tauK.project(RealFunction(
+      [=](const Point& p) { return convection / (rho / dt + rho / tau1(p)); }));
+    alphaP.project(
+      RealFunction([=](const Point& p) { return 1.0 / (rho / dt + rho / tau1(p)); }));
+    alpha1.project(RealFunction([=](const Point& p) { return tau1(p) / rho; }));
+    alpha2.project(RealFunction([=](const Point& p) {
+      const Real h = cellSize(p);
+      return divergence * rho * h * h / (4.0 * tau1(p));
+    }));
+  }
+}
+
+#endif

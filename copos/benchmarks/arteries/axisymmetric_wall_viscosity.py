@@ -67,15 +67,15 @@ def main():
     stress = np.linalg.norm(stress, axis=2).mean(axis=1)
     velocity = pipe.read_field(directory, "velocity")
 
-    worst = 0.0
+    errors = []
     for step in range(1, len(velocity)):
         shear = get_shear_rate(velocity[step], points, cells)
         advecting = shear if not args.extrapolated else get_shear_rate(
             2 * velocity[step] - velocity[step - 1], points, cells)
         ratio = stress[step] / (get_viscosity(advecting) * shear).mean()
-        worst = max(worst, abs(ratio - 1))
+        errors.append(abs(ratio - 1))
         print(f"step {step + 1}: stress of the solver over eta(g) g = {ratio:.4f}")
-    if worst > TOLERANCE:
+    if not (errors and np.max(errors) <= TOLERANCE):  # not a number fails
         print(f"THE VISCOSITY OF THE WALL IS WRONG: the limit is {TOLERANCE}")
         return 1
     return 0

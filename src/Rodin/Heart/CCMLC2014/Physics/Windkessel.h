@@ -54,27 +54,6 @@ namespace Rodin::Heart::CCMLC2014::Physics
 
     /// @brief Wall shear root solver maximum iterations.
     static constexpr int shearMaxIterations = 50;
-
-    /// @brief Flow inversion root solver absolute tolerance.
-    static constexpr Real flowAbsoluteTolerance = 1.0e-10;
-
-    /// @brief Flow inversion root solver relative tolerance.
-    static constexpr Real flowRelativeTolerance = 1.0e-9;
-
-    /// @brief Flow inversion root solver step tolerance.
-    static constexpr Real flowStepTolerance = 1.0e-12;
-
-    /// @brief Flow inversion root solver maximum iterations.
-    static constexpr int flowMaxIterations = 50;
-
-    /// @brief Flow magnitude treated as zero in pressure-drop inversion.
-    static constexpr Real zeroFlowTolerance = 1.0e-16;
-
-    /// @brief Minimum pressure-drop bracket.
-    static constexpr Real pressureDropBracketMin = 1.0;
-
-    /// @brief Distal capacitor bracket pressure pad.
-    static constexpr Real distalPressureBracketPad = 1000.0;
   };
 
   namespace Rheology
@@ -208,55 +187,55 @@ namespace Rodin::Heart::CCMLC2014::Physics
        * @param input Model input parameters.
        * @return Pair containing flow and derivative.
        */
-        template <typename Input>
-        static std::pair<Real, Real> flowLaw(
-          Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
-        {
-          return {dp / fallbackResistance, 1.0 / fallbackResistance};
-        }
+      template <typename Input>
+      static std::pair<Real, Real> flowLaw(
+        Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
+      {
+        return {dp / fallbackResistance, 1.0 / fallbackResistance};
+      }
     };
 
     /// @brief Power-law non-Newtonian branch-flow law.
     struct PowerLaw
     {
-    /**
-     * @brief Evaluates flow and derivative with respect to pressure drop.
-     * @tparam Input Model input type.
-     * @param dp Pressure drop.
-     * @param L Branch length.
-     * @param radius Branch radius.
-     * @param fallbackResistance Linear fallback resistance.
-     * @param input Model input parameters.
-     * @return Pair containing flow and derivative.
-     */
-        template <typename Input>
-        static std::pair<Real, Real> flowLaw(
-          Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
-        {
-          if (L <= 0.0 || radius <= 0.0)
-            return {dp / fallbackResistance, 1.0 / fallbackResistance};
+      /**
+       * @brief Evaluates flow and derivative with respect to pressure drop.
+       * @tparam Input Model input type.
+       * @param dp Pressure drop.
+       * @param L Branch length.
+       * @param radius Branch radius.
+       * @param fallbackResistance Linear fallback resistance.
+       * @param input Model input parameters.
+       * @return Pair containing flow and derivative.
+       */
+      template <typename Input>
+      static std::pair<Real, Real> flowLaw(
+        Real dp, Real L, Real radius, Real fallbackResistance, const Input& input)
+      {
+        if (L <= 0.0 || radius <= 0.0)
+          return {dp / fallbackResistance, 1.0 / fallbackResistance};
 
-          const Real adp = std::abs(dp);
-          const Real sgn = (dp >= 0.0) ? 1.0 : -1.0;
+        const Real adp = std::abs(dp);
+        const Real sgn = (dp >= 0.0) ? 1.0 : -1.0;
 
-          if (adp < SolverConfig::pressureDropTolerance)
-            return {dp / fallbackResistance, 1.0 / fallbackResistance};
+        if (adp < SolverConfig::pressureDropTolerance)
+          return {dp / fallbackResistance, 1.0 / fallbackResistance};
 
-          const Real m = input.m;
-          const Real n = input.n;
-          const Real invN = 1.0 / n;
-          const Real tauW = (radius * adp) / (2.0 * L);
+        const Real m = input.m;
+        const Real n = input.n;
+        const Real invN = 1.0 / n;
+        const Real tauW = (radius * adp) / (2.0 * L);
 
-          const Real piR3 = std::numbers::pi_v<Real> * std::pow(radius, 3.0);
-          const Real qAbs = (n * piR3 / (3.0 * n + 1.0)) * std::pow(tauW / m, invN);
+        const Real piR3 = std::numbers::pi_v<Real> * std::pow(radius, 3.0);
+        const Real qAbs = (n * piR3 / (3.0 * n + 1.0)) * std::pow(tauW / m, invN);
 
-          const Real dqAbs = invN * (qAbs / adp);
+        const Real dqAbs = invN * (qAbs / adp);
 
-          if (!std::isfinite(qAbs) || dqAbs <= 0.0)
-            return {dp / fallbackResistance, 1.0 / fallbackResistance};
+        if (!std::isfinite(qAbs) || dqAbs <= 0.0)
+          return {dp / fallbackResistance, 1.0 / fallbackResistance};
 
-          return {sgn * qAbs, dqAbs};
-        }
+        return {sgn * qAbs, dqAbs};
+      }
     };
 
     /**

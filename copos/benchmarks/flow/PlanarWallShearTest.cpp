@@ -12,7 +12,6 @@
  * y = 0, whatever b is. With three steps with a = 1 and one with a = -1, TAWSS is mu
  * and OSI is (1 - 2/4)/2. The control has no reversal, and its OSI is zero.
  */
-#include <cmath>
 #include <fstream>
 #include <string>
 #include <type_traits>

@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `NewtonSolver` reports the norm of the last correction when the residual
   converges, instead of zero.
+- The Quemada flow in the vessels of the 0D ventricle `CCMLC2014` integrates its
+  own law. The closed formula jumped between its two branches and took the
+  viscosity of the blood where the law takes the one of the plasma.
 - The Phan-Thien-Tanner factor of the viscoelastic atrial solvers follows the
   trace of the conformation within a time step (`ptt` greater than zero).
 - The developed inflow of the viscoelastic atrial solvers accounts for the

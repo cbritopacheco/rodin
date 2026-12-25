@@ -10,7 +10,7 @@ ctest --test-dir build/copos -L energy     # solo las de energía
 ctest --test-dir build -R 'CCMLC2014|PoroelasticSphere|ReferenceALEFluid'
 ```
 
-Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle` y `run`. Las de `run` revisan
+Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `atrium`, `transport`, `ventricle` y `run`. Las de `run` revisan
 `copos/include/Copos/Run`: las opciones, el fin de un programa con error y las señales medidas (periódicas, lineales entre
 muestras; un archivo sin orden en el tiempo se rechaza).
 
@@ -117,7 +117,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `WallRecoveryTest` | esfuerzo de pared (P1 y P2) y gradiente recuperado (P2) exactos en su espacio | orden de cuadratura inferido |
 | `PlanarWallShearTest` | esfuerzo de pared, TAWSS y OSI de un flujo de gradiente constante que se invierte en un paso de cuatro, igual con 1 y 2 procesos | sin inversión: OSI cero |
 | `PulsatileInflowTest` | el perfil pulsátil de canal y de tubo: caudal impuesto, pared en reposo y el mismo gradiente de presión en toda la sección; la curva de un archivo solo da la forma | una viscosidad 10 % mayor: el gradiente cambia en la sección |
-| `AtriumRunTest` | `Atrium` entero en una caja: los ciclos siguen el período con un paso que no lo divide, el caudal que entra sale, y con Kokkos el dispositivo da el flujo de la CPU | contar pasos redondeados: el último ciclo queda incompleto |
+| `AtriumRunTest` | `Atrium` entero en una caja: los ciclos siguen el período con un paso que no lo divide, el caudal que entra sale, y con Kokkos el dispositivo da el flujo de la CPU | sin las subescalas, la CPU y el dispositivo dan otro flujo |
 | `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor; conserva una función del espacio dada como código | sin el radio; con el criterio de divergencia de PETSc; sin declarar el orden |
 | `TubeViscosityTest` | la viscosidad aparente tabulada da el caudal exacto del perfil en un tubo, al 0,1 %; fluido newtoniano y ley de potencia | tabla construida sin la derivada de la ley |
 
@@ -149,7 +149,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `AxisymmetricWomersley*` | `ArterialLesionAxi` da el flujo pulsátil exacto de un tubo newtoniano; con BDF2 la mitad del paso baja el error de 1,6 % a 0,7 %. No llega a dividirlo entre 4, porque las proyecciones del paso anterior dejan un error de orden 1 que baja con la malla | BDF1: de 3,1 % a 1,8 % |
 | `AxisymmetricOldroyd*` | lo mismo con un fluido de Oldroyd-B, con la mitad de la viscosidad en el polímero y λ = 0,3 períodos: de 11,5 % a 4,7 % con 8 celdas en el radio | la solución newtoniana: de 12,5 % a 7,9 % |
 | `AxisymmetricWallViscosity*` | con Carreau–Yasuda y BDF2, el esfuerzo de pared que escribe `ArterialLesionAxi` es η(g) g con la velocidad del propio paso (al 5 %, por la malla), y una presión de salida de 10 kPa no mueve la sangre | la viscosidad de 2uⁿ⁺¹ − uⁿ, la velocidad que advecta el paso siguiente: entre 0,50 y 1,36 veces |
-| `PlaneAtrium*Channel` | los tres solvers viscoelásticos planos dan el esfuerzo exacto de un canal desarrollado, con error que baja a la mitad al refinar (del 10 a 16 % al 5 a 7 %); la salida, también por las venas, no crea esfuerzo | λ exacto de 0,04 s en lugar de 0,06; ψ = 0 impuesto donde el fluido sale: 2,7 veces el esfuerzo de la pared |
+| `PlaneAtrium*Channel` | los tres solvers viscoelásticos planos dan el esfuerzo exacto de un canal desarrollado, con error que baja a la mitad al refinar (del 10 a 16 % al 5 a 7 %); la salida, también por las venas, no crea esfuerzo | λ exacto de 0,04 s en lugar de 0,06. El límite de la salida no tiene control en CTest: con ψ = 0 impuesto donde el fluido sale, el esfuerzo es 2,7 veces el de la pared (medido a mano) |
 
 ## Transporte de un escalar
 

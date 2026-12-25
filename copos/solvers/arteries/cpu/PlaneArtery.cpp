@@ -15,13 +15,11 @@
 #include <boost/mpi/collectives.hpp>
 #include <boost/mpi/operations.hpp>
 
-#include <petscvec.h>
-
 #include <Rodin/Alert.h>
 
 #include "Copos/Flow/CellSize.h"
+#include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/DistributedMesh.h"
-#include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -60,7 +58,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_alpha1(m_ch),
       m_alpha2(m_ch),
       m_alpha3(m_ch),
-      m_alphaPsi(m_ch),
       m_piDiv(m_sh, "al_proj_"),
       m_piGradP(m_vh, "al_proj_"),
       m_piDivSigma(m_vh, "al_proj_"),
@@ -136,10 +133,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (!(cfg.diameter > 0.0 && cfg.rho > 0.0 && cfg.reynolds > 0.0))
       throw std::invalid_argument(
         "The diameter, the density and the Reynolds number must be positive.");
-    if (!(cfg.oldroydB.etaS > 0.0 && cfg.oldroydB.etaP > 0.0))
+    if (!(cfg.oldroydB.etaS > 0.0 && cfg.oldroydB.etaP >= 0.0))
       throw std::invalid_argument(
-        "eta_s and eta_p must be positive. With a small eta_p the fluid is Newtonian, "
-        "with the viscosity eta_s.");
+        "eta_s must be positive and eta_p must not be negative.");
     if (!(cfg.womersley > 0.0))
       throw std::invalid_argument(
         "The Womersley number must be positive. The amplitude 0 gives a steady flow.");
@@ -200,89 +196,38 @@ namespace Rodin::Examples::ViscoelasticFluids
 
   void PlaneArtery::updateParameters()
   {
-    const Real rho = m_cfg.rho;
-    const Real dt = m_dt;
-    const auto tau1 = [this](const Point& p) {
-      const Real h = cellSize(p);
-      const Real nu = getSolventViscosity(p) / m_cfg.rho;
+    const auto speed = [this](const Point& p) {
       const auto u = m_uOld.getValue(p);
-      return 1.0 / (4.0 * nu / (h * h) + 2.0 * std::sqrt(Math::dot(u, u)) / h);
+      return std::sqrt(Math::dot(u, u));
     };
-
-    // The projection of grad p is that of the last step, which leaves
-    // alphaP dt d(grad p)/dt in the continuity equation. Without the inertia this is
-    // not small when dt < tau_1, and the error of the pressure does not decay with dt.
-    // div sigma enters the constitutive equation, which has its own time derivative:
-    // there the inertia does not lower the error.
-    const Real convection = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
-    m_tauK.project(RealFunction(
-      [=](const Point& p) { return convection / (rho / dt + rho / tau1(p)); }));
-    m_alphaP.project(
-      RealFunction([=](const Point& p) { return 1.0 / (rho / dt + rho / tau1(p)); }));
-    m_alpha1.project(RealFunction([=](const Point& p) { return tau1(p) / rho; }));
-    const Real divergence = m_cfg.useVMS ? m_cfg.gradDivScale : 0.0;
-    m_alpha2.project(RealFunction([=](const Point& p) {
-      const Real h = cellSize(p);
-      return divergence * rho * h * h / (4.0 * tau1(p));
-    }));
+    projectParameters(m_tauK, m_alphaP, m_alpha1, m_alpha2,
+      [this, speed](const Point& p) {
+        return getMomentumScale(
+          cellSize(p), getSolventViscosity(p) / m_cfg.rho, speed(p));
+      },
+      {m_cfg.rho, m_dt, m_cfg.useVMS ? m_cfg.vmsScale : 0.0,
+        m_cfg.useVMS ? m_cfg.gradDivScale : 0.0});
 
     const Real etaP = m_cfg.oldroydB.etaP;
-    if (!(etaP > 0.0))
-      return;
-    const Real lambda = m_model.lambda;
-    const Real scale = m_cfg.stressScale;
-    const auto alpha3 = [=, this](const Point& p) {
-      const Real h = cellSize(p);
-      const auto u = m_uOld.getValue(p);
-      const Real speed = std::sqrt(Math::dot(u, u));
-      const Real gradient = Jacobian(m_uOld).getValue(p).norm();
-      return 1.0 /
-        (4.0 * getPTTFactor(p) / (2.0 * etaP) +
-          0.25 * (lambda * speed / (2.0 * etaP * h) + lambda * gradient / etaP));
-    };
-    m_alpha3.project(RealFunction([=](const Point& p) { return scale * alpha3(p); }));
-    const Real k = lambda / (2.0 * etaP);
-    const Real s = m_modulus;
-    m_alphaPsi.project(
-      RealFunction([=](const Point& p) { return 2.0 * k * k * s * scale * alpha3(p); }));
+    if (etaP > 0.0)
+      m_alpha3.project(RealFunction([this, speed, etaP](const Point& p) {
+        return m_cfg.stressScale *
+          getStressParameter(cellSize(p), getPTTFactor(p), etaP, m_model.lambda, speed(p),
+            Jacobian(m_uOld).getValue(p).norm());
+      }));
   }
 
-  bool PlaneArtery::moveIterates(const std::vector<Iterate>& psi)
+  Real PlaneArtery::getAdvectionWeight() const
   {
-    using Copos::Run::axpy;
-    // The increment of psi has the largest component of its parts.
-    const auto normOf = [](const std::vector<const ::Vec*>& parts) {
-      Real largest = 0.0;
-      for (const ::Vec* part : parts)
-      {
-        Real norm = 0.0;
-        const PetscErrorCode ierr = VecNorm(*part, NORM_INFINITY, &norm);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
-        largest = std::max(largest, norm);
-      }
-      return largest;
-    };
-    std::vector<const ::Vec*> increments;
-    std::vector<const ::Vec*> iterates;
-    for (const auto& [solution, iterate] : psi)
-    {
-      // The solution becomes its increment.
-      axpy(-1.0, *iterate, *solution);
-      increments.push_back(solution);
-      iterates.push_back(iterate);
-    }
-    const Real step = normOf(increments);
-    if (!std::isfinite(step))
-      throw std::runtime_error("The Newton iterations give a psi that is not finite.");
-    m_increment = step / std::max<Real>(1.0, normOf(iterates));
+    const Real k = m_model.lambda / (2.0 * m_cfg.oldroydB.etaP);
+    return 2.0 * k * k * m_modulus;
+  }
 
-    const Real part = step > m_cfg.newtonMaxStep ? m_cfg.newtonMaxStep / step : 1.0;
-    for (const auto& [increment, iterate] : psi)
-      axpy(part, *increment, *iterate);
-    ::Vec& increment = m_u.getSolution().getData();
-    axpy(-1.0, m_uIt.getData(), increment);
-    axpy(part, increment, m_uIt.getData());
+  bool PlaneArtery::endIteration(const std::vector<Iterate>& psi)
+  {
+    const auto [step, increment, part] = moveIterates(
+      psi, {&m_u.getSolution().getData(), &m_uIt.getData()}, m_cfg.newtonMaxStep);
+    m_increment = increment;
     ++m_revision;
 
     if (isRoot() && (m_step < 3 || m_cfg.traceNewton))

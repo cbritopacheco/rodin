@@ -716,9 +716,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Rodin::Geometry::Point& p, const Rodin::Math::SpatialVector<Real>& u);
       void setupWallShear();
 
-      /// @brief y <- y + a x, with the ghost values refreshed.
-      static void axpy(Real a, const ::Vec& x, ::Vec& y);
-
       /// @brief z <- a x + b y, with the ghost values refreshed.
       static void combine(Real a, const ::Vec& x, Real b, const ::Vec& y, ::Vec& z);
 
@@ -803,9 +800,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       /// @brief r(t) q(t): the ramped normalised flow rate.
       Real inflowFactor(Real t) const;
-
-      /// @brief h_K, the local element size.
-      static Real cellSize(const Rodin::Geometry::Point& p);
 
       /// @brief Codina tau_1 on eta_s, as in the 2D driver.
       Real tau1At(const Rodin::Geometry::Point& p) const;
@@ -1025,8 +1019,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       CellGridFunctionType m_alphaP; ///< Of grad p, 1/(rho/dt + rho/tau_1)
       CellGridFunctionType m_alpha1; ///< tau_1/rho
       CellGridFunctionType m_alpha2; ///< rho h^2/(4 tau_1)
-      CellGridFunctionType m_alpha3;
-      CellGridFunctionType m_alphaPsi; ///< 2 k^2 s alpha3, the psi advection weight
+      CellGridFunctionType m_alpha3; ///< Of eps(u) and of the advection of psi
       Heart::OrthogonalProjection<VectorFESType> m_piConv; ///< Pi[(grad u^n) u^n]
 
       /// @brief "psi": the convective subscale u', per cell.

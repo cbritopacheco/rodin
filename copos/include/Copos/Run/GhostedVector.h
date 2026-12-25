@@ -36,6 +36,21 @@ namespace Copos::Run
     assert(ierr == PETSC_SUCCESS);
     (void)ierr;
   }
+
+  /**
+   * @brief Sets a vector and its copies to zero.
+   * @param[out] v Vector.
+   */
+  inline void setZero(::Vec& v)
+  {
+    PetscErrorCode ierr = VecZeroEntries(v);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+  }
 }
 
 #endif

@@ -80,14 +80,11 @@
 #define COPOS_ARTERIES_PLANEARTERY_H
 
 #include <array>
-#include <cassert>
 #include <cstddef>
 #include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <petscksp.h>
 
 #include <Rodin/Geometry.h>
 #include <Rodin/IO/XDMF.h>
@@ -98,12 +95,14 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/BoundaryFunctional.h"
+#include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/PlanarWallShear.h"
 #include "Copos/Flow/PulsatileInflow.h"
 #include "Copos/Flow/SubscaleFunction.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/LinearSolve.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -271,6 +270,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @return 1 for Oldroyd-B.
       virtual Real getPTTFactor(const Rodin::Geometry::Point& p) const = 0;
 
+      /**
+       * @brief Factor of the equation of psi in the subscales of the stress.
+       * @return @f$2 k^2 \eta_p/\lambda_0@f$, with @f$k = \lambda/(2 \eta_p)@f$.
+       */
+      Real getAdvectionWeight() const;
+
       /// @return Whether this is the process that writes the messages.
       bool isRoot() const;
 
@@ -290,9 +295,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Computes the parameters of the subscales, at the velocity m_uOld.
       void updateParameters();
 
-      /// @brief An unknown of the Newton iterations and its iterate.
-      using Iterate = std::pair<::Vec*, ::Vec*>;
-
       /**
        * @brief Newton iterations on the velocity and on psi, from their iterates.
        *
@@ -306,14 +308,14 @@ namespace Rodin::Examples::ViscoelasticFluids
        * @return Whether the linear solver converged.
        */
       template <class Problem>
-      bool solveNewton(
-        Problem& flow, Rodin::Solver::KSP& solver, const std::vector<Iterate>& psi)
+      bool solveNewton(Problem& flow, Rodin::Solver::KSP& solver,
+        const std::vector<Copos::Flow::Iterate>& psi)
       {
         for (bool isLast = false; !isLast;)
         {
           if (!solveOnce(flow, solver))
             return false;
-          isLast = moveIterates(psi);
+          isLast = endIteration(psi);
         }
         return true;
       }
@@ -328,23 +330,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       template <class Problem>
       bool solveOnce(Problem& flow, Rodin::Solver::KSP& solver)
       {
-        const auto assemblyStart = Heart::CoronaryClock::now();
-        flow.assemble();
-        m_timing.assembly += Heart::secondsSince(assemblyStart);
-        if (!m_hasFieldSplits)
-          flow.setFieldSplits();
-        m_hasFieldSplits = true;
-
-        const auto solveStart = Heart::CoronaryClock::now();
-        flow.solve(solver);
-        m_timing.solve += Heart::secondsSince(solveStart);
         ++m_iterations;
-
-        ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
-        const PetscErrorCode ierr = KSPGetConvergedReason(solver.getHandle(), &reason);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
-        return reason > 0;
+        return Copos::Run::assembleAndSolve(flow, solver, m_hasFieldSplits, m_timing);
       }
 
       /// @brief Moves the solution of psi to its iterate, and computes the nodal stress.
@@ -384,8 +371,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       CellGridFunctionType m_alphaP; ///< alpha of grad p.
       CellGridFunctionType m_alpha1; ///< alpha of div sigma.
       CellGridFunctionType m_alpha2; ///< alpha of div u.
-      CellGridFunctionType m_alpha3; ///< alpha of eps(u).
-      CellGridFunctionType m_alphaPsi; ///< alpha of the advection of psi.
+      CellGridFunctionType m_alpha3; ///< alpha of eps(u) and of the advection of psi.
 
       /// @brief Projections Pi_h[sqrt(alpha) b] of the terms b of the last step.
       /// @details A projection does not increase a norm. So the energy
@@ -432,7 +418,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @param[in] psi Solution and iterate of each part of psi.
       /// @return Whether the iterations end: the increment of psi is below the tolerance
       ///         or their number is the largest one.
-      bool moveIterates(const std::vector<Iterate>& psi);
+      bool endIteration(const std::vector<Copos::Flow::Iterate>& psi);
 
       /// @return r(t), the factor of the start from rest.
       Real getRamp() const;

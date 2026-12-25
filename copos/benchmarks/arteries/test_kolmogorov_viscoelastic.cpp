@@ -307,21 +307,21 @@ namespace Rodin::Examples::ViscoelasticFluids
         size_t n = 48; ///< cells per side of [0, 2 pi], 12 per forcing period
         Real dt = 0.1; ///< large: only the fixed point matters
         Real T = 15.0;
-          bool fromRest = true;
-          Real perturbation = 1.0e-3;  ///< relative amplitude of the initial perturbation
-          unsigned seed = 1;
+        bool fromRest = true;
+        Real perturbation = 1.0e-3; ///< relative amplitude of the initial perturbation
+        unsigned seed = 1;
         Real steadyTol = 1.0e-6; ///< > 0: stop once max|du|/(dt U0) is below it
         Real maxError = 0.1; ///< largest distance to the laminar fixed point
-          int sampleEvery = 5;
-          int xdmfEvery = 0;
+        int sampleEvery = 5;
+        int xdmfEvery = 0;
         // The parameters of the solver.
-          Real pressurePenalty = 1.0e-12;
-          Real vmsScale = 1.0, gradDivScale = 1.0, pressureScale = 1.0;
-          Real stressDivScale = 1.0, stressScale = 1.0;
-          bool useVMS = true;
-          int conformationIterations = 10;
-          Real conformationTolerance = 1.0e-8;
-          Real newtonMaxStep = 2.0;
+        Real pressurePenalty = 1.0e-12;
+        Real vmsScale = 1.0, gradDivScale = 1.0, pressureScale = 1.0;
+        Real stressDivScale = 1.0, stressScale = 1.0;
+        bool useVMS = true;
+        int conformationIterations = 10;
+        Real conformationTolerance = 1.0e-8;
+        Real newtonMaxStep = 2.0;
       };
 
       KolmogorovFlow(const Context::MPI& context, const Config& cfg)

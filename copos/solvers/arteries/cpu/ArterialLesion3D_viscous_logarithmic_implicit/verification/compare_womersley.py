@@ -6,7 +6,8 @@ exact Womersley solution (womersley_ob.py), and optionally with another run.
             [--rho 1060 --diameter 4e-3 --xa 5 --xb 10] [--ref <case dir>]
 
 The case directory holds case.xdmf, the per-rank HDF5 files and run.log; Ubar,
-T, lambda and dt are read from the [inflow] line of run.log. The outputs of the
+T, lambda and dt are read from run.log: the line [inflow] of the 3D driver or the line
+[scales] of the axisymmetric one. The outputs of the
 last cycle, (C-1) T < t <= C T, are compared with the exact solution at their
 own times, over the elements whose centroid lies in xa <= x/D <= xb (developed
 region), with a 4-point (tetrahedra) or 6-point (triangles, weighted by r)
@@ -51,11 +52,11 @@ TRI6 = (np.array([[_a, _b, _b], [_b, _a, _b], [_b, _b, _a],
 def run_params(case):
     log = open(os.path.join(case, "run.log"), errors="replace").read()
     log = re.sub(r"\x1b\[[0-9;]*m", "", log)
-    line = re.search(r"\[inflow\][^\n]*", log)
+    line = re.search(r"\[(?:inflow|scales)\] D=[^\n]*", log)
     if not line:
-        sys.exit("no [inflow] line in %s/run.log" % case)
+        sys.exit("no line with the scales in %s/run.log" % case)
     get = lambda key: float(re.search(r"\b%s=([-+0-9.eE]+)" % key, line.group(0)).group(1))
-    cyc = re.search(r"\[run\] (\d+) cycles of (\d+) steps", log)
+    cyc = re.search(r"(\d+) cycles of (\d+) steps", log)
     return dict(Ubar=get("Ubar"), T=get("T"), lam=get("lambda"), dt=get("dt"),
                 cycles=int(cyc.group(1)), steps=int(cyc.group(2)))
 

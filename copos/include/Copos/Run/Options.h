@@ -150,6 +150,31 @@ namespace Copos::Run
   }
 
   /**
+   * @brief Stops the program when nobody has read an option, which is then misspelled.
+   * @param[in] prefix Start of the names of the options of the program, without the
+   * leading dash.
+   */
+  inline void requireAllRead(const std::string& prefix)
+  {
+    PetscInt count = 0;
+    char** names = PETSC_NULLPTR;
+    char** values = PETSC_NULLPTR;
+    PetscErrorCode ierr = PetscOptionsLeftGet(PETSC_NULLPTR, &count, &names, &values);
+    assert(ierr == PETSC_SUCCESS);
+    std::string unknown;
+    for (PetscInt i = 0; i < count; ++i)
+    {
+      if (std::string(names[i]).starts_with(prefix))
+        unknown += std::string(" -") + names[i];
+    }
+    ierr = PetscOptionsLeftRestore(PETSC_NULLPTR, &count, &names, &values);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+    if (!unknown.empty())
+      throw std::invalid_argument("Unknown options:" + unknown + ".");
+  }
+
+  /**
    * @brief Sets an option of PETSc unless the command line already gives it.
    * @param[in] name Name of the option, with the leading dash.
    * @param[in] value Default value.

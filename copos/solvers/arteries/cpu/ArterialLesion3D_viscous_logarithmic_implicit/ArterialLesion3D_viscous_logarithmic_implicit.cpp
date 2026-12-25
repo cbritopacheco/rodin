@@ -80,12 +80,15 @@
 
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Transport/ResidenceTime.h"
@@ -106,12 +109,12 @@ namespace Rodin::Examples::ViscoelasticFluids
   using Heart::ThreeDInfo;
   using Heart::secondsSince;
 
-  // The block below is the anonymous namespace of
-  // ArterialLesion2D_viscous_logarithmic_implicit.cpp with 2 -> 3 and psi
-  // split into its diagonal (D) and off-diagonal (O) blocks.
+  // psi is split into its diagonal (D) and off-diagonal (O) blocks. The plane
+  // counterpart of these helpers is Copos/Flow/PlanarLogConformation.h.
   namespace
   {
     using Copos::Flow::configureMassSolver;
+    using Copos::Run::axpy;
     using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
@@ -1151,7 +1154,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_alpha1(m_ch),
       m_alpha2(m_ch),
       m_alpha3(m_ch),
-      m_alphaPsi(m_ch),
       m_piConv(m_vh, "al_proj_"),
       m_subscale(m_mesh),
       m_piDiv(m_sh, "al_proj_"),
@@ -1494,18 +1496,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
   }
 
-  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::cellSize(
-    const Point& p)
+  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::tau1At(
+    const Point& p) const
   {
-    return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
-  }
-
-  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::tau1At(const Point& p) const
-  {
-    const auto uc = m_uOld.getValue(p);
-    const Real h = cellSize(p);
-    const Real nu = solventViscosityAt(p) / m_cfg.rho;
-    return 1.0 / (4.0 * nu / (h * h) + 2.0 * std::sqrt(Math::dot(uc, uc)) / h);
+    const auto u = m_uOld.getValue(p);
+    return Copos::Flow::getMomentumScale(
+      cellSize(p), solventViscosityAt(p) / m_cfg.rho, std::sqrt(Math::dot(u, u)));
   }
 
   ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::referenceViscosity() const
@@ -1688,15 +1684,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Point& p) const
   {
     const auto& ob = m_cfg.oldroydB;
-    const auto uc = m_uOld.getValue(p);
-    const Real h = cellSize(p);
-    const Real speed = std::sqrt(Math::dot(uc, uc));
-    const Real gradNorm = Jacobian(m_uOld).getValue(p).norm();
+    const auto u = m_uOld.getValue(p);
     const Real f = (isOwens() ? ob.lambda / m_lambdaCell.getValue(p) : 1.0) *
       logPTTFactor(logModel(),
       logEig(unpack(m_psiOldD.getValue(p), m_psiOldO.getValue(p))).exp().trace());
-    return 1.0 / (4.0 * f / (2.0 * ob.etaP) +
-      0.25 * (ob.lambda * speed / (2.0 * ob.etaP * h) + ob.lambda * gradNorm / ob.etaP));
+    return Copos::Flow::getStressParameter(cellSize(p), f, ob.etaP, ob.lambda,
+      std::sqrt(Math::dot(u, u)), Jacobian(m_uOld).getValue(p).norm());
   }
 
   ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::steadyLambda(Real gammaDot) const
@@ -1914,17 +1907,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       return packD(sigmaAt(p)); }));
     m_sigmaO.project(field([&](const Point& p) -> Math::SpatialVector<Real> {
       return packO(sigmaAt(p)); }));
-  }
-
-  void ArterialLesion3DViscousLogImplicit::axpy(Real a, const ::Vec& x, ::Vec& y)
-  {
-    PetscErrorCode ierr = VecAXPY(y, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
   }
 
   void ArterialLesion3DViscousLogImplicit::combine(
@@ -3315,6 +3297,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real s = ob.etaP / l0;                  // sigma = s (exp(psi) - I)
     /// The psi equation is 2x the sigma equation of the exp form (2D header).
     const Real chiScale = 2.0;
+    // The advection of psi in the subscale of the stress has the factor 2 k^2 s, with
+    // k = lambda/(2 eta_p).
+    const Real weight = 0.5 * ob.lambda * ob.lambda * s / (ob.etaP * ob.etaP);
     const LogModel model = logModel();
     constexpr Block D = Block::D;
     constexpr Block O = Block::O;
@@ -3441,11 +3426,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       + Integral(m_alpha3 * symU, symV) -
       Integral(
         Sqrt(m_alpha3) * (tensor<D>(m_piEpsD.get()) + tensor<O>(m_piEpsO.get())), symV) +
-      wD * Integral(m_alphaPsi * Mult(Jacobian(m_psiD), uu), Jacobian(m_chiD)) +
-      wO * Integral(m_alphaPsi * Mult(Jacobian(m_psiO), uu), Jacobian(m_chiO)) -
-      wD *
-        Integral(Sqrt(m_alphaPsi) * m_piAdvPsiD.get(), Mult(Jacobian(m_chiD), m_uOld)) -
-      wO * Integral(Sqrt(m_alphaPsi) * m_piAdvPsiO.get(), Mult(Jacobian(m_chiO), m_uOld))
+      wD * weight * Integral(m_alpha3 * Mult(Jacobian(m_psiD), uu), Jacobian(m_chiD)) +
+      wO * weight * Integral(m_alpha3 * Mult(Jacobian(m_psiO), uu), Jacobian(m_chiO)) -
+      wD * weight *
+        Integral(Sqrt(m_alpha3) * m_piAdvPsiD.get(), Mult(Jacobian(m_chiD), m_uOld)) -
+      wO * weight *
+        Integral(Sqrt(m_alpha3) * m_piAdvPsiO.get(), Mult(Jacobian(m_chiO), m_uOld))
 
       // ---- Outlet: traction p_out n and directional do-nothing ---------------
       + BoundaryIntegral(pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet)
@@ -3544,34 +3530,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       updateStabilizationExp();
       return;
     }
-    const Real rho = m_cfg.rho;
-    const Real dt = m_dt;
-    const Real vms = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
-    const Real gradDiv = m_cfg.useVMS ? m_cfg.gradDivScale : 0.0;
-
-    m_tauK.project(RealFunction([this, rho, dt, vms](const Point& p) {
-      return vms / (rho / dt + rho / tau1At(p)); }));
-    // The projection of grad p is that of the last step, which leaves
-    // alphaP dt d(grad p)/dt in the continuity equation. Without the inertia this is
-    // not small when dt < tau_1, and the error of the pressure does not decay with dt.
-    // div sigma enters the constitutive equation, which has its own time derivative:
-    // there the inertia does not lower the error.
-    m_alphaP.project(RealFunction(
-      [this, rho, dt](const Point& p) { return 1.0 / (rho / dt + rho / tau1At(p)); }));
-    m_alpha1.project(RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
-    m_alpha2.project(RealFunction([this, rho, gradDiv](const Point& p) {
-      const Real h = cellSize(p);
-      return gradDiv * rho * h * h / (4.0 * tau1At(p)); }));
-    m_alpha3.project(RealFunction([this](const Point& p) {
-      return m_cfg.stressScale * alpha3At(p); }));
-    {
-      const auto& ob = m_cfg.oldroydB;
-      const Real k = ob.lambda / (2.0 * ob.etaP);
-      const Real s = ob.etaP / lambda0();
-      m_alphaPsi.project(RealFunction([this, k, s](const Point& p) {
-        return 2.0 * k * k * s * m_cfg.stressScale * alpha3At(p); }));
-    }
-
+    Copos::Flow::projectParameters(m_tauK, m_alphaP, m_alpha1, m_alpha2,
+      [this](const Point& p) { return tau1At(p); },
+      {m_cfg.rho, m_dt, m_cfg.useVMS ? m_cfg.vmsScale : 0.0,
+        m_cfg.useVMS ? m_cfg.gradDivScale : 0.0});
+    m_alpha3.project(
+      RealFunction([this](const Point& p) { return m_cfg.stressScale * alpha3At(p); }));
     m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
   }
 
@@ -3624,8 +3588,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
     if (terms & SplitAdvection)
     {
-      m_piAdvPsiD.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiItD), m_uOld));
-      m_piAdvPsiO.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiItO), m_uOld));
+      m_piAdvPsiD.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psiItD), m_uOld));
+      m_piAdvPsiO.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psiItO), m_uOld));
     }
   }
 
@@ -4288,7 +4252,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto shearStart = CoronaryClock::now();
     const auto& uSol = m_u.getSolution();
 
-    // Rows of 2 eps(u), recovered onto the nodes (see the 2D driver).
+    // Rows of 2 eps(u), recovered onto the nodes as in Copos/Flow/PlanarWallShear.h.
     const auto jac = Jacobian(uSol);
     const auto e01 = Component(jac, 0, 1) + Component(jac, 1, 0);
     const auto e02 = Component(jac, 0, 2) + Component(jac, 2, 0);
@@ -4306,7 +4270,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_wssProjection.solve(m_wssKSP);
 
     // Keep only the wall: off it the regularised projection carries a
-    // sign-alternating tail (2D driver, computeWallShear).
+    // sign-alternating tail.
     // Projected over the cells with the nodal wall indicator, so that every
     // rank writes every local node consistently (never Region::Boundary).
     const size_t dim = m_mesh.getSpaceDimension();
@@ -4357,18 +4321,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       return std::clamp<Real>(0.5 * (1.0 - mag / abs), 0.0, 0.5);
     }));
 
-    const auto zeroWithGhosts = [](::Vec& v) {
-      PetscErrorCode e = VecZeroEntries(v);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      (void)e;
-    };
-
-    zeroWithGhosts(m_netShear.getData());
-    zeroWithGhosts(m_absShear.getData());
+    Copos::Run::setZero(m_netShear.getData());
+    Copos::Run::setZero(m_absShear.getData());
 
     // The same indices restricted to the lesion wall: the global maxima can
     // sit at the inlet, where the imposed profile meets the discrete flow.
@@ -4676,8 +4630,14 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (isRoot())
       m_csv.close();
 
-    // A check that the run did not reach has no verdict.
-    return m_cfg.jacobianCheck > 0 ? JacobianCheckFailed : EXIT_SUCCESS;
+    if (m_cfg.jacobianCheck <= 0)
+      return EXIT_SUCCESS;
+    if (isRoot())
+    {
+      Alert::Warning() << "[jacobian] The run ended before step " << m_cfg.jacobianCheck
+                       << ", so the check has no verdict." << Alert::Raise;
+    }
+    return JacobianCheckFailed;
   }
 }
 

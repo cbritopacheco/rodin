@@ -113,14 +113,14 @@ namespace Rodin::Examples::Heart
           const Real radius = std::hypot(0.5 * (sigma(0) - sigma(2)), sigma(1));
           return 1.0 + m_fluid.lambda / m_fluid.etaP * (mean - radius);
         }));
-        const bool wasPositive = m_minConformation > 0.0;
         m_minConformation = m_conformation.min();
-        if (isRoot() && wasPositive && m_minConformation <= 0.0)
+        if (isRoot() && !m_hasWarned && m_minConformation <= 0.0)
           Alert::Warning()
             << "[flow] the conformation tensor is not positive definite at "
                "t = "
             << m_t << " s: the stress is not that of an Oldroyd-B fluid. "
             << "Use LeftAtrium2D_viscous_logarithmic_implicit." << Alert::Raise;
+        m_hasWarned = m_hasWarned || m_minConformation <= 0.0;
         return true;
       }
 
@@ -146,6 +146,7 @@ namespace Rodin::Examples::Heart
       OrthogonalProjection<VectorFESType> m_piStretch;
       Real m_maxSigma = 0.0;        ///< Largest component of the stress (Pa).
       Real m_minConformation = 1.0; ///< Smallest eigenvalue of the conformation.
+      bool m_hasWarned = false; ///< Whether the loss of positivity was reported.
   };
 }
 

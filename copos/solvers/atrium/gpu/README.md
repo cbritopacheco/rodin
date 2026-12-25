@@ -2,7 +2,10 @@
 
 `KokkosAtriumFlow` advances a Newtonian fluid in the fixed atrial volume over
 cardiac cycles, with the assembly and the linear solve on the device and one
-process. The CPU driver of this page is `Atrium` (`../cpu/Atrium.cpp`).
+process. In this page, the CPU driver is the viscoelastic one of the branch
+`model/Atrium` (`examples/Heart/Atrium/Viscoelastic`), which is not in this
+repository. `Atrium` (`../cpu/Atrium.cpp`) solves the same domain with one fluid
+(Carreau-Yasuda), backward Euler and a fixed step.
 
 The same source builds two executables that differ only in the linear algebra:
 
@@ -48,8 +51,8 @@ fluids of the CPU driver: see [Rheology](#rheology).
   balance that the natural condition imposes on the mitral plane, and not the
   mean of $p$: with the skew-symmetric convection that balance holds for
   $p+\tfrac12\rho(u\cdot n)^2$, so the mean of $p$ falls below $p_v$ at the
-  peak of the filling, which closed the valve in mid-diastole and left the
-  ventricle with less than the volume that crossed the plane. On the test mesh
+  peak of the filling, which would close the valve in mid-diastole and leave the
+  ventricle with less than the volume that crosses the plane. On the test mesh
   $p_v$ at the end of the first cycle is 220 Pa (CPU driver: 218 Pa; mean
   of $p$: 20 Pa).
 
@@ -113,14 +116,9 @@ inside the mesh, at both orders. Both exit with an error if they fail.
 
 **Numbering.** The data of a P1 grid function are indexed by degree of
 freedom, which the space numbers by cell: on the test mesh 1099 of 1100
-vertices have a degree of freedom that is not their index. The vertex
-kernels up to commit 2702be8 indexed the velocity by vertex, so the
-gradients of CY, VE and TVE were those of a permuted velocity: of the right
-size on a mesh of 2 mm, where they went unnoticed, and of order $U/h$ on
-small cells, which is the divergence of VE and TVE on `Coarse.mesh`. The
-tables of the kernels are built by degree of freedom, and the run stops
-if the numbering is not the expected one. Results of CY, VE and TVE of
-earlier commits are void; N has no vertex kernel and is not affected.
+vertices have a degree of freedom that is not their index. The tables of the
+kernels are built by degree of freedom, and the run stops if the numbering is
+not the expected one.
 
 **Checks**, all on the 3983-cell test mesh (2.2 mm) or scaled copies of it,
 Kokkos Serial:
@@ -221,7 +219,7 @@ BiCGStab with Jacobi broke down at the first step; `-ksp_type bcgsl
 -ksp_bcgsl_ell 4 -pc_type jacobi` takes about 420 iterations and 1.8 s per
 step, plus 0.44 s of assembly; GMRES(100) with ILU(0)
 (`-pc_factor_mat_solver_type kokkos`) about 340 iterations and 3 s. These
-were measured before the change of the atrial pressure read by the ventricle.
+runs gave the ventricle the mean of $p$ as its atrial pressure.
 
 ## Run
 

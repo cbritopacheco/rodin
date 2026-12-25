@@ -44,12 +44,9 @@
 #define COPOS_ATRIUM_PLANEATRIUM_H
 
 #include <array>
-#include <cassert>
 #include <fstream>
 #include <string>
 #include <vector>
-
-#include <petscksp.h>
 
 #include <Rodin/Geometry.h>
 #include <Rodin/IO/XDMF.h>
@@ -63,6 +60,7 @@
 #include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/PlanarWallShear.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/TimeSeries.h"
 #include "Copos/Species/ThrombosisModel.h"
@@ -299,21 +297,7 @@ namespace Rodin::Examples::Heart
       template <class Problem>
       bool solveOnce(Problem& flow, Rodin::Solver::KSP& solver)
       {
-        const auto assemblyStart = CoronaryClock::now();
-        flow.assemble();
-        m_timing.assembly += secondsSince(assemblyStart);
-        if (!m_hasFieldSplits)
-          flow.setFieldSplits();
-        m_hasFieldSplits = true;
-
-        const auto solveStart = CoronaryClock::now();
-        flow.solve(solver);
-        m_timing.solve += secondsSince(solveStart);
-        ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
-        const PetscErrorCode ierr = KSPGetConvergedReason(solver.getHandle(), &reason);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
-        return reason > 0;
+        return Copos::Run::assembleAndSolve(flow, solver, m_hasFieldSplits, m_timing);
       }
 
       Config m_cfg;

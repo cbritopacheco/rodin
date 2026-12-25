@@ -379,9 +379,6 @@ namespace Rodin::Examples::Heart
       void setupSpecies();
       void setupWallShear();
 
-      /// @brief y <- y + a x, with the ghost values refreshed.
-      static void axpy(Real a, const ::Vec& x, ::Vec& y);
-
       bool advance0D();
       bool solveFlow();
 
@@ -437,9 +434,6 @@ namespace Rodin::Examples::Heart
       /// @param facet Facet of the mesh.
       /// @return True when the attribute of the facet is that of the wall.
       bool isWall(const Rodin::Geometry::Polytope& facet) const;
-
-      /// @brief h_K, the local element size.
-      static Real cellSize(const Rodin::Geometry::Point& p);
 
       /// @brief Codina crosswind coefficient of one species.
       Real crosswind(const Rodin::Geometry::Point& p, Real cur, Real prev,

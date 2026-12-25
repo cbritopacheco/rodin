@@ -77,8 +77,8 @@ def get_errors(directory, drop, relaxation, epsilon):
     gradient = np.polyfit(nodes[developed, 0], read("pressure").ravel()[developed], 1)[0]
     exact = get_exact_stress(y[developed], gradient, relaxation, epsilon)
     stress = read("elasticStress").reshape(-1, 3)
-    error = max(np.abs(stress[developed, c] - exact[c]).max() / np.abs(exact[c]).max()
-                for c in range(2))
+    error = np.max([np.abs(stress[developed, c] - exact[c]).max() / np.abs(exact[c]).max()
+                    for c in range(2)])
     return error, np.abs(stress[distance < 1, 0]).max() / exact[0].max()
 
 
@@ -123,7 +123,8 @@ def main():
         errors.append(error)
         print(f"{16 * refine} x {8 * refine} cells: error of the stress {error:.4f}, "
               f"stress of the outlet over that of the wall {outlet:.3f}")
-    if errors[1] > min(args.tolerance, errors[0]) or outlet > OUTLET_LIMIT:
+    # Not a number fails.
+    if not (errors[1] <= min(args.tolerance, errors[0]) and outlet <= OUTLET_LIMIT):
         print(f"THE STRESS IS WRONG: the limits are {args.tolerance} and {OUTLET_LIMIT}")
         return 1
     return 0

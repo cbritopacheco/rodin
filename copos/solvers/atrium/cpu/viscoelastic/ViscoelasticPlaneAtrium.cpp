@@ -11,13 +11,14 @@
 #include "ViscoelasticPlaneAtrium.h"
 #include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/SubscaleParameters.h"
 
 namespace Rodin::Examples::Heart
 {
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
 
-  using Copos::Flow::cellSize;
+  using namespace Copos::Flow;
   using Copos::Flow::Planar::tensor;
   using Copos::Flow::Planar::voigt;
 
@@ -91,52 +92,24 @@ namespace Rodin::Examples::Heart
     addBoundaryConditions(m_flow);
   }
 
-  Real ViscoelasticPlaneAtrium::getTau1(const Point& p) const
-  {
-    const auto uc = m_uOld.getValue(p);
-    const Real h = cellSize(p);
-    const Real nu = m_fluid.etaS / m_cfg.rho;
-    return 1.0 / (4.0 * nu / (h * h) + 2.0 * std::sqrt(Math::dot(uc, uc)) / h);
-  }
-
-  Real ViscoelasticPlaneAtrium::getAlpha3(const Point& p) const
-  {
-    const auto& [etaS, etaP, lambda] = m_fluid;
-    const auto uc = m_uOld.getValue(p);
-    const Real h = cellSize(p);
-    const Real speed = std::sqrt(Math::dot(uc, uc));
-    const Real gradNorm = Jacobian(m_uOld).getValue(p).norm();
-    return 1.0 /
-      (4.0 * getRelaxationFactor(p) / (2.0 * etaP) +
-        0.25 * (lambda * speed / (2.0 * etaP * h) + lambda * gradNorm / etaP));
-  }
-
   void ViscoelasticPlaneAtrium::updateParameters()
   {
     const auto start = CoronaryClock::now();
-    const Real rho = m_cfg.rho;
-    const Real dt = m_cfg.dt;
-    const Real convection = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
-    const Real divergence = m_cfg.useVMS ? m_cfg.gradDivScale : 0.0;
-
-    m_tauK.project(RealFunction([this, rho, dt, convection](const Point& p) {
-      return convection / (rho / dt + rho / getTau1(p));
+    const auto speed = [this](const Point& p) {
+      const auto u = m_uOld.getValue(p);
+      return std::sqrt(Math::dot(u, u));
+    };
+    projectParameters(m_tauK, m_alphaP, m_alpha1, m_alpha2,
+      [this, speed](const Point& p) {
+        return getMomentumScale(cellSize(p), m_fluid.etaS / m_cfg.rho, speed(p));
+      },
+      {m_cfg.rho, m_cfg.dt, m_cfg.useVMS ? m_cfg.vmsScale : 0.0,
+        m_cfg.useVMS ? m_cfg.gradDivScale : 0.0});
+    m_alpha3.project(RealFunction([this, speed](const Point& p) {
+      return m_stressScale *
+        getStressParameter(cellSize(p), getRelaxationFactor(p), m_fluid.etaP,
+          m_fluid.lambda, speed(p), Jacobian(m_uOld).getValue(p).norm());
     }));
-    // The projection of grad p is that of the last step, which leaves
-    // alphaP dt d(grad p)/dt in the continuity equation. Without the inertia this is
-    // not small when dt < tau_1, and the error of the pressure does not decay with dt.
-    // div sigma enters the constitutive equation, which has its own time derivative:
-    // there the inertia does not lower the error.
-    m_alphaP.project(RealFunction(
-      [this, rho, dt](const Point& p) { return 1.0 / (rho / dt + rho / getTau1(p)); }));
-    m_alpha1.project(
-      RealFunction([this, rho](const Point& p) { return getTau1(p) / rho; }));
-    m_alpha2.project(RealFunction([this, rho, divergence](const Point& p) {
-      const Real h = cellSize(p);
-      return divergence * rho * h * h / (4.0 * getTau1(p));
-    }));
-    m_alpha3.project(
-      RealFunction([this](const Point& p) { return m_stressScale * getAlpha3(p); }));
     m_timing.vms += secondsSince(start);
   }
 

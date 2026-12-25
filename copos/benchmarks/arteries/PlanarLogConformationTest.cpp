@@ -27,7 +27,6 @@
  */
 
 #include <cmath>
-#include <cstdint>
 
 #include <gtest/gtest.h>
 

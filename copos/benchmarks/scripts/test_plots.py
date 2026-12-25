@@ -84,7 +84,8 @@ class PlotScripts(unittest.TestCase):
             "CoronaryOutletFluxTotal": inflow, "CoronaryDistalFluxTotal": drainage,
             "MicrovascularVolume": 1e-6 + dt * np.cumsum(inflow - drainage),
             **{name: inflow / 4 for name in flow.outlets("Flux")},
-            **{name: 1e3 + 0 * t for name in flow.outlets("Pressure")}})
+            **{name: 1e3 + 0 * t for name in flow.outlets("Pressure")},
+            **{name: 1e3 + 0 * t for name in flow.outlets("CapPressure")}})
         lost = table.assign(CoronaryDistalFluxTotal=0.99 * drainage)
         for data, closes in ((table, True), (lost, False)):
             flow.derive(data)

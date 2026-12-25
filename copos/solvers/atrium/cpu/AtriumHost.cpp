@@ -32,10 +32,12 @@
 #include "AtriumDevice.h"
 #endif
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
 
@@ -53,7 +55,9 @@ namespace Rodin::Examples::Heart
 
   namespace
   {
+    using Copos::Flow::cellSize;
     using Copos::Flow::configureMassSolver;
+    using Copos::Run::axpy;
     using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
@@ -144,12 +148,6 @@ namespace Rodin::Examples::Heart
   }
 
   template <size_t K>
-  Real Atrium<K>::cellSize(const Point& p)
-  {
-    return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
-  }
-
-  template <size_t K>
   SplitSubscalesParameters Atrium<K>::makeSubscalesParameters(const Config& cfg)
   {
     SplitSubscalesParameters parameters;
@@ -166,18 +164,6 @@ namespace Rodin::Examples::Heart
         std::pow(1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
     };
     return parameters;
-  }
-
-  template <size_t K>
-  void Atrium<K>::axpy(Real a, const ::Vec& x, ::Vec& y)
-  {
-    PetscErrorCode ierr = VecAXPY(y, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
   }
 
   template <size_t K>
@@ -975,18 +961,8 @@ namespace Rodin::Examples::Heart
 
     // The ghost entries must be zeroed too, or the next accumulation reads a
     // stale halo.
-    const auto zeroWithGhosts = [](::Vec& v) {
-      PetscErrorCode e = VecZeroEntries(v);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      (void)e;
-    };
-
-    zeroWithGhosts(m_netShear.getData());
-    zeroWithGhosts(m_absShear.getData());
+    Copos::Run::setZero(m_netShear.getData());
+    Copos::Run::setZero(m_absShear.getData());
   }
 
   template <size_t K>

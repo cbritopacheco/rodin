@@ -647,11 +647,6 @@ namespace Rodin::Assembly
         (void)ierr;
 
         PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
-        const auto insert = [&]() {
-          if (doMatrix)
-            element.addTo(A);
-          element.addTo(b);
-        };
 
         auto vector_entry = [&](Index row, PetscScalar val) {
           if (val == PetscScalar(0))
@@ -691,17 +686,10 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells)
+              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
+                !constraints.hasPrescribedValue(trialFES.getDOFs(d, idx)))
               {
-                const auto& boundaryDOFs = trialFES.getDOFs(d, idx);
-                const bool affected =
-                  std::any_of(boundaryDOFs.begin(), boundaryDOFs.end(), [&](Index local) {
-                    const Index column = local;
-                    return constraints.isFixed(column) &&
-                      constraints.getFixedValue(column) != PetscScalar(0);
-                  });
-                if (!affected)
-                  continue;
+                continue;
               }
               bfi.setPolytope(*it);
 
@@ -710,7 +698,7 @@ namespace Rodin::Assembly
               element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
                                                           : trialFES.getDOFs(d, idx));
               element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-              insert();
+              element.addTo(A, b);
             }
           }
 
@@ -761,7 +749,7 @@ namespace Rodin::Assembly
                 element.setColumns(trialFES.getDOFs(rd, ridx));
                 bfi.setPolytope(*trIt, *teIt);
                 element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-                insert();
+                element.addTo(A, b);
               }
             }
           }
@@ -769,27 +757,7 @@ namespace Rodin::Assembly
           // Preassembled bilinear forms
           for (auto& bf : pb.getBFs())
           {
-            const auto& op = bf.getOperator();
-            PetscInt opStart, opEnd;
-            ierr = MatGetOwnershipRange(op, &opStart, &opEnd);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            for (PetscInt i = opStart; i < opEnd; ++i)
-            {
-              PetscInt nc;
-              const PetscInt* cols;
-              const PetscScalar* vals;
-              ierr = MatGetRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              element.setRows(std::array{i});
-              element.setColumns(std::span(cols, static_cast<size_t>(nc)));
-              element.evaluate([&](size_t, size_t j) { return vals[j]; });
-              insert();
-              ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
+            element.addOperator(bf.getOperator(), 0, 0, A, b);
           }
         }
 
@@ -806,7 +774,7 @@ namespace Rodin::Assembly
 
         // ------------------------
         // Linear forms (owned elements only)
-        // Convention: matches your sequential single-variable version: b += -LF
+        // Convention: b -= LF
         // ------------------------
         if (doVector)
         {
@@ -1187,15 +1155,10 @@ namespace Rodin::Assembly
 
         const auto& shard = mesh.getShard();
 
-        // Ownership range for the *global* test vector (assembled rows)
-        // Here we assume "ownership range" refers to the assembled global test numbering (with offsets applied),
-        // hence we use input.getTotalTestSize() and distribute it by PETSc using Vec/Mat layout already set by caller,
-        // OR you keep FES-based ownership and accept that blocks can be owned by different ranks.
-        // In your code base you already have FES.getOwnershipRange for each field; we follow that and let PETSc handle.
-        //
-        // Layout: localRows/localCols computed as sum of owned sizes per block.
+        // Each process owns the rows of its degrees of freedom, field after field (see
+        // FieldLayout).
 
-        // Helpers (same as your sequential)
+        // Helpers
         const auto findTrialBlock = [&](const auto& uuid) -> size_t {
           auto it = trialUUIDMap.left.find(uuid);
           assert(it != trialUUIDMap.left.end());
@@ -1387,11 +1350,6 @@ namespace Rodin::Assembly
         };
 
         PETSc::Assembly::ElementMatrix element(constraints, doMatrix, rowOf, colOf);
-        const auto insert = [&]() {
-          if (doMatrix)
-            element.addTo(A);
-          element.addTo(b);
-        };
 
         auto vector_entry = [&](Index row, PetscScalar val) {
           if (val == PetscScalar(0))
@@ -1409,7 +1367,7 @@ namespace Rodin::Assembly
         // ------------------------
         // Assemble bilinear terms into A
         // - For each integrator, only assemble contributions associated to an owned "assembly entity":
-        //   - local BFIs: owned cell/facet/etc (same as your MPI Mat/BFI specialization)
+        //   - local BFIs: owned cell/facet/etc
         //   - global BFIs: owned test entity (rows owned), trial may be ghost
         // ------------------------
 
@@ -1447,17 +1405,10 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells)
+              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
+                !constraints.hasPrescribedValue(uFES.getDOFs(d, idx), uOff))
               {
-                const auto& boundaryDOFs = uFES.getDOFs(d, idx);
-                const bool affected =
-                  std::any_of(boundaryDOFs.begin(), boundaryDOFs.end(), [&](Index local) {
-                    const Index column = static_cast<Index>(uOff) + local;
-                    return constraints.isFixed(column) &&
-                      constraints.getFixedValue(column) != PetscScalar(0);
-                  });
-                if (!affected)
-                  continue;
+                continue;
               }
               bfi.setPolytope(*it);
 
@@ -1468,7 +1419,7 @@ namespace Rodin::Assembly
                                                           : uFES.getDOFs(d, idx),
                 uOff);
               element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-              insert();
+              element.addTo(A, b);
             }
           }
 
@@ -1525,7 +1476,7 @@ namespace Rodin::Assembly
                 element.setColumns(uFES.getDOFs(rd, ridx), uOff);
                 bfi.setPolytope(*trIt, *teIt);
                 element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-                insert();
+                element.addTo(A, b);
               }
             }
           }
@@ -1542,28 +1493,7 @@ namespace Rodin::Assembly
             const size_t uOff = trialOffsets[uBlock];
             const size_t vOff = testOffsets[vBlock];
 
-            const auto& op = bf.getOperator();
-            PetscInt rStart, rEnd;
-            ierr = MatGetOwnershipRange(op, &rStart, &rEnd);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            for (PetscInt i = rStart; i < rEnd; ++i)
-            {
-              PetscInt nc;
-              const PetscInt* cols;
-              const PetscScalar* vals;
-              ierr = MatGetRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              element.setRows(std::array{i}, vOff);
-              element.setColumns(std::span(cols, static_cast<size_t>(nc)), uOff);
-              element.evaluate([&](size_t, size_t j) { return vals[j]; });
-              insert();
-              ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
+            element.addOperator(bf.getOperator(), vOff, uOff, A, b);
           }
 
           // Assemble A

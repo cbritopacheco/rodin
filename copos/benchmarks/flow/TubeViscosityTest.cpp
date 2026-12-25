@@ -20,6 +20,9 @@
 
 #include "Copos/Coronary/TubeViscosity.h"
 
+#include "../Maximum.h"
+
+using Copos::Benchmarks::Maximum;
 using Copos::Coronary::TubeViscosity;
 using Rodin::Real;
 using Rodin::Examples::Heart::BloodRheology;
@@ -70,7 +73,7 @@ namespace
         flow += std::numbers::pi * r * r * getShearRate(viscosity, wall * r) / Points;
       }
       const Real shear = 4 * flow / std::numbers::pi;
-      error = std::max(error, std::abs(table(shear) * shear / wall - 1));
+      error = Maximum{}(error, std::abs(table(shear) * shear / wall - 1));
     }
     return error;
   }

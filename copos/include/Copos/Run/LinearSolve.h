@@ -12,6 +12,7 @@
 #define COPOS_RUN_LINEARSOLVE_H
 
 #include <cassert>
+#include <chrono>
 #include <stdexcept>
 #include <string>
 
@@ -19,9 +20,24 @@
 
 #include <Rodin/PETSc.h>
 #include <Rodin/Solver.h>
+#include <Rodin/Types.h>
 
 namespace Copos::Run
 {
+  /**
+   * @brief Tells whether the last solve of a solver converged.
+   * @param[in] ksp Solver, after a solve.
+   * @return False also when the solve ended with an error, which gives no reason.
+   */
+  inline bool hasConverged(::KSP ksp)
+  {
+    ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
+    const PetscErrorCode ierr = KSPGetConvergedReason(ksp, &reason);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+    return reason > 0;
+  }
+
   /**
    * @brief Stops the program when the last solve of a solver did not converge.
    *
@@ -32,11 +48,11 @@ namespace Copos::Run
    */
   inline void checkConverged(::KSP ksp)
   {
+    if (hasConverged(ksp))
+      return;
     ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
     PetscErrorCode ierr = KSPGetConvergedReason(ksp, &reason);
     assert(ierr == PETSC_SUCCESS);
-    if (reason > 0)
-      return;
     const char* prefix = nullptr;
     ierr = KSPGetOptionsPrefix(ksp, &prefix);
     assert(ierr == PETSC_SUCCESS);
@@ -84,6 +100,35 @@ namespace Copos::Run
     Rodin::Solver::KSP solver(problem);
     solver.setPrefix(prefix);
     solve(solver);
+  }
+
+  /**
+   * @brief Assembles a problem and solves it, and adds the times of the two parts.
+   * @tparam Problem Type of the problem.
+   * @tparam Timing Type of the times, with the members assembly and solve (s).
+   * @param[in,out] problem Problem.
+   * @param[in,out] solver Its linear solver.
+   * @param[in,out] hasFieldSplits Whether the solver knows the blocks of the unknowns.
+   *                They do not change, so it learns them once.
+   * @param[in,out] timing Times.
+   * @return Whether the solver converged.
+   */
+  template <class Problem, class Timing>
+  bool assembleAndSolve(
+    Problem& problem, Rodin::Solver::KSP& solver, bool& hasFieldSplits, Timing& timing)
+  {
+    using Clock = std::chrono::steady_clock;
+    using Seconds = std::chrono::duration<Rodin::Real>;
+    const auto start = Clock::now();
+    problem.assemble();
+    const auto assembled = Clock::now();
+    timing.assembly += Seconds(assembled - start).count();
+    if (!hasFieldSplits)
+      problem.setFieldSplits();
+    hasFieldSplits = true;
+    problem.solve(solver);
+    timing.solve += Seconds(Clock::now() - assembled).count();
+    return hasConverged(solver.getHandle());
   }
 }
 

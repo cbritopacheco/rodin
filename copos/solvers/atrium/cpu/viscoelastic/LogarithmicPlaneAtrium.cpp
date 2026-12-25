@@ -5,16 +5,12 @@
  *          https://www.boost.org/LICENSE_1_0.txt)
  */
 #include <algorithm>
-#include <cassert>
 #include <cmath>
-#include <stdexcept>
-
-#include <petscvec.h>
 
 #include <Rodin/Alert.h>
 
 #include "LogarithmicPlaneAtrium.h"
-#include "Copos/Run/GhostedVector.h"
+#include "Copos/Flow/DampedNewton.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -73,33 +69,17 @@ namespace Rodin::Examples::Heart
 
   bool LogarithmicPlaneAtrium::solveFlow()
   {
-    using Copos::Run::axpy;
     updateParameters();
 
-    const auto normOf = [](const ::Vec& x) {
-      Real norm = 0.0;
-      const PetscErrorCode ierr = VecNorm(x, NORM_INFINITY, &norm);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
-      return norm;
-    };
     bool converged = false;
     for (m_iterations = 0; !converged && m_iterations < m_maxIterations; ++m_iterations)
     {
       if (!solveOnce(m_flow, m_flowKSP))
         return false;
-      // The solution becomes its increment, and the iterate takes it, or a part of it.
-      ::Vec& dPsi = m_tau.getSolution().getData();
-      ::Vec& dU = m_u.getSolution().getData();
-      axpy(-1.0, m_psi.getData(), dPsi);
-      axpy(-1.0, m_uIt.getData(), dU);
-      const Real step = normOf(dPsi);
-      if (!std::isfinite(step))
-        return false;
-      const Real part = std::min<Real>(1.0, m_maxStep / step);
-      m_increment = step / std::max<Real>(1.0, normOf(m_psi.getData()));
-      axpy(part, dPsi, m_psi.getData());
-      axpy(part, dU, m_uIt.getData());
+      const auto [step, increment, part] =
+        moveIterates({{&m_tau.getSolution().getData(), &m_psi.getData()}},
+          {&m_u.getSolution().getData(), &m_uIt.getData()}, m_maxStep);
+      m_increment = increment;
       ++m_revision;
       converged = part == 1.0 && m_increment < m_tolerance;
 

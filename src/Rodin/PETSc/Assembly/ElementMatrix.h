@@ -12,7 +12,9 @@
  * @brief Element matrix added to a PETSc system under linear constraints.
  */
 
+#include <array>
 #include <cassert>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -217,6 +219,53 @@ namespace Rodin::PETSc::Assembly
           assert(ierr == PETSC_SUCCESS);
           (void)ierr;
         });
+      }
+
+      /**
+       * @brief Adds the contributions to a system.
+       * @param matrix Operator. It changes only when the operator is assembled.
+       * @param vector Right-hand side.
+       */
+      void addTo(::Mat matrix, ::Vec vector)
+      {
+        if (m_operator)
+          addTo(matrix);
+        addTo(vector);
+      }
+
+      /**
+       * @brief Adds an assembled operator to a system.
+       *
+       * Each process adds the rows that it owns.
+       *
+       * @param source Operator to add.
+       * @param rowOffset Index in the system of the first row.
+       * @param columnOffset Index in the system of the first column.
+       * @param matrix Operator of the system. It changes only when the operator is
+       * assembled.
+       * @param vector Right-hand side of the system.
+       */
+      void addOperator(
+        ::Mat source, size_t rowOffset, size_t columnOffset, ::Mat matrix, ::Vec vector)
+      {
+        PetscInt begin, end;
+        PetscErrorCode ierr = MatGetOwnershipRange(source, &begin, &end);
+        assert(ierr == PETSC_SUCCESS);
+        for (PetscInt i = begin; i < end; ++i)
+        {
+          PetscInt count;
+          const PetscInt* columns;
+          const PetscScalar* values;
+          ierr = MatGetRow(source, i, &count, &columns, &values);
+          assert(ierr == PETSC_SUCCESS);
+          setRows(std::array{i}, rowOffset);
+          setColumns(std::span(columns, static_cast<size_t>(count)), columnOffset);
+          evaluate([&](size_t, size_t j) { return values[j]; });
+          addTo(matrix, vector);
+          ierr = MatRestoreRow(source, i, &count, &columns, &values);
+          assert(ierr == PETSC_SUCCESS);
+        }
+        (void)ierr;
       }
 
     private:

@@ -16,7 +16,6 @@
  * wall moves. A point must keep its particle. The control searches the nearest point
  * in space instead.
  */
-#include <algorithm>
 #include <cmath>
 
 #include <gtest/gtest.h>
@@ -26,7 +25,10 @@
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
 
+#include "../Maximum.h"
+
 using namespace Copos::Coronary;
+using Copos::Benchmarks::Maximum;
 using namespace Rodin;
 using namespace Rodin::Geometry;
 
@@ -109,12 +111,12 @@ namespace
         const Point q(*fluidAtRest.getFace(wet.face), reference);
         return (q.getPhysicalCoordinates() - p.getPhysicalCoordinates()).norm();
       };
-      error = std::max(error,
+      error = Maximum{}(error,
         shiftOf(movePointToTwin(p, fluid, twins.solidToFluid).getReferenceCoordinates()));
       Math::SpatialPoint nearest;
       fluid.getFace(wet.face)->getTransformation().inverse(
         nearest, p.getPhysicalCoordinates());
-      control = std::max(control, shiftOf(nearest));
+      control = Maximum{}(control, shiftOf(nearest));
     }
     EXPECT_LT(error, 1e-12);
     EXPECT_GT(control, 0.1);

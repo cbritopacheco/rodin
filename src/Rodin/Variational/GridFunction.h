@@ -1444,8 +1444,8 @@ namespace Rodin::Variational
       }
 
       /**
-       * @brief Per-thread cache of the DOFs of the polytope
-       * last evaluated.
+       * @brief Element and degrees of freedom of the last polytope that a grid function
+       * evaluated on a thread.
        *
        * The cache outlives the grid functions that fill it, so it cannot be
        * keyed on their address. A grid function destroyed and another built
@@ -1458,8 +1458,7 @@ namespace Rodin::Variational
       struct EvaluationCache
       {
         EvaluationCache()
-          : owner(nullptr),
-            ownerIdentity(0),
+          : owner(0),
             revision(0),
             fes(nullptr),
             mesh(nullptr),
@@ -1468,8 +1467,7 @@ namespace Rodin::Variational
             i(0)
         {}
 
-        const GridFunctionBase* owner;
-        size_t ownerIdentity;
+        size_t owner; ///< Identity of the grid function.
         size_t revision;
         const FES* fes;
         const Geometry::MeshBase* mesh;
@@ -1499,13 +1497,11 @@ namespace Rodin::Variational
         const auto* mesh = &fes->getMesh();
         const auto* element = &fes->getFiniteElement(d, i);
         const auto revision = mesh->getConnectivity().getRevision();
-        if (cache.owner != this || cache.ownerIdentity != m_identity ||
-          cache.revision != revision || cache.fes != fes || cache.mesh != mesh ||
-          cache.element != element || cache.d != d || cache.i != i)
+        if (cache.owner != m_identity || cache.revision != revision || cache.fes != fes ||
+          cache.mesh != mesh || cache.element != element || cache.d != d || cache.i != i)
         {
           const auto& dofs = fes->getDOFs(d, i);
-          cache.owner = this;
-          cache.ownerIdentity = m_identity;
+          cache.owner = m_identity;
           cache.revision = revision;
           cache.fes = fes;
           cache.mesh = mesh;

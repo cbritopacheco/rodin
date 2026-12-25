@@ -69,7 +69,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <map>
 #include <memory>
 #include <limits>
@@ -995,11 +994,17 @@ namespace Rodin::Examples::ViscoelasticFluids
           const Real mean = std::accumulate(time.begin(), time.end(), 0.0) / time.size();
           const Copos::Transport::KaplanMeier remaining(std::move(span));
           const Real half = remaining.getQuantile(0.5);
+          // After the last observed time the estimate only holds when nobody is left.
+          const auto after = [&remaining](Real tau) {
+            const Real fraction = remaining(tau);
+            return fraction > 0.0 && tau > remaining.getLastTime()
+              ? std::numeric_limits<Real>::quiet_NaN()
+              : fraction;
+          };
           sum << names[k] << ',' << m_period << ',' << released << ',' << time.size()
               << ',' << static_cast<Real>(censored) / time.size() << ',' << q(0.5) << ','
               << q(0.9) << ',' << mean << ',' << remaining.getQuantile(0.9) << ',' << half
-              << ',' << remaining(1.0) << ',' << remaining(2.0) << ',' << remaining(4.0)
-              << '\n';
+              << ',' << after(1.0) << ',' << after(2.0) << ',' << after(4.0) << '\n';
           for (Real tau = 0.0; tau <= remaining.getLastTime() + 1.0e-12;
                tau += WashoutStep)
             wash << names[k] << ',' << tau << ',' << remaining(tau) << '\n';
@@ -1007,7 +1012,7 @@ namespace Rodin::Examples::ViscoelasticFluids
                         << " trajectories entered (" << 100.0 * censored / time.size()
                         << " % censored); time inside: median " << q(0.5) << " T, p90 "
                         << q(0.9) << " T; washout half-life " << half
-                        << " T, remaining after 1 T " << remaining(1.0) << Alert::Raise;
+                        << " T, remaining after 1 T " << after(1.0) << Alert::Raise;
         }
       }
 
@@ -1054,6 +1059,7 @@ int main(int argc, char** argv)
     readOption("-pl_horizon", cfg.horizon, 0.0);
     readOption("-pl_period", cfg.period, 0.0);
     readOption("-pl_cycles", cfg.cycles, 1);
+    Copos::Run::requireAllRead("pl_");
     Pathlines3D(cfg).run();
     return 0;
   });
