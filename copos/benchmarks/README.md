@@ -119,12 +119,16 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `PulsatileInflowTest` | el perfil pulsátil de canal y de tubo: caudal impuesto, pared en reposo y el mismo gradiente de presión en toda la sección; la curva de un archivo solo da la forma | una viscosidad 10 % mayor: el gradiente cambia en la sección |
 | `AtriumRunTest` | `Atrium` entero en una caja: los ciclos siguen el período con un paso que no lo divide, el caudal que entra sale, y con Kokkos el dispositivo da el flujo de la CPU | contar pasos redondeados: el último ciclo queda incompleto |
 | `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor; conserva una función del espacio dada como código | sin el radio; con el criterio de divergencia de PETSc; sin declarar el orden |
+| `TubeViscosityTest` | la viscosidad aparente tabulada da el caudal exacto del perfil en un tubo, al 0,1 %; fluido newtoniano y ley de potencia | tabla construida sin la derivada de la ley |
 
 ## Malla móvil y fluido-estructura
 
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos |
+| `WindkesselTest` | la salida de dos tubos y una capacidad da el paso exacto con sangre newtoniana (1e-6), la resistencia de Poiseuille, y se detiene sin solución | sin la presión del músculo la presión cambia más de un 10 % |
+| `InterfaceTest` | parejas de caras y de vértices entre las mallas de sangre y pared, con otra numeración; un punto conserva su posición al cambiar de malla, y su partícula cuando los vértices de una se deslizan (1e-12) | una malla desplazada una milésima: se rechaza; el punto más cercano en el espacio se aleja 0,1 |
+| `CoronaryTubeP1P1`, `…P2P1`, `…Aitken` | los programas explícitos de `solvers/coronary/cpu/fsi`, seis pasos en un tubo: las mallas de sangre y pared siguen juntas (2·10⁻¹⁶ del desplazamiento); el volumen que gana la luz es la sangre que entra (7, 9 y 0,3 % del caudal con seis correcciones); la presión de las salidas no oscila; el corazón que crece empuja la pared | una corrección por paso: 48 y 86 %; salida sin resistencia implícita: cada paso deshace el 74 % del cambio anterior; corazón con el signo contrario; Newton con una iteración: el programa se detiene con error |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
 | `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo (solo si se compila con Kokkos): un flujo uniforme lo sigue siendo; un movimiento afín de la pared llega exacto al interior; el Jacobi por vértice invierte una matriz por bloques | volúmenes geométricos en lugar de los del paso; un vértice fuera de lugar; el Jacobi de PETSc |
 | `AtriumFSI_{membrane,wall}` | leyes de la membrana y de la pared de la aurícula, en CPU | matriz sin los términos de la tensión; presión 1 % mayor |
@@ -179,7 +183,7 @@ leyéndolo.
 | ventrículo 0D | `CirculationTest`, las de `tests/unit` | — |
 | `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TerminalCompartmentTest`; los dos se comparan entre sí | la pared por capas no tiene prueba automática |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
-| fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
+| fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*` (los tres explícitos de `fsi`); su energía, a mano | la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real |

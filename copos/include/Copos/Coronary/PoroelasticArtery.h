@@ -1,0 +1,507 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+/**
+ * @file PoroelasticArtery.h
+ * @brief Setup of the programs that couple an artery with the poroelastic ventricle.
+ *
+ * The artery takes its blood from the aorta of the ventricle and gives it to the
+ * tissue of the ventricle. The programs share the labels of the meshes, the
+ * parameters, the start of the ventricle and the calibration of the outlets. They
+ * differ in the coupling of the fluid and the wall.
+ */
+#ifndef COPOS_CORONARY_POROELASTICARTERY_H
+#define COPOS_CORONARY_POROELASTICARTERY_H
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <iomanip>
+#include <map>
+#include <numbers>
+#include <ostream>
+#include <stdexcept>
+#include <string>
+
+#include <Rodin/Alert.h>
+#include <Rodin/Geometry.h>
+#include <Rodin/Types.h>
+
+#include "Copos/Coronary/TissueOutlet.h"
+#include "Copos/Coronary/TubeViscosity.h"
+#include "Copos/Coronary/WallLayers.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Ventricle/PoroelasticLV.h"
+
+namespace Copos::Coronary
+{
+  /// @brief Labels of the mesh of the fluid.
+  struct BoundaryFluid
+  {
+    using Attribute = Rodin::Geometry::Attribute;
+    static constexpr Attribute FSI = 2;
+    static constexpr Attribute Inlet = 4;
+    static constexpr std::array<Attribute, 6> Outlets{{7, 8, 9, 10, 14, 15}};
+    static constexpr Attribute FSIRing = 99;
+  };
+
+  /// @brief Labels of the mesh of the wall.
+  struct BoundarySolid
+  {
+    using Attribute = Rodin::Geometry::Attribute;
+    static constexpr Attribute FSI = 1;
+    static constexpr Attribute Inlet = 150;
+    static constexpr std::array<Attribute, 6> Outlets{{151, 152, 153, 154, 155, 156}};
+    static constexpr Attribute FSIRing = 99;
+    static constexpr std::array<Attribute, 1> Contact{{101}};
+    static constexpr std::array<Attribute, 2> Outer{{2, 101}};
+  };
+
+  /// @brief Parameters of the artery, in SI units.
+  struct PoroelasticArtery
+  {
+    using Real = Rodin::Real;
+
+    std::string scenario = "healthy";
+    std::string resultsDir; ///< results_poroelastic_<scenario> when empty.
+    std::string fluidMeshPath =
+      "../resources/examples/Heart/CoronaryArtery/Stenosis80.mesh";
+    std::string solidMeshPath =
+      "../resources/examples/Heart/CoronaryArtery/Prismatic80.mesh";
+    Real meshScale = 1.0e-3;
+
+    Real cyclePeriod = 0.85;
+    Real dt = 1.0e-3;
+    std::size_t nsteps = 4 * static_cast<std::size_t>(0.85 / 1.0e-3);
+
+    /// Beats of the ventricle alone before the coupling. The resolved tree is
+    /// replaced by its conductance, so the coupled run starts from a periodic state.
+    std::size_t zeroDWarmupCycles = 2;
+
+    /// Pressure of the tissue that gives the conductance of the resolved tree.
+    Real restingTissuePressure = 4.6e3;
+
+    /// Conductance of the vessels of the muscle that the tree does not resolve. With
+    /// zero the tree feeds the whole muscle.
+    Real lumpedSupplyConductance = 0.0;
+
+    // Calibration of the outlets; see calibrateOutlets.
+    bool autoCalibrateOutlets = true;
+    Real lcaTargetFlow = 1.5e-6; // m^3/s
+    Real newtonianCalibrationViscosity = 0.0035;
+    Real coronaryComplianceTotal = 4e-10; // m^3/Pa
+    Real venularPressureFraction = 0.13;
+
+    // Radius and velocity of the blood at rest in each limb.
+    Real arteriolarRadius = 25.0e-6;
+    Real arteriolarVelocity = 5.0e-3;
+    Real venularRadius = 30.0e-6;
+    Real venularVelocity = 3.0e-3;
+    Real referenceTransitTime = 1.5;
+
+    Real fluidDensity = 1060.0;
+    Real inletBackflowStabilization = 1.0;
+    Real outletBackflowStabilization = 1.0;
+    Rodin::Examples::Heart::BloodRheology viscosity;
+
+    Real inletImpedance = 1e3;
+    Real inletTangentialDamping = 1e3;
+    Real outletResistanceScale = 1.0;
+
+    std::size_t prestressSteps = 50;
+    Real prestressFraction = 0.975;
+    std::size_t prestressRampSteps = 10;
+
+    // The prestress goes up to the arterial pressure of the ventricle, so a fixed
+    // number of increments would make them grow with it. This is the largest one. An
+    // increment that does not converge is halved, at most this number of times.
+    Real prestressMaxIncrement = 150.0;
+    std::size_t prestressMaxBisections = 10;
+
+    Real vmsScale = 1.0;
+    Real gradDivScale = 1.0;
+    Real pgpScale = 1.0;
+
+    // Weight of the harmonic extension: w = (aleRefSize / h_K)^aleStiffPower.
+    Real aleStiffPower = 0.75;
+    Real aleRefSize = 5.0e-4;
+
+    bool subtractHeartHandoffOffset = true;
+
+    /// The contact follows the displacement y of the middle surface of the ventricle,
+    /// or with true the one of the epicardium, y + (h - h0) / 2.
+    bool heartEpicardialDisplacement = false;
+
+    Real solidDensity = 1060.0;
+    Real solidViscosity = 4.e3;
+    Real newmarkBeta = 0.25;
+    Real newmarkGamma = 0.5;
+
+    Real heartDisplacementPenalty = 1.e7;
+    Real heartDisplacementScale = 1.0;
+
+    // Springs and dampers that hold the ends of the outlets (Pa/m, Pa s/m). They are
+    // the only reaction to the pressure of the lumen on the cut ends. The pull is
+    // p times the area of the lumen, about 4e-2 N at 12 kPa. With 1e5 Pa/m the ends
+    // would move 0.1 m before the balance and Newton would fail in the prestress; with
+    // 1e9 Pa/m they move 5 um.
+    Real aViscCondition = 1.0e9;
+    Real bViscCondition = 1.0e3;
+
+    WallLayers layers;
+  };
+
+  /**
+   * @brief Reads the options that all the programs have.
+   * @param[in,out] cfg Parameters. They keep their value when the option is absent.
+   */
+  inline void readOptions(PoroelasticArtery& cfg)
+  {
+    using Run::readOption;
+    readOption("-coronary_scenario", cfg.scenario);
+    readOption("-coronary_results_dir", cfg.resultsDir);
+    readOption("-coronary_fluid_mesh", cfg.fluidMeshPath);
+    readOption("-coronary_solid_mesh", cfg.solidMeshPath);
+    readOption("-coronary_lumped_supply", cfg.lumpedSupplyConductance, 0.0);
+    readOption("-coronary_heart_disp_epicardial", cfg.heartEpicardialDisplacement);
+    readOption("-coronary_dt", cfg.dt, 1.0e-9);
+    readOption("-coronary_nsteps", cfg.nsteps);
+    readOption("-coronary_warmup_cycles", cfg.zeroDWarmupCycles);
+    readOption("-coronary_resting_tissue_pressure", cfg.restingTissuePressure, 0.0);
+    readOption("-coronary_prestress_steps", cfg.prestressSteps);
+    readOption("-coronary_prestress_fraction", cfg.prestressFraction, 0.0, 1.0);
+    readOption("-coronary_prestress_ramp_steps", cfg.prestressRampSteps);
+    readOption("-coronary_prestress_max_increment", cfg.prestressMaxIncrement, 1.0);
+    readOption("-coronary_prestress_max_bisections", cfg.prestressMaxBisections);
+    readOption("-coronary_outlet_tether", cfg.aViscCondition, 0.0);
+    readOption("-coronary_outlet_damping", cfg.bViscCondition, 0.0);
+    readOption("-coronary_vms_scale", cfg.vmsScale, 0.0);
+    readOption("-coronary_graddiv_scale", cfg.gradDivScale, 0.0);
+    readOption("-coronary_pgp_scale", cfg.pgpScale, 0.0);
+    readOption("-coronary_inlet_impedance", cfg.inletImpedance, 0.0);
+    readOption("-coronary_heart_disp_penalty", cfg.heartDisplacementPenalty, 0.0);
+    readOption("-coronary_heart_disp_scale", cfg.heartDisplacementScale);
+    readOption("-coronary_subtract_heart_offset", cfg.subtractHeartHandoffOffset);
+    if (readOption("-coronary_newmark_gamma", cfg.newmarkGamma, 0.5))
+    {
+      // The scheme is stable for any time step with this value.
+      const Rodin::Real g = cfg.newmarkGamma + 0.5;
+      cfg.newmarkBeta = 0.25 * g * g;
+    }
+    readOption("-coronary_newmark_beta", cfg.newmarkBeta, 1.0e-6);
+    readOption("-coronary_solid_viscosity", cfg.solidViscosity, 0.0);
+    readOption("-coronary_ale_stiff_power", cfg.aleStiffPower, 0.0);
+    readOption("-coronary_ale_ref_size", cfg.aleRefSize, 1.0e-30);
+    readOption("-coronary_outlet_resistance_scale", cfg.outletResistanceScale, 0.0);
+    readOption("-coronary_auto_calibrate", cfg.autoCalibrateOutlets);
+    readOption("-coronary_lca_flow", cfg.lcaTargetFlow, 1.0e-12);
+    readOption("-coronary_grade_intima", cfg.layers.intima, 0.0);
+    readOption("-coronary_grade_media", cfg.layers.media, 0.0);
+    readOption("-coronary_grade_adventitia", cfg.layers.adventitia, 0.0);
+  }
+
+  /// @brief Pressures at the two ends of the small vessels, in Pa.
+  struct PerfusionPressures
+  {
+    Rodin::Real arterial; ///< Pressure of the aorta.
+    Rodin::Real tissue; ///< Pressure of the fluid of the muscle.
+  };
+
+  /**
+   * @brief Ventricle in closed loop with the artery.
+   *
+   * The flows of the artery are data of each step of the ventricle, with the values of
+   * the step before.
+   */
+  class CoupledVentricle
+  {
+    public:
+      using Real = Rodin::Real;
+      using Model = Rodin::Examples::Heart::PoroelasticLV;
+
+      /**
+       * @brief Sets the ventricle at rest.
+       * @param[in] scenario Case of the study.
+       * @param[in] supply Conductance of the vessels of the muscle that the artery does
+       *            not resolve.
+       */
+      CoupledVentricle(const Rodin::Examples::Heart::Scenario& scenario, Real supply)
+        : m_input(makeInput(scenario, supply)),
+          m_model(m_input)
+      {
+        m_model.setMaxIterations(200)
+          .setAbsoluteTolerance(1.0e-8)
+          .setRelativeTolerance(1.0e-8)
+          .setStepTolerance(1.0e-10)
+          .setDampingFactor(1.0);
+        m_model.initialize(
+          Rodin::Examples::Heart::makePoroelasticLVInitialState(m_input));
+      }
+
+      // The input refers to the flows of this object.
+      CoupledVentricle(const CoupledVentricle&) = delete;
+      CoupledVentricle& operator=(const CoupledVentricle&) = delete;
+
+      /**
+       * @brief Runs the ventricle alone, with a conductance in place of the artery.
+       *
+       * The time goes back to zero after these whole beats.
+       *
+       * @param[in] cfg Parameters, with the number of beats.
+       * @param[in] viscosity Factor of the viscosity of the blood in the scenario.
+       * @return Pressures at the end.
+       */
+      PerfusionPressures warmUp(const PoroelasticArtery& cfg, Real viscosity)
+      {
+        if (cfg.zeroDWarmupCycles == 0)
+          return {m_model.getState().par, cfg.restingTissuePressure};
+
+        const Real conductance = cfg.lcaTargetFlow /
+          std::max<Real>(m_model.getState().par - cfg.restingTissuePressure, 1.0) /
+          viscosity;
+        const std::size_t steps = cfg.zeroDWarmupCycles *
+          static_cast<std::size_t>(std::llround(cfg.cyclePeriod / cfg.dt));
+        for (std::size_t k = 0; k < steps; ++k)
+        {
+          if (!m_model.step(cfg.dt).converged)
+          {
+            throw std::runtime_error("The ventricle alone did not converge in the step " +
+              std::to_string(k) + ".");
+          }
+          const auto& s = m_model.getState();
+          arterialFlow = conductance * (s.par - s.pf);
+          tissueFlow = arterialFlow;
+        }
+        auto state = m_model.getState();
+        auto history = m_model.getHistory();
+        const Real shift = state.t;
+        state.t -= shift;
+        history.n.t -= shift;
+        history.nm1.t -= shift;
+        if (history.nm2)
+          history.nm2->t -= shift;
+        m_model.restore(state, history, m_model.getUnknowns(), m_model.getReport());
+        return {state.par, state.pf};
+      }
+
+      /// @brief Returns the reduced model.
+      Model& getModel()
+      {
+        return m_model;
+      }
+
+      /// @brief Returns the reduced model.
+      const Model& getModel() const
+      {
+        return m_model;
+      }
+
+      /// @brief Returns the data of the reduced model.
+      const Model::Input& getInput() const
+      {
+        return m_input;
+      }
+
+      /// @brief Flow that the artery takes from the aorta (m^3/s).
+      Real arterialFlow = 0.0;
+
+      /// @brief Flow that the artery gives to the tissue (m^3/s).
+      Real tissueFlow = 0.0;
+
+    private:
+      /**
+       * @brief Returns the data of the scenario, with the flows of this object.
+       * @param[in] scenario Case of the study.
+       * @param[in] supply Conductance of the vessels that the artery does not resolve.
+       * @return Data of the reduced model.
+       */
+      Model::Input makeInput(
+        const Rodin::Examples::Heart::Scenario& scenario, Real supply) const
+      {
+        Model::Input in =
+          Rodin::Examples::Heart::makePoroelasticLVInput(scenario, supply);
+        in.qArterialExternal = [this](Real) { return arterialFlow; };
+        in.qPerfusionExternal = [this](Real) { return tissueFlow; };
+        return in;
+      }
+
+      Model::Input m_input;
+      Model m_model;
+  };
+
+  /**
+   * @brief Sets the resistances, the compliance and the state at rest of the outlets.
+   *
+   * The flow of the tree divides as the cube of the radius of each outlet (Murray). The
+   * flow @f$ Q_i @f$ of an outlet and the pressure drop at rest @f$ \Delta p @f$ give
+   * @f[
+   *   R_{v,i} = f_v \Delta p / Q_i, \qquad R_{a,i} = (1 - f_v) \Delta p / Q_i, \qquad
+   *   C_i = C_{tot} \, w_i .
+   * @f]
+   * Without calibration all the outlets get the same fixed values.
+   *
+   * @param[in] cfg Parameters.
+   * @param[in] viscosity Apparent viscosity of the blood in a tube.
+   * @param[in] rest Pressures of the healthy ventricle, which set the resistances.
+   * @param[in] start Pressures at the start of the coupled run.
+   * @param[in] print Whether this process writes the result.
+   * @param[in,out] outlets Outlets by label, with their areas.
+   */
+  inline void calibrateOutlets(const PoroelasticArtery& cfg,
+    const TubeViscosity& viscosity, const PerfusionPressures& rest,
+    const PerfusionPressures& start, bool print,
+    std::map<Rodin::Geometry::Attribute, TissueOutlet>& outlets)
+  {
+    using Rodin::Real;
+    if (!cfg.autoCalibrateOutlets)
+    {
+      const Real count = static_cast<Real>(outlets.size());
+      for (auto& [label, outlet] : outlets)
+      {
+        outlet.q0 = cfg.lcaTargetFlow / count;
+        outlet.Ra = 4.5e9;
+        outlet.Rv = 6.8e8;
+        outlet.C = cfg.coronaryComplianceTotal / count;
+        outlet.ptm = 1400.0;
+        outlet.pc = outlet.ptm + start.tissue;
+        outlet.qv = outlet.q0;
+        outlet.gammaA = 4.0 * cfg.arteriolarVelocity / cfg.arteriolarRadius;
+        outlet.gammaV = 4.0 * cfg.venularVelocity / cfg.venularRadius;
+        outlet.vol = outlet.C * outlet.ptm;
+      }
+      return;
+    }
+
+    const Real dP = std::max<Real>(rest.arterial - rest.tissue, 1.0);
+    const Real fv = cfg.venularPressureFraction;
+    const Real dPv = std::max<Real>(fv * dP, 1.0);
+    const Real dPa = std::max<Real>((1.0 - fv) * dP, 1.0);
+    const Real muN = cfg.newtonianCalibrationViscosity;
+
+    // Radius r and velocity v at rest of each limb give the shear rate g = 4 v / r, the
+    // length L = r dp / (2 mu g) and the transit time T = L / v.
+    const Real ra = cfg.arteriolarRadius;
+    const Real va = cfg.arteriolarVelocity;
+    const Real rv = cfg.venularRadius;
+    const Real vv = cfg.venularVelocity;
+    const Real gammaA = 4.0 * va / ra;
+    const Real gammaV = 4.0 * vv / rv;
+    const Real Ta = ra * dPa / (2.0 * muN * gammaA) / va;
+    const Real Tv = rv * dPv / (2.0 * muN * gammaV) / vv;
+
+    const Real phiA = viscosity(gammaA) / muN;
+    const Real phiV = viscosity(gammaV) / muN;
+    const Real ptm = dPv * phiV;
+
+    std::map<Rodin::Geometry::Attribute, Real> radius;
+    Real sumR3 = 0.0;
+    for (const auto& [label, outlet] : outlets)
+    {
+      const Real r = std::sqrt(outlet.area / std::numbers::pi_v<Real>);
+      radius[label] = r;
+      sumR3 += r * r * r;
+    }
+    for (auto& [label, outlet] : outlets)
+    {
+      const Real r = radius.at(label);
+      const Real weight = (r * r * r) / std::max(sumR3, 1e-30);
+      const Real Q = std::max<Real>(cfg.lcaTargetFlow * weight, 1e-12);
+
+      outlet.q0 = Q;
+      outlet.Ra = dPa / Q;
+      outlet.Rv = dPv / Q;
+      outlet.C = std::max<Real>(cfg.coronaryComplianceTotal * weight, 1e-300);
+      outlet.gammaA = gammaA;
+      outlet.gammaV = gammaV;
+      outlet.ptm = ptm;
+      outlet.pc = ptm + start.tissue;
+      outlet.qv = Q;
+      outlet.vol = outlet.C * std::max<Real>(ptm, 0.0);
+      outlet.phiA = phiA;
+      outlet.phiV = phiV;
+
+      if (print)
+      {
+        Rodin::Alert::Info() << "  [calib] outlet " << label << "  A=" << outlet.area
+                             << " m^2  Q=" << (Q * 6.0e7) << " mL/min  Ra=" << outlet.Ra
+                             << "  Rv=" << outlet.Rv << " Pa s/m^3  C=" << outlet.C
+                             << " m^3/Pa  tau=C*Rv=" << (outlet.C * outlet.Rv)
+                             << " s  ptm0=" << ptm << "  pc0=" << outlet.pc
+                             << " Pa (par=" << start.arterial << ", pf=" << start.tissue
+                             << ")" << Rodin::Alert::Raise;
+      }
+    }
+
+    if (!print)
+      return;
+    const Real Tref = cfg.referenceTransitTime;
+    Rodin::Alert::Info() << "  [calib] WRMS nodes=" << viscosity.getSize()
+                         << "  rheology=Carreau-Yasuda  Phi_a0=" << phiA
+                         << "  Phi_v0=" << phiV << "  |  T_a=" << Ta << " s  T_v=" << Tv
+                         << " s  (reference " << Tref << " s)" << Rodin::Alert::Raise;
+    if (Ta < 0.5 * Tref || Ta > 2.0 * Tref || Tv < 0.5 * Tref || Tv > 2.0 * Tref)
+    {
+      Rodin::Alert::Warning()
+        << "  [calib] derived transit time departs more than 2x from the reference: "
+           "radius, velocity and pressure split are not consistent with a single "
+           "effective segment per limb."
+        << Rodin::Alert::Raise;
+    }
+  }
+
+  /**
+   * @brief Writes the names of the columns that all the programs have.
+   * @param[in,out] csv File of the results. The line stays open.
+   */
+  inline void writeColumns(std::ostream& csv)
+  {
+    csv << std::setprecision(12);
+    csv << "t,lv_y,lv_y_epi,lv_h,lv_phi,lv_pv,lv_par,lv_pd,lv_pf,lv_pP,lv_lambda_bar"
+        << ",lv_q_ar,lv_q_ven,lv_shear_rate,lv_nu_eff"
+        << ",q_in,q_out_total,q_tissue,q_lumped";
+    for (const auto outlet : BoundaryFluid::Outlets)
+      csv << ",q_out_" << outlet << ",p_out_" << outlet;
+    csv << ",ptm_mean,phi_a_mean,phi_v_mean,stored_volume";
+  }
+
+  /**
+   * @brief Writes the values of these columns at the end of a step.
+   * @param[in,out] csv File of the results. The line stays open.
+   * @param[in] ventricle Ventricle.
+   * @param[in] inflow Flow through the inlet, positive out of the artery (m^3/s).
+   * @param[in] outflow Flow through all the outlets (m^3/s).
+   * @param[in] flows Flow through each outlet (m^3/s).
+   * @param[in] outlets Outlets by label.
+   */
+  inline void writeValues(std::ostream& csv, const CoupledVentricle& ventricle,
+    Rodin::Real inflow, Rodin::Real outflow,
+    const std::map<Rodin::Geometry::Attribute, Rodin::Real>& flows,
+    const std::map<Rodin::Geometry::Attribute, TissueOutlet>& outlets)
+  {
+    using Rodin::Real;
+    const auto& s = ventricle.getModel().getState();
+    csv << s.t << ',' << s.y << ',' << s.yEpi << ',' << s.thickness << ',' << s.phi << ','
+        << s.pv << ',' << s.par << ',' << s.pd << ',' << s.pf << ',' << s.pP << ','
+        << s.lambdaBar << ',' << s.qArterial << ',' << s.qVenous << ',' << s.shearRate
+        << ',' << s.poreViscosity << ',' << inflow << ',' << outflow << ','
+        << ventricle.tissueFlow << ',' << ventricle.getInput().gammaAr * (s.par - s.pf);
+    Real ptm = 0.0, phiA = 0.0, phiV = 0.0, volume = 0.0;
+    for (const auto& [label, outlet] : outlets)
+    {
+      csv << ',' << flows.at(label) << ',' << outlet.pc;
+      ptm += outlet.ptm;
+      phiA += outlet.phiA;
+      phiV += outlet.phiV;
+      volume += outlet.vol;
+    }
+    const Real count = static_cast<Real>(outlets.size());
+    csv << ',' << (ptm / count) << ',' << (phiA / count) << ',' << (phiV / count) << ','
+        << volume;
+  }
+}
+
+#endif

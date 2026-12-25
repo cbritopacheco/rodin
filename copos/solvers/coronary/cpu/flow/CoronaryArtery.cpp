@@ -75,8 +75,8 @@
  * (0.346, 0.0053, 17.41, 0.22, 0.69, 1e-3)`.
  * The non-Newtonian outlet update evaluates the WRMS closure through the
  * universal apparent-viscosity table `mu_ap(tau_w) = tau_w^4 / (4 I(tau_w))`,
- * built once at calibration; its bounds, node count and the outlet Newton
- * tolerances are stored in `Config::outletFlowLaw`. The rheological operating
+ * built once (`Copos/Coronary/TubeViscosity.h`); the outlet Newton tolerances
+ * are stored in `Config::outletFlowLaw`. The rheological operating
  * point of each limb is set by `arteriolarShearRate` and `venularShearRate`,
  * and the modulation is normalized by `newtonianCalibrationViscosity`, never
  * by the running rheology, so a change of blood properties moves the flow.
@@ -90,11 +90,10 @@
  *     -mat_mumps_icntl_7 7 \
  *     -ksp_converged_reason -snes_monitor -snes_converged_reason -ksp_monitor
  */
-#include <cassert>
 #include <algorithm>
 #include <cctype>
-#include <exception>
-#include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <string>
 
 #include <boost/mpi/communicator.hpp>
@@ -103,224 +102,74 @@
 
 #include <Rodin/MPI.h>
 
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 #include "CoupledLV0DCoronary3D.h"
 
 int main(int argc, char** argv)
 {
-  PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
+  using Rodin::Examples::Heart::CoupledLV0DCoronary3D;
+  using Copos::Run::readOption;
 
-  const auto setPETScDefault = [](const char* name, const char* value) {
-    PetscBool set = PETSC_FALSE;
-    PetscErrorCode ierr = PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name, &set);
-    if (ierr == PETSC_SUCCESS && !set)
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, name, value);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-  };
+  return Copos::Run::program(argc, argv, [&] {
+    Copos::Run::setDirectSolver();
 
-  setPETScDefault("-ksp_type", "preonly");
-  setPETScDefault("-pc_type", "lu");
-  setPETScDefault("-pc_factor_mat_solver_type", "mumps");
-  setPETScDefault("-mat_mumps_icntl_20", "0");
-  setPETScDefault("-mat_mumps_icntl_21", "0");
+    boost::mpi::environment env(argc, argv);
+    boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
+    Rodin::Context::MPI context(env, world);
 
-  boost::mpi::environment env(argc, argv);
-  boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
-  Rodin::Context::MPI context(env, world);
+    // Lower bound of the options that must be positive.
+    constexpr Rodin::Real Positive = std::numeric_limits<Rodin::Real>::min();
 
-  try
-  {
-    int status = 0;
+    CoupledLV0DCoronary3D::Config cfg;
+    cfg.meshPath =
+      "../resources/examples/Heart/CoronaryArtery/LCA_volumen_v22_smooth.mesh";
 
-    {
-      Rodin::Examples::Heart::CoupledLV0DCoronary3D::Config cfg;
-      cfg.meshPath =
-        "../resources/examples/Heart/CoronaryArtery/LCA_volumen_v22_smooth.mesh";
-      cfg.xdmfBasename = "results/CoronaryArtery";
-      cfg.csvPath = "results/CoronaryArtery.csv";
+    std::string mode = "oseen";
+    readOption("-coronary_flow_mode", mode);
+    std::ranges::transform(mode, mode.begin(),
+      [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (mode == "newton")
+      cfg.flowMode = CoupledLV0DCoronary3D::FlowMode::Newton;
+    else if (mode == "oseen")
+      cfg.flowMode = CoupledLV0DCoronary3D::FlowMode::Oseen;
+    else
+      throw std::runtime_error("Invalid -coronary_flow_mode. Expected newton or oseen.");
 
-      char flowMode[32] = {};
-      PetscBool flowModeSet = PETSC_FALSE;
-      PetscErrorCode ierr = PetscOptionsGetString(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_flow_mode", flowMode, sizeof(flowMode), &flowModeSet);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
+    readOption(
+      "-coronary_outlet_backflow_stabilization", cfg.outletBackflowStabilization);
+    readOption("-coronary_inlet_backflow_stabilization", cfg.inletBackflowStabilization);
+    readOption("-coronary_dt", cfg.dt, Positive);
+    readOption("-coronary_nsteps", cfg.nsteps);
+    readOption("-coronary_time_adaptivity_reduction_factor",
+      cfg.timeAdaptivityReductionFactor, Positive,
+      1.0 - std::numeric_limits<Rodin::Real>::epsilon());
+    readOption("-coronary_time_adaptivity_max_levels", cfg.timeAdaptivityMaxLevels, 0);
 
-      if (flowModeSet)
-      {
-        std::string mode(flowMode);
-        std::transform(mode.begin(), mode.end(), mode.begin(),
-          [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    // Venous hypertension: pressure where the outlets drain. The calibration keeps the
+    // healthy value, so the vessels stay the same.
+    readOption("-coronary_operating_pra", cfg.operatingRightAtrialPressure, Positive);
 
-        if (mode == "newton")
-        {
-          cfg.flowMode = Rodin::Examples::Heart::CoupledLV0DCoronary3D::FlowMode::Newton;
-        }
-        else if (mode == "oseen")
-        {
-          cfg.flowMode = Rodin::Examples::Heart::CoupledLV0DCoronary3D::FlowMode::Oseen;
-        }
-        else
-        {
-          throw std::runtime_error(
-            "Invalid -coronary_flow_mode. Expected newton or oseen.");
-        }
-      }
+    // Pressure overload or subendocardial territory: transmission fraction
+    // p_im = alpha p_LV. Baseline 0.7, subendocardium up to ~0.9.
+    readOption("-coronary_alpha_im", cfg.intramyocardialFraction, 0.0, 1.0);
 
-      PetscReal backflowStabilization = cfg.outletBackflowStabilization;
-      PetscBool backflowStabilizationSet = PETSC_FALSE;
-      ierr = PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_outlet_backflow_stabilization", &backflowStabilization,
-        &backflowStabilizationSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (backflowStabilizationSet)
-        cfg.outletBackflowStabilization = backflowStabilization;
+    // Total microvascular compliance (m^3/Pa). Moves the retrograde spike
+    // and hardly the mean flow; identified range 1e-10 to 3e-9.
+    readOption("-coronary_compliance_total", cfg.coronaryComplianceTotal, Positive);
 
-      PetscReal inletBackflowStabilization = cfg.inletBackflowStabilization;
-      PetscBool inletBackflowStabilizationSet = PETSC_FALSE;
-      ierr = PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_inlet_backflow_stabilization", &inletBackflowStabilization,
-        &inletBackflowStabilizationSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (inletBackflowStabilizationSet)
-        cfg.inletBackflowStabilization = inletBackflowStabilization;
+    // Constant-resistance outlet closure (the mu_inf comparison run): the
+    // reduced outlets lose their shear dependence while the 3D field is left
+    // untouched, so the pair of runs isolates the closure.
+    readOption("-coronary_constant_outlet", cfg.constantOutletResistance);
 
-      PetscReal dt = cfg.dt;
-      PetscBool dtSet = PETSC_FALSE;
-      ierr =
-        PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_dt", &dt, &dtSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (dtSet)
-      {
-        if (dt <= 0)
-          throw std::runtime_error("-coronary_dt must be positive.");
-        cfg.dt = dt;
-      }
+    // Per-scenario output directory: <prefix>/CoronaryArtery.{xdmf,csv}.
+    std::string prefix = "results";
+    readOption("-coronary_output_prefix", prefix);
+    cfg.xdmfBasename = prefix + "/CoronaryArtery";
+    cfg.csvPath = prefix + "/CoronaryArtery.csv";
 
-      PetscInt nsteps = static_cast<PetscInt>(cfg.nsteps);
-      PetscBool nstepsSet = PETSC_FALSE;
-      ierr = PetscOptionsGetInt(
-        PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_nsteps", &nsteps, &nstepsSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (nstepsSet)
-      {
-        if (nsteps < 0)
-          throw std::runtime_error("-coronary_nsteps must be nonnegative.");
-        cfg.nsteps = static_cast<size_t>(nsteps);
-      }
-
-      PetscReal reductionFactor = cfg.timeAdaptivityReductionFactor;
-      PetscBool reductionFactorSet = PETSC_FALSE;
-      ierr = PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_time_adaptivity_reduction_factor", &reductionFactor,
-        &reductionFactorSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (reductionFactorSet)
-      {
-        if (reductionFactor <= 0 || reductionFactor >= 1)
-        {
-          throw std::runtime_error(
-            "-coronary_time_adaptivity_reduction_factor must be in (0, 1).");
-        }
-        cfg.timeAdaptivityReductionFactor = reductionFactor;
-      }
-
-      PetscInt maxAdaptivityLevels = cfg.timeAdaptivityMaxLevels;
-      PetscBool maxAdaptivityLevelsSet = PETSC_FALSE;
-      ierr = PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_time_adaptivity_max_levels", &maxAdaptivityLevels,
-        &maxAdaptivityLevelsSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (maxAdaptivityLevelsSet)
-      {
-        if (maxAdaptivityLevels < 0)
-        {
-          throw std::runtime_error(
-            "-coronary_time_adaptivity_max_levels must be nonnegative.");
-        }
-        cfg.timeAdaptivityMaxLevels = maxAdaptivityLevels;
-      }
-
-      // ---- Scenario parameters -------------------------------------------
-      // Venous hypertension: runtime drainage pressure of the outlets, with
-      // the calibration left at the healthy baseline (frozen bed geometry).
-      PetscReal operatingPra = cfg.operatingRightAtrialPressure;
-      PetscBool operatingPraSet = PETSC_FALSE;
-      ierr = PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_operating_pra",
-        &operatingPra, &operatingPraSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (operatingPraSet)
-      {
-        if (operatingPra <= 0)
-          throw std::runtime_error("-coronary_operating_pra must be positive (Pa).");
-        cfg.operatingRightAtrialPressure = operatingPra;
-      }
-
-      // Pressure overload or subendocardial territory: transmission fraction
-      // p_im = alpha p_LV. Baseline 0.7, subendocardium up to ~0.9.
-      PetscReal alphaIm = cfg.intramyocardialFraction;
-      PetscBool alphaImSet = PETSC_FALSE;
-      ierr = PetscOptionsGetReal(
-        PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_alpha_im", &alphaIm, &alphaImSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (alphaImSet)
-      {
-        if (alphaIm < 0 || alphaIm > 1)
-          throw std::runtime_error("-coronary_alpha_im must be in [0, 1].");
-        cfg.intramyocardialFraction = alphaIm;
-      }
-
-      // Total microvascular compliance (m^3/Pa). Moves the retrograde spike
-      // and hardly the mean flow; identified range 1e-10 to 3e-9.
-      PetscReal complianceTotal = cfg.coronaryComplianceTotal;
-      PetscBool complianceTotalSet = PETSC_FALSE;
-      ierr = PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_compliance_total", &complianceTotal, &complianceTotalSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (complianceTotalSet)
-      {
-        if (complianceTotal <= 0)
-        {
-          throw std::runtime_error(
-            "-coronary_compliance_total must be positive (m^3/Pa).");
-        }
-        cfg.coronaryComplianceTotal = complianceTotal;
-      }
-
-      // Constant-resistance outlet closure (the mu_inf comparison run): the
-      // reduced outlets lose their shear dependence while the 3D field is left
-      // untouched, so the pair of runs isolates the closure.
-      PetscBool constantOutlet = PETSC_FALSE;
-      PetscBool constantOutletSet = PETSC_FALSE;
-      ierr = PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_constant_outlet", &constantOutlet, &constantOutletSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (constantOutletSet)
-        cfg.constantOutletResistance = (constantOutlet == PETSC_TRUE);
-
-      // Per-scenario output directory: <prefix>/CoronaryArtery.{xdmf,csv}.
-      char outPrefix[256] = {};
-      PetscBool outPrefixSet = PETSC_FALSE;
-      ierr = PetscOptionsGetString(PETSC_NULLPTR, PETSC_NULLPTR,
-        "-coronary_output_prefix", outPrefix, sizeof(outPrefix), &outPrefixSet);
-      assert(ierr == PETSC_SUCCESS);
-      if (outPrefixSet)
-      {
-        cfg.xdmfBasename = std::string(outPrefix) + "/CoronaryArtery";
-        cfg.csvPath = std::string(outPrefix) + "/CoronaryArtery.csv";
-      }
-
-      Rodin::Examples::Heart::CoupledLV0DCoronary3D simulation(context, cfg);
-      status = simulation.initialize().run();
-    }
-
-    PetscFinalize();
-    return status;
-  }
-  catch (const std::exception& e)
-  {
-    std::cerr << "Fatal error: " << e.what() << "\n";
-    PetscFinalize();
-    return 1;
-  }
+    CoupledLV0DCoronary3D simulation(context, cfg);
+    return simulation.initialize().run();
+  });
 }

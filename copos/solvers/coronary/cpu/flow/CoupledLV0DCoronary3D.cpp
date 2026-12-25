@@ -33,14 +33,11 @@
 #include <Rodin/Configure.h>
 #include <Rodin/Solver.h>
 
-#ifdef RODIN_USE_SCOTCH
-#include <Rodin/Scotch/MeshPartitioner.h>
-#endif
-
 #include <Rodin/Alert/Exception.h>
 #include <Rodin/Alert/NewLine.h>
 #include <Rodin/Variational/ForwardDecls.h>
 
+#include "Copos/Coronary/DistributedMesh.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
@@ -144,7 +141,8 @@ namespace Rodin::Examples::Heart
       m_wssTrial(m_uh),
       m_wssTest(m_uh),
       m_wssProj(m_wssTrial, m_wssTest),
-      m_wssKSP(m_wssProj)
+      m_wssKSP(m_wssProj),
+      m_wrms(makeTubeViscosity(m_cfg))
   {
     auto cellCount = m_mesh.getCellCount();
     auto vertexCount = m_mesh.getVertexCount();
@@ -170,58 +168,12 @@ namespace Rodin::Examples::Heart
   CoupledLV0DCoronary3D::MeshType CoupledLV0DCoronary3D::makeMesh(
     const Context::MPI& context, const Config& cfg)
   {
-    const auto& comm = context.getCommunicator();
-
-    Rodin::MPI::Sharder sharder(context);
-    if (comm.rank() == RootRank)
-    {
-      Geometry::Mesh<Context::Local> mesh;
-      mesh.load(cfg.meshPath, IO::FileFormat::MEDIT);
-
-      if (mesh.getSpaceDimension() != 3)
-        throw std::runtime_error("Expected a 3D coronary mesh.");
-
-      Alert::Info() << "Computing connectivity for " << cfg.meshPath << " ..."
-                    << Alert::Raise;
-
-      const size_t D = mesh.getDimension();
-      mesh.getConnectivity().compute(D, D);
-      mesh.getConnectivity().compute(D, 0);
-      mesh.getConnectivity().compute(D, D - 1);
-      mesh.getConnectivity().compute(D - 1, D);
-      mesh.getConnectivity().compute(D - 1, 0);
-      mesh.getConnectivity().compute(D - 1, 1);
-      mesh.getConnectivity().compute(1, 0);
-
-      Alert::Info() << "Partitioning coronary mesh over " << comm.size()
-                    << " MPI ranks ..." << Alert::Raise;
-
-#ifdef RODIN_USE_SCOTCH
-      Alert::Info() << "Using SCOTCH mesh partitioner." << Alert::Raise;
-      Scotch::Partitioner partitioner(mesh);
-#else
-      Alert::Info() << "Using balanced compact mesh partitioner." << Alert::Raise;
-      Geometry::BalancedCompactPartitioner partitioner(mesh);
-#endif
-      partitioner.partition(static_cast<size_t>(comm.size()));
-      sharder.shard(partitioner);
-      sharder.scatter(RootRank);
-    }
-
-    MeshType mesh = sharder.gather(RootRank);
-    mesh.scale(cfg.meshScale);
-
-    const size_t D = mesh.getDimension();
-    mesh.getConnectivity().compute(D, D);
-    mesh.getConnectivity().compute(D, 0);
-    mesh.getConnectivity().compute(D, D - 1);
-    mesh.getConnectivity().compute(D - 1, D);
-    mesh.getConnectivity().compute(D - 1, 0);
-    mesh.getConnectivity().compute(D - 1, 1);
-    mesh.getConnectivity().compute(1, 0);
-    mesh.reconcile(2);
-    mesh.reconcile(1);
-
+    const int size = context.getCommunicator().size();
+    MeshType mesh = Copos::Coronary::loadMesh(
+      context, cfg.meshPath, cfg.meshScale, [size](const Copos::Coronary::LocalMesh&) {
+        Alert::Info() << "Partitioning coronary mesh over " << size << " MPI ranks ..."
+                      << Alert::Raise;
+      });
     mesh.save(cfg.xdmfBasename + "_partitioned" +
         std::to_string(mesh.getContext().getCommunicator().rank()) + ".mesh",
       IO::FileFormat::MEDIT);
@@ -316,34 +268,15 @@ namespace Rodin::Examples::Heart
     return input;
   }
 
-  CoupledLV0DCoronary3D::WRMSTable CoupledLV0DCoronary3D::buildWRMSTable(
-    const Config& cfg, const CarreauYasuda& visc)
+  Copos::Coronary::TubeViscosity CoupledLV0DCoronary3D::makeTubeViscosity(
+    const Config& cfg)
   {
-    // Universal WRMS apparent viscosity.
-    //
-    // For a tube of radius R and length L carrying a generalized-Newtonian
-    // fluid the Weissenberg-Rabinowitsch-Mooney-Schofield closure gives
-    //
-    //   Q = pi R^3 I(tau_w) / tau_w^3,   I(tau_w) = int_0^{tau_w} tau^2 gd dtau
-    //
-    // with gd = gd(tau) the inverse of tau = mu(gd) gd. Writing the same flow as
-    // Hagen-Poiseuille with an apparent viscosity, Q = pi R^4 dp/(8 mu_ap L), and
-    // using tau_w = R dp / 2L, the radius and the length cancel identically:
-    //
-    //   mu_ap(tau_w) = tau_w^4 / (4 I(tau_w)),   gd_nom = 4Q/(pi R^3) = tau_w/mu_ap
-    //
-    // mu_ap is therefore a universal function of the wall shear stress for a
-    // given rheology, the same curve for every branch and both limbs, and is
-    // tabulated once. The Newtonian case is immediate: I = tau_w^4/(4 mu) gives
-    // mu_ap = mu.
-    const auto& law = cfg.outletFlowLaw;
-
-    const Real mu0 = visc.mu0;
+    const auto& visc = cfg.viscosity;
     const Real muInf = visc.muInf;
     const Real lambda = visc.lambda;
     const Real n = visc.n;
     const Real yasuda = visc.yasuda;
-    const Real delta = mu0 - muInf;
+    const Real delta = visc.mu0 - muInf;
 
     // Constitutive law. The WRMS closure holds for any generalized-Newtonian
     // mu(gammadot), so the model is selectable. Quemada separates the two
@@ -413,109 +346,13 @@ namespace Rodin::Examples::Heart
         std::pow(lambda, yasuda) * std::pow(g, yasuda - 1.0);
     };
 
-    // gd(tau_w): tau = mu(gd) gd is strictly increasing, so a bisection-
-    // safeguarded Newton on log gd converges globally. Run once per node.
-    auto shearAt = [&](Real tauW) -> Real {
-      Real lo = std::log(1e-14);
-      // Upper bracket from the lowest viscosity of the active law: for
-      // Quemada the plateau is not visc.muInf and may lie below it.
-      Real hi = std::log(std::max<Real>(tauW / std::min(muInf, muPlateau), 1e-12)) + 1.0;
-      Real s = 0.5 * (lo + hi);
-
-      for (int it = 0; it < law.shearMaxIterations; ++it)
-      {
-        const Real g = std::exp(s);
-        const Real f = mu(g) * g - tauW;
-
-        if (f < 0.0)
-          lo = s;
-        else
-          hi = s;
-
-        const Real df = (mu(g) + g * dmu(g)) * g; // d f / d log g
-        Real sNext = (std::abs(df) > 0.0) ? s - f / df : 0.5 * (lo + hi);
-
-        if (!(sNext > lo && sNext < hi))
-          sNext = 0.5 * (lo + hi);
-
-        const Real step = std::abs(sNext - s);
-        s = sNext;
-
-        if (step < law.shearStepTolerance)
-          break;
-      }
-
-      return std::exp(s);
-    };
-
-    // I(tau_w) = int_0^{gd_w} gd^3 mu^2 (mu + gd mu') dgd, the same integral
-    // after the change of variable tau = mu gd. Composite Simpson.
-    auto rheologicalIntegral = [&](Real gammaW) -> Real {
-      const int m = 2 * (law.integralSteps / 2); // even
-      const Real h = gammaW / static_cast<Real>(m);
-
-      auto f = [&](Real g) -> Real {
-        if (g <= 0.0)
-          return 0.0;
-        const Real mg = mu(g);
-        return g * g * g * mg * mg * (mg + g * dmu(g));
-      };
-
-      Real sum = f(0.0) + f(gammaW);
-
-      for (int i = 1; i < m; ++i)
-        sum += ((i % 2 == 1) ? 4.0 : 2.0) * f(static_cast<Real>(i) * h);
-
-      return sum * h / 3.0;
-    };
-
-    WRMSTable table;
-
-    const int nodes = std::max(2, law.tableNodes);
-    const Real logTauMin = std::log(law.tableTauMin);
-    const Real logTauMax = std::log(law.tableTauMax);
-
-    table.logGamma.reserve(static_cast<std::size_t>(nodes));
-    table.logMu.reserve(static_cast<std::size_t>(nodes));
-
-    for (int i = 0; i < nodes; ++i)
-    {
-      const Real tauW = std::exp(logTauMin +
-        (logTauMax - logTauMin) * static_cast<Real>(i) / static_cast<Real>(nodes - 1));
-
-      const Real gammaW = shearAt(tauW);
-      const Real I = rheologicalIntegral(gammaW);
-
-      if (!(I > 0.0) || !std::isfinite(I))
-        continue;
-
-      const Real muAp = std::pow(tauW, 4.0) / (4.0 * I);
-
-      if (!(muAp > 0.0) || !std::isfinite(muAp))
-        continue;
-
-      const Real gammaNom = tauW / muAp;
-
-      // Nodes must stay strictly increasing for the lookup to be well posed.
-      if (!table.logGamma.empty() && std::log(gammaNom) <= table.logGamma.back())
-        continue;
-
-      table.logGamma.push_back(std::log(gammaNom));
-      table.logMu.push_back(std::log(muAp));
-    }
-
-    if (table.logGamma.size() < 2)
-    {
-      // Degenerate rheology: fall back to a constant apparent viscosity.
-      table.logGamma = {std::log(1e-6), std::log(1e6)};
-      table.logMu = {std::log(mu0), std::log(mu0)};
-    }
-
-    return table;
+    // The plateau of the Quemada law may lie below muInf.
+    return Copos::Coronary::TubeViscosity(mu, dmu, std::min(muInf, muPlateau));
   }
 
-  void CoupledLV0DCoronary3D::updateOutlet0D(const Config& cfg, const WRMSTable& wrms,
-    const Model& model, RCR& bc, Real Q, Real dt)
+  void CoupledLV0DCoronary3D::updateOutlet0D(const Config& cfg,
+    const Copos::Coronary::TubeViscosity& wrms, const Model& model, RCR& bc, Real Q,
+    Real dt)
   {
     // ---- Coronary outlet: Starling resistor in an intramyocardial bed ------
     //
@@ -866,11 +703,6 @@ namespace Rodin::Examples::Heart
                     << " Pa s/m^3  Z=R_in*A=" << m_inletImpedance << " Pa s/m"
                     << Alert::Raise;
 
-    // Universal WRMS apparent-viscosity table. Built once, shared by every
-    // outlet and both limbs: mu_ap depends only on the wall shear stress, not
-    // on radius, length or branch.
-    m_wrms = buildWRMSTable(m_cfg, m_cfg.viscosity);
-
     // ---- Outlet calibration -------------------------------------------------
     //
     // The balance needs exactly three lumped quantities per outlet, R_a, R_v
@@ -1100,8 +932,7 @@ namespace Rodin::Examples::Heart
         Alert::Info() << "  [calib] totals:"
                       << "  V0=" << (volumeTotal * 1e6) << " mL"
                       << "  C=" << m_cfg.coronaryComplianceTotal << " m^3/Pa"
-                      << "  |  WRMS table nodes=" << m_wrms.logGamma.size()
-                      << "  reologia="
+                      << "  |  WRMS table nodes=" << m_wrms.getSize() << "  reologia="
                       << (m_cfg.rheologyModel == RheologyModel::Quemada
                              ? "Quemada"
                              : "Carreau-Yasuda")

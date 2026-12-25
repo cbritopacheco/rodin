@@ -26,6 +26,17 @@ Entries state what was measured and what was not.
   boundary terms that balance the convective flux.
 - `Copos/Flow/PressureTraction.h`: traction with the load of a pressure, for the
   start of the coupling.
+- `Copos/Coronary/Mesh.h` and `DistributedMesh.h`: loading, clamped ring and motion of
+  the meshes.
+- `Copos/Coronary/StartLoad.h`, `Newmark.h` and `MeshLift.h`: equilibrium of the wall
+  before the first step, its scheme in time, and the motion of the mesh of the blood.
+- `Copos/Coronary/Interface.h` and `InterfaceScatter.h`: twins of the faces and vertices
+  of the interface, and the transfer of nodal values between processes.
+- `Copos/Coronary/Ventricle.h`: ventricle and waveforms of the drivers.
+- `Copos/Coronary/Windkessel.h` and `TissueOutlet.h`: the two laws of the outlets.
+- `Copos/Coronary/TubeViscosity.h`: apparent viscosity of the small vessels.
+- `Copos/Coronary/PoroelasticArtery.h`: parameters, options and circulation of the
+  poroelastic drivers.
 
 ## Rules established
 
@@ -174,6 +185,42 @@ Its errors against the same kind of reference, with \(\tau_1/\rho\) and with rul
 
 The element length is now \(|K|^{1/3}\) in the poroelastic drivers instead of the
 longest edge.
+
+## Review of the explicit drivers of `fsi`
+
+Synthetic tube, 40 steps with the default options unless the row says another thing.
+The controls restore one of the old formulas.
+
+| Quantity | Old | New |
+| --- | --- | --- |
+| Power that leaves the blood and power that enters the wall, difference, P1/P1 | 26 % | 0 in 6 digits |
+| The same, P2/P1 | 2 % | 0 in 6 digits |
+| Change of the wall in the first step, which starts in equilibrium, P1/P1 | 1.1e-2 | 0 |
+| The same, P2/P1 | 2.0e-2 | 0 |
+| Gap between the meshes at the outlets over the displacement, P1/P1 | 1.2 | 1.6e-16 |
+| Error of the volume of the lumen in 12 steps with 1, 2, 4 and 8 corrections, P2/P1 | | 2.1e-1, 8.7e-2, 2.2e-2, 1.9e-3 |
+
+- A point of the interface passes to the other mesh with its barycentric coordinates.
+  The nearest point in space slides when the interface moves along its own surface.
+- The outlets of the mesh of the blood follow the wall where the wall is on springs.
+- The spring of the contact with the heart measures the displacement from the end of the
+  prestress. The outward normal of the contact points to the heart, so a heart that grows
+  pushes the wall along minus the normal.
+- The resistance of an outlet acts on the new flow. With the flow of the last step the
+  pressures of the outlets jump at every step: 98 % of each change is undone by the next.
+- The programs converge with order one in time. The error of the flows of P2/P1 after
+  0.02 s, against a run with 1.25e-4 s, is 7.4e-2, 3.1e-2 and 1.0e-2 of the flow of the
+  inlet with 1, 0.5 and 0.25 ms. A scheme of order one gives the ratios 2.33 and 3.
+- On `Prismatic80.mesh` the prestress of P1/P1 does not converge with 25 increments.
+  With the default 50 the residual fell only 0.6 % per iteration in the two that were
+  seen. The springs of the outlets of the wall, 1e5 Pa/m, hardly hold it. With 1e9 Pa/m, the
+  value of the poroelastic programs, Newton converges with 10 increments. Without
+  prestress and with `-coronary_ramp_steps 40` the program reaches the whole pressure,
+  but the wall has moved 3.3 mm after 60 steps and still moves.
+- On `FSISolid.mesh` the prestress of P2/P1 stops at 4826 Pa with 60 increments. With
+  the default 80 it reached 8445 of 10725 Pa in 25 minutes, the end of the test.
+- `copos/benchmarks/fsi/coronary_tube.py` checks these points in a few seconds. The
+  controls are options of the programs.
 
 ## Open items
 

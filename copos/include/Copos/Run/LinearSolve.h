@@ -1,0 +1,77 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+/**
+ * @file LinearSolve.h
+ * @brief Linear solves that stop the program when they fail.
+ */
+#ifndef COPOS_RUN_LINEARSOLVE_H
+#define COPOS_RUN_LINEARSOLVE_H
+
+#include <cassert>
+#include <stdexcept>
+#include <string>
+
+#include <petscksp.h>
+
+#include <Rodin/PETSc.h>
+#include <Rodin/Solver.h>
+
+namespace Copos::Run
+{
+  /**
+   * @brief Stops the program when the last solve of a solver did not converge.
+   *
+   * PETSc keeps the last iterate and says nothing, so the program would go on with a
+   * field that solves no equation.
+   *
+   * @param[in] ksp Solver, after a solve.
+   */
+  inline void checkConverged(::KSP ksp)
+  {
+    ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
+    PetscErrorCode ierr = KSPGetConvergedReason(ksp, &reason);
+    assert(ierr == PETSC_SUCCESS);
+    if (reason >= 0)
+      return;
+    const char* prefix = nullptr;
+    ierr = KSPGetOptionsPrefix(ksp, &prefix);
+    assert(ierr == PETSC_SUCCESS);
+    PetscInt iterations = 0;
+    ierr = KSPGetIterationNumber(ksp, &iterations);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+    throw std::runtime_error("The linear solver '" + std::string(prefix ? prefix : "") +
+      "' did not converge (" + KSPConvergedReasons[reason] + ") in " +
+      std::to_string(iterations) + " iterations.");
+  }
+
+  /**
+   * @brief Solves an assembled system and checks that the solver converged.
+   * @param[in,out] solver Solver of the system.
+   */
+  inline void solve(Rodin::Solver::KSP& solver)
+  {
+    solver.solve();
+    checkConverged(solver.getHandle());
+  }
+
+  /**
+   * @brief Solves an assembled problem once, with a solver of its own.
+   * @tparam Problem Type of the problem.
+   * @param[in,out] problem Assembled problem.
+   * @param[in] prefix Prefix of the options of the solver.
+   */
+  template <class Problem>
+  void solve(Problem& problem, const std::string& prefix)
+  {
+    Rodin::Solver::KSP solver(problem);
+    solver.setPrefix(prefix);
+    solve(solver);
+  }
+}
+
+#endif

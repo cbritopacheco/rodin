@@ -254,6 +254,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Un control dejó de fallar al mejorar el esquema o al declarar un orden | la suite completa tras el merge | un control fija sus órdenes de forma explícita; si deja de fallar se busca un caso más duro, no se quita |
 | Un solver directo resolvía cada paso con los factores del primero y decía haber convergido | comparar LU con el iterativo | mirar la solución, no el mensaje |
 | Una corrección comprobada solo en caja cerrada cambió la estabilidad del solver semi-implícito | energía del solver completo con presión que se invierte | probar también el programa entero, en su peor caso |
+| Dos mallas que se mueven se pasaban los datos en el punto más cercano del espacio, no en la misma partícula | la potencia que sale de la sangre y la que entra en la pared diferían un 26 % | integrar la misma cantidad a los dos lados de la interfaz |
 
 ## 9. Congelado
 

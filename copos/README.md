@@ -5,7 +5,7 @@ algo, lee [PROTOCOLO.md](PROTOCOLO.md).
 
 ```
 copos/
-  include/Copos/   cabeceras compartidas: Flow, Solid, Ventricle, Transport, Species, Run
+  include/Copos/   cabeceras compartidas: Flow, Solid, Ventricle, Coronary, Transport, Species, Run
   solvers/         un solver por programa: <aplicación>/<cpu|gpu>
   benchmarks/      pruebas manufacturadas de cada formulación, con su control
 ```
@@ -32,7 +32,7 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 | coronaria, pared | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | hiperelástico casi incompresible, Newmark | 1, MPI |
 | coronaria, fluido-estructura | `CoronaryArtery_FSI_PETSc_MPI` | monolítico sobre la configuración de referencia | MPI |
 | | `CoronaryArtery_FSI_Explicit_PETSc_Seq`, `…_P1P1_PETSc_Seq` | particionado Robin-Robin, subescalas ortogonales | 1 |
-| | `CoronaryArtery_FSI_Explicit_PETSc_MPI` | particionado Robin-Robin, P2/P1 sin subescalas | 1 |
+| | `CoronaryArtery_FSI_Explicit_PETSc_MPI` | particionado Robin-Robin con relajación de Aitken, P2/P1 sin subescalas; el completo es `…_PETSc_Seq` | 1 |
 | coronaria, pared poroelástica | `CoronaryArtery_Explicit_PoroElastic[_MPI]`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `PoroelasticWall_{Radial,Layers}` | lazo cerrado con el ventrículo 0D; pared independiente, radial o por capas | 1, MPI |
 | arterias, viscoelástico | `ArterialLesion{2D,3D,Axi}_viscous_logarithmic_implicit` | log-conformación, Newton, subescalas ortogonales | MPI |
 | | `Pathlines3D` | posproceso: trayectorias en un campo de velocidad guardado | 1 |
