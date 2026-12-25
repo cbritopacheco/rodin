@@ -53,7 +53,8 @@ def main():
     run([mpiexec, "-n", "2", *command, *options], two)
     exact, pairs = dict(read(one)), read(two)
     shared = len(pairs) - len(exact)
-    error = max(abs(value - exact[x]) for x, value in pairs) / max(exact.values())
+    error = (np.max([abs(value - exact[x]) for x, value in pairs])
+             / np.max(list(exact.values())))
     print(f"{len(exact)} vertices, {shared} in both processes, "
           f"largest difference {error:.3g} of the maximum")
     if shared <= 0 or not error < TOLERANCE:

@@ -10,7 +10,8 @@ The metrics of each beat contain three checks of the numbers:
 
   relative flow balance    error of (inflow = outflow) of the 3D domain,
   storage error            error of V^(n+1) - V^n = dt (Q_outlets - Q_distal)^(n+1) for the
-                           volume of the microcirculation, over the volume of a beat,
+                           volume of the microcirculation, added over a beat and over
+                           the volume of blood that the beat brings,
   MicrovascularVolume min  it must stay positive.
 
     python3 Plot.py CoronaryArtery.csv                save the figures and the tables
@@ -37,6 +38,7 @@ def derive(data):
     data["ArterialInflow"] = -data["CoronaryInletFlux"]
     data["RelativeFlowBalance"] = (data["FlowBalance"] / data["CoronaryInletFlux"]).abs()
     data["MeanOutletPressure"] = data[outlets("Pressure")].mean(axis=1)
+    data["MeanVesselPressure"] = data[outlets("CapPressure")].mean(axis=1)
 
     # The fractions have no meaning when the total flow changes sign.
     total = data["CoronaryOutletFluxTotal"]
@@ -50,13 +52,14 @@ def derive(data):
 
 
 def metrics(beat):
+    storage = beat["StorageError"] - beat["StorageError"].iloc[0]
     return {
         **phases(beat, "ArterialInflow"),
         **phases(beat, "CoronaryDistalFluxTotal"),
         **limits(beat, "LeftVentriclePressure", "AortaPressure", "LeftVentricleVolume",
                  "CoronaryOutletFluxTotal", "MicrovascularVolume"),
         "relative flow balance": beat["RelativeFlowBalance"].max(),
-        "storage error": beat["StorageError"].abs().max()
+        "storage error": storage.abs().max()
                          / (beat["CoronaryOutletFluxTotal"].mean() * beat["tau"].max()),
     }
 
@@ -89,7 +92,7 @@ WINDOWS = {
     "Microcirculation": [
         series("Pressure of each outlet", "Pa", *outlets("Pressure")),
         series("Pressures of the tissue and of the vessels", "Pa", "IntramyoPressure",
-               "MeanOutletPressure"),
+               "MeanVesselPressure"),
         series("Transmural pressure", "Pa", "TransmuralPressure"),
         series("Stored volume", "mL", "MicrovascularVolume"),
         loops("Outlet pressure and flow", "MeanOutletPressure", "CoronaryOutletFluxTotal",

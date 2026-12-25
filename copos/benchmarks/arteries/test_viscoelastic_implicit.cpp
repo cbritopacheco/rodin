@@ -433,26 +433,26 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       struct Config
       {
-          Real length = 3.0;       ///< L
-          Real halfHeight = 1.0;   ///< H
-          size_t nx = 3;
-          size_t ny = 2;
-          Real rho = 1.0;
-          OldroydB oldroydB;
-          Real pressurePenalty = 1.0e-12;
+        Real length = 3.0; ///< L
+        Real halfHeight = 1.0; ///< H
+        size_t nx = 3;
+        size_t ny = 2;
+        Real rho = 1.0;
+        OldroydB oldroydB;
+        Real pressurePenalty = 1.0e-12;
 
         /// @brief Factor of the damping of the entering fluid at the outlet. The
         ///        damping is not consistent with an exact solution, hence 0.
-          Real outletBackflowStabilization = 0.0;
-          Real vmsScale = 1.0;
-          Real gradDivScale = 1.0;
-          Real pressureScale = 1.0;
-          Real stressDivScale = 1.0;
-          Real stressScale = 1.0;
-          bool useVMS = true;
-          int conformationIterations = 10;
-          Real conformationTolerance = 1.0e-10;
-          Real newtonMaxStep = 2.0;
+        Real outletBackflowStabilization = 0.0;
+        Real vmsScale = 1.0;
+        Real gradDivScale = 1.0;
+        Real pressureScale = 1.0;
+        Real stressDivScale = 1.0;
+        Real stressScale = 1.0;
+        bool useVMS = true;
+        int conformationIterations = 10;
+        Real conformationTolerance = 1.0e-10;
+        Real newtonMaxStep = 2.0;
 
         /// @brief All the sides are walls: a box that receives no energy.
         bool closedBox = false;

@@ -313,7 +313,8 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(PathlinesShearTest PathlinesShearControl PROPERTIES
       LABELS "copos;transport" FIXTURES_REQUIRED ArteryMesh
       ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
-    set_tests_properties(PathlinesShearControl PROPERTIES PASS_REGULAR_EXPRESSION "WRONG")
+    set_tests_properties(PathlinesShearControl PROPERTIES
+      PASS_REGULAR_EXPRESSION "THE RESIDENCE IS WRONG")
   endif()
 
   # copos_coronary_tube(<name> <solver> <p1p1 or p2p1> [<option>...])
@@ -363,6 +364,8 @@ if (Python3_FOUND)
     add_test(NAME PlotScripts COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_plots.py)
     set_tests_properties(PlotScripts PROPERTIES LABELS copos)
+  else()
+    message(STATUS "COPOS: no matplotlib or pandas, so the plot scripts are not tested")
   endif()
 endif()
 

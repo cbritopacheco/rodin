@@ -92,7 +92,7 @@ def main():
           f"error of the time in the lesion {bias:.2g} sub-steps, at most {extra:.2g} samples "
           "more than sub-steps")
     if not (error < 5e-4 and abs(bias) < 0.1 and extra < 3):
-        sys.exit("WRONG")
+        sys.exit("THE RESIDENCE IS WRONG")
 
 
 if __name__ == "__main__":
