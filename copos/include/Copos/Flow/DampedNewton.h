@@ -53,9 +53,9 @@ namespace Copos::Flow
     const std::vector<Iterate>& psi, const Iterate& velocity, Rodin::Real maxStep)
   {
     using Rodin::Real;
-    const auto normOf = [](const ::Vec& x) {
+    const auto normOf = [](const ::Vec& x, ::NormType type = NORM_INFINITY) {
       Real norm = 0.0;
-      const PetscErrorCode ierr = VecNorm(x, NORM_INFINITY, &norm);
+      const PetscErrorCode ierr = VecNorm(x, type, &norm);
       assert(ierr == PETSC_SUCCESS);
       (void)ierr;
       return norm;
@@ -66,14 +66,13 @@ namespace Copos::Flow
     for (const auto& [solution, iterate] : psi)
     {
       Run::axpy(-1.0, *iterate, *solution);
-      const Real norm = normOf(*solution);
-      // std::max does not keep a value that is not a number.
-      if (!std::isfinite(norm))
+      // A maximum may lose a value that is not a number, a sum does not.
+      if (!std::isfinite(normOf(*solution, NORM_2)))
       {
         result.step = result.increment = std::numeric_limits<Real>::quiet_NaN();
         return result;
       }
-      result.step = std::max(result.step, norm);
+      result.step = std::max(result.step, normOf(*solution));
       size = std::max(size, normOf(*iterate));
     }
     result.increment = result.step / size;
