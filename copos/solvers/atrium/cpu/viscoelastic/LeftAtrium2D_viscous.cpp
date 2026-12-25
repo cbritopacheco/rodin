@@ -243,6 +243,7 @@ namespace Rodin::Examples::Heart
       m_tau(m_tauh),
       m_chi(m_tauh),
       m_tauOld(m_tauh),
+      m_conformation(m_sh),
       m_wTrial(m_vh),
       m_wTest(m_vh),
       m_tauK(m_ch),
@@ -934,6 +935,22 @@ namespace Rodin::Examples::Heart
     m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
     m_stress = std::max(std::abs(m_tauOld.max()), std::abs(m_tauOld.min()));
 
+    const Real relaxation = m_cfg.oldroydB.lambda / m_cfg.oldroydB.etaP;
+    m_conformation.project(RealFunction([this, relaxation](const Point& p) {
+      const auto sigma = m_tauOld.getValue(p);
+      const Real mean = 0.5 * (sigma(0) + sigma(2));
+      const Real radius = std::hypot(0.5 * (sigma(0) - sigma(2)), sigma(1));
+      return 1.0 + relaxation * (mean - radius);
+    }));
+    m_minConformation = m_conformation.min();
+    if (isRoot() && !m_conformationLost && m_minConformation <= 0.0)
+      Alert::Warning() << "[flow] the conformation tensor is no longer positive definite "
+                          "at t = "
+                       << m_t << " s: the stress is not that of an Oldroyd-B fluid from "
+                       << "here on. Use LeftAtrium2D_viscous_logarithmic_implicit."
+                       << Alert::Raise;
+    m_conformationLost = m_conformationLost || m_minConformation <= 0.0;
+
     return reason > 0 && std::isfinite(m_speed) && m_speed <= m_cfg.maxVelocity;
   }
 
@@ -1163,7 +1180,7 @@ namespace Rodin::Examples::Heart
     m_csv << "t,cycle,pPV,pMV,dp,qIn,qOut,";
     for (const auto tag : m_cfg.labels.inlets)
       m_csv << "qIn" << tag << ',';
-    m_csv << "pOutletMean,maxU,uScale,maxSigma,"
+    m_csv << "pOutletMean,maxU,uScale,maxSigma,minConformation,"
           << "maxTAWSS,maxOSI,maxActivation,maxThrombin,minFibrinogen,maxFibrin\n";
   }
 
@@ -1185,10 +1202,9 @@ namespace Rodin::Examples::Heart
           << (m_pIn - m_pOut) << ',' << m_qIn << ',' << m_qOut << ',';
     for (const auto q : m_qInPatch)
       m_csv << q << ',';
-    m_csv << m_outletPressure << ',' << m_speed << ',' << m_velocityScale << ',' << m_stress
-          << ',' << tawss
-          << ',' << osi << ',' << activation << ',' << th << ',' << fg << ',' << fn
-          << '\n';
+    m_csv << m_outletPressure << ',' << m_speed << ',' << m_velocityScale << ','
+          << m_stress << ',' << m_minConformation << ',' << tawss << ',' << osi << ','
+          << activation << ',' << th << ',' << fg << ',' << fn << '\n';
     m_csv.flush();
   }
 
@@ -1298,10 +1314,10 @@ namespace Rodin::Examples::Heart
 
         Alert::Info() << "[2D] max|u|=" << m_speed << " m/s ("
                       << (m_speed / m_velocityScale) << "x scale)  max|sigma|=" << m_stress
-                      << " Pa  p_pv=" << m_pIn
-                      << " Pa  p_mv=" << m_pOut << " Pa  dp=" << (m_pIn - m_pOut)
-                      << " Pa  qIn=" << m_qIn << "  qOut=" << m_qOut << " m^2/s"
-                      << Alert::Raise;
+                      << " Pa  min eig(conformation)=" << m_minConformation
+                      << "  p_pv=" << m_pIn << " Pa  p_mv=" << m_pOut
+                      << " Pa  dp=" << (m_pIn - m_pOut) << " Pa  qIn=" << m_qIn
+                      << "  qOut=" << m_qOut << " m^2/s" << Alert::Raise;
 
         Alert::Info() << "[PV] per ostium (m^2/s): " << m_cfg.labels.inlets[0] << "="
                       << m_qInPatch[0] << "  " << m_cfg.labels.inlets[1] << "="

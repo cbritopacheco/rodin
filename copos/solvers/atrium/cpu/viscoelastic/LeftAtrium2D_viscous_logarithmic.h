@@ -52,7 +52,8 @@
  * Picard iterations within the step (Sec. 7.3), from (u^n, psi^n), with
  * under-relaxation omega, until max|psi^{k+1} - psi^k| < tol or
  * conformationIterations; a single one is the semi-implicit scheme, O(dt^2)
- * per step as BDF1. The convective velocity of the momentum equation and all
+ * per step as BDF1. That scheme needs a Courant number max|u| dt/h below 4: in
+ * a channel it blew up from 4.9 on, on three meshes (benchmarks/README.md). The convective velocity of the momentum equation and all
  * stabilisation data stay at step n.
  *
  * The pressure is the physical one: the -I of sigma is kept, not absorbed.

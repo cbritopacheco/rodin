@@ -41,6 +41,14 @@
  *                   - k^2 <P^perp[L sigma + sigma L^T], chi L + L^T chi> ],
  *                   k = lambda/(2 eta_p).
  *
+ * Range of use: this formulation does not keep the conformation tensor
+ * I + (lambda/eta_p) sigma positive definite, and a solution that loses it is
+ * not one of an Oldroyd-B fluid. In a channel of half width H it happens for
+ * lambda max|u|/H above 0.4 with 8 cells across and above 0.2 with 16, whatever
+ * the time step; with 16 cells a faster flow then blows up. The run reports the
+ * smallest eigenvalue and warns once. The logarithmic variants keep the tensor
+ * positive by construction.
+ *
  * Mesh, boundary data, coagulation kinetics and wall indices are those of
  * LeftAtrium2D.h; the wall traction now includes sigma n.
  */
@@ -464,6 +472,10 @@ namespace Rodin::Examples::Heart
       VectorTestFunctionType m_chi;
       VectorGridFunctionType m_tauOld;
 
+      /// @brief Smallest eigenvalue of the conformation tensor
+      ///        I + (lambda/eta_p) sigma, which is positive for every fluid.
+      ScalarGridFunctionType m_conformation;
+
       // ---- Reusable mass projection (wall-shear recovery) -------------------
       VectorTrialFunctionType m_wTrial;
       VectorTestFunctionType m_wTest;
@@ -551,6 +563,13 @@ namespace Rodin::Examples::Heart
       Real m_speed = 0.0;
       /// @brief max |sigma_ij| (Pa), reported with the flow.
       Real m_stress = 0.0;
+
+      /// @brief Smallest eigenvalue of the conformation tensor over the nodes.
+      Real m_minConformation = 1.0;
+
+      /// @brief Whether the conformation tensor has lost its sign in this run.
+      bool m_conformationLost = false;
+
       /// @brief sqrt(2 max|dp| / rho): the largest velocity the two waveforms
       ///        can account for. Printed at startup and used by the guard.
       Real m_velocityScale = 0.0;
