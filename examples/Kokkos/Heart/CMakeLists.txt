@@ -1,7 +1,7 @@
 # Checks of PTAGX-c on the CPU. The tests compile the solver's own pieces
 # (ptagx/*.inc) with Kokkos stubbed out by a serial loop, so they need
 # neither a device nor Rodin and run in about a second.
-foreach(check formulation chem film mesh residence distal e1 v24 indices column)
+foreach(check formulation chem film mesh residence distal e1 v24 indices column column3d)
   add_executable(TestPTAGX_${check} test_${check}.cpp)
   target_include_directories(TestPTAGX_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   add_test(NAME PTAGX_${check} COMMAND TestPTAGX_${check})
