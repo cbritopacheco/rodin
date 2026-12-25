@@ -48,6 +48,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Coronary/Harmonic.h"
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/MeshLift.h"
@@ -58,6 +59,7 @@
 #include "Copos/Coronary/WallLayers.h"
 #include "Copos/Coronary/WallStress.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
@@ -516,21 +518,12 @@ int main(int argc, char** argv)
     // values on the interface are used.
     VelocityField interfaceTraction(uh);
 
-    // Integral of a function over faces of the blood.
-    PressureField one(ph);
-    one = 1.0;
-    PETSc::Variational::TestFunction constant(ph);
-    LinearForm<PressureFES, ::Vec> functional(constant);
-    const auto integrate = [&](const auto& f, const FlatSet<Attribute>& faces) -> Real {
-      functional = BoundaryIntegral(f, constant).over(faces);
-      functional.assemble();
-      return functional(one);
-    };
+    Copos::Flow::BoundaryFunctional boundary(ph);
 
     // ---- Outlets ----
     std::map<Attribute, Real> outletArea;
     for (const Attribute outlet : BoundaryFluid::Outlets)
-      outletArea[outlet] = integrate(one, {outlet});
+      outletArea[outlet] = boundary.measure(outlet);
     const TubeViscosity tubeViscosity(cfg.viscosity);
     std::map<Attribute, MuscleOutlet> outlets =
       makeOutlets(cfg, tubeViscosity, model.getState(), outletArea);
@@ -538,10 +531,6 @@ int main(int argc, char** argv)
     // Data of the open faces, by label: the pressure, and the resistance of the
     // arterioles times the area, which acts on the new velocity.
     std::map<Attribute, Real> facePressure, faceResistance;
-    const auto byLabel = [](const std::map<Attribute, Real>& values) {
-      return RealFunction(
-        [&values](const Point& x) { return values.at(*x.getPolytope().getAttribute()); });
-    };
 
     // ---- Wall ----
     const Real dt = cfg.dt;
@@ -550,30 +539,22 @@ int main(int argc, char** argv)
     const Real yeohC3 = 5000000.0;
     const Real yeohKappa = 12000000.0;
 
-    // Harmonic function on the wall with given values on some faces. At a node of two of
-    // them the order decides.
     using ScalarFES = H1<1, Real, LocalMesh>;
     ScalarFES sh(std::integral_constant<size_t, 1>{}, meshSolid);
-    const auto solveHarmonic = [&](
-                                 const std::vector<std::pair<Attribute, Real>>& values) {
-      PETSc::Variational::TrialFunction f(sh);
-      PETSc::Variational::TestFunction g(sh);
-      Problem laplacian(f, g);
-      laplacian = Integral(Grad(f), Grad(g));
-      for (const auto& [label, value] : values)
-        laplacian += DirichletBC(f, RealFunction(value)).on(label);
-      laplacian.assemble();
-      Copos::Run::solve(laplacian, "");
-      return f.getSolution();
-    };
     // Position through the thickness, from 0 on the lumen to 1 on the outer face.
-    const auto depth = solveHarmonic({{BoundarySolid::FSI, 0.0},
-      {BoundarySolid::Outer[0], 1.0}, {BoundarySolid::Outer[1], 1.0}});
+    PETSc::Variational::GridFunction depth(sh);
+    setHarmonic(depth,
+      {{BoundarySolid::FSI, 0.0}, {BoundarySolid::Outer[0], 1.0},
+        {BoundarySolid::Outer[1], 1.0}},
+      "");
     // Part of the motion of the heart that each point of the contact takes.
-    const auto heartWeight = solveHarmonic({{BoundarySolid::Inlet, 0.0},
-      {BoundarySolid::Outlets[3], 0.95}, {BoundarySolid::Outlets[4], 0.85},
-      {BoundarySolid::Outlets[0], 0.75}, {BoundarySolid::Outlets[1], 0.75},
-      {BoundarySolid::Outlets[2], 0.75}, {BoundarySolid::Outlets[5], 0.45}});
+    PETSc::Variational::GridFunction heartWeight(sh);
+    setHarmonic(heartWeight,
+      {{BoundarySolid::Inlet, 0.0}, {BoundarySolid::Outlets[3], 0.95},
+        {BoundarySolid::Outlets[4], 0.85}, {BoundarySolid::Outlets[0], 0.75},
+        {BoundarySolid::Outlets[1], 0.75}, {BoundarySolid::Outlets[2], 0.75},
+        {BoundarySolid::Outlets[5], 0.45}},
+      "");
     {
       IO::XDMF file(output + "laplacian");
       file.setMesh(meshSolid);
@@ -588,15 +569,8 @@ int main(int argc, char** argv)
     const auto normalSolid = BoundaryNormal(meshSolid);
     Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
 
-    // Coefficient of the Robin condition, with the Young modulus of small strains.
-    const Real shearModulus = 2.0 * yeohC1;
-    const Real youngModulus =
-      9.0 * yeohKappa * shearModulus / (3.0 * yeohKappa + shearModulus);
-    const Real robinAlpha = (cfg.robinAlpha > 0.0)
-      ? cfg.robinAlpha
-      : cfg.robinGamma * std::sqrt(cfg.solidDensity * youngModulus);
-    Alert::Info() << "Coefficient of the Robin condition: " << robinAlpha << " Pa s/m"
-                  << Alert::Raise;
+    const Real robinAlpha = getRobinCoefficient(cfg.robinAlpha, cfg.robinGamma,
+      cfg.solidDensity, getYoungModulus(2.0 * yeohC1, yeohKappa));
 
     // ---- Mesh of the blood ----
     const auto wallDisplacement = VectorFunction(dim, [&](const Point& x) -> Vector {
@@ -773,11 +747,7 @@ int main(int argc, char** argv)
     Real heartStart = 0.0;
     for (std::size_t step = 1; step <= cfg.nsteps; ++step)
     {
-      if (!model.step(dt).converged)
-      {
-        throw std::runtime_error(
-          "The ventricle did not converge in step " + std::to_string(step) + ".");
-      }
+      advance(model, dt);
       const auto& heart = model.getState();
       if (step == 1 && cfg.subtractHeartHandoffOffset)
         heartStart = heart.y;
@@ -824,18 +794,18 @@ int main(int argc, char** argv)
       }
 
       const auto flux = Dot(uCur, normalFluid);
-      const Real inflow = integrate(flux, {BoundaryFluid::Inlet});
+      const Real inflow = boundary.integrate(flux, BoundaryFluid::Inlet);
       Real outflow = 0.0;
       std::map<Attribute, Real> outletFlow;
       for (auto& [outlet, vessels] : outlets)
       {
-        outletFlow[outlet] = integrate(flux, {outlet});
+        outletFlow[outlet] = boundary.integrate(flux, outlet);
         outflow += outletFlow[outlet];
         vessels.advance(tubeViscosity, cfg, heart.pv, outletFlow[outlet]);
       }
       // Work per second of the traction on the slip between the wall and the blood.
-      const Real slipPower =
-        integrate(Dot(interfaceTraction, meshVelocity - uCur), {BoundaryFluid::FSI});
+      const Real slipPower = boundary.integrate(
+        Dot(interfaceTraction, meshVelocity - uCur), BoundaryFluid::FSI);
 
       Alert::Info() << "Step " << step << " of " << cfg.nsteps << ": pressure from "
                     << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "

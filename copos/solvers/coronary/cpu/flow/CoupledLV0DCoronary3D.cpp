@@ -217,9 +217,9 @@ namespace Rodin::Examples::Heart
     const int size = context.getCommunicator().size();
     return Copos::Run::loadMesh(
       context, cfg.meshPath, cfg.meshScale, 3, [&](const Copos::Run::LocalMesh& mesh) {
-        Copos::Coronary::requireFaces(mesh, {cfg.wall, cfg.inlet});
-        for (const Attribute outlet : cfg.outlets)
-          Copos::Coronary::requireFaces(mesh, {outlet});
+        FlatSet<Attribute> labels(cfg.outlets.begin(), cfg.outlets.end());
+        labels.insert({cfg.wall, cfg.inlet});
+        Copos::Coronary::requireFaces(mesh, labels);
         Alert::Info() << "Partitioning coronary mesh over " << size << " MPI ranks ..."
                       << Alert::Raise;
       });

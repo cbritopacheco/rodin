@@ -69,10 +69,13 @@
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/InterfaceScatter.h"
 #include "Copos/Coronary/Mesh.h"
+#include "Copos/Coronary/MeshLift.h"
+#include "Copos/Coronary/Newmark.h"
 #include "Copos/Coronary/PoroelasticArtery.h"
 #include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/WallStress.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/SplitSubscales.h"
@@ -204,13 +207,12 @@ int main(int argc, char** argv)
     // The resolved tree feeds the muscle of the ventricle and takes its blood from the
     // aorta, with the flows of the step before.
     CoupledVentricle ventricle(scenario, cfg.lumpedSupplyConductance);
-    auto& model = ventricle.getModel();
     const PerfusionPressures start = ventricle.warmUp(cfg, scenario.bloodViscosity);
     if (isRoot)
       Alert::Info() << "[0D] warm-up: " << cfg.zeroDWarmupCycles << " cycle(s), "
                     << "p_ar=" << start.arterial << " Pa  p~=" << start.tissue
-                    << " Pa  phi=" << model.getState().phi << "  y=" << model.getState().y
-                    << " m" << Alert::Raise;
+                    << " Pa  phi=" << ventricle.getState().phi
+                    << "  y=" << ventricle.getState().y << " m" << Alert::Raise;
 
     const PerfusionPressures rest = getRestingPressures(cfg, start, isRoot);
     const Real dt = cfg.dt;
@@ -240,8 +242,6 @@ int main(int argc, char** argv)
       std::cout << "FSI ring band: fluid=" << fluidRingFaces
                 << " face(s), solid=" << solidRingFaces << " face(s)\n";
 
-    const std::vector<Math::SpatialPoint> referenceVertices = getVertices(meshFluid);
-
     using VelocityFES = H1<1, Math::SpatialVector<Real>, MeshType>;
     using PressureFES = H1<1, Real, MeshType>;
     using DisplacementFES = H1<1, Math::SpatialVector<Real>, MeshType>;
@@ -266,22 +266,11 @@ int main(int argc, char** argv)
 
     PETSc::Variational::GridFunction uOld(uh);
     PETSc::Variational::GridFunction pOld(ph);
-    PETSc::Variational::GridFunction one(ph);
-
-    PETSc::Variational::GridFunction aleDisp(uh);
-    PETSc::Variational::GridFunction aleDispOld(uh);
-    PETSc::Variational::GridFunction meshVelocity(uh);
 
     PETSc::Variational::GridFunction dState(dh);
     PETSc::Variational::GridFunction dOld(dh);
     PETSc::Variational::GridFunction etaState(dh);
-    PETSc::Variational::GridFunction dPred(dh);
     PETSc::Variational::GridFunction dGeo(dh);
-    PETSc::Variational::GridFunction vPred(dh);
-    PETSc::Variational::GridFunction solidVelocity(dh);
-    PETSc::Variational::GridFunction solidAcceleration(dh);
-    PETSc::Variational::GridFunction solidVelocityOld(dh);
-    PETSc::Variational::GridFunction solidAccelerationOld(dh);
     // Prestressed displacement at the hand-off: reference of the attachment
     // target when the hand-off offset is subtracted.
     PETSc::Variational::GridFunction dHandoff(dh);
@@ -294,38 +283,23 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction contactWeight(lh);
     PETSc::Variational::GridFunction xi(lh);
 
-    auto zero = VectorFunction(dim, [&](const Point&) {
-      Math::SpatialVector<Real> value(dim);
-      value.setZero();
-      return value;
-    });
-
-    uOld = zero;
-    pOld = 0.0;
-    one = 1.0;
-    dState = zero;
-    dOld = zero;
-    etaState = zero;
-    dPred = zero;
-    dGeo = zero;
-    vPred = zero;
-    solidVelocity = zero;
-    solidAcceleration = zero;
-    solidVelocityOld = zero;
-    solidAccelerationOld = zero;
-    dHandoff = zero;
-    aleDisp = zero;
-    aleDispOld = zero;
-    meshVelocity = zero;
-    wallDisplacementFluid = zero;
-    solidTraction = zero;
+    const VectorFunction zero(0.0, 0.0, 0.0);
 
     uOld.setName("FluidVelocity");
     pOld.setName("FluidPressure");
     dState.setName("Displacement");
-    solidVelocity.setName("SolidVelocity");
-    meshVelocity.setName("ALEMeshVelocity");
-    aleDisp.setName("ALEDisp");
+
+    Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
+    newmark.getVelocity().setName("SolidVelocity");
+    const auto& dPred = newmark.getDisplacementPredictor();
+    const auto& vPred = newmark.getVelocityPredictor();
+
+    // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
+    MeshLift lift(meshFluid, uh, wallDisplacementFluid, BoundaryFluid::FSI,
+      {BoundaryFluid::Inlet, BoundaryFluid::FSIRing}, cfg.aleStiffPower, "coronary_ale_");
+    const auto& meshVelocity = lift.getVelocity();
+    lift.getVelocity().setName("ALEMeshVelocity");
+    lift.getDisplacement().setName("ALEDisp");
 
     // Stress on the wall for the output. Nothing else uses it.
     WallStress wallStress(
@@ -337,14 +311,14 @@ int main(int argc, char** argv)
     xdmf_fluid.add("FluidPressure", pOld);
     xdmf_fluid.add("ALEMeshVelocity", meshVelocity);
     xdmf_fluid.add("FluidTraction", wallStress.getTraction());
-    xdmf_fluid.add("ALEDisp", aleDisp);
+    xdmf_fluid.add("ALEDisp", lift.getDisplacement());
     xdmf_fluid.add("shearStress", wallStress.getShear());
     xdmf_fluid.write(0.0).flush();
 
     IO::XDMF xdmf_solid(comm, xdmfBasename + "solid", RootRank);
     xdmf_solid.setMesh(meshSolid);
     xdmf_solid.add("Displacement", dState);
-    xdmf_solid.add("SolidVelocity", solidVelocity);
+    xdmf_solid.add("SolidVelocity", newmark.getVelocity());
     xdmf_solid.write(0.0).flush();
 
     IO::XDMF xdmf_laplacian(comm, xdmfBasename + "laplacian", RootRank);
@@ -360,31 +334,21 @@ int main(int argc, char** argv)
       csv << ",slip_rms,q_interface_slip,coupling_rel,coupling_its,gmres_its\n";
     }
 
-    PETSc::Variational::TestFunction qFlux(ph);
-    LinearForm<PressureFES, ::Vec> flux(qFlux);
-    // Integral of a function over the faces of one label.
-    const auto integrate = [&](const auto& f, Attribute faces) -> Real {
-      flux = BoundaryIntegral(f, qFlux).over(faces);
-      flux.assemble();
-      return flux(one);
-    };
+    Copos::Flow::BoundaryFunctional boundary(ph);
 
     // The areas of the outlets calibrate the vessels after them.
-    std::map<Attribute, TissueOutlet> wk;
+    std::map<Attribute, TissueOutlet> outlets;
     for (const Attribute outlet : BoundaryFluid::Outlets)
-      wk[outlet].area = integrate(one, outlet);
+      outlets[outlet].area = boundary.measure(outlet);
     const TubeViscosity tubeViscosity(cfg.viscosity);
-    calibrateOutlets(cfg, tubeViscosity, rest, start, isRoot, wk);
+    calibrateOutlets(cfg, tubeViscosity, rest, start, isRoot, outlets);
 
-    Real pinValue = start.arterial;
-    std::map<Attribute, Real> outletPressureValue;
-    for (const Attribute outlet : BoundaryFluid::Outlets)
-      outletPressureValue[outlet] = wk.at(outlet).pc;
-
-    auto pin = RealFunction([&](const Point&) { return pinValue; });
-    const auto pout = RealFunction([&](const Point& x) {
-      return outletPressureValue.at(*x.getPolytope().getAttribute());
-    });
+    // Data of the open faces, by label: the pressure, and the resistance of the
+    // arterioles times the area, which acts on the new velocity.
+    std::map<Attribute, Real> facePressure, faceResistance;
+    for (const auto& [label, outlet] : outlets)
+      facePressure[label] = faceResistance[label] = 0.0;
+    facePressure[BoundaryFluid::Inlet] = 0.0;
 
     const Real betaN = cfg.newmarkBeta;
     const Real gammaN = cfg.newmarkGamma;
@@ -405,8 +369,6 @@ int main(int argc, char** argv)
 
     PETSc::Variational::GridFunction uCur(uh);
     PETSc::Variational::GridFunction pCur(ph);
-    uCur = zero;
-    pCur = 0.0;
 
     // Interface transfers through one solid -> fluid VecScatter of the
     // conforming interface nodes (built on the reference configuration).
@@ -425,10 +387,7 @@ int main(int argc, char** argv)
     const auto duTangential = u - duNormal;
 
     const auto entering = Copos::Flow::entering(transport, normalFluid);
-    const auto outletBackflow =
-      0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * entering;
-    const auto inletBackflow =
-      0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity * entering;
+    const auto damping = 0.5 * cfg.fluidDensity * entering;
 
     SplitSubscalesParameters flowParameters;
     flowParameters.density = cfg.fluidDensity;
@@ -440,16 +399,9 @@ int main(int argc, char** argv)
     flowParameters.viscosity = [&](Real squaredShear) -> Real {
       return cy(std::sqrt(gammaReg * gammaReg + squaredShear));
     };
-    SplitSubscales<decltype(uOld), decltype(pOld), decltype(meshVelocity)> subscales(
+    SplitSubscales<decltype(uOld), decltype(pOld), decltype(uOld)> subscales(
       flowParameters, ph, uh);
     const OseenStep oseenStep(uOld, meshVelocity, subscales);
-    // Implicit outlet resistance R_a Phi_a A (u.n)(v.n): the resistive part
-    // of p_out is not lagged, so the 0D-3D coupling is stable for any dt.
-    const auto outletImpedance = RealFunction([&](const Point& x) {
-      const auto& bc = wk.at(*x.getPolytope().getAttribute());
-      return cfg.outletResistanceScale * bc.Ra * bc.phiA * bc.area;
-    });
-
     // Interface convective stabilization -(rho/2)((u^n - w).n)(u.v), which
     // balances the convective flux of the wall. It is cubic.
     auto interfaceConvection =
@@ -458,6 +410,8 @@ int main(int argc, char** argv)
 
     const FlatSet<Attribute> outletFaces(
       BoundaryFluid::Outlets.begin(), BoundaryFluid::Outlets.end());
+    FlatSet<Attribute> openFaces(outletFaces);
+    openFaces.insert(BoundaryFluid::Inlet);
     const FlatSet<Attribute> solidOutletFaces(
       BoundarySolid::Outlets.begin(), BoundarySolid::Outlets.end());
 
@@ -466,51 +420,20 @@ int main(int argc, char** argv)
     Problem flow(u, p, v, q);
     flow = FlowBilinearIntegrator(oseenStep, u, v) - FlowLinearIntegrator(oseenStep, v) -
       Integral(p, Div(v)) + Integral(Div(u), q) +
-      BoundaryIntegral(inletBackflow * Dot(u, v)).over(BoundaryFluid::Inlet) +
-      BoundaryIntegral(outletBackflow * Dot(u, v)).over(outletFaces) +
-      BoundaryIntegral(pin * Dot(v, normalFluid)).over(BoundaryFluid::Inlet) +
-      BoundaryIntegral(pout * Dot(v, normalFluid)).over(outletFaces) +
-      BoundaryIntegral(outletImpedance * Dot(Dot(u, normalFluid) * normalFluid, v))
-        .over(outletFaces) +
-      cfg.inletImpedance *
-        BoundaryIntegral(Dot(Dot(u, normalFluid) * normalFluid, v))
-          .over(BoundaryFluid::Inlet) +
+      BoundaryIntegral(damping * Dot(u, v)).over(openFaces) +
+      BoundaryIntegral(byLabel(facePressure) * Dot(v, normalFluid)).over(openFaces) +
+      BoundaryIntegral(byLabel(faceResistance) * Dot(duNormal, v)).over(outletFaces) +
+      cfg.inletImpedance * BoundaryIntegral(Dot(duNormal, v)).over(BoundaryFluid::Inlet) +
       cfg.inletTangentialDamping *
         BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet) -
       interfaceConvection + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
     addPressureStabilization(flow, subscales, p, q);
 
-    // Harmonic ALE lift on the reference configuration, element-size stiffened.
-    PETSc::Variational::TrialFunction dMove(uh);
-    PETSc::Variational::TestFunction vMove(uh);
-
-    const RealFunction aleStiffness([&cfg](const Point& x) {
-      return std::pow(x.getPolytope().getMeasure(), -cfg.aleStiffPower / 3);
-    });
-
-    Problem ale(dMove, vMove);
-    ale = Integral(aleStiffness * Jacobian(dMove), Jacobian(vMove)) +
-      DirichletBC(dMove, wallDisplacementFluid).on(BoundaryFluid::FSI) +
-      DirichletBC(dMove, zero).on(BoundaryFluid::Inlet, BoundaryFluid::FSIRing);
-    // The lift is always computed on the reference mesh, so its matrix never changes.
-    ale.assemble();
-    Solver::KSP aleSolver(ale);
-    aleSolver.setPrefix("coronary_ale_");
-    // Moves the fluid mesh with a displacement of the wall.
-    auto liftWallDisplacement = [&](auto& displacement) {
-      interfaceScatter.copyToFluid(displacement, wallDisplacementFluid);
-      setVertices(meshFluid, referenceVertices);
-      ale.assemble(AssemblyTarget::RHS);
-      Copos::Run::solve(aleSolver);
-      aleDisp.setData(dMove.getSolution().getData());
-      displaceVertices(meshFluid, referenceVertices, aleDisp);
-    };
-
-    // The contact patch follows the ventricle: d.n = -disp0D * contactWeight, weakly.
+    // The contact patch follows the ventricle: d.n = -heartMotion * contactWeight, weakly.
     const auto normalSolid = BoundaryNormal(meshSolid);
-    Real disp0D = 0.0;
-    Real disp0DOffset = 0.0;
-    auto disp0DFn = RealFunction([&](const Point&) { return -disp0D; });
+    Real heartMotion = 0.0;
+    Real heartStart = 0.0;
+    auto heartTarget = RealFunction([&](const Point&) { return -heartMotion; });
     const Real heartK = cfg.heartDisplacementPenalty;
 
     const Real solidViscImpl = cfg.solidViscosity * solidVelocityCoeff;
@@ -546,7 +469,7 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0]) -
       heartK *
-        BoundaryIntegral(disp0DFn * contactWeight, Dot(w, normalSolid))
+        BoundaryIntegral(heartTarget * contactWeight, Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0])
       // Traction of the fluid on the wall.
       - BoundaryIntegral(solidTraction, w).over(BoundarySolid::FSI);
@@ -591,25 +514,17 @@ int main(int argc, char** argv)
       // the penalty would pull the preloaded contact patch back to d.n = 0.
       if (cfg.subtractHeartHandoffOffset)
         dHandoff.setData(dState.getData());
-      liftWallDisplacement(dState);
-      aleDispOld.setData(aleDisp.getData());
+      interfaceScatter.copyToFluid(dState, wallDisplacementFluid);
+      lift.start();
 
       // The fluid starts at the pressure of the prestress.
       pOld = handoffPressure;
       pCur = handoffPressure;
     }
 
-    Real qIn = 0.0;
-    std::map<Attribute, Real> qOut;
-    for (const Attribute outlet : BoundaryFluid::Outlets)
-      qOut[outlet] = 0.0;
-
     // Closed-loop hand-off: until the first 3D fluxes exist, the 0D model
     // keeps receiving the calibrated resting flows.
-    ventricle.arterialFlow = cfg.lcaTargetFlow;
-    ventricle.tissueFlow = 0.0;
-    for (const auto& [tag, bc] : wk)
-      ventricle.tissueFlow += bc.qv;
+    ventricle.setFlows(cfg.lcaTargetFlow, outlets);
 
     // Objects of the Newton iterations between the fluid and the wall.
     const auto vecOf = [](auto& gf) -> ::Vec {
@@ -619,8 +534,6 @@ int main(int argc, char** argv)
     };
     PETSc::Variational::GridFunction interfaceVelocity(uh);
     PETSc::Variational::GridFunction interfaceReaction(uh);
-    interfaceVelocity = zero;
-    interfaceReaction = zero;
 
     // Traction field whose load on the solid interface is a given vector. The
     // system is singular away from the interface and consistent there.
@@ -699,47 +612,32 @@ int main(int argc, char** argv)
 
     for (size_t step = 1; step <= cfg.nsteps; ++step)
     {
-      if (!model.step(dt).converged)
-      {
-        throw std::runtime_error(
-          "The ventricle did not converge in step " + std::to_string(step) + ".");
-      }
-
-      const auto& s = model.getState();
+      ventricle.advance(dt);
+      const auto& s = ventricle.getState();
       // Attachment target -contactWeight y (eq. 53): mid-surface displacement by default.
       const Real yHeart = cfg.heartEpicardialDisplacement ? s.yEpi : s.y;
 
-      if (cfg.subtractHeartHandoffOffset)
-      {
-        if (step == 1)
-          disp0DOffset = yHeart;
-        disp0D = cfg.heartDisplacementScale * (yHeart - disp0DOffset);
-      }
-      else
-      {
-        disp0D = cfg.heartDisplacementScale * yHeart;
-      }
+      if (step == 1 && cfg.subtractHeartHandoffOffset)
+        heartStart = yHeart;
+      heartMotion = cfg.heartDisplacementScale * (yHeart - heartStart);
 
       // Boundary pressures ramped from the uniform hand-off pressure of the
       // preloaded lumen to their operating values (inlet and outlets alike),
       // so the first steps see no pressure jump against the seeded state.
       const Real ramp = cfg.load.getRamp(step);
-      auto ramped = [&](Real target) {
+      const auto ramped = [&](Real target) {
         return handoffPressure + ramp * (target - handoffPressure);
       };
 
-      pinValue = ramped(s.par);
-      for (const auto& [tag, bc] : wk)
-        outletPressureValue[tag] = ramped(bc.ptm + s.pf);
+      facePressure[BoundaryFluid::Inlet] = ramped(s.par);
+      for (const auto& [label, outlet] : outlets)
+      {
+        facePressure[label] = ramped(outlet.ptm + s.pf);
+        faceResistance[label] =
+          cfg.outletResistanceScale * outlet.Ra * outlet.phiA * outlet.area;
+      }
 
-      // Newmark predictors.
-      dPred = dOld;
-      auto tmp = solidVelocityOld;
-      tmp *= dt;
-      dPred += tmp;
-      tmp = solidAccelerationOld;
-      tmp *= dt * dt * (0.5 - betaN);
-      dPred += tmp;
+      newmark.predict(dOld);
 
       // Explicit geometry predictor (only moves the fluid domain; the
       // Newmark update of the solid keeps using dPred).
@@ -750,27 +648,17 @@ int main(int argc, char** argv)
         dGeo = dOld;
         if (cfg.geometryPredictor == 1)
         {
-          tmp = solidVelocityOld;
-          tmp *= dt;
-          dGeo += tmp;
+          auto increment = newmark.getVelocity();
+          increment *= dt;
+          dGeo += increment;
         }
       }
-
-      vPred = solidVelocityOld;
-      tmp = solidAccelerationOld;
-      tmp *= dt * (1.0 - gammaN);
-      vPred += tmp;
 
       if (isRoot)
       {
         Alert::Info() << "Coronary monolithic ALE FSI step " << step << " / "
                       << cfg.nsteps << Alert::Raise;
-        Alert::Info() << "  [0D] t=" << s.t << " s  p_ar=" << s.par << "  p_v=" << s.pv
-                      << "  p~=" << s.pf << " Pa  phi=" << s.phi << "  y=" << s.y
-                      << " m  disp0D=" << disp0D << " m"
-                      << "  Q_in^lag=" << (ventricle.arterialFlow * 6.0e7) << " mL/min"
-                      << "  Q_tissue^lag=" << (ventricle.tissueFlow * 6.0e7) << " mL/min"
-                      << Alert::Raise;
+        printState(ventricle, heartMotion);
       }
 
       // Each pass fixes the geometry and solves R(d) = 0; see the header.
@@ -787,10 +675,8 @@ int main(int argc, char** argv)
         // (a) Geometry Omega(d_geo) (predictor on the first pass, last converged
         //     d afterwards), mesh velocity, VMS projections and fluid operators,
         //     all frozen during the Newton iterations of this pass.
-        liftWallDisplacement(dGeo);
-        meshVelocity = aleDisp;
-        meshVelocity -= aleDispOld;
-        meshVelocity *= 1.0 / dt;
+        interfaceScatter.copyToFluid(dGeo, wallDisplacementFluid);
+        lift.move(dt);
 
         subscales.setTransport(uOld, meshVelocity);
         flow.assemble().setFieldSplits();
@@ -966,28 +852,25 @@ int main(int argc, char** argv)
       uCur.setData(u.getSolution().getData());
       pCur.setData(p.getSolution().getData());
 
-      solidAcceleration = dState;
-      solidAcceleration -= dPred;
-      solidAcceleration *= 1.0 / (betaN * dt * dt);
-      solidVelocity = vPred;
-      tmp = solidAcceleration;
-      tmp *= gammaN * dt;
-      solidVelocity += tmp;
+      newmark.update(dState);
 
-      qIn = integrate(Dot(uCur, normalFluid), BoundaryFluid::Inlet);
+      const Real qIn = boundary.integrate(Dot(uCur, normalFluid), BoundaryFluid::Inlet);
       Real qOutSum = 0.0;
+      std::map<Attribute, Real> qOut;
       for (const Attribute outlet : BoundaryFluid::Outlets)
       {
-        qOut[outlet] = integrate(Dot(uCur, normalFluid), outlet);
+        qOut[outlet] = boundary.integrate(Dot(uCur, normalFluid), outlet);
         qOutSum += qOut[outlet];
       }
 
       // The velocities of the two sides differ by the geometry, which follows the wall
       // only up to the tolerance of its iterations.
       const auto slip = uCur - meshVelocity;
-      const Real qInterfaceSlip = integrate(Dot(slip, normalFluid), BoundaryFluid::FSI);
-      const Real slipRms = std::sqrt(integrate(Dot(slip, slip), BoundaryFluid::FSI) /
-        integrate(RealFunction(1.0), BoundaryFluid::FSI));
+      const Real qInterfaceSlip =
+        boundary.integrate(Dot(slip, normalFluid), BoundaryFluid::FSI);
+      const Real slipRms =
+        std::sqrt(boundary.integrate(Dot(slip, slip), BoundaryFluid::FSI) /
+          boundary.measure(BoundaryFluid::FSI));
 
       {
         PetscReal pMin = 0.0, pMax = 0.0;
@@ -1007,22 +890,17 @@ int main(int argc, char** argv)
       //   Q_ar^ext = -q_in (inflow drawn from p_ar), Q_Phi^ext = sum_i q_v,i.
       for (const Attribute outlet : BoundaryFluid::Outlets)
       {
-        wk.at(outlet).advance(
+        outlets.at(outlet).advance(
           tubeViscosity, cfg.newtonianCalibrationViscosity, s.pf, qOut[outlet], dt);
       }
 
-      ventricle.arterialFlow = -qIn;
-      ventricle.tissueFlow = 0.0;
-      for (const auto& [tag, bc] : wk)
-        ventricle.tissueFlow += bc.qv;
+      ventricle.setFlows(-qIn, outlets);
 
       subscales.advance(uOld, uCur, pCur, meshVelocity);
       uOld.setData(uCur.getData());
       pOld.setData(pCur.getData());
       dOld.setData(dState.getData());
-      solidVelocityOld.setData(solidVelocity.getData());
-      solidAccelerationOld.setData(solidAcceleration.getData());
-      aleDispOld.setData(aleDisp.getData());
+      lift.commit();
 
       if (step % cfg.outputEvery == 0 || step == cfg.nsteps)
       {
@@ -1033,7 +911,7 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
-        writeValues(csv, ventricle, qIn, qOutSum, qOut, wk);
+        writeValues(csv, ventricle, qIn, qOutSum, qOut, outlets);
         csv << ',' << slipRms << ',' << qInterfaceSlip << ',' << newtonRes << ','
             << newtonItsTotal << ',' << gmresIts << '\n';
         csv.flush();

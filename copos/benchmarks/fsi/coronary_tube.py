@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Runs an explicit coronary FSI program on a tube and checks blood against wall.
 
-  coronary_tube.py PROGRAM DIRECTORY {p2p1,p1p1} [--steps N] [option of the program ...]
+  coronary_tube.py PROGRAM DIRECTORY {p2p1,p1p1} [--steps N] [--volume LIMIT]
+                   [option of the program ...]
 
 The tube is the one of dev/fsi/coronary_tube.py. After some time steps
 
 - the two meshes of the interface must stay together, at the ends too;
 - the volume that the lumen gains must be the blood that enters. The two sides exchange
   data six times per step, because the Robin condition lets the blood slip through the
-  wall until they agree;
+  wall until they agree. With more exchanges the limit of the error can be small;
 - the pressure of the outlets must not jump up and down from one step to the next. The
   flow of the outlets is small, so their resistance is large;
 - the heart touches the outer face at x > 0, y = 0. It must push the wall away while it
@@ -33,7 +34,6 @@ TUBE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 MESHES = {"p2p1": ("FSIFluid.mesh", "FSISolid.mesh"),
           "p1p1": ("Stenosis80.mesh", "Prismatic80.mesh")}
 GAP = 1e-9     # largest distance between the meshes over the displacement
-VOLUME = 0.2   # error of the volume over the blood that enters and leaves (norms)
 JUMP = 0.5     # largest part of the changes of pressure that the next step undoes
 APPROACH = 0   # largest motion of the wall towards the heart over that of the heart
 
@@ -63,8 +63,9 @@ def get_volume(vertices, cells):
     return np.abs(np.einsum("ij,ij->i", b - a, np.cross(c - a, d - a))).sum() / 6
 
 
-def check(directory, steps):
-    """Prints the checks and returns the number of them that fail."""
+def check(directory, steps, volume_limit):
+    """Prints the checks and returns the number of them that fail. The error of the volume
+    is over the blood that enters and leaves, in norms."""
     table_name, = glob.glob(os.path.join(directory, "*.csv"))
     prefix = table_name[:-4]
     with open(table_name, encoding="utf-8") as table:
@@ -99,7 +100,7 @@ def check(directory, steps):
     approach = (wall[-1] - wall[0])[contact, 0] / (column["lv_y"][-1] - column["lv_y"][0])
 
     checks = (("distance between the meshes over the displacement", gap, GAP),
-              ("error of the volume over the flow", error, VOLUME),
+              ("error of the volume over the flow", error, volume_limit),
               ("part of the pressure changes that the next step undoes", back.max(), JUMP),
               ("approach of the wall to the heart over the motion of the heart", approach,
                APPROACH))
@@ -118,6 +119,8 @@ def main():
     parser.add_argument("directory")
     parser.add_argument("variant", choices=MESHES)
     parser.add_argument("--steps", type=int, default=6)
+    parser.add_argument("--volume", type=float, default=0.2,
+                        help="largest error of the volume over the flow")
     args, options = parser.parse_known_args()
     directory = os.path.join(os.path.abspath(args.directory), "run")
     shutil.rmtree(directory, ignore_errors=True)
@@ -137,7 +140,7 @@ def main():
             stderr=subprocess.STDOUT, check=False).returncode
     if code != 0:
         sys.exit(f"the program stopped with code {code}: see {log}")
-    return check(directory, args.steps)
+    return check(directory, args.steps, args.volume)
 
 
 if __name__ == "__main__":

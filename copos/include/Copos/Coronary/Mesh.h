@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
-#include <initializer_list>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -25,6 +24,7 @@
 #include <Rodin/Alert.h>
 #include <Rodin/Geometry.h>
 #include <Rodin/Types.h>
+#include <Rodin/Variational.h>
 
 #include "Copos/Run/Mesh.h"
 
@@ -82,13 +82,27 @@ namespace Copos::Coronary
    */
   template <class MeshType>
   void requireFaces(
-    const MeshType& mesh, std::initializer_list<Rodin::Geometry::Attribute> labels)
+    const MeshType& mesh, const Rodin::FlatSet<Rodin::Geometry::Attribute>& labels)
   {
     const auto present = getFaceLabels(mesh);
     for (const Rodin::Geometry::Attribute label : labels)
       if (!present.contains(label))
         throw std::runtime_error(
           "No face of the mesh has the label " + std::to_string(label) + ".");
+  }
+
+  /**
+   * @brief Function with one value on the faces of each label.
+   * @param[in] values Values by label. The function reads them at each evaluation, so
+   *            they must outlive it and may change.
+   * @return Function on the boundary.
+   */
+  inline auto byLabel(const std::map<Rodin::Geometry::Attribute, Rodin::Real>& values)
+  {
+    return Rodin::Variational::RealFunction(
+      [&values](const Rodin::Geometry::Point& x) -> Rodin::Real {
+        return values.at(*x.getPolytope().getAttribute());
+      });
   }
 
   /**

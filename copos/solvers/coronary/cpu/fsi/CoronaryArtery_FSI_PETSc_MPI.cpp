@@ -18,8 +18,9 @@
  *
  * SNES solves for the corrections of the velocity (du), of the pressure (dp) and of
  * the displacement of the step (deta). Every equation is posed on the reference mesh,
- * which moves for the output only. The fluid is pulled back, see ReferenceALEFluid.h,
- * and its tangent has the derivatives of the shape and of the viscosity.
+ * which never moves: the output has the displacement as a field. The fluid is pulled
+ * back, see ReferenceALEFluid.h, and its tangent has the derivatives of the shape and of
+ * the viscosity.
  *
  * Fluid and solid share the velocity and its test function, so both the kinematic
  * condition and the balance of tractions hold without interface terms:
@@ -61,6 +62,7 @@
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -142,8 +144,6 @@ namespace
 
     Real fluidDensity = 1060.0;
     Real pressurePenalty = 1.0e-12;
-    Real inletBackflowStabilization = 1.0;
-    Real outletBackflowStabilization = 1.0;
     BloodRheology viscosity{.mu0 = 0.0186058,
       .muInf = 0.0042963,
       .lambda = 0.2435,
@@ -232,17 +232,15 @@ int main(int argc, char** argv)
     const double makeMeshStart = beginTimer(PETSC_COMM_WORLD, isRoot, "makeMesh");
     MeshType mesh =
       loadMesh(context, cfg.meshPath, cfg.meshScale, 3, [](LocalMesh& local) {
-      requireFaces(local, {Boundary::FSI, Boundary::Inlet, Boundary::SolidInlet});
-      for (const Attribute outlet : Boundary::Outlets)
-        requireFaces(local, {outlet});
+        FlatSet<Attribute> labels(Boundary::Outlets.begin(), Boundary::Outlets.end());
+        labels.insert({Boundary::FSI, Boundary::Inlet, Boundary::SolidInlet});
+        requireFaces(local, labels);
       tagRing(
         local, Boundary::FSI, Boundary::FSIRing, Boundary::Inlet, Boundary::Outlets);
     });
     endTimer(PETSC_COMM_WORLD, isRoot, "makeMesh", makeMeshStart);
 
     const size_t dim = mesh.getSpaceDimension();
-
-    const std::vector<Math::SpatialPoint> referenceVertices = getVertices(mesh);
 
     using VelocityFES = H1<2, Math::SpatialVector<Real>, MeshType>;
     using PressureFES = H1<1, Real, MeshType>;
@@ -281,24 +279,6 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction dOld(dh);
 
     PETSc::Variational::GridFunction meshVelocity(dh);
-    PETSc::Variational::GridFunction undeformed(dh);
-    PETSc::Variational::GridFunction one(ph);
-
-    auto zero = VectorFunction(dim, [&](const Point&) {
-      Math::SpatialVector<Real> value(dim);
-      value.setZero();
-      return value;
-    });
-
-    uState = zero;
-    pState = 0.0;
-    etaState = zero;
-    dState = zero;
-    uOld = zero;
-    dOld = zero;
-    meshVelocity = zero;
-    undeformed = zero;
-    one = 1.0;
 
     uState.setName("Velocity");
     pState.setName("FluidPressure");
@@ -333,19 +313,18 @@ int main(int argc, char** argv)
       csv << '\n';
     }
 
-    std::map<Attribute, RCR> wk;
+    std::map<Attribute, RCR> outlets;
     for (const Attribute outlet : Boundary::Outlets)
-      wk.emplace(outlet, RCR{});
+      outlets.emplace(outlet, RCR{});
 
-    Real pinValue = model.getState().par;
-    std::map<Attribute, Real> outletPressureValue;
-    for (const Attribute outlet : Boundary::Outlets)
-      outletPressureValue[outlet] = wk.at(outlet).pout;
-
-    auto pin = RealFunction([&](const Point&) { return pinValue; });
-    const auto pout = RealFunction([&](const Point& x) {
-      return outletPressureValue.at(*x.getPolytope().getAttribute());
-    });
+    // Sets a part of the pressures of the open faces.
+    std::map<Attribute, Real> facePressure;
+    const auto setPressures = [&](Real part) {
+      facePressure[Boundary::Inlet] = part * model.getState().par;
+      for (const auto& [outlet, tubes] : outlets)
+        facePressure[outlet] = part * tubes.pout;
+    };
+    setPressures(0.0);
 
     const Real solidLambda = cfg.solidYoungModulus * cfg.solidPoissonRatio /
       ((1.0 + cfg.solidPoissonRatio) * (1.0 - 2.0 * cfg.solidPoissonRatio));
@@ -395,14 +374,11 @@ int main(int argc, char** argv)
     constexpr size_t fluxOrder = 6;
     const auto entering = Copos::Flow::entering(uState, normal);
     const auto enteringTangent = Copos::Flow::enteringTangent(uState, du, normal);
-    const Real inletFactor = 0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity;
-    const Real outletFactor = 0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity;
-    const FlatSet<Attribute> outletSet(
-      Boundary::Outlets.begin(), Boundary::Outlets.end());
-    auto inletTangent = BoundaryIntegral(Dot(enteringTangent, v));
-    auto outletTangent = BoundaryIntegral(Dot(enteringTangent, v));
-    inletTangent.over(Boundary::Inlet).setOrder(fluxOrder);
-    outletTangent.over(outletSet).setOrder(fluxOrder);
+    const Real enteringFactor = 0.5 * cfg.fluidDensity;
+    FlatSet<Attribute> openFaces(Boundary::Outlets.begin(), Boundary::Outlets.end());
+    openFaces.insert(Boundary::Inlet);
+    auto dampingTangent = BoundaryIntegral(Dot(enteringTangent, v));
+    dampingTangent.over(openFaces).setOrder(fluxOrder);
 
     // The kinematic rows carry the units of the momentum rows. On the interface
     // they compete with the harmonic extension, whose relative weight is the
@@ -414,8 +390,7 @@ int main(int argc, char** argv)
       extensionWeight * kinematicScale / dt * std::pow(getMinimumCellSize(mesh), 2);
 
     // Faces where the reference mesh does not move.
-    FlatSet<Attribute> fixedFaces(outletSet);
-    fixedFaces.insert(Boundary::Inlet);
+    FlatSet<Attribute> fixedFaces(openFaces);
     fixedFaces.insert(Boundary::FSIRing);
 
     Problem fsi(du, dp, deta, v, q, z);
@@ -428,11 +403,9 @@ int main(int argc, char** argv)
       fluidQ.over(Volume::Fluid) +
       cfg.pressurePenalty * Integral(dp, q).over(Volume::Fluid) +
       cfg.pressurePenalty * Integral(pState, q).over(Volume::Fluid) +
-      BoundaryIntegral(pin * Dot(v, normal)).over(Boundary::Inlet) +
-      BoundaryIntegral(pout * Dot(v, normal)).over(outletSet) +
-      inletFactor * inletTangent + outletFactor * outletTangent +
-      inletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(Boundary::Inlet) +
-      outletFactor * BoundaryIntegral(entering * Dot(uState, v)).over(outletSet)
+      BoundaryIntegral(byLabel(facePressure) * Dot(v, normal)).over(openFaces) +
+      enteringFactor * dampingTangent +
+      enteringFactor * BoundaryIntegral(entering * Dot(uState, v)).over(openFaces)
 
       /* Solid momentum, tested with the same function as the fluid momentum. */
       + solidInertia * Integral(du, v).over(Volume::Solid) +
@@ -469,14 +442,6 @@ int main(int argc, char** argv)
     Solver::SNES snes(ksp);
     snes.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
 
-    // The solver works on the reference mesh; only the output sees it deformed.
-    const auto writeDeformed = [&](Real time) {
-      meshVelocity = (1.0 / dt) * etaState;
-      displaceVertices(mesh, referenceVertices, dState);
-      xdmf.write(time).flush();
-      displaceVertices(mesh, referenceVertices, undeformed);
-    };
-
     snes.setStateUpdate([&](const PETSc::Math::Vector& state) {
       uState.setData(state, fsi.getFieldOffset(0, uState.getData()));
       pState.setData(state, fsi.getFieldOffset(1, pState.getData()));
@@ -485,15 +450,7 @@ int main(int argc, char** argv)
       dState = dOld + etaState;
     });
 
-    using FluxLinearForm = LinearForm<PressureFES, ::Vec>;
-    PETSc::Variational::TestFunction qFlux(ph);
-    FluxLinearForm flux(qFlux);
-    // Flow that leaves the blood through the faces of one label.
-    const auto getOutflow = [&](Attribute faces) -> Real {
-      flux = BoundaryIntegral(Dot(uState, normal), qFlux).over(faces);
-      flux.assemble();
-      return flux(one);
-    };
+    Copos::Flow::BoundaryFunctional boundary(ph);
 
     const auto commitStep = [&]() {
       uOld.setData(uState.getData());
@@ -505,11 +462,7 @@ int main(int argc, char** argv)
     // Backward Euler damps the inflation and leaves the static equilibrium.
     for (size_t step = 1; step <= cfg.pressurizationSteps; ++step)
     {
-      const Real fraction =
-        static_cast<Real>(step) / static_cast<Real>(cfg.pressurizationSteps);
-      pinValue = fraction * model.getState().par;
-      for (const auto& [tag, bc] : wk)
-        outletPressureValue[tag] = fraction * bc.pout;
+      setPressures(static_cast<Real>(step) / static_cast<Real>(cfg.pressurizationSteps));
       snes.solve();
       if (!snes.converged())
         throw std::runtime_error("The pressurization of the vessel did not converge.");
@@ -521,10 +474,7 @@ int main(int argc, char** argv)
       advance(model, dt);
 
       const auto& s = model.getState();
-      pinValue = s.par;
-
-      for (const auto& [tag, bc] : wk)
-        outletPressureValue[tag] = bc.pout;
+      setPressures(1.0);
 
       if (isRoot)
       {
@@ -539,20 +489,21 @@ int main(int argc, char** argv)
         throw std::runtime_error("The blood and the wall did not converge in step " +
           std::to_string(step) + ".");
 
-      const Real qIn = getOutflow(Boundary::Inlet);
+      const Real qIn = boundary.integrate(Dot(uState, normal), Boundary::Inlet);
       std::map<Attribute, Real> qOut;
       Real qOutSum = 0.0;
       for (const Attribute outlet : Boundary::Outlets)
       {
-        qOut[outlet] = getOutflow(outlet);
+        qOut[outlet] = boundary.integrate(Dot(uState, normal), outlet);
         qOutSum += qOut[outlet];
-        updateRCR(model, wk[outlet], qOut[outlet], dt);
+        updateRCR(model, outlets[outlet], qOut[outlet], dt);
       }
 
       commitStep();
 
       start = beginTimer(PETSC_COMM_WORLD, isRoot, "output");
-      writeDeformed(s.t);
+      meshVelocity = (1.0 / dt) * etaState;
+      xdmf.write(s.t).flush();
       endTimer(PETSC_COMM_WORLD, isRoot, "output", start);
 
       if (isRoot)
@@ -560,7 +511,7 @@ int main(int argc, char** argv)
         csv << s.t << ',' << s.y << ',' << s.v << ',' << s.pv << ',' << s.par << ','
             << s.pd << ',' << qIn << ',' << qOutSum;
         for (const Attribute outlet : Boundary::Outlets)
-          csv << ',' << qOut[outlet] << ',' << wk[outlet].pout;
+          csv << ',' << qOut[outlet] << ',' << outlets[outlet].pout;
         csv << '\n';
         csv.flush();
       }

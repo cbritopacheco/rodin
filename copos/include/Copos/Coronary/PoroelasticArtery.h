@@ -91,12 +91,12 @@ namespace Copos::Coronary
   template <class Boundary>
   void requireBoundary(const LocalMesh& mesh)
   {
-    requireFaces(mesh, {Boundary::FSI, Boundary::Inlet});
-    for (const auto outlet : Boundary::Outlets)
-      requireFaces(mesh, {outlet});
+    Rodin::FlatSet<Rodin::Geometry::Attribute> labels(
+      Boundary::Outlets.begin(), Boundary::Outlets.end());
+    labels.insert({Boundary::FSI, Boundary::Inlet});
     if constexpr (std::is_same_v<Boundary, BoundarySolid>)
-      for (const auto outer : Boundary::Outer)
-        requireFaces(mesh, {outer});
+      labels.insert(Boundary::Outer.begin(), Boundary::Outer.end());
+    requireFaces(mesh, labels);
   }
 
   /// @brief Parameters of the artery, in SI units.
@@ -142,8 +142,6 @@ namespace Copos::Coronary
     Real referenceTransitTime = 1.5;
 
     Real fluidDensity = 1060.0;
-    Real inletBackflowStabilization = 1.0;
-    Real outletBackflowStabilization = 1.0;
     Rodin::Examples::Heart::BloodRheology viscosity;
 
     Real inletImpedance = 1e3;
@@ -210,7 +208,7 @@ namespace Copos::Coronary
     {
       const Real shear = 2.0 * wallLaw.getMaterialConstantC1();
       const Real bulk = wallLaw.getBulkModulus();
-      return std::sqrt(solidDensity * (9.0 * bulk * shear / (3.0 * bulk + shear)));
+      return std::sqrt(solidDensity * getYoungModulus(shear, bulk));
     }
   };
 
@@ -321,11 +319,7 @@ namespace Copos::Coronary
           static_cast<std::size_t>(std::llround(cfg.cyclePeriod / cfg.dt));
         for (std::size_t k = 0; k < steps; ++k)
         {
-          if (!m_model.step(cfg.dt).converged)
-          {
-            throw std::runtime_error("The ventricle alone did not converge in the step " +
-              std::to_string(k) + ".");
-          }
+          advance(cfg.dt);
           const auto& s = m_model.getState();
           arterialFlow = conductance * (s.par - s.pf);
           tissueFlow = arterialFlow;
@@ -342,16 +336,37 @@ namespace Copos::Coronary
         return {state.par, state.pf};
       }
 
-      /// @brief Returns the reduced model.
-      Model& getModel()
+      /**
+       * @brief Advances one step. It stops the program when Newton does not converge.
+       * @param[in] dt Time step (s).
+       */
+      void advance(Real dt)
       {
-        return m_model;
+        if (!m_model.step(dt).converged)
+        {
+          throw std::runtime_error("The ventricle did not converge at t = " +
+            std::to_string(m_model.getState().t) + " s.");
+        }
       }
 
-      /// @brief Returns the reduced model.
-      const Model& getModel() const
+      /**
+       * @brief Sets the flows of the next step.
+       * @param[in] arterial Flow that the artery takes from the aorta (m^3/s).
+       * @param[in] outlets Outlets by label. Their venules feed the tissue.
+       */
+      void setFlows(
+        Real arterial, const std::map<Rodin::Geometry::Attribute, TissueOutlet>& outlets)
       {
-        return m_model;
+        arterialFlow = arterial;
+        tissueFlow = 0.0;
+        for (const auto& [label, outlet] : outlets)
+          tissueFlow += outlet.qv;
+      }
+
+      /// @brief Returns the state of the reduced model.
+      const auto& getState() const
+      {
+        return m_model.getState();
       }
 
       /// @brief Returns the data of the reduced model.
@@ -402,6 +417,24 @@ namespace Copos::Coronary
                          << scenario.passiveStiffness << ", vascular compliance x"
                          << scenario.storageCompliance << ", permeability x"
                          << scenario.permeability << "  -> " << folder
+                         << Rodin::Alert::Raise;
+  }
+
+  /**
+   * @brief Prints the state of the ventricle and the flows that it takes.
+   * @param[in] ventricle Ventricle.
+   * @param[in] heartMotion Displacement that the heart gives to the wall (m).
+   */
+  inline void printState(const CoupledVentricle& ventricle, Rodin::Real heartMotion)
+  {
+    constexpr Rodin::Real MillilitersPerMinute = 6.0e7; // in 1 m^3/s
+    const auto& s = ventricle.getState();
+    Rodin::Alert::Info() << "  [0D] t=" << s.t << " s  p_ar=" << s.par << "  p_v=" << s.pv
+                         << "  p~=" << s.pf << " Pa  phi=" << s.phi << "  y=" << s.y
+                         << " m  heart motion=" << heartMotion << " m  Q_in^lag="
+                         << ventricle.arterialFlow * MillilitersPerMinute
+                         << " mL/min  Q_tissue^lag="
+                         << ventricle.tissueFlow * MillilitersPerMinute << " mL/min"
                          << Rodin::Alert::Raise;
   }
 
@@ -580,7 +613,7 @@ namespace Copos::Coronary
     const std::map<Rodin::Geometry::Attribute, TissueOutlet>& outlets)
   {
     using Rodin::Real;
-    const auto& s = ventricle.getModel().getState();
+    const auto& s = ventricle.getState();
     csv << s.t << ',' << s.y << ',' << s.yEpi << ',' << s.thickness << ',' << s.phi << ','
         << s.pv << ',' << s.par << ',' << s.pd << ',' << s.pf << ',' << s.pP << ','
         << s.lambdaBar << ',' << s.qArterial << ',' << s.qVenous << ',' << s.shearRate

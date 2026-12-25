@@ -58,11 +58,13 @@ namespace Copos::Coronary
        * @param[in] interface Label of the interface.
        * @param[in] fixed Labels of the faces that do not move.
        * @param[in] stiffening Exponent @f$ s @f$. With zero all the cells are equal.
+       * @param[in] prefix Prefix of the options of the solver.
        */
       template <class Wall>
       MeshLift(MeshType& mesh, const Space& space, const Wall& wall,
         Rodin::Geometry::Attribute interface,
-        const Rodin::FlatSet<Rodin::Geometry::Attribute>& fixed, Real stiffening)
+        const Rodin::FlatSet<Rodin::Geometry::Attribute>& fixed, Real stiffening,
+        const std::string& prefix = "")
         : m_mesh(mesh),
           m_reference(getVertices(mesh)),
           m_trial(space),
@@ -80,6 +82,7 @@ namespace Copos::Coronary
           DirichletBC(m_trial, wall).on(interface) +
           DirichletBC(m_trial, VectorFunction(0.0, 0.0, 0.0)).on(fixed);
         m_problem.assemble();
+        m_solver.setPrefix(prefix);
       }
 
       /// @brief Puts the mesh at the present position of the wall, at rest.

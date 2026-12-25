@@ -93,9 +93,9 @@ int main(int argc, char** argv)
 
     DistributedMesh mesh =
       loadMesh(context, meshFile, 1.e-3, 3, [&](const LocalMesh& whole) {
-        requireFaces(whole, {Inlet, Outer});
-        for (const Attribute outlet : Outlets)
-          requireFaces(whole, {outlet});
+        FlatSet<Attribute> labels(Outlets.begin(), Outlets.end());
+        labels.insert({Inlet, Outer});
+        requireFaces(whole, labels);
       });
 
     H1 Vh(std::integral_constant<size_t, 2>{}, mesh, mesh.getSpaceDimension());

@@ -17,6 +17,8 @@
 #include <Rodin/PETSc.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Run/LinearSolve.h"
+
 namespace Copos::Flow
 {
   /**
@@ -67,7 +69,7 @@ namespace Copos::Flow
     ierr = PCSetType(preconditioner, PCJACOBI);
     assert(ierr == PETSC_SUCCESS);
     (void)ierr;
-    solver.solve();
+    Run::solve(solver);
     traction.setData(trace.getSolution().getData());
   }
 }

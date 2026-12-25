@@ -53,6 +53,7 @@
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coronary/Windkessel.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
@@ -140,7 +141,10 @@ namespace
     Real newmarkGamma = 0.6;
 
     std::size_t couplingIterations = 3; ///< Solves of the wall and the blood per step.
-    Real couplingRelaxation = 0.5; ///< Part of the change in the first of them.
+
+    /// Part of the change that the first iteration of the run keeps. Each step after it
+    /// starts with the last value of Aitken.
+    Real couplingRelaxation = 0.5;
     Real couplingTolerance = 1.0e-6; ///< Relative change of the wall that ends them.
 
     /// Coefficient of the Robin condition (Pa s/m). If it is zero, the program takes
@@ -254,23 +258,14 @@ int main(int argc, char** argv)
     // values on the interface are used.
     VelocityField interfaceTraction(uh);
 
-    // Integral of a function over faces of the blood.
-    PressureField one(ph);
-    one = 1.0;
-    PETSc::Variational::TestFunction constant(ph);
-    LinearForm<PressureFES, ::Vec> functional(constant);
-    const auto integrate = [&](const auto& f, const FlatSet<Attribute>& faces) -> Real {
-      functional = BoundaryIntegral(f, constant).over(faces);
-      functional.assemble();
-      return functional(one);
-    };
+    Copos::Flow::BoundaryFunctional boundary(ph);
 
     // ---- Outlets ----
     std::map<Attribute, Windkessel> outlets = cfg.outlets;
     std::map<Attribute, Real> outletArea, outletFlow;
     for (const Attribute outlet : BoundaryFluid::Outlets)
     {
-      outletArea[outlet] = integrate(one, {outlet});
+      outletArea[outlet] = boundary.measure(outlet);
       outletFlow[outlet] = 0.0;
     }
 
@@ -278,10 +273,6 @@ int main(int argc, char** argv)
     // last step. The resistance of its proximal tube, times the area, corrects it with
     // the new flow.
     std::map<Attribute, Real> facePressure, faceResistance;
-    const auto byLabel = [](const std::map<Attribute, Real>& values) {
-      return RealFunction(
-        [&values](const Point& x) { return values.at(*x.getPolytope().getAttribute()); });
-    };
 
     // ---- Wall ----
     const Real dt = cfg.dt;
@@ -291,12 +282,8 @@ int main(int argc, char** argv)
     const Solid::NeoHookean law(lambda, mu);
     Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
 
-    // Coefficient of the Robin condition.
-    const Real robinAlpha = (cfg.robinAlpha > 0.0)
-      ? cfg.robinAlpha
-      : cfg.robinGamma * std::sqrt(cfg.solidDensity * cfg.solidYoungModulus);
-    Alert::Info() << "Coefficient of the Robin condition: " << robinAlpha << " Pa s/m"
-                  << Alert::Raise;
+    const Real robinAlpha = getRobinCoefficient(
+      cfg.robinAlpha, cfg.robinGamma, cfg.solidDensity, cfg.solidYoungModulus);
 
     // ---- Mesh of the blood ----
     const auto wallDisplacement = VectorFunction(dim, [&](const Point& x) -> Vector {
@@ -442,11 +429,7 @@ int main(int argc, char** argv)
       : std::clamp(cfg.couplingRelaxation, SmallestRelaxation, 1.0);
     for (std::size_t step = 1; step <= cfg.nsteps; ++step)
     {
-      if (!model.step(dt).converged)
-      {
-        throw std::runtime_error(
-          "The ventricle did not converge in step " + std::to_string(step) + ".");
-      }
+      advance(model, dt);
       const auto& heart = model.getState();
       const Real load = cfg.start.getFactor(step);
       facePressure[BoundaryFluid::Inlet] = load * heart.par;
@@ -508,11 +491,11 @@ int main(int argc, char** argv)
       }
 
       const auto flux = Dot(uCur, normalFluid);
-      const Real inflow = integrate(flux, {BoundaryFluid::Inlet});
+      const Real inflow = boundary.integrate(flux, BoundaryFluid::Inlet);
       Real outflow = 0.0;
       for (auto& [outlet, tubes] : outlets)
       {
-        outletFlow[outlet] = integrate(flux, {outlet});
+        outletFlow[outlet] = boundary.integrate(flux, outlet);
         outflow += outletFlow[outlet];
         tubes.advance(
           cfg.viscosity, heart.pv, model.getHistory().nm1.pv, outletFlow[outlet], dt);

@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include <Rodin/Alert.h>
 #include <Rodin/Geometry.h>
 #include <Rodin/Types.h>
 
@@ -259,22 +260,32 @@ namespace Copos::Coronary
   }
 
   /**
-   * @brief Says whether all the components of a vector are finite numbers.
-   *
-   * A value taken from the other mesh is not finite when the search of the point in
-   * the cell fails.
-   *
-   * @param[in] x Vector.
-   * @return Whether the vector has no infinity and no NaN.
+   * @brief Coefficient of the Robin condition on the two sides of the interface.
+   * @param[in] coefficient Value that the user asks for, or zero (Pa s/m).
+   * @param[in] scale Factor of the impedance of the wall, when the value is zero.
+   * @param[in] density Density of the wall (kg/m^3).
+   * @param[in] youngModulus Young modulus of the wall at small strains (Pa).
+   * @return Coefficient (Pa s/m).
    */
-  inline bool isFinite(const Rodin::Math::SpatialVector<Rodin::Real>& x)
+  inline Rodin::Real getRobinCoefficient(Rodin::Real coefficient, Rodin::Real scale,
+    Rodin::Real density, Rodin::Real youngModulus)
   {
-    for (Rodin::Index i = 0; i < x.size(); ++i)
-    {
-      if (!std::isfinite(x(i)))
-        return false;
-    }
-    return true;
+    const Rodin::Real alpha =
+      coefficient > 0.0 ? coefficient : scale * std::sqrt(density * youngModulus);
+    Rodin::Alert::Info() << "Coefficient of the Robin condition: " << alpha << " Pa s/m"
+                         << Rodin::Alert::Raise;
+    return alpha;
+  }
+
+  /**
+   * @brief Young modulus of an isotropic material at small strains.
+   * @param[in] shear Shear modulus (Pa).
+   * @param[in] bulk Bulk modulus (Pa).
+   * @return Young modulus (Pa).
+   */
+  inline Rodin::Real getYoungModulus(Rodin::Real shear, Rodin::Real bulk)
+  {
+    return 9.0 * bulk * shear / (3.0 * bulk + shear);
   }
 
   /**
