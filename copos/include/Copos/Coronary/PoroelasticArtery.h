@@ -33,6 +33,7 @@
 #include <Rodin/Solid.h>
 #include <Rodin/Types.h>
 
+#include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/TissueOutlet.h"

@@ -296,28 +296,35 @@ namespace Rodin::Examples::Heart
        */
       struct AtrialPressure
       {
-          /// @brief Period of the prescribed cardiac cycle.
-          Real period = 0.85;
-          /// @brief Baseline atrial pressure.
-          Real minValue = 500.0;
-          /// @brief First plateau atrial pressure.
-          Real maxValue = 1000.0;
-          /// @brief Second plateau atrial pressure.
-          Real secondThreshold = 1250.0;
+        /// @brief Period of the prescribed cardiac cycle.
+        Real period = 0.85;
 
-        /// @brief End of the first descent.
-          Real t1 = 0.02;
-          /// @brief End of first plateau.
-          Real t2 = 0.15;
+        /// @brief Baseline atrial pressure.
+        Real minValue = 500.0;
+
+        /// @brief First plateau atrial pressure.
+        Real maxValue = 1000.0;
+
+        /// @brief Second plateau atrial pressure.
+        Real secondThreshold = 1250.0;
 
         /// @brief End of the first rise.
-          Real t3 = 0.17;
-          /// @brief End of second up-ramp.
-          Real t4 = 0.56;
-          /// @brief End of second plateau.
-          Real t5 = 0.62;
-          /// @brief End of cycle return ramp.
-          Real t6 = 0.85;
+        Real t1 = 0.02;
+
+        /// @brief End of first plateau.
+        Real t2 = 0.15;
+
+        /// @brief End of the first descent.
+        Real t3 = 0.17;
+
+        /// @brief End of second up-ramp.
+        Real t4 = 0.56;
+
+        /// @brief End of second plateau.
+        Real t5 = 0.62;
+
+        /// @brief End of cycle return ramp.
+        Real t6 = 0.85;
       };
 
       /**

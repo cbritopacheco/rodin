@@ -90,12 +90,6 @@ namespace Copos::Coronary
         return m_displacementPredictor;
       }
 
-      /// @brief Returns the predictor @f$ \tilde v @f$ (m/s).
-      const Field& getVelocityPredictor() const
-      {
-        return m_velocityPredictor;
-      }
-
       /// @brief Returns the acceleration at the end of the last update (m/s^2).
       const Field& getAcceleration() const
       {

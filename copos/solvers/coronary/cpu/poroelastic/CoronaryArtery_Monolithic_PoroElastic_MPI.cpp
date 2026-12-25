@@ -37,7 +37,6 @@
  *   mpirun -n 50 CoronaryArtery_Monolithic_PoroElastic_MPI -coronary_scenario healthy
  */
 
-#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -152,8 +151,8 @@ int main(int argc, char** argv)
     // A direct solver for every linear system that has no options of its own.
     Copos::Run::setDirectSolver();
 
-    // The Dirichlet fluid operator A_D is fixed within a step and solved
-    // ~10-20 times (Newton + GMRES): factorize once per step (MUMPS) and reuse.
+    // The Dirichlet fluid operator A_D is fixed within a geometry pass and solved
+    // ~10-20 times (Newton + GMRES): factorize once per pass (MUMPS) and reuse.
     // Iterative alternative: -coronary_fluid_ksp_type gmres -coronary_fluid_pc_type asm
     //   -coronary_fluid_sub_pc_type ilu -coronary_fluid_ksp_rtol 1e-10.
     Copos::Run::setDefaultOption("-coronary_fluid_ksp_type", "preonly");
@@ -289,7 +288,6 @@ int main(int argc, char** argv)
     Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
     newmark.getVelocity().setName("SolidVelocity");
     const auto& dPred = newmark.getDisplacementPredictor();
-    const auto& vPred = newmark.getVelocityPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
     MeshLift lift(meshFluid, uh, wallDisplacementFluid, BoundaryFluid::FSI,
@@ -347,10 +345,8 @@ int main(int argc, char** argv)
       facePressure[label] = faceResistance[label] = 0.0;
     facePressure[BoundaryFluid::Inlet] = 0.0;
 
-    const Real betaN = cfg.newmarkBeta;
-    const Real gammaN = cfg.newmarkGamma;
-    const Real solidMass = cfg.solidDensity / (betaN * dt * dt);
-    const Real solidVelocityCoeff = gammaN / (betaN * dt);
+    const Real solidMass = cfg.solidDensity / (cfg.newmarkBeta * dt * dt);
+    const Real solidVelocityCoeff = cfg.newmarkGamma / (cfg.newmarkBeta * dt);
 
     const auto& cy = cfg.viscosity;
     const Real gammaReg = cy.gammaRegularization;
@@ -440,29 +436,19 @@ int main(int argc, char** argv)
     auto heartTarget = RealFunction([&](const Point&) { return -heartMotion; });
     const Real heartK = cfg.heartDisplacementPenalty;
 
-    const Real solidViscImpl = cfg.solidViscosity * solidVelocityCoeff;
-
     const Real a = cfg.aViscCondition;
     const Real b = cfg.bViscCondition;
-    const Real aVel = b * gammaN / (betaN * dt);
 
     Problem solid(d, w);
-    solid = solidMass * Integral(d, w) + solidTangent + solidMass * Integral(dState, w) -
-      solidMass * Integral(dPred, w) +
-      solidInternal
-      // Kelvin-Voigt damping with the Newmark velocity vPred + rVC (dState - dPred).
-      + solidViscImpl * Integral(Jacobian(d), Jacobian(w)) +
-      solidViscImpl * Integral(Jacobian(dState), Jacobian(w)) -
-      solidViscImpl * Integral(Jacobian(dPred), Jacobian(w)) +
-      cfg.solidViscosity * Integral(Jacobian(vPred), Jacobian(w)) +
+    solid = solidMass * Integral(d, w) + solidTangent +
+      cfg.solidDensity * Integral(newmark.getAcceleration(), w) + solidInternal +
+      cfg.solidViscosity * solidVelocityCoeff * Integral(Jacobian(d), Jacobian(w)) +
+      cfg.solidViscosity * Integral(Jacobian(newmark.getVelocity()), Jacobian(w)) +
       DirichletBC(d, zero).on(BoundarySolid::Inlet) +
       DirichletBC(d, zero).on(BoundarySolid::FSIRing) +
-      a * BoundaryIntegral(d, w).over(solidOutletFaces) +
-      aVel * BoundaryIntegral(d, w).over(solidOutletFaces) +
+      (a + b * solidVelocityCoeff) * BoundaryIntegral(d, w).over(solidOutletFaces) +
       a * BoundaryIntegral(dState, w).over(solidOutletFaces) +
-      aVel * BoundaryIntegral(dState, w).over(solidOutletFaces) -
-      aVel * BoundaryIntegral(dPred, w).over(solidOutletFaces) +
-      b * BoundaryIntegral(vPred, w).over(solidOutletFaces) +
+      b * BoundaryIntegral(newmark.getVelocity(), w).over(solidOutletFaces) +
       heartK *
         BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid))
           .over(BoundarySolid::Contact) +
@@ -487,6 +473,7 @@ int main(int argc, char** argv)
       etaState.setData(state, 0);
       dState = dOld;
       dState += etaState;
+      newmark.update(dState);
     });
 
     // The prestress reads the coordinate across the wall in every quadrature point.
@@ -708,7 +695,7 @@ int main(int argc, char** argv)
         ::Vec bN = flow.getLinearSystem().getVector();
         ::Mat AN = flow.getLinearSystem().getOperator();
 
-        // A_D: A_N with identity rows on Gamma (Dirichlet), one PC setup/step.
+        // A_D: A_N with identity rows on Gamma (Dirichlet), one PC setup per pass.
         MatDestroy(&AD);
         MatDuplicate(AN, MAT_COPY_VALUES, &AD);
         MatSetOption(AD, MAT_KEEP_NONZERO_PATTERN, PETSC_TRUE);
@@ -855,8 +842,6 @@ int main(int argc, char** argv)
         fluidState, flow.getFieldOffset(1, p.getSolution().getData()));
       uCur.setData(u.getSolution().getData());
       pCur.setData(p.getSolution().getData());
-
-      newmark.update(dState);
 
       const Real qIn = boundary.integrate(Dot(uCur, normalFluid), BoundaryFluid::Inlet);
       // The outlets move with the wall, and the inlet does not.

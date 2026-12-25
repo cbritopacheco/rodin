@@ -18,7 +18,6 @@
  *   - the fields are written in each step.
  */
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -221,7 +220,6 @@ int main(int argc, char** argv)
     Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
     newmark.getVelocity().setName("SolidVelocity");
     const auto& dPred = newmark.getDisplacementPredictor();
-    const auto& vPred = newmark.getVelocityPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
     MeshLift lift(meshFluid, uh, wallDisplacementFluid, BoundaryFluid::FSI,
@@ -274,10 +272,8 @@ int main(int argc, char** argv)
     // arterioles times the area, which acts on the new velocity.
     std::map<Attribute, Real> facePressure, faceResistance;
 
-    const Real betaN = cfg.newmarkBeta;
-    const Real gammaN = cfg.newmarkGamma;
-    const Real solidMass = cfg.solidDensity / (betaN * dt * dt);
-    const Real solidVelocityCoeff = gammaN / (betaN * dt);
+    const Real solidMass = cfg.solidDensity / (cfg.newmarkBeta * dt * dt);
+    const Real solidVelocityCoeff = cfg.newmarkGamma / (cfg.newmarkBeta * dt);
 
     const Real robinAlpha =
       cfg.robinAlpha > 0.0 ? cfg.robinAlpha : cfg.robinGamma * cfg.getWallImpedance();
@@ -426,29 +422,19 @@ int main(int argc, char** argv)
     auto heartTarget = RealFunction([&](const Point&) { return -heartMotion; });
     const Real heartK = cfg.heartDisplacementPenalty;
 
-    const Real solidViscImpl = cfg.solidViscosity * solidVelocityCoeff;
-
     const Real a = cfg.aViscCondition;
     const Real b = cfg.bViscCondition;
-    const Real aVel = b * gammaN / (betaN * dt);
 
     Problem solid(d, w);
-    solid = solidMass * Integral(d, w) + solidTangent + solidMass * Integral(dState, w) -
-      solidMass * Integral(dPred, w) +
-      solidInternal
-      // Kelvin-Voigt damping with the Newmark velocity vPred + rVC (dState - dPred).
-      + solidViscImpl * Integral(Jacobian(d), Jacobian(w)) +
-      solidViscImpl * Integral(Jacobian(dState), Jacobian(w)) -
-      solidViscImpl * Integral(Jacobian(dPred), Jacobian(w)) +
-      cfg.solidViscosity * Integral(Jacobian(vPred), Jacobian(w)) +
+    solid = solidMass * Integral(d, w) + solidTangent +
+      cfg.solidDensity * Integral(newmark.getAcceleration(), w) + solidInternal +
+      cfg.solidViscosity * solidVelocityCoeff * Integral(Jacobian(d), Jacobian(w)) +
+      cfg.solidViscosity * Integral(Jacobian(newmark.getVelocity()), Jacobian(w)) +
       DirichletBC(d, zero).on(BoundarySolid::Inlet) +
       DirichletBC(d, zero).on(BoundarySolid::FSIRing) +
-      a * BoundaryIntegral(d, w).over(solidOutletFaces) +
-      aVel * BoundaryIntegral(d, w).over(solidOutletFaces) +
+      (a + b * solidVelocityCoeff) * BoundaryIntegral(d, w).over(solidOutletFaces) +
       a * BoundaryIntegral(dState, w).over(solidOutletFaces) +
-      aVel * BoundaryIntegral(dState, w).over(solidOutletFaces) -
-      aVel * BoundaryIntegral(dPred, w).over(solidOutletFaces) +
-      b * BoundaryIntegral(vPred, w).over(solidOutletFaces) +
+      b * BoundaryIntegral(newmark.getVelocity(), w).over(solidOutletFaces) +
       heartK *
         BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid))
           .over(BoundarySolid::Contact) +
@@ -476,6 +462,7 @@ int main(int argc, char** argv)
       etaState.setData(state, 0);
       dState = dOld;
       dState += etaState;
+      newmark.update(dState);
     });
 
     // The prestress reads the coordinate across the wall in every quadrature point.
@@ -592,7 +579,6 @@ int main(int argc, char** argv)
         lastRel = rel;
         couplesDone = couple;
         dIter = dState;
-        newmark.update(dIter);
 
         Alert::Info() << "  coupling iterate " << couple << " / "
                       << cfg.couplingIterations << "  relative interface change = " << rel

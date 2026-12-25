@@ -586,9 +586,9 @@ int main(int argc, char** argv)
         tubes.advance(
           cfg.viscosity, heart.pv, model.getHistory().nm1.pv, outletFlow[outlet], dt);
       }
-      // Work per second of the traction on the slip between the wall and the blood.
+      // Power that the blood gives and the wall does not receive: their velocities differ.
       const Real slipPower = boundary.integrate(
-        Dot(interfaceTraction, meshVelocity - uCur), BoundaryFluid::FSI);
+        Dot(interfaceTraction, uCur - meshVelocity), BoundaryFluid::FSI);
 
       Alert::Info() << "Step " << step << " of " << cfg.nsteps << ": pressure from "
                     << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "

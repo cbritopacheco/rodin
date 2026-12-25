@@ -120,7 +120,7 @@
    "outputs": [
     {
      "file": "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1.csv",
-     "content": "Una fila por paso: tiempo, estado del ventrículo (`lv_y`, `lv_v`, `lv_pv`, `lv_par`, `lv_pd`), caudal de entrada y total de salida, caudal y presión de cada salida, presión intramiocárdica, presión transmural media, factores de viscosidad, volumen almacenado, potencia en la interfaz y cambio relativo del acoplamiento. Unidades del SI. El caudal es positivo cuando sale."
+     "content": "Una fila por paso: tiempo, estado del ventrículo (`lv_y`, `lv_v`, `lv_pv`, `lv_par`, `lv_pd`), caudal de entrada y total de salida, caudal de cada salida y presión de los vasos pequeños que la siguen (`p_c_<salida>`), presión intramiocárdica, presión transmural media, factores de viscosidad, volumen almacenado, potencia en la interfaz y cambio relativo del acoplamiento. Unidades del SI. El caudal es positivo cuando sale."
     },
     {
      "file": "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1fluid.xdmf",

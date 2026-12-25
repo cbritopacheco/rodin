@@ -80,6 +80,7 @@
 #include "PETSc/PDEs/MeshStepGeometry.h"
 #include "Copos/Flow/ConvectiveSubscale.h"
 #include "Copos/Flow/FlowIntegrator.h"
+#include "Copos/Run/LinearSolve.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -358,7 +359,7 @@ namespace Rodin::Examples::Heart
           assert(ierr == PETSC_SUCCESS);
           ierr = VecZeroEntries(m_projection.getLinearSystem().getSolution());
           assert(ierr == PETSC_SUCCESS);
-          solver.solve();
+          Copos::Run::solve(solver);
           m_divergence.setData(m_trial.getSolution().getData());
         }
         if (data.pressureScale > 0)
@@ -397,7 +398,7 @@ namespace Rodin::Examples::Heart
           // load is far smaller, KSP stops with KSP_DIVERGED_DTOL and keeps it.
           ierr = VecZeroEntries(m_projection.getLinearSystem().getSolution());
           assert(ierr == PETSC_SUCCESS);
-          solver.solve();
+          Copos::Run::solve(solver);
           ierr = VecISCopy(result.getData(), entries, SCATTER_FORWARD, solution);
           assert(ierr == PETSC_SUCCESS);
           ierr = ISDestroy(&entries);

@@ -724,7 +724,7 @@ int main(int argc, char** argv)
       throw std::runtime_error("The file " + output + ".csv cannot be written.");
     csv << "t,lv_y,lv_v,lv_pv,lv_par,lv_pd,q_in,q_out_total";
     for (const Attribute outlet : BoundaryFluid::Outlets)
-      csv << ",q_out_" << outlet << ",p_out_" << outlet;
+      csv << ",q_out_" << outlet << ",p_c_" << outlet;
     csv << ",pim,ptm_mean,phi_a_mean,phi_v_mean,stored_volume,e_interface,coupling_rel\n";
 
     // ---- Start ----
@@ -764,8 +764,8 @@ int main(int argc, char** argv)
         facePressure[outlet] = load *
           (heart.par - cfg.pressureDropScale * (heart.par - vessels.pc) -
             cfg.epicardialDrop);
-        faceResistance[outlet] = cfg.outletResistanceScale * vessels.Ra * vessels.phiA *
-          boundary.measure(outlet);
+        faceResistance[outlet] = cfg.outletResistanceScale * cfg.pressureDropScale *
+          vessels.Ra * vessels.phiA * boundary.measure(outlet);
       }
 
       newmark.predict(dOld);
@@ -807,9 +807,9 @@ int main(int argc, char** argv)
         outflow += outletFlow[outlet];
         vessels.advance(tubeViscosity, cfg, heart.pv, outletFlow[outlet]);
       }
-      // Work per second of the traction on the slip between the wall and the blood.
+      // Power that the blood gives and the wall does not receive: their velocities differ.
       const Real slipPower = boundary.integrate(
-        Dot(interfaceTraction, meshVelocity - uCur), BoundaryFluid::FSI);
+        Dot(interfaceTraction, uCur - meshVelocity), BoundaryFluid::FSI);
 
       Alert::Info() << "Step " << step << " of " << cfg.nsteps << ": pressure from "
                     << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "
