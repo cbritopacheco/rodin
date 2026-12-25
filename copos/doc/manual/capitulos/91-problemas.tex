@@ -19,9 +19,11 @@ varios ensayos a la vez van lentísimos & Open MPI los fija al mismo núcleo & \
 un caso pequeño tarda veinte veces más & un hilo por núcleo en cada proceso & \code{OMP\_NUM\_THREADS=1}, \code{OPENBLAS\_NUM\_THREADS=1} \\
 el programa muere al empezar con una malla real & memoria: \code{CoronaryArtery} con su malla de fábrica pasa de 5 GB & cerrar otros programas, o probar antes con el tubo de \code{dev/fsi/coronary\_tube.py} \\
 «The prestress of the wall stopped at…» & la pared no encuentra equilibrio con esa presión & más incrementos, \code{-coronary\_prestress\_steps}; revisar los resortes de las salidas \\
+«The linear solver \code{'coronary\_aux\_'} did not converge» en el tubo de prueba & todos los nodos del campo auxiliar están prescritos y el multimalla no puede armarse & \code{-coronary\_aux\_pc\_type jacobi} \\
 una opción no hace nada & nombre mal escrito: PETSc no avisa & \code{-options\_left} \\[4pt]
 \multicolumn{3}{@{}l}{\textsf{\textbf{\color{azul}En los resultados}}}\\[2pt]
 el programa se detiene porque la velocidad pasa de un máximo & puede ser el flujo del caso, no una explosión & mirar la energía (capítulo \ref{ch:energia}) y repetir con otro solver \\
+el programa se detiene con \code{max|u| = nan}, o porque $\psi$ no es finita & el sistema del paso no tiene solución útil: malla invertida, paso muy grande o tensor fuera de rango & mirar los pasos anteriores en el CSV; bajar $\Delta t$ o refinar donde crece \code{maxSigma} \\
 la energía crece de golpe & Courant demasiado grande en un esquema semi-implícito, o flujo que entra sin amortiguar & bajar $\Delta t$; comprobar la opción de amortiguación; usar el solver implícito \\
 aviso de tensor de conformación no positivo & la formulación en esfuerzo se salió de su rango & usar \code{…\_logarithmic\_implicit} \\
 el flujo es casi cero en una malla muy gruesa & con P1 y menos de tres celdas a lo ancho no queda ningún nodo libre & refinar, o usar P2 \\

@@ -250,7 +250,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | El control de esa prueba cambiaba tres cosas a la vez y exageraba el defecto | repetir la medida con el código antiguo | el control es exactamente la fórmula antigua y nada más |
 | Amortiguación de entrada integrada con orden 2K, y otra vez en malla móvil tras corregirla | entrada por entrada de la matriz contra el flujo exacto | `entering` y `meshTransport` declaran su orden; una corrección se prueba en cada forma de llamarla |
 | El modo Newton amortiguaba lo que entra con la velocidad del paso anterior, en tres solvers | balance de energía del programa entero: 31 de 40 pasos la ganaban | un balance por cada opción, no solo por la de fábrica |
-| Una prueba pasaba con un resultado que no era un número | inyectar un NaN | los máximos se toman con `benchmarks/Maximum.h` o `np.max`; `std::max(a, NaN)` devuelve `a` |
+| Una prueba pasaba con un resultado que no era un número, y un programa seguía un paso más | inyectar un NaN, con uno y con dos procesos | un máximo puede perder un NaN, también el de PETSc entre procesos: se usa `benchmarks/Maximum.h`, `np.max` o `Copos::Run::getLargestEntry` |
 | Cinco pruebas de energía recién escritas no se ejecutaban, sin aviso | leer la lista de `ctest -N`, no solo «100 % passed» | contar las pruebas: una que se omite en silencio no protege |
 | Una corrección llegó a cinco programas y no a los otros ocho, que tenían su propia copia de la función | revisión del código ya unido | antes de corregir una copia, reunirlas en `include/Copos` (`MassSolver.h`) |
 | Un solver pasaba la prueba de energía con un tensor imposible en el 44 % de los nodos | repetir la prueba con la mitad de h: explotaba, y el autovalor menor era negativo desde el cuarto paso | probar en dos mallas; medir también lo que debe tener signo |
@@ -267,6 +267,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Una opción mal escrita, o que ya nadie leía, no avisaba | dar al programa un nombre inventado | un nombre desconocido detiene el programa; una opción sin efecto se borra |
 | En las salidas de la arteria el caudal era ∫u·n y la resistencia usaba el área de referencia, aunque la malla se mueve con la pared | el volumen de la luz frente al caudal, con la interfaz convergida: 20 % de error que no bajaba con más correcciones | en una frontera que se mueve el caudal es ∫(u−w)·n con el área actual; un error que no baja al converger está en las ecuaciones |
 | Un solver lineal que terminaba con un código de error se daba por bueno: PETSc deja la razón en 0 | provocar el fallo del precondicionador | converger es una razón mayor que cero, y se mira también el código que devuelve `KSPSolve` |
+| Los ensambladores de PETSc no aplicaban `PeriodicBC`, y no lo decían | el mismo problema con Eigen y con PETSc | un ensamblador aplica cada condición o la rechaza con un error |
 | Dos ramas que quitaban copias a la vez crearon tres pares de cabeceras iguales | buscar repeticiones otra vez después de unirlas | la limpieza se repite sobre el código ya unido |
 
 ## 9. Congelado
@@ -280,8 +281,8 @@ sobre ese contenido se informa; no se cambia.
 
 COPOS vive en `copos/` y usa la biblioteca `src/Rodin` sin copiarla. Un cambio que sirva a toda la biblioteca se propone
 en `develop`, no aquí. Los programas de `examples/Heart` viven ahora en `copos/` y se compilan con los ejemplos;
-`RODIN_BUILD_COPOS=OFF` compila la biblioteca sin ellos. Esta rama también lleva cambios en `src/Rodin` (Heart, HDF5, Kokkos,
-PETSc) que aún hay que proponer a `develop`; se ven con `git diff origin/develop -- src`. Antes de abrir esa propuesta se
+`RODIN_BUILD_COPOS=OFF` compila la biblioteca sin ellos. Esta rama también lleva cambios en `src/Rodin` (ensamblado, Heart, HDF5,
+Kokkos, PETSc) que aún hay que proponer a `develop`; se ven con `git diff origin/develop -- src`. Antes de abrir esa propuesta se
 da formato a `copos/` en un commit aparte (`dev/check_format.py --base origin/develop --fix`), sin tocar lo congelado:
 hacerlo antes estorbaría al traer correcciones de las ramas, que tienen el formato antiguo.
 

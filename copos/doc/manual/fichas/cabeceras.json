@@ -1373,7 +1373,7 @@
   {
    "file": "copos/include/Copos/Run/LinearSolve.h",
    "role": "Resuelve un sistema lineal y detiene el programa si no converge. También ensambla y resuelve un flujo, y mide los dos tiempos.",
-   "used_by": "Todos los programas coronarios con PETSc salvo los de `solid/`, y los programas planos.",
+   "used_by": "Todos los programas coronarios con PETSc salvo los de `solid/`, los programas planos y `SplitSubscales.h`.",
    "notes": "El mensaje da el prefijo de las opciones y la razón de PETSc. Una razón igual a cero no es convergencia: PETSc la deja cuando el solver termina con error."
   },
   {
@@ -1414,15 +1414,15 @@
   },
   {
    "file": "copos/include/Copos/Flow/SubscaleParameters.h",
-   "role": "Parámetros de estabilización de los flujos viscoelásticos: el tiempo $\\tau_1$ del momento y el parámetro $\\alpha_3$ del esfuerzo, y su cálculo en cada celda.",
-   "used_by": "Las tres lesiones arteriales y las aurículas viscoelásticas.",
+   "role": "Parámetros de estabilización de los flujos viscoelásticos: el tiempo $\\tau_1$ del momento y el parámetro $\\alpha_3$ del esfuerzo, el peso de la advección de $\\psi$, y el cálculo de los parámetros en cada celda.",
+   "used_by": "Las tres lesiones arteriales, las aurículas viscoelásticas y sus dos pruebas de flujo.",
    "notes": "`projectParameters` calcula los cuatro parámetros del momento y de la continuidad. Explica por qué el de $\\nabla p$ lleva la inercia y el de $\\nabla\\cdot\\sigma$ no."
   },
   {
    "file": "copos/include/Copos/Flow/DampedNewton.h",
    "role": "Mueve los puntos de Newton de $\\psi$ y de la velocidad hacia la solución, con un límite al cambio de $\\psi$.",
-   "used_by": "`PlaneArtery` y `LogarithmicPlaneAtrium`.",
-   "notes": "Se detiene con error si $\\psi$ no es finita. Devuelve el tamaño del cambio y la parte que se aplicó."
+   "used_by": "`PlaneArtery`, `LogarithmicPlaneAtrium`, la lesión 3D y las dos pruebas viscoelásticas.",
+   "notes": "Devuelve el tamaño del cambio y la parte que se aplicó. Si $\\psi$ no es finita, el tamaño tampoco lo es y los puntos no se mueven: quien llama detiene el paso o lo repite."
   },
   {
    "file": "copos/include/Copos/Run/Options.h",
@@ -1438,9 +1438,9 @@
   },
   {
    "file": "copos/include/Copos/Run/GhostedVector.h",
-   "role": "Suma y puesta a cero de vectores repartidos que guardan copias de los valores vecinos.",
-   "used_by": "`DampedNewton.h`, `PlanarWallShear.h`, la lesión 3D, la axisimétrica y `AtriumHost`.",
-   "notes": "Refresca las copias después de cada operación. Sin eso, los procesos ven valores distintos en su frontera común."
+   "role": "Suma, combinación, mayor valor absoluto y puesta a cero de vectores repartidos que guardan copias de los valores vecinos.",
+   "used_by": "`DampedNewton.h`, `PlanarWallShear.h`, los programas planos, la lesión 3D, la axisimétrica y `AtriumHost`.",
+   "notes": "Refresca las copias después de cada suma. Sin eso, los procesos ven valores distintos en su frontera común. `getLargestEntry` no pierde un NaN, y un máximo de PETSc sí puede perderlo."
   }
  ]
 }
