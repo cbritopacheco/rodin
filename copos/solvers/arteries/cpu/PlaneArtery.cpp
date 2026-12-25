@@ -19,6 +19,7 @@
 
 #include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/SubscaleParameters.h"
+#include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/Options.h"
 

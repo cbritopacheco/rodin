@@ -84,7 +84,6 @@
 #include <cstddef>
 #include <fstream>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include <Rodin/Geometry.h>
@@ -102,7 +101,6 @@
 #include "Copos/Flow/PlanarWallShear.h"
 #include "Copos/Flow/PulsatileInflow.h"
 #include "Copos/Flow/SubscaleFunction.h"
-#include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/LinearSolve.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
