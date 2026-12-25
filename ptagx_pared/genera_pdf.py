@@ -62,7 +62,7 @@ A = S.append
 
 A(Paragraph("PTAGX-c v2.4 · Modelo final del cierre de pared (capa límite)", st["t"]))
 A(Paragraph("Película móvil con nodos de Gauss–Legendre y banda exterior con corte fijo. "
-            "Síntesis de INFORME.md (§1, §9, §10 y §11) del banco <font face='DejaVuMono'>ptagx_pared/</font>. "
+            "Síntesis de INFORME.md (§1 y §9–§12) del banco <font face='DejaVuMono'>ptagx_pared/</font>. "
             "Química: <font face='DejaVuMono'>chemistry.inc</font> literal, sha256 711b9c9c…7696. "
             "Diciembre de 2026. Etiquetas: [R] reproducido contra cifras externas, [M] medición de este banco, [E] estimación.", st["sub"]))
 
@@ -172,7 +172,10 @@ A(tabla([["Prueba", "Resultado"],
          ["Espesor regulado 0,9δ / 1,1δ, cierre actual (γ=10, ×1) [R]", "+7,7 / −6,4 % en F (revisor: +7,8/−6,5); a ×30, ±0,4 %"],
          ["Ídem conservando Σ_TM = χ·δ", "No colapsa a ×1 (−5,3/+5,6 %, cambia de signo); a ×30 sí (±0,13 %)"],
          ["Ancla de Σ_TM: ∝ δ(γ) frente a fija en estasis (χ·ℓ_X)", "F cambia −12 % (γ=1), −80 % (γ=10), −93 % (γ=100)"],
-         ["Alcance del freno φ hasta 2δ y 4δ (χ fijo en δ)", "−0,3 %: irrelevante"]],
+         ["Alcance del freno φ hasta 2δ y 4δ (χ fijo en δ)", "−0,3 %: irrelevante"],
+         ["Capacidad finita Γ₀ (fórmula del colaborador), γ≤10 [R]", "Insensibiliza a δ_reg (±0,3 % frente a ±7 %); viene de la partición χ, no de la señal integral de PC"],
+         ["Ídem a γ=100, ×30 (alerta reproducida)", "−12/+15 %: S = Γ₀b/H ≈ K_TM; F varía ×12 con Γ₀ ∈ [10,70] fmol/cm²"],
+         ["Rama volumétrica de la aplicación (AtriumThrombosis.cpp:759)", "react con χ=0, φ=1 donde la malla resuelve δ: la regulación desaparece (hasta ×6,6 en F según sus datos); corregir"]],
         anchos=[88 * mm, 82 * mm]))
 A(Spacer(1, 2 * mm))
 A(Paragraph("Lectura: en el régimen marginal (×1) la incertidumbre del cierre bioquímico (±6–8 %) supera el error numérico (&lt;1 %); "
@@ -182,7 +185,9 @@ A(Paragraph("Lectura: en el régimen marginal (×1) la incertidumbre del cierre 
             "con σ<sub>TM</sub> = χ·δ<sub>cal</sub> anclada a la calibración original — sin especies ni constantes nuevas. "
             "Con ello δ deja de arrastrar la bioquímica y queda como longitud de transporte, lo que simplifica además "
             "la pared curva con δ variable. Discriminador experimental: F(γ) en microfluídica con superficie "
-            "funcionalizada con TM. El alcance de φ no es el problema (≤0,3 %).", st["p"]))
+            "funcionalizada con TM; identificar Γ₀ sin ajustar a la fibrina del propio modelo. El alcance de φ no es el "
+            "problema (≤0,3 %). Decisión propuesta (INFORME §12.5): adoptar la dirección de capacidad finita, aplazar la señal "
+            "integral de PC, y corregir primero la rama volumétrica de la aplicación.", st["p"]))
 
 A(Paragraph("7. Límites y no probado", st["h1"]))
 A(Paragraph("Todo es contraste entre discretizaciones de la misma hipótesis de modelo, en lámina 1D y ducto 2D idealizados: "

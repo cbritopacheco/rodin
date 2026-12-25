@@ -4,7 +4,7 @@ Banco plano 1D con la química real (`chemistry.inc`, sha256 `711b9c9c…7696`, 
 
 Cada resultado lleva una etiqueta: **[R]** reproducido contra cifras del procedimiento, **[M]** medición nueva con este banco, **[E]** estimación o supuesto.
 
-> **Actualización final: la numérica cerrada está en §10 y el fundamento bioquímico pendiente en §11** (película G6/G4 móvil + banda exterior con corte fijo; el nivel de Xa solo como diagnóstico). La historia: §1 vale para lámina sin cizalla; §9 añade cizalla y nodos de Gauss; §10 cierra la banda exterior y responde a la pregunta del level set.
+> **Actualización final: la numérica cerrada está en §10; el fundamento bioquímico en §11–§12** (la capacidad superficial de TM se reproduce y se separa en §12, con una alerta en cizalla alta y un error real en la rama volumétrica de la aplicación) (película G6/G4 móvil + banda exterior con corte fijo; el nivel de Xa solo como diagnóstico). La historia: §1 vale para lámina sin cizalla; §9 añade cizalla y nodos de Gauss; §10 cierra la banda exterior y responde a la pregunta del level set.
 >
 > **Actualización (ducto 2D, película móvil, Gauss).** La recomendación de §1 vale para la **lámina cerrada sin cizalla**. Con flujo, la película **no puede quedar fija**: error de hasta 31 % en el perfil ya a γ = 1 s⁻¹ y de varios miles de % a γ = 100 (§9). Con película **transportada**, **G4** (4 nodos de Gauss–Legendre, mismo estado y mismo coste de reacción que R4) sustituye a R4: converge con la malla donde R4 se estanca, y es mejor también en la lámina cerrada. **G6** es el candidato de precisión. Los cambios de tabla y de recomendación están en §9.
 
@@ -310,3 +310,49 @@ Reinterpretar el término de TM como **ligadura superficial de Langmuir**: capac
 - Jordan y Chaikof (2011); Leiderman y Fogelson: generación de trombina sobre superficies con TM bajo flujo; la regulación depende de σ_TM, del transporte y de la cizalla.
 - Semivida plasmática de la APC ≈ 15–20 min → alcance largo del freno, coherente con ℓ_M > 160 µm (15/40 casos, §10) y con la insensibilidad de T4.
 - En fibrilación auricular hay remodelado endocárdico con TM reducida: σ_TM(E) como parámetro central, medible y dependiente de la enfermedad, encaja con el uso previsto de PTAGX.
+
+## 12. Capacidad superficial de TM: reproducción, separación y alerta
+
+Pedido (documento `PTAGX_pared_TM.md` + ZIP): evaluar la fórmula de capacidad superficial Γ₀ sin calibrarla con la fibrina del modelo de partida, separar sus dos modificaciones antes de adoptarla, y revisar la equivalencia de las dos ramas de la aplicación. Sus programas no se ejecutaron; su `chemistry.inc` coincide (sha256). Scripts: `regulacion_tm.py` → `regulacion_tm.csv`.
+
+### 12.1 La rama volumétrica de la aplicación pierde la regulación [R]
+
+Verificado en el código real (rama `claude/project-thread-n6cibb`, commit `d48de0b`): `ptagx/film.inc` construye película solo donde δ_c < h_w («the film goes where delta_c < h_w»), y el paso volumétrico de `AtriumThrombosis.cpp` (línea 759) llama `kin.react(value, F, C, dt, flux·source(i))` con los valores por omisión χ = 0, φ = 1. Donde la malla resuelve δ, la regulación de TM y proteína C desaparece, con el aporte de Xa correctamente balanceado — tal como advierte el §1 del documento. Cota del efecto, con los datos de su `efectos.csv` [datos de terceros, no reproducidos]: quitar la regulación entera (modo 3) multiplica F por hasta 6,6 (mediana 1,18, 16 casos); la partición χ es la pieza dominante (modo 1: hasta 6,5), el freno φ es menor (modo 2: ≤1,6). La ley de regulación debe estar presente a ambos lados del cambio de rama, como pide el documento.
+
+### 12.2 Reproducción de su tabla de `ancho.csv` [R]
+
+Mi banco p1 (N = 96, dt = 0,05, nx = 80; el suyo: banda resuelta de 60 celdas): F a 120 s con f = δ_reg/δ_c y sensibilidad a f = 0,9/1,1 (mío / suyo):
+
+| γ × m | F v2.4 | F Γ₀=40 | v2.4: 0,9/1,1 | Γ₀=40: 0,9/1,1 |
+|---|---|---|---|---|
+| 1 × 1 | 307 / 306,7 | 322,6 / 322,3 | +2,3/−2,1 / +2,3/−2,1 | +0,0/+0,1 / +0,0/+0,1 |
+| 10 × 1 | 9,01 / 8,88 | 10,7 / 10,5 | +7,7/−6,4 / +7,8/−6,4 | +0,3/+0,6 / +0,3/+0,6 |
+| 100 × 1 | 0,0039 / 0,0036 | 0,0045 / 0,0041 | +10,2/−7,2 / +9,9/−6,9 | −0,3/+2,7 / −0,8/+3,1 |
+| 100 × 30 | 70,9 / 59,8 | 27,9 / 22,9 | +3,3/−2,3 / +3,3/−2,2 | **−12,4/+14,9 / −12,5/+15,2** |
+
+(1×30 y 10×30: ≤±0,4 % en ambos cierres y bancos.) Tercera reproducción cruzada entre bancos independientes; los niveles difieren 1–4 % (18 % a γ=100 ×30, donde la malla de sangre domina, §9.2.4), las sensibilidades coinciden a ~0,3 puntos. **La alerta de su última fila se confirma.**
+
+### 12.3 Separación de las dos modificaciones [M]
+
+Con capacidad nueva + freno local v2.4 (`mixchi`) y con partición v2.4 + señal integral (`mixphi`):
+
+| γ × m | v2.4 | Γ₀ completa | solo partición Γ₀ (mixchi) | solo señal integral (mixphi) |
+|---|---|---|---|---|
+| 10 × 1 | +7,7/−6,4 | +0,3/+0,6 | **+0,1/+0,7** | +7,8/−6,5 |
+| 100 × 30 | +3,3/−2,3 | −12,4/+14,9 | **−12,1/+15,2** | +3,9/−2,9 |
+
+**Las dos cosas — la insensibilidad en régimen moderado y la alerta — vienen de la partición con capacidad finita.** La señal integral de proteína C es secundaria (se comporta como v2.4 y en sus datos el modo 4 apenas mueve F).
+
+### 12.4 Anatomía de la alerta [M]
+
+- No es la homogeneización de T: evaluar la raíz con la T de la traza de pared y aplicarla uniforme mantiene la alerta (−11,8/+13,3).
+- Es S = Γ₀·b/H misma: a γ = 100, S = 4e-10·0,44/1,56e-5 ≈ 11 nM ≈ K_TM. La incertidumbre de la anchura regulada se convierte en incertidumbre de **concentración local de sitios** en el flanco empinado de la isoterma (S ~ K ~ T_w). A γ ≤ 10, S ≫ K y la conversión es benigna.
+- En ese mismo punto, Γ₀ ∈ {10, 40, 70} fmol/cm² da F = 104,5 / 27,9 / 8,7 nM (×12 de rango) con sensibilidades ±3,4/±14/±14 %. **En el régimen de cizalla alta con aporte alto, la identificabilidad de Γ₀ domina sobre todo lo demás** (numérica incluida), como el propio documento anticipa («pendiente de identificación»).
+- Eliminar H del cierre exigiría una formulación superficial genuina (B en mol/m² como estado de contorno con almacenamiento y transporte de la fracción móvil), que el documento ya señala como el coste de la interpretación de adsorción real. Las intervenciones probadas aquí no la sustituyen.
+
+### 12.5 Decisión que propongo
+
+1. **Adoptar la dirección** (capacidad superficial finita): resuelve la objeción estructural de §11 (Σ_TM ∝ δ(γ)) y da la insensibilidad a δ_reg en los regímenes γ ≤ 10 donde el modelo opera en la orejuela (estasis y cizallas bajas).
+2. **No adoptar todavía la fórmula como definitiva**: en γ alto × aporte alto queda gobernada por Γ₀ y por S ~ K. Separar en el artículo: partición con capacidad (adoptable) frente a señal integral de PC (prescindible por ahora: no aporta y añade acoplo por columna).
+3. **Corregir primero la rama volumétrica de la aplicación** (12.1): es un error presente hoy, de efecto hasta ×6,6 según sus propios datos, independiente de qué cierre se elija.
+4. Identificar Γ₀ con datos (TM inmovilizada bajo flujo, orejuela humana — las referencias de su §4), reservando casos para validación; sin ajustar a la fibrina del propio modelo, como exige el documento.
