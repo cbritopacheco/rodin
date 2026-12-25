@@ -74,7 +74,6 @@
 #define EXAMPLES_VISCOELASTICFLUIDS_ARTERIALLESIONAXI_VISCOUS_LOGARITHMIC_IMPLICIT_H
 
 #include <array>
-#include <complex>
 #include <cstdint>
 #include <fstream>
 #include <string>
@@ -90,71 +89,11 @@
 
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/PulsatileInflow.h"
 #include "Copos/Flow/SubscaleFunction.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
-  /**
-   * @brief Fully developed pulsatile flow of a Maxwell/Oldroyd-B fluid in a
-   *        pipe of radius R, at a prescribed flow-rate waveform (copied from
-   *        ArterialLesion3D_viscous_logarithmic_implicit).
-   *
-   * @details q(t) = sum_n c_n e^{i n omega t}, c_0 = 1, c_{-n} = conj(c_n).
-   *          Each mode has the profile of unit cross-sectional mean
-   *
-   *            phi_0(r) = 2 (1 - r^2/R^2),
-   *            phi_n(r) = [1 - I_0(k_n r)/I_0(k_n R)]
-   *                       / [1 - 2 I_1(k_n R)/(k_n R I_0(k_n R))],
-   *
-   *          k_n^2 = i n omega rho / eta*(n omega).
-   */
-  class PulsatilePipeInflow
-  {
-    public:
-      using Real = Rodin::Real;
-      using Complex = std::complex<Real>;
-
-      PulsatilePipeInflow() = default;
-
-      /// @brief q(t) = 1 + A sin(omega t).
-      PulsatilePipeInflow& setSinusoidal(Real amplitude);
-
-      /// @brief q(t) from a two-column file (t, Q), normalised by its mean.
-      PulsatilePipeInflow& load(const std::string& path, size_t harmonics);
-
-      /// @brief Fixes the fluid and the pipe; computes every k_n.
-      PulsatilePipeInflow& setFluid(Real rho, Real etaS, Real etaP, Real lambda,
-        Real omega, Real radius);
-
-      /// @brief q(t).
-      Real flowRate(Real t) const;
-
-      /// @brief U(r, t)/Ubar.
-      Real velocity(Real r, Real t) const;
-
-      /// @brief Replaces the mean mode phi_0 = 2 (1 - r^2/R^2) by a tabulated
-      ///        profile of unit cross-sectional mean (r ascending, from 0 to
-      ///        R): the developed steady profile of a shear-thinning fluid.
-      PulsatilePipeInflow& setMeanProfile(std::vector<Real> r, std::vector<Real> phi);
-
-      /// @brief max_t q(t), sampled.
-      Real getPeak() const;
-
-      /// @brief e^{-z} I_nu(z), nu = 0, 1, Re z >= 0.
-      static Complex besselIScaled(int nu, Complex z);
-
-    private:
-      /// @brief phi_n(r), n >= 1.
-      Complex mode(size_t n, Real r) const;
-
-      std::vector<Complex> m_c{ Complex(1.0) };
-      std::vector<Complex> m_k;
-      Real m_omega = 0.0;
-      Real m_radius = 1.0;
-      std::vector<Real> m_meanR;
-      std::vector<Real> m_meanPhi;
-  };
-
   class ArterialLesionAxiViscousLogImplicit
   {
     public:
@@ -516,7 +455,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       Config m_cfg;
 
-      PulsatilePipeInflow m_inflow;
+      Copos::Flow::PulsatilePipeInflow m_inflow;
       /// @brief Developed steady profile of the shear-thinning fluids ("cy",
       ///        "gsptt") on a radial grid: r, u/Ubar and |du/dr|.
       std::vector<Real> m_inletR;

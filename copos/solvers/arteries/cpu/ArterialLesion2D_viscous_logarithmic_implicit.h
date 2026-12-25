@@ -50,7 +50,6 @@
 #define EXAMPLES_VISCOELASTICFLUIDS_ARTERIALLESION2D_VISCOUS_LOGARITHMIC_IMPLICIT_H
 
 #include <array>
-#include <complex>
 #include <cstdint>
 #include <fstream>
 #include <string>
@@ -66,70 +65,11 @@
 
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/PulsatileInflow.h"
 #include "Copos/Flow/SubscaleFunction.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
-  /**
-   * @brief Fully developed pulsatile flow of a Maxwell/Oldroyd-B fluid in a
-   *        channel of half-width h, at a prescribed flow-rate waveform.
-   *
-   * @details The normalised flow rate is q(t) = sum_n c_n e^{i n omega t},
-   *          c_0 = 1, c_{-n} = conj(c_n), truncated at N modes. Each mode has
-   *          the profile of unit mean
-   *
-   *            phi_0(y) = (3/2)(1 - y^2/h^2),
-   *            phi_n(y) = [1 - cosh(k_n y)/cosh(k_n h)]
-   *                       / [1 - tanh(k_n h)/(k_n h)],
-   *
-   *          k_n^2 = i n omega rho / eta*(n omega), so that
-   *          U(y, t)/Ubar = sum_n c_n phi_n(y) e^{i n omega t} and the flux
-   *          of U is exactly Ubar 2h q(t).
-   */
-  class PulsatileInflow
-  {
-    public:
-      using Real = Rodin::Real;
-      using Complex = std::complex<Real>;
-
-      PulsatileInflow() = default;
-
-      /// @brief q(t) = 1 + A sin(omega t).
-      PulsatileInflow& setSinusoidal(Real amplitude);
-
-      /// @brief q(t) from a two-column file (t, Q), normalised by its mean;
-      ///        only the shape is kept, the time column is rescaled to the
-      ///        period of the run.
-      PulsatileInflow& load(const std::string& path, size_t harmonics);
-
-      /// @brief Fixes the fluid and the channel; computes every k_n.
-      PulsatileInflow& setFluid(Real rho, Real etaS, Real etaP, Real lambda,
-        Real omega, Real halfWidth);
-
-      /// @brief q(t).
-      Real flowRate(Real t) const;
-
-      /// @brief U(y, t)/Ubar.
-      Real velocity(Real y, Real t) const;
-
-      /// @brief max_t q(t), sampled.
-      Real getPeak() const;
-
-      size_t getHarmonicCount() const noexcept
-      {
-        return m_c.size() - 1;
-      }
-
-    private:
-      /// @brief phi_n(y), n >= 1.
-      Complex mode(size_t n, Real y) const;
-
-      std::vector<Complex> m_c{ Complex(1.0) };
-      std::vector<Complex> m_k;
-      Real m_omega = 0.0;
-      Real m_h = 1.0;
-  };
-
   class ArterialLesion2DViscousLogImplicit
   {
     public:
@@ -391,7 +331,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       Config m_cfg;
 
-      PulsatileInflow m_inflow;
+      Copos::Flow::PulsatileChannelInflow m_inflow;
       /// @brief Mean inlet velocity Ubar (m/s) and period T (s).
       Real m_meanVelocity = 0.0;
       Real m_period = 0.0;

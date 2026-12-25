@@ -10,7 +10,9 @@ ctest --test-dir build/copos -L energy     # solo las de energía
 ctest --test-dir build -R 'CCMLC2014|PoroelasticSphere|ReferenceALEFluid'
 ```
 
-Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle`.
+Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle` y `run`. Las de `run` revisan
+`copos/include/Copos/Run`: las opciones, el fin de un programa con error y las señales medidas (periódicas, lineales entre
+muestras; un archivo sin orden en el tiempo se rechaza).
 
 ## Energía: ¿explota el esquema estabilizado?
 
@@ -113,6 +115,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille; una presión lineal es exacta en P1/P1 | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge |
 | `GeneralizedNewtonianTest` | perfil exacto de un fluido que se adelgaza al cortar, orden 2 | exponente 1 % mayor: el error se estanca |
 | `WallRecoveryTest` | esfuerzo de pared (P1 y P2) y gradiente recuperado (P2) exactos en su espacio | orden de cuadratura inferido |
+| `PulsatileInflowTest` | el perfil pulsátil de canal y de tubo: caudal impuesto, pared en reposo y el mismo gradiente de presión en toda la sección; la curva de un archivo solo da la forma | una viscosidad 10 % mayor: el gradiente cambia en la sección |
 | `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor; conserva una función del espacio dada como código | sin el radio; con el criterio de divergencia de PETSc; sin declarar el orden |
 
 ## Malla móvil y fluido-estructura

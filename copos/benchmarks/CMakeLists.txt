@@ -46,6 +46,7 @@ copos_benchmark(ResidenceTimeTest SUBJECT transport
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
 
+copos_benchmark(TimeSeriesTest SUBJECT run SOURCES run/TimeSeriesTest.cpp)
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
 copos_benchmark(OptionsTest SUBJECT run PETSC SOURCES run/OptionsTest.cpp)
@@ -69,6 +70,8 @@ add_test(NAME LogConformationTest COMMAND LogConformationTest)
 set_tests_properties(LogConformationTest PROPERTIES LABELS "copos;arteries")
 copos_benchmark(PlanarLogConformationTest SUBJECT arteries
   SOURCES arteries/PlanarLogConformationTest.cpp)
+copos_benchmark(PulsatileInflowTest SUBJECT arteries
+  SOURCES arteries/PulsatileInflowTest.cpp)
 
 # Convergence studies of the log-conformation solver in the plane: channel flow
 # in space and time, and the Kolmogorov flow. Their headers give the options.

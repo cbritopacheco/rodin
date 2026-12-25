@@ -113,7 +113,6 @@
 
 #include <limits>
 #include <array>
-#include <complex>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -130,78 +129,10 @@
 
 #include "Copos/Flow/ConvectiveSubscale.h"
 #include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Flow/PulsatileInflow.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
-  /**
-   * @brief Fully developed pulsatile flow of a Maxwell/Oldroyd-B fluid in a
-   *        pipe of radius R, at a prescribed flow-rate waveform.
-   *
-   * @details q(t) = sum_n c_n e^{i n omega t}, c_0 = 1, c_{-n} = conj(c_n).
-   *          Each mode has the profile of unit cross-sectional mean
-   *
-   *            phi_0(r) = 2 (1 - r^2/R^2),
-   *            phi_n(r) = [1 - I_0(k_n r)/I_0(k_n R)]
-   *                       / [1 - 2 I_1(k_n R)/(k_n R I_0(k_n R))],
-   *
-   *          k_n^2 = i n omega rho / eta*(n omega), the solution of
-   *          eta* (phi'' + phi'/r) - i n omega rho phi = const, phi(R) = 0.
-   *          U(r, t)/Ubar = sum_n c_n phi_n(r) e^{i n omega t}.
-   */
-  class PulsatilePipeInflow
-  {
-    public:
-      using Real = Rodin::Real;
-      using Complex = std::complex<Real>;
-
-      PulsatilePipeInflow() = default;
-
-      /// @brief q(t) = 1 + A sin(omega t).
-      PulsatilePipeInflow& setSinusoidal(Real amplitude);
-
-      /// @brief q(t) from a two-column file (t, Q), normalised by its mean;
-      ///        only the shape is kept, the time column is rescaled to the
-      ///        period of the run.
-      PulsatilePipeInflow& load(const std::string& path, size_t harmonics);
-
-      /// @brief Fixes the fluid and the pipe; computes every k_n.
-      PulsatilePipeInflow& setFluid(Real rho, Real etaS, Real etaP, Real lambda,
-        Real omega, Real radius);
-
-      /// @brief q(t).
-      Real flowRate(Real t) const;
-
-      /// @brief U(r, t)/Ubar.
-      Real velocity(Real r, Real t) const;
-
-      /// @brief Replaces the mean mode phi_0 = 2 (1 - r^2/R^2) by a tabulated
-      ///        profile of unit cross-sectional mean (r ascending, from 0 to
-      ///        R): the developed steady profile of a shear-thinning fluid.
-      PulsatilePipeInflow& setMeanProfile(std::vector<Real> r, std::vector<Real> phi);
-
-      /// @brief max_t q(t), sampled.
-      Real getPeak() const;
-
-      size_t getHarmonicCount() const noexcept
-      {
-        return m_c.size() - 1;
-      }
-
-      /// @brief e^{-z} I_nu(z), nu = 0, 1, Re z >= 0.
-      static Complex besselIScaled(int nu, Complex z);
-
-    private:
-      /// @brief phi_n(r), n >= 1.
-      Complex mode(size_t n, Real r) const;
-
-      std::vector<Complex> m_c{ Complex(1.0) };
-      std::vector<Complex> m_k;
-      std::vector<Real> m_meanR;
-      std::vector<Real> m_meanPhi;
-      Real m_omega = 0.0;
-      Real m_radius = 1.0;
-  };
-
   class ArterialLesion3DViscousLogImplicit
   {
     public:
@@ -897,7 +828,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       Config m_cfg;
 
-      PulsatilePipeInflow m_inflow;
+      Copos::Flow::PulsatilePipeInflow m_inflow;
       std::vector<Real> m_inletR;
       std::vector<Real> m_inletPhi;
       std::vector<Real> m_inletShear;
