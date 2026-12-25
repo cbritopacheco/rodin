@@ -9,7 +9,7 @@
  * @brief Pieces shared by the 0D drivers of the reduced poroelastic ventricle
  *        (PoroelasticSphere_0D, PoroelasticWall_Radial): calibrations, model
  *        input with multiplicative factors, and the terminal coronary
- *        compartment of the 3D coupling with its WRMS apparent viscosity.
+ *        compartment of the 3D coupling.
  */
 #ifndef RODIN_EXAMPLES_HEART_POROELASTICLV0D_H
 #define RODIN_EXAMPLES_HEART_POROELASTICLV0D_H
@@ -19,9 +19,8 @@
 #include <map>
 #include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
 
+#include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
 
 namespace Rodin::Examples::Heart::ZeroD
@@ -32,89 +31,6 @@ namespace Rodin::Examples::Heart::ZeroD
   constexpr Real mmHg = 133.322;
   constexpr Real mLmin = 6.0e7; // m^3/s -> mL/min.
 
-  /**
-   * Apparent viscosity mu_ap(nominal wall shear rate) of Carreau-Yasuda tube
-   * flow (Weissenberg-Rabinowitsch-Mooney-Schofield), as in the 3D drivers.
-   */
-  struct WRMSTable
-  {
-    std::vector<Real> logGamma, logMu;
-
-    explicit WRMSTable(const BloodRheology& cy)
-    {
-      const Real delta = cy.mu0 - cy.muInf;
-      // Viscosity mu(g) and its logarithmic derivative g mu'(g).
-      auto viscosity = [&](Real g) {
-        const Real x = std::pow(cy.lambda * g, cy.yasuda);
-        const Real excess = delta * std::pow(1.0 + x, (cy.n - 1.0) / cy.yasuda);
-        return std::pair{cy.muInf + excess, (cy.n - 1.0) * excess * x / (1.0 + x)};
-      };
-      auto shearAt = [&](Real tauW) {
-        Real lo = std::log(1e-14),
-             hi = std::log(std::max<Real>(tauW / cy.muInf, 1e-12)) + 1.0;
-        Real s = 0.5 * (lo + hi);
-        for (int it = 0; it < 200; ++it)
-        {
-          const Real g = std::exp(s);
-          const auto [mu, slope] = viscosity(g);
-          const Real f = mu * g - tauW;
-          (f < 0.0 ? lo : hi) = s;
-          const Real df = (mu + slope) * g;
-          Real sNext = (std::abs(df) > 0.0) ? s - f / df : 0.5 * (lo + hi);
-          if (!(sNext > lo && sNext < hi))
-            sNext = 0.5 * (lo + hi);
-          const Real step = std::abs(sNext - s);
-          s = sNext;
-          if (step < 1e-12)
-            break;
-        }
-        return std::exp(s);
-      };
-      auto integral = [&](Real gammaW) {
-        const int m = 2000;
-        const Real h = gammaW / m;
-        auto f = [&](Real g) {
-          if (g <= 0.0)
-            return Real(0);
-          const auto [mu, slope] = viscosity(g);
-          return g * g * g * mu * mu * (mu + slope);
-        };
-        Real sum = f(0.0) + f(gammaW);
-        for (int i = 1; i < m; ++i)
-          sum += ((i % 2 == 1) ? 4.0 : 2.0) * f(i * h);
-        return sum * h / 3.0;
-      };
-      const int nodes = 241;
-      const Real a = std::log(1e-6), b = std::log(1e4);
-      for (int i = 0; i < nodes; ++i)
-      {
-        const Real tauW = std::exp(a + (b - a) * i / (nodes - 1));
-        const Real I = integral(shearAt(tauW));
-        if (!(I > 0.0) || !std::isfinite(I))
-          continue;
-        const Real muAp = std::pow(tauW, 4.0) / (4.0 * I);
-        const Real lg = std::log(tauW / muAp);
-        if (!logGamma.empty() && lg <= logGamma.back())
-          continue;
-        logGamma.push_back(lg);
-        logMu.push_back(std::log(muAp));
-      }
-    }
-
-    Real operator()(Real gamma) const
-    {
-      const Real lg = std::log(std::max(gamma, 1e-300));
-      if (lg <= logGamma.front())
-        return std::exp(logMu.front());
-      if (lg >= logGamma.back())
-        return std::exp(logMu.back());
-      const auto it = std::upper_bound(logGamma.begin(), logGamma.end(), lg);
-      const size_t i = static_cast<size_t>(it - logGamma.begin()) - 1;
-      const Real w = (lg - logGamma[i]) / (logGamma[i + 1] - logGamma[i]);
-      return std::exp(logMu[i] + w * (logMu[i + 1] - logMu[i]));
-    }
-  };
-
   /// Terminal compartment of the 3D coupling, fed by p_ar (see file header).
   struct Compartment
   {
@@ -122,10 +38,11 @@ namespace Rodin::Examples::Heart::ZeroD
     Real gammaA = 0, gammaV = 0, muN = 0.0035;
     Real ptm = 0, Q = 0, qv = 0, chiA = 1, chiV = 1;
 
-    void update(const WRMSTable& wrms, Real par, Real pext, Real dt)
+    void update(
+      const Copos::Coronary::TubeViscosity& viscosity, Real par, Real pext, Real dt)
     {
       auto chi = [&](Real gamma0, Real q) {
-        return wrms(std::max<Real>(gamma0 * std::abs(q) / q0, 1e-16)) / muN;
+        return viscosity(std::max<Real>(gamma0 * std::abs(q) / q0, 1e-16)) / muN;
       };
       chiA = chi(gammaA, Q); // Lagged, as the implicit outlet impedance of the 3D form.
       const Real Ga = 1.0 / (Ra * chiA);

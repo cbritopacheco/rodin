@@ -81,6 +81,7 @@ using Real = Rodin::Real;
 using namespace Rodin::Examples::Heart;
 using Model = PoroelasticLV;
 using namespace Rodin::Examples::Heart::ZeroD;
+using Copos::Coronary::TubeViscosity;
 
 namespace
 {
@@ -279,15 +280,15 @@ namespace
       shape = opt.settings.has("wave") ? Wave::fromFile(opt.settings.str("wave", ""))
                                        : Wave::restingLCA();
 
-    Rodin::Optional<WRMSTable> wrms; // Used by the compartment only.
+    Rodin::Optional<TubeViscosity> viscosity; // Used by the compartment only.
     Compartment bed;
     if (comp)
     {
-      wrms.emplace(scenario.blood());
+      viscosity.emplace(scenario.blood());
       // Bed calibrated once on the healthy budget, whatever the scenario.
       const Real q0 = opt.settings.num("qtarget", 90.0) / mLmin;
       const auto [parCal, pfCal] = healthyBudget(q0, dt, base);
-      const WRMSTable ref{BloodRheology()};
+      const TubeViscosity ref{BloodRheology()};
       const Real dP = std::max<Real>(parCal - pfCal, 1.0), fv = 0.13;
       bed.q0 = q0;
       bed.Ra = rscale * (1.0 - fv) * dP / q0;
@@ -336,7 +337,7 @@ namespace
       Real qCor = s.qArterial; // Inflow drawn from the aorta.
       if (comp)
       {
-        bed.update(*wrms, s.par, pext, dt);
+        bed.update(*viscosity, s.par, pext, dt);
         qInLag = bed.Q;
         qTissueLag = bed.qv;
         qCor = bed.Q;

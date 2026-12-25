@@ -25,7 +25,7 @@
 
 using Rodin::Real;
 using namespace Rodin::Examples::Heart;
-using Rodin::Examples::Heart::ZeroD::WRMSTable;
+using Copos::Coronary::TubeViscosity;
 
 namespace
 {
@@ -96,7 +96,7 @@ namespace
     static constexpr Real compliance = 4e-10;
     static constexpr Real venularFraction = 0.13;
 
-    Terminal(const WRMSTable& table, Real resistance, Real initialPtm)
+    Terminal(const TubeViscosity& table, Real resistance, Real initialPtm)
       : table(table),
         ra((1 - venularFraction) * resistance),
         rv(venularFraction * resistance),
@@ -139,7 +139,7 @@ namespace
       phiA = factor(inflow, gammaA);
     }
 
-    const WRMSTable& table;
+    const TubeViscosity& table;
     Real ra, rv, ptm, gammaA, gammaV, phiA, inflow = 0., supply = 0., balance = 0.;
   };
 
@@ -714,7 +714,7 @@ try
   const auto material = ZeroD::makeInput(scenario, 0., ZeroD::calibration("paper"));
   if (!(material.d0 > 0 && material.d0 < 2 * material.R0))
     throw std::runtime_error("Wall thickness must give a positive inner radius");
-  const WRMSTable table(scenario.blood());
+  const TubeViscosity table(scenario.blood());
   const auto input = readForcing(argv[5]);
   std::vector<Forcing> forcing;
   for (int i = 0; i < steps; ++i)

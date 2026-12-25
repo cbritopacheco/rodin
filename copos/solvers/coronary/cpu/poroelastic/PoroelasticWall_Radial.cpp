@@ -73,6 +73,7 @@ using namespace Rodin::Examples::Heart::ZeroD;
 using Vec = Eigen::VectorXd;
 using Mat = Eigen::MatrixXd;
 
+using Copos::Coronary::TubeViscosity;
 using Copos::Run::Settings;
 
 namespace
@@ -619,7 +620,7 @@ namespace
     Model::Input in = makeInput(Scenario::make(a.str("scenario", "healthy")), 0.0, f);
     Scenario sc = Scenario::make(a.str("scenario", "healthy"));
     sc.bloodViscosity *= f.count("viscosity") ? f["viscosity"] : Real(1);
-    const WRMSTable wrms(sc.blood());
+    const TubeViscosity viscosity(sc.blood());
 
     const Real dt = a.num("dt", 2.5e-4);
     const int spc = static_cast<int>(std::lround(T / dt));
@@ -692,7 +693,7 @@ namespace
           wall.xn = x;
           if constexpr (requires { wall.storeKinematics(x); })
             wall.storeKinematics(x);
-          bed.update(wrms, par, pext, dt);
+          bed.update(viscosity, par, pext, dt);
           supply = bed.qv;
           row.t = wall.t;
           row.pv = pv;
@@ -780,7 +781,7 @@ namespace
           const Real t = (cycle * spc + k + 1) * dt;
           Real pv, par;
           hist.eval(t, pv, par);
-          bed.update(wrms, par, alpha * pv, dt);
+          bed.update(viscosity, par, alpha * pv, dt);
           rows.push_back({t, pv, par, alpha * pv, bed.Q, bed.qv, 0, 0, 0, 0, 0, 0});
         }
         mismatch = std::abs(bed.ptm - endPrev) / 1e3;
