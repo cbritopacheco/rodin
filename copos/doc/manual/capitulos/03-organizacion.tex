@@ -87,7 +87,7 @@ función que llegó y se comprueba que está en \code{copos/}. Un merge sin conf
 \midrule
 \code{\_0D} & sin malla: un sistema de ecuaciones en el tiempo \\
 \code{\_FSI} & fluido y pared a la vez (\emph{fluid-structure interaction}) \\
-\code{\_Explicit} & fluido y pared se resuelven por separado, una vez por paso, con condición de Robin \\
+\code{\_Explicit} & fluido y pared se resuelven por separado, una o pocas veces por paso (\code{-coronary\_coupling\_iterations}), con condición de Robin \\
 \code{\_Monolithic} & fluido y pared en un solo sistema, con Newton \\
 \code{\_PoroElastic} & la pared es un medio poroso con sangre dentro \\
 \code{\_Seq}, \code{\_MPI} & con un proceso; pensado para varios (lee la ficha: no todos lo admiten) \\

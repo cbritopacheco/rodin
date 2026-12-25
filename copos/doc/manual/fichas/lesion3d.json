@@ -113,7 +113,7 @@
    "problems": [
     {
      "symptom": "El programa no lee la malla y el archivo ocupa pocos cientos de bytes.",
-     "cause": "Es un puntero de Git LFS sin descargar.",
+     "cause": "Es un puntero de Git LFS sin descargar. Las mallas de `resources/examples/viscoelastic_fluids`, como la de por defecto, no usan LFS: ocurre con mallas de otras carpetas de `resources`.",
      "remedy": "Ejecuta `git lfs pull`."
     },
     {
@@ -128,7 +128,7 @@
     },
     {
      "symptom": "El programa se detiene al empezar porque el solvente no es positivo.",
-     "cause": "$\\eta_p$ o $\\lambda$ demasiado grandes para el fluido `gsptt`.",
+     "cause": "$\\eta_p$ demasiado grande, o $\\lambda$ o $\\epsilon$ demasiado pequeños, para el fluido `gsptt`.",
      "remedy": "Baja `-al_eta_p`, o sube `-al_ptt_epsilon`."
     },
     {
@@ -139,7 +139,7 @@
     {
      "symptom": "El programa se detiene con `belongs to the psi formulation only` u otro mensaje parecido.",
      "cause": "La opción no actúa en la formulación o en el fluido elegidos.",
-     "remedy": "Quita la opción o cambia `-al_formulation`. Una opción mal escrita no detiene el programa: añade `-options_left` para verla."
+     "remedy": "Quita la opción o cambia `-al_formulation`. Una opción mal escrita no detiene el programa: PETSc la muestra al terminar, en una lista de opciones sin usar."
     }
    ],
    "structure": [
@@ -156,7 +156,7 @@
      "role": "Pasa de $Re$, $Wo$, $Wi$ y $De$ a $\\bar U$, $T$, $\\lambda$ y $\\Delta t$, y comprueba que las opciones son compatibles."
     },
     {
-     "part": "`PulsatilePipeInflow`",
+     "part": "`PulsatilePipeInflow` (en `copos/include/Copos/Flow/PulsatileInflow.h`)",
      "role": "Caudal en serie de Fourier y perfil exacto de Womersley de cada modo, con funciones de Bessel."
     },
     {
@@ -198,8 +198,8 @@
    ],
    "improvements": [
     {
-     "what": "Llevar a un archivo común la entrada pulsátil, el perfil desarrollado y las utilidades repetidas con los programas `Axi` y `2D`.",
-     "why": "Hay unas 260 líneas idénticas: una corrección en una copia no llega a la otra.",
+     "what": "Llevar a un archivo común el perfil desarrollado de Carreau-Yasuda y el factor $f$ del corte estacionario, repetidos con el programa `Axi`.",
+     "why": "Cada programa tiene su versión: una corrección en una no llega a la otra.",
      "priority": "media"
     },
     {
@@ -208,8 +208,8 @@
      "priority": "media"
     },
     {
-     "what": "Reducir los 3 KB por punto de `LogPoint`.",
-     "why": "La mitad de esos datos solo la usa la formulación `exp`.",
+     "what": "Reducir los 3.8 KB por punto de `LogPoint`.",
+     "why": "Casi un tercio de esos datos solo lo usa la formulación `exp`.",
      "priority": "baja"
     }
    ]
@@ -263,7 +263,7 @@
     {
      "option": "-pl_horizon",
      "default_value": "6 ciclos",
-     "meaning": "Tiempo mínimo antes de dar por atrapada una partícula. Manda el mayor de los dos límites."
+     "meaning": "Tiempo mínimo de seguimiento. Una partícula que casi no se mueve en un ciclo se da por atrapada antes. Manda el mayor de los dos límites."
     },
     {
      "option": "-pl_period",
@@ -287,7 +287,7 @@
     },
     {
      "file": "pathlines_lesion.csv",
-     "content": "Para la lesión y, si es un aneurisma, para el saco: cuántas entran, fracción censurada, tiempo dentro (mediana, percentil 90 y media), y del vaciado el tiempo en que ha salido el 90 %, la vida media y las fracciones que quedan tras 1, 2 y 4 ciclos. Los tiempos van en ciclos. Un `nan` indica que esa fracción no llega a salir. Solo se escribe si hay lesión."
+     "content": "Para la lesión y, si es un aneurisma, para el saco: cuántas entran, fracción censurada, tiempo dentro (mediana, percentil 90 y media), y del vaciado el tiempo en que ha salido el 90 %, la vida media y las fracciones que quedan tras 1, 2 y 4 ciclos. Los tiempos van en ciclos. Un `nan` indica que las trayectorias no se siguieron el tiempo suficiente para dar ese valor. Solo se escribe si hay lesión."
     },
     {
      "file": "pathlines_washout.csv",
@@ -315,7 +315,7 @@
     {
      "symptom": "Termina con `Fatal error:` y un mensaje.",
      "cause": "Un dato de entrada no vale: falta `-pl_case`, un número está fuera de su intervalo o la carpeta de salida no se puede crear.",
-     "remedy": "El mensaje dice la causa. Una opción mal escrita no detiene el programa: añade `-options_left` para verla."
+     "remedy": "El mensaje dice la causa. Una opción `-pl_` mal escrita también lo detiene, con `Unknown options: ...`."
     },
     {
      "symptom": "Tarda mucho y llena la memoria.",
@@ -391,8 +391,8 @@
  "support": [
   {
    "file": "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ArterialLesion3D_viscous_logarithmic_implicit.h",
-   "role": "Declara la clase del programa 3D, su configuración (`Config`, con todas las opciones y sus valores por defecto) y la entrada pulsátil `PulsatilePipeInflow`. El comentario inicial explica la geometría, las condiciones de contorno, los fluidos y la estabilización.",
-   "used_by": "Solo `ArterialLesion3D_viscous_logarithmic_implicit.cpp`. El programa `ArterialLesionAxi_viscous_logarithmic_implicit` tiene una copia idéntica de `PulsatilePipeInflow`.",
+   "role": "Declara la clase del programa 3D y su configuración (`Config`, con todas las opciones y sus valores por defecto). El comentario inicial explica la geometría, las condiciones de contorno, los fluidos y la estabilización.",
+   "used_by": "Solo `ArterialLesion3D_viscous_logarithmic_implicit.cpp`. La entrada pulsátil `PulsatilePipeInflow` está en `copos/include/Copos/Flow/PulsatileInflow.h`, que comparten los tres programas de lesiones.",
    "notes": "La lista de opciones está al comienzo del `.cpp`; la explicación de cada una está en `Config`."
   },
   {

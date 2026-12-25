@@ -72,7 +72,7 @@
     {
      "option": "-atrium_vms",
      "default_value": "1",
-     "meaning": "Activa la estabilización por subescalas. Los factores son `-atrium_vms_scale` (1), `-atrium_graddiv_scale` (1) y `-atrium_pspg_scale` (1 en `P1`, 0 en `P2`)."
+     "meaning": "Activa las subescalas de la convección y de la divergencia, con los factores `-atrium_vms_scale` (1) y `-atrium_graddiv_scale` (1). La del gradiente de presión no depende de esta opción: su factor es `-atrium_pspg_scale` (1 en `P1`, 0 en `P2`)."
     },
     {
      "option": "-atrium_device",
@@ -120,7 +120,7 @@
    "problems": [
     {
      "symptom": "`[flow] diverged at step N: max|u| = ...` y el programa termina.",
-     "cause": "La velocidad pasó de 5 m/s: paso de tiempo grande, malla muy gruesa o etiquetas mal puestas.",
+     "cause": "La velocidad pasó de 5 m/s, o el solver lineal o Newton no convergió: paso de tiempo grande, malla muy gruesa o etiquetas mal puestas.",
      "remedy": "Revise la escala y las etiquetas 1, 2, 3, 4, 5 y 6; baje `-atrium_dt`; mire los últimos pasos en `Atrium.csv`."
     },
     {
@@ -158,7 +158,7 @@
     },
     {
      "part": "`solveFlow`",
-     "role": "Avanza la subescala, ensambla, resuelve y repite si se pide Newton."
+     "role": "Calcula los parámetros de la estabilización, ensambla, resuelve y repite si se pide Newton. Al final avanza la subescala."
     },
     {
      "part": "`setupWallShear` y `computeWallShear`",
@@ -173,7 +173,7 @@
      "role": "Ventrículo reducido, sus parámetros y la onda que lo activa."
     },
     {
-     "part": "`makeMesh`",
+     "part": "`Copos::Run::loadMesh`, en `Copos/Run/DistributedMesh.h`",
      "role": "Lee la malla en el proceso raíz, la parte con Scotch y la reparte."
     },
     {
@@ -904,7 +904,7 @@
     },
     {
      "part": "`CyclesFollowThePeriod`",
-     "role": "Número de pasos y ciclo de cada uno. El control es la cuenta con pasos redondeados, que deja incompleto el último ciclo."
+     "role": "Número de pasos y ciclo de cada uno. Comprueba también que el último paso llega al final del último ciclo."
     },
     {
      "part": "`TheFluidThatEntersLeaves`",
@@ -928,13 +928,13 @@
   {
    "file": "copos/solvers/atrium/cpu/Atrium.h",
    "role": "Declara `AtriumBase`, con todos los parámetros en `Config`, y la clase `Atrium<K>`, donde `K` es el grado de la velocidad. Es el primer archivo que conviene leer.",
-   "used_by": "`Atrium.cpp`, `AtriumHost.cpp` y los cuatro `AtriumDevice*.cpp`.",
-   "notes": "Unidades SI. Las funciones que empiezan por `device` están definidas en la carpeta `gpu`; sin Kokkos, `AtriumHost.cpp` da versiones que solo avisan. Los parámetros del flujo sin opción se cambian aquí; los del ventrículo, en `ventricle.inc`."
+   "used_by": "`Atrium.cpp`, `AtriumHost.cpp`, los cuatro `AtriumDevice*.cpp` y `AtriumRunTest.cpp`.",
+   "notes": "Unidades SI. Las funciones que empiezan por `device` están definidas en la carpeta `gpu`; sin Kokkos, en `AtriumHost.cpp` están vacías, salvo la primera, que detiene el programa con un mensaje. Los parámetros del flujo sin opción se cambian aquí; los del ventrículo, en `ventricle.inc`."
   },
   {
    "file": "copos/solvers/atrium/cpu/AtriumHost.cpp",
    "role": "Contiene el cálculo en CPU: malla, forma débil, solver, ventrículo, esfuerzo en la pared, caudales, salidas y el bucle en el tiempo.",
-   "used_by": "El ejecutable `Atrium`.",
+   "used_by": "El ejecutable `Atrium` y la prueba `AtriumRunTest`, con el grado 1.",
    "notes": "Se compila dos veces, con `RODIN_EXAMPLES_ATRIUM_K` igual a 1 y a 2, para repartir la memoria del compilador. `setupSpecies` y `solveSpecies` son el transporte de escalares, cuyas constantes están congeladas."
   },
   {

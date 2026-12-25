@@ -69,7 +69,7 @@
   "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/check_3d_mesh.py S75 S75_pipe_inter.mesh`",
   "needs": "El nombre del caso (`H`, `S25`, `S50`, `S75`, `A125`, `A150`, `A200`) y la malla MEDIT, en unidades de $D$. Python con `numpy`.",
   "writes": "Nada en disco. Imprime las medidas y `OK` o `PROBLEMS`; en el segundo caso termina con código 1.",
-  "notes": "Los límites son 2 % para las áreas y 1 % para el volumen. Las mallas muy gruesas no los cumplen, porque un polígono tiene menos área que su círculo: las dos mallas 3D del repositorio dan `PROBLEMS` solo por esto y se pueden usar."
+  "notes": "Los límites son 2 % para las áreas y 1 % para el volumen. Ya descuentan lo que pierde un polígono frente a su círculo: las dos mallas 3D del repositorio dan `OK`."
  },
  {
   "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/locate_blowup.py",
@@ -99,7 +99,7 @@
   "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_protocol.sh",
   "role": "Prueba que tiene que pasar todo cambio del programa 3D. Tiene cuatro etapas: núcleo algebraico, matriz de Newton frente a diferencias finitas, tiempos sobre una malla fija y resultados con 1, 2 y 3 procesos.",
   "command": "`HISTORY= EXE3D=build/copos/bin/ArterialLesion3D_viscous_logarithmic_implicit bash copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/run_protocol.sh`",
-  "needs": "El programa 3D compilado. Usa la malla `pipe_verification_rf0.5.mesh`, que está en el repositorio. Python con `numpy`. La primera etapa compila una prueba pequeña.",
+  "needs": "El programa 3D compilado. Usa la malla `pipe_verification_rf0.5.mesh`, que está en el repositorio. Python sin paquetes adicionales. La primera etapa compila una prueba pequeña, que necesita Eigen y Boost.",
   "writes": "Una carpeta temporal, o `OUT`. Añade una fila a `performance_history.csv`, que es un archivo del repositorio; con `HISTORY=` (vacío) no la añade.",
   "notes": "El código de salida es el número de fallos. `STAGES=\"2 4\"` corre solo esas etapas. `BASE_EXE` da un programa de referencia para comparar tiempos y resultados. Un ensayo está hecho para fallar: es el control negativo de la etapa 2."
  },
@@ -162,7 +162,7 @@
  {
   "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_womersley.py",
   "role": "Compara el último ciclo de una corrida pulsátil, 3D o axisimétrica, con la solución exacta del fluido Oldroyd-B.",
-  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_womersley.py CARPETA`",
+  "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/compare_womersley.py CARPETA --eta-s 1.795e-3 --eta-p 1.795e-3 --amplitude 0.5`",
   "needs": "La carpeta de la corrida, con sus campos y el registro. Python con `numpy` y `h5py`.",
   "writes": "Imprime una línea de parejas `clave=valor`.",
   "notes": "Con `--ref CARPETA2` mide la diferencia con otra corrida sobre la misma malla, que es el error de tiempo solo. Lo llama `run_womersley.sh`."
@@ -189,7 +189,7 @@
   "command": "`python3 copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/sptt_pipe.py`",
   "needs": "Python con `numpy`.",
   "writes": "Nada. Si se ejecuta directamente se comprueba a sí mismo en menos de un segundo.",
-  "notes": "Lo usan `compare_sptt_pipe.py` y `plot_sptt_pipe.py`."
+  "notes": "Lo usa `compare_sptt_pipe.py`."
  },
  {
   "file": "solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/verification/womersley_ob.py",
@@ -205,7 +205,7 @@
   "command": "`FLUIDS=\"N CY\" NP=4 bash copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_re.sh 300 S75`",
   "needs": "El programa `ArterialLesionAxi_viscous_logarithmic_implicit` compilado y la malla `<geometría>_axi_<nivel>.mesh`; el nivel por defecto es `medium`.",
   "writes": "En `$OUT/Re<Re>_Wo<Wo>/<geometría>/<fluido>/` (`OUT` es `$HOME/Results/axi` por defecto): `run.log`, `case.csv`, `case.xdmf` con sus h5, `params.txt` y `DONE` o `FAILED`. Además `summary.csv`.",
-  "notes": "Usa BDF1 por defecto; para BDF2 dé `TIME_ORDER=2`. Por defecto usa 30 procesos. En el fluido `R` el valor de $\\varepsilon$ es siempre 0.2: la variable `EPS_R` no tiene efecto aquí. En macOS, si se da `OUT`, los resultados quedan una carpeta más adentro. En el repositorio solo está la malla `H_axi_coarse.mesh`."
+  "notes": "Usa BDF1 por defecto; para BDF2 dé `TIME_ORDER=2`. Por defecto usa 30 procesos. En el fluido `R` el valor de $\\varepsilon$ es siempre 0.2: la variable `EPS_R` no tiene efecto aquí. En el repositorio solo está la malla `H_axi_coarse.mesh`."
  },
  {
   "file": "solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_queue.sh",
@@ -229,7 +229,7 @@
   "command": "`NP=4 bash copos/solvers/arteries/cpu/ArterialLesionAxi_viscous_logarithmic_implicit/run_axi_convergence.sh`",
   "needs": "El programa axisimétrico compilado y las mallas `S75_axi_coarse`, `S75_axi_medium` y `S75_axi_fine`.",
   "writes": "En `$HOME/Results/axi_convergence/S75_Re600_Wi4/<nivel>/`: `run.log`, `case.csv`, campos y `DONE`.",
-  "notes": "Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. Los factores son 0.35, 0.5 y 0.7 en `make_lesion_mesh.py --axi`. No calcula órdenes: solo corre los casos. En macOS, si se da `OUT`, los resultados quedan una carpeta más adentro."
+  "notes": "Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. Los factores son 0.35, 0.5 y 0.7 en `make_lesion_mesh.py --axi`. No calcula órdenes: solo corre los casos."
  },
  {
   "file": "solvers/arteries/cpu/make_lesion_mesh.py",
@@ -261,13 +261,13 @@
   "command": "`python3 copos/solvers/arteries/cpu/plot_test_viscoelastic.py vt_space.csv vt_time.csv`",
   "needs": "Los csv que escribe la prueba. Python con `matplotlib`.",
   "writes": "`vt_convergence.png` en la carpeta actual.",
-  "notes": "Si falta un csv, deja vacío su panel."
+  "notes": "Si falta un csv, la figura sale sin su panel; si faltan los dos, termina con error."
  },
  {
   "file": "solvers/arteries/cpu/launch_arteries_pc9.sh",
   "role": "Lanza en segundo plano una campaña 3D con los números de Reynolds y Womersley de cinco arterias, dos geometrías y tres fluidos. Lleva una cola que respeta el número de núcleos.",
   "command": "`bash copos/solvers/arteries/cpu/launch_arteries_pc9.sh plan`",
-  "needs": "Programas 3D y axisimétrico; mallas `S75_pipe_layers`, `A200_pipe_layers`, `S75_pipe_layerswo` y `A200_pipe_layerswo`. Python con `numpy`.",
+  "needs": "Programas 3D y axisimétrico; mallas `S75_pipe_layers`, `A200_pipe_layers`, `S75_pipe_layerswo` y `A200_pipe_layerswo`. Python con `numpy` y `h5py`.",
   "writes": "En `$HOME/Results/arteries_v2`: las carpetas de `run_3d.sh` y los registros en `logs`.",
   "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `plan` muestra la cola sin correr nada, `start` la lanza, `status` muestra el avance y `stop` lo detiene todo. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. Los números se calculan con $\\rho=1050$ kg/m³ y el programa usa 1060: las velocidades y los periodos reales cambian cerca de un 1 %, y el periodo hasta un 2.3 %."
  },
@@ -277,7 +277,7 @@
   "command": "`nohup bash copos/solvers/arteries/cpu/launch_aneurysm_v3.sh > campania.log 2>&1 &`",
   "needs": "Los programas `ArterialLesion3D_viscous_logarithmic_implicit` y `Pathlines3D`, y las mallas `A200_pipe_layers` y `A200_pipe_layerswo`.",
   "writes": "En `$HOME/Results/aneurysm_v3`: los casos, los registros, `pathlines.csv` por caso y las figuras.",
-  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Corre 3 casos a la vez con 60 procesos cada uno. Modos: `start`, `status`, `stop`. Después de `stop` compruebe con `ps` que no queda ningún `run_3d.sh`: puede arrancar de nuevo el programa. Si queda, deténgalo antes que al programa. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Corre 3 casos a la vez con 60 procesos cada uno. Modos: `start`, `status`, `stop`. `stop` termina el lanzador, los `run_3d.sh` y los programas. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
  },
  {
   "file": "solvers/arteries/cpu/launch_pc9_200.sh",
@@ -285,7 +285,7 @@
   "command": "`bash copos/solvers/arteries/cpu/launch_pc9_200.sh plan`",
   "needs": "Los programas 3D y axisimétrico; mallas `S75_pipe_inter`, `A200_pipe_inter` y las seis `*_axi_medium`.",
   "writes": "En `$HOME/Results/pc9_200`: verificación, casos y registros.",
-  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `plan`, `start`, `status`, `stop`. `SKIP_VERIF`, `SKIP_3D` y `SKIP_AXI` con valor 1 quitan una fase. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `plan`, `start`, `status`, `stop`. `SKIP_VERIF`, `SKIP_3D` y `SKIP_AXI` con valor 1 quitan una fase. La verificación pide además las mallas `pipe_verification_rf0.7`, `rf1.0`, `rf1.4` y `rf2.0`. Python necesita `numpy` y `h5py`. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
  },
  {
   "file": "solvers/arteries/cpu/launch_bdf2_pc9.sh",
@@ -293,13 +293,13 @@
   "command": "`bash copos/solvers/arteries/cpu/launch_bdf2_pc9.sh status`",
   "needs": "Los programas 3D y axisimétrico; mallas `S75_pipe_inter`, `A200_pipe_inter` y las seis `*_axi_medium`.",
   "writes": "En `$HOME/Results/axi_jfm_bdf2`: casos, `verification` y `logs`.",
-  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `all`, `3d`, `axi`, `status`, `verif`, `verif3d`, `stop3d`. Los casos duran días. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
+  "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `all`, `3d`, `axi`, `status`, `verif`, `verif3d`, `stop3d`. `verif` y `verif3d` piden además las mallas `pipe_verification_rf0.7`, `rf1.0`, `rf1.4` y `rf2.0`, y Python con `numpy` y `h5py`; `verif3d` detiene antes los casos 3D. Los casos duran días. Llámelo desde la raíz del repositorio. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
  },
  {
   "file": "solvers/arteries/cpu/launch_pc9.sh",
-  "role": "Lanza en segundo plano casos sueltos, 3D y axisimétricos, con las mallas `medium`.",
+  "role": "Lanza en segundo plano casos sueltos: los axisimétricos con las mallas `medium` y los 3D con las `inter`.",
   "command": "`bash copos/solvers/arteries/cpu/launch_pc9.sh axi`",
-  "needs": "Los programas 3D y axisimétrico; mallas `S75_pipe_medium`, `A200_pipe_medium` y las `*_axi_medium` de cada modo.",
+  "needs": "Los programas 3D y axisimétrico; las `*_axi_medium` de cada modo. Los modos 3D comprueban que existen `S75_pipe_medium` y `A200_pipe_medium`, pero corren con `S75_pipe_inter` y `A200_pipe_inter`; con `MESH_LEVEL=medium` corren con las primeras.",
   "writes": "En `$HOME/Results/axi_jfm`: los casos y los registros en `logs`.",
   "notes": "Escrito para una sola máquina, llamada pc9: 200 núcleos, Linux, carpeta de compilación `build-gcc12`. En otra máquina hay que dar `BUILD`, `CORES` y el número de procesos, o no usarlo. Modos: `all`, `axi`, `3d`, `3d-restart`, `3d-one`, `3d-a200`, `axi-wave`. `3d-restart` y `3d-one` detienen los casos 3D que estén corriendo. No tiene `status` ni `stop`. Las mallas que pide no están en el repositorio: hay que generarlas antes con Gmsh. "
  },
@@ -307,7 +307,7 @@
   "file": "solvers/arteries/cpu/Pathlines3D/pathlines_figures.py",
   "role": "Estudia cuánto tiempo pasa la sangre en el saco del aneurisma, a partir de las trayectorias de `Pathlines3D`. Calcula la probabilidad de entrar $P_{in}$, la supervivencia $S(\\tau)$, el tiempo de vida medio $t_{1/2}$ y los intervalos de confianza del 95 %.",
   "command": "`python3 copos/solvers/arteries/cpu/Pathlines3D/pathlines_figures.py RAIZ --no-render`",
-  "needs": "Carpetas `RAIZ/<arteria>/<régimen>/A200/<N|CY|R>/` con `pathlines.csv`, `pathlines_lesion.csv` y `params.txt`. Python con `numpy` y `matplotlib`. Para las vistas 3D, `pvpython` de ParaView.",
+  "needs": "Carpetas `RAIZ/<arteria>/<régimen>/A200/<N|CY|R>/` con `pathlines.csv`, `pathlines_lesion.csv` y, para dibujar el caudal de entrada, `run.log` y `params.txt`. Python con `numpy` y `matplotlib`. Para las vistas 3D, `pvpython` de ParaView.",
   "writes": "En `pathlines_figures`, junto a `RAIZ` (o en `--out`): `sac_residence.csv`, `sac_residence_diff.csv`, sus versiones `.tex` y las figuras `fig_washout`, `fig_sac_time_pdf`, `fig_entry_phase` y `fig_sac_entry_phase` en PDF y PNG.",
   "notes": "Sin `--no-render` busca `pvpython`. Los intervalos se calculan con remuestreo; `--boot` da el número de muestras. Solo trata la geometría `A200`."
  },

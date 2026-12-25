@@ -101,7 +101,7 @@
     },
     {
      "file": "results/CoronaryArtery.xdmf",
-     "content": "Archivo para ParaView, con un `.h5` por campo y por paso: velocidad (m/s), presión (Pa), viscosidad (Pa s) y esfuerzo de corte en la pared (Pa)."
+     "content": "Archivo para ParaView, con un `.h5` por campo, paso y proceso: velocidad (m/s), presión (Pa), viscosidad (Pa s) y esfuerzo de corte en la pared (Pa)."
     }
    ],
    "example": "mpirun -n 8 ./copos/bin/CoronaryArtery -coronary_nsteps 10",
@@ -247,7 +247,7 @@
     },
     {
      "file": "CoronaryArtery_FSI.xdmf",
-     "content": "Campos por paso sobre la malla deformada, con un `.h5` por campo, paso y proceso: `Velocity`, `FluidPressure`, `Displacement` y `ALEMeshVelocity`."
+     "content": "Campos por paso sobre la malla de referencia, que no se mueve, con un `.h5` por campo, paso y proceso: `Velocity`, `FluidPressure`, `Displacement` y `ALEMeshVelocity`. Para ver el vaso deformado, aplique en ParaView el filtro `Warp By Vector` con `Displacement`."
     }
    ],
    "example": "python3 ../dev/fsi/coronary_tube.py . merged && mpirun -n 2 ./copos/bin/CoronaryArtery_FSI_PETSc_MPI -coronary_fsi_mesh MergedFSI.mesh -coronary_nsteps 5",
@@ -343,7 +343,7 @@
    "when_to_use": "Úselo para estudiar solo la pared, incompresible, en un proceso. PETSc solo lee las opciones: los sistemas se resuelven con Rodin y Eigen. Para la misma pared con varios procesos use `CoronaryArterySolid_PETSc_MPI`, que trata un material compresible. Para sangre y pared juntas use `CoronaryArtery_FSI_PETSc_MPI`.",
    "equations": [
     "\\rho\\,\\ddot u-\\nabla\\cdot\\left(P_{iso}(\\nabla u)+p\\,J F^{-T}\\right)=0,\\qquad F=I+\\nabla u,\\quad J=\\det F",
-    "(J-1)-\\tau\\,\\Delta p=0,\\qquad \\tau=10^{-6}",
+    "(J-1)+\\tau\\,\\Delta p=0,\\qquad \\tau=10^{-6}",
     "-(P n)\\cdot n=k\\,(u\\cdot n-y(t))\\ \\text{en las caras 101 y 105},\\qquad u=0\\ \\text{en el anillo 100}",
     "u^{n+1}=\\tilde u+\\beta\\Delta t^2\\,\\ddot u^{n+1},\\qquad \\tilde u=u^n+\\Delta t\\,\\dot u^n+\\Delta t^2\\left(\\tfrac12-\\beta\\right)\\ddot u^n,\\quad \\beta=\\tfrac14,\\ \\gamma=\\tfrac12"
    ],
@@ -594,7 +594,7 @@
  "support": [
   {
    "file": "copos/solvers/coronary/cpu/flow/CoupledLV0DCoronary3D.h",
-   "role": "Declara la clase `CoupledLV0DCoronary3D` y su estructura `Config`, que reúne todos los parámetros con sus unidades. También declara `RCR` (estado de cada salida), `OutletFlowLaw` y la tabla de viscosidad aparente.",
+   "role": "Declara la clase `CoupledLV0DCoronary3D` y su estructura `Config`, que reúne todos los parámetros con sus unidades. También declara `RCR` (estado de cada salida) y `OutletFlowLaw`. La tabla de viscosidad aparente está en `Copos/Coronary/TubeViscosity.h`.",
    "used_by": "Solo `CoronaryArtery.cpp` y su propio `.cpp`.",
    "notes": "Empiece a leer por `Config`. Varios campos no tienen opción en la línea de comandos: `rheologyModel`, `vasodilationFactor`, `morphometricResistance`, `autoCalibrateOutlets`, `inletResistance` y `lcaTargetFlow`. Para usarlos hay que asignarlos en `CoronaryArtery.cpp`. Aunque se llama `RCR`, cada salida es una resistencia de Starling con un solo estado, la presión transmural."
   },
@@ -602,7 +602,7 @@
    "file": "copos/solvers/coronary/cpu/flow/CoupledLV0DCoronary3D.cpp",
    "role": "Implementa la inicialización, la calibración de las salidas, el paso 3D, el paso 0D de cada salida, el esfuerzo en la pared, la escritura y el bucle de tiempo.",
    "used_by": "Se compila dentro del ejecutable `CoronaryArtery`.",
-   "notes": "El orden de un paso es: ventrículo 0D, flujo 3D, caudales, salidas 0D, escritura. La calibración reparte el caudal de reposo con el cubo del radio de cada salida (ley de Murray). Algunos mensajes de la calibración están en español. Las proyecciones de la salida usan los prefijos de PETSc `coronary_visc_proj_`, `coronary_gradrec_proj_` y `coronary_wss_proj_`."
+   "notes": "El orden de un paso es: ventrículo 0D, flujo 3D, caudales, salidas 0D, escritura. La calibración reparte el caudal de reposo con el cubo del radio de cada salida (ley de Murray). Las proyecciones de la salida usan los prefijos de PETSc `coronary_visc_proj_`, `coronary_gradrec_proj_` y `coronary_wss_proj_`."
   },
   {
    "file": "examples/PETSc/PDEs/ReferenceALEFluid.h",
@@ -614,13 +614,13 @@
    "file": "src/Rodin/Heart/CCMLC2014/Physics/Windkessel.h",
    "role": "Leyes de flujo en un tubo de la circulación del ventrículo 0D: newtoniana, potencia, Quemada, Cross y Carreau-Yasuda.",
    "used_by": "Todos los programas que avanzan el ventrículo `CCMLC2014`. Los dos sólidos y el FSI monolítico eligen Quemada.",
-   "notes": "La ley de Quemada tiene hoy un salto que detiene esos tres programas en $t=0.333$ s. Cross y Carreau-Yasuda integran el perfil con la regla de Simpson y no tienen ese salto. El dato `phi_quemada` vale 0 si no se asigna, y entonces la sangre se comporta como plasma newtoniano."
+   "notes": "Quemada, Cross y Carreau-Yasuda integran el perfil con la regla de Simpson. `HeartBeatTest` recorre tres latidos con Quemada y con Cross. El dato `phi_quemada` vale 0 si no se asigna, y entonces la sangre se comporta como plasma newtoniano."
   },
   {
    "file": "dev/fsi/coronary_tube.py",
    "role": "Genera un tubo sintético con fluido y pared para probar los programas coronarios sin las mallas de Git LFS.",
-   "used_by": "Se usa a mano. Con `merged` escribe `MergedFSI.mesh`; con `p2p1` escribe `FSIFluid.mesh` y `FSISolid.mesh`.",
-   "notes": "Los cuatro números finales son las divisiones radial, angular, de la pared y axial del tubo. Con `1 6 3 1` da 162 celdas, útil para ver una corrida en segundos. Las etiquetas sirven tal cual para el FSI monolítico; para `CoronaryArtery` y los sólidos hay que cambiarlas."
+   "used_by": "A mano, y desde la prueba `copos/benchmarks/fsi/coronary_tube.py`. Con `merged` escribe `MergedFSI.mesh`; con `p2p1`, `FSIFluid.mesh` y `FSISolid.mesh`; con `p1p1`, `Stenosis80.mesh` y `Prismatic80.mesh`.",
+   "notes": "Los cuatro números finales son las divisiones radial de la luz, angular, axial y radial de la pared. Con `1 6 3 1` da 162 celdas, útil para ver una corrida en segundos. Las etiquetas sirven tal cual para el FSI monolítico; para `CoronaryArtery` y los sólidos hay que cambiarlas."
   }
  ]
 }

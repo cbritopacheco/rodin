@@ -27,7 +27,8 @@ donde $\Pi^\perp$ quita la parte que el espacio de elementos finitos ya represen
 divergencia y, en P1/P1, el gradiente de presión.
 
 \begin{aviso}[Regla de las proyecciones]
-Una proyección retrasada se escribe $\sqrt{\tau^{n+1}}\;\Pi\big[\sqrt{\tau^n}\,b^n\big]$: se proyecta \textbf{antes} de
+La proyección retrasada de la divergencia, de la presión y del esfuerzo se escribe
+$\sqrt{\tau^{n+1}}\;\Pi\big[\sqrt{\tau^n}\,b^n\big]$ (la de la convección va sin peso): se proyecta \textbf{antes} de
 actualizar los parámetros. Así un paso nunca recibe más de lo que guardó el anterior. Con los parámetros nuevos dentro de
 $\Pi$ la energía llegaba a crecer.
 \end{aviso}
@@ -48,7 +49,7 @@ El esfuerzo total es la parte del solvente, $2\eta_s\varepsilon(u)$, más la del
 conformación $c=I+\frac{\lambda}{\eta_p}\sigma$ mide cuánto está estirado el fluido. Es definido positivo en todo fluido
 real. Los solvers \code{…\_logarithmic*} lo escriben $c=e^{\psi}$, que es positivo por construcción:
 \[
-\sigma=\frac{\eta_p}{\lambda_0}\big(e^{\psi}-I\big),
+\sigma=\frac{\eta_p}{\lambda}\big(e^{\psi}-I\big),
 \]
 \[
 \partial_t\psi+u\cdot\nabla\psi-(\Omega\psi-\psi\Omega)-2B+\frac{f}{\lambda}\big(I-e^{-\psi}\big)=0,

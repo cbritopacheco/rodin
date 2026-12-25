@@ -97,7 +97,7 @@ ctest --test-dir build/copos -R Backflow     # las que llevan ese nombre
 \end{orden}
 
 Las etiquetas son \code{energy}, \code{flow}, \code{fsi}, \code{arteries}, \code{atrium}, \code{transport},
-\code{ventricle}, \code{run} y \code{scripts}. Una prueba que falta no se anuncia: si \code{-N} no muestra las \code{PlaneAtrium*}, Python no encontró \code{h5py}.
+\code{ventricle} y \code{run}. Una prueba que falta no se anuncia: si \code{-N} no muestra las \code{PlaneAtrium*}, Python no encontró \code{h5py}.
 
 \section{Las opciones}
 
@@ -117,7 +117,7 @@ Todos los programas con PETSc leen sus opciones de la línea de comandos, \code{
 \end{tabularx}
 \end{center}
 
-\code{-options\_left} hace que PETSc avise al final de las opciones que nadie leyó. Sirve para encontrar un nombre mal
-escrito: PETSc no se queja por sí solo. Los programas sin PETSc (\code{PoroelasticSphere\_0D},
+Una opción con el nombre mal escrito no detiene a casi ningún programa: PETSc la muestra al terminar, en la lista «options you
+set that were not used». Conviene mirar esas últimas líneas. Los programas sin PETSc (\code{PoroelasticSphere\_0D},
 \code{PoroelasticWall\_Radial}) y los \code{KokkosAtrium*} leen \code{nombre=valor}, y un nombre desconocido los detiene. \code{-log\_view} imprime en qué se fue el tiempo y \code{-ksp\_converged\_reason},
 si cada sistema convergió.

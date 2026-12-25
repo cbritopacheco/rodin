@@ -21,9 +21,9 @@ media & Avisar cuando un elemento de la malla móvil se da vuelta.
   & Ningún programa mira el signo de los volúmenes después de mover la malla. \\\addlinespace[2pt]
 media & Una prueba automática de la energía y del modo Newton de \code{Atrium}.
   & Se comparan a mano. \\\addlinespace[2pt]
-media & Avisar de una opción mal escrita en todos los programas.
-  & PETSc la ignora sin decir nada. Hoy solo \code{Pathlines3D} se detiene, con \code{requireAllRead}. Mientras tanto,
-  \code{-options\_left} las muestra al terminar. \\\addlinespace[2pt]
+media & Detener todos los programas por una opción mal escrita.
+  & PETSc solo la muestra al terminar, cuando la corrida ya se perdió. Hoy se detiene \code{Pathlines3D}, con
+  \code{requireAllRead}. \\\addlinespace[2pt]
 baja & Un solo compartimento de los vasos pequeños.
   & \code{TissueOutlet} y el \code{Compartment} de los modelos 0D resuelven casi la misma ecuación, cada uno con
   su Newton. Uno recibe el caudal de la salida 3D; el otro, la
@@ -74,7 +74,7 @@ Viscosidad de Darcy: por capas o radial.
   & Cambia la carga un 0.35\,\%. \\\addlinespace[2pt]
 ¿Sigue \code{CoronaryArtery\_Explicit\_PoroElastic}?
   & Su versión \code{\_MPI}, con un proceso, da lo mismo en el tubo de prueba ($10^{-5}$) y tarda un 30\,\% menos. Solo
-  cambia \code{coupling\_rel}: una mide el cambio de toda la pared y la otra el de la interfaz. Quitarla
+  cambia la medida del acoplamiento: su columna \code{coupling\_change} da el cambio de toda la pared, y \code{coupling\_rel}, en la \code{\_MPI}, el residuo de la interfaz. Quitarla
   ahorraría unas 700 líneas; antes hay que cambiar los scripts que la usan. \\\addlinespace[2pt]
 ¿Siguen \code{CoronaryArtery\_FSI\_Explicit\_PETSc\_MPI} y \code{LeftAtrium2D\_viscous}?
   & El primero hace casi lo mismo que la versión \code{\_Seq} y solo corre con un proceso. El segundo pierde la

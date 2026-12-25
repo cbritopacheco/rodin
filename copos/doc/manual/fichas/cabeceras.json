@@ -12,7 +12,7 @@
     "\\frac{\\rho}{2}\\int_\\Gamma (c\\cdot n)|u|^2+\\frac{\\rho}{2}\\int_\\Gamma\\max(-c\\cdot n,0)|u|^2=\\frac{\\rho}{2}\\int_\\Gamma\\max(c\\cdot n,0)|u|^2\\ge 0",
     "\\delta\\left[\\max(-u\\cdot n,0)\\,u\\right]=\\max(-u\\cdot n,0)\\,\\delta u-(\\delta u\\cdot n)\\,u\\quad\\text{si } u\\cdot n<0"
    ],
-   "method": "Usa una caja pequeña de tetraedros con velocidades P1 y P2. Compara las identidades con reglas de cuadratura exactas. Calcula el menor autovalor de la matriz de frontera para saber si algún modo conserva energía entrante. Compara la derivada `enteringTangent` con diferencias centrales. Los controles usan el orden $2K$ o el signo opuesto y deben fallar.",
+   "method": "Usa una caja pequeña de tetraedros con velocidades P1 y P2. Compara las identidades con reglas de cuadratura exactas. Suma la matriz del flujo entrante y la del amortiguamiento: si ningún modo conserva energía entrante, todas las entradas de la suma son cero. Compara la derivada `enteringTangent` con diferencias centrales. Los controles usan el orden $2K$ o el signo opuesto y deben fallar.",
    "inputs": "Ninguna. La malla se construye en el código.",
    "options": [],
    "outputs": [],
@@ -27,11 +27,11 @@
     },
     {
      "part": "`ConvectionLeavesTheBoundaryFlux`, `EnteringPartBoundsTheEnergy`",
-     "role": "Identidades de la energía, con malla fija y móvil."
+     "role": "Identidades de la energía, con malla fija."
     },
     {
      "part": "`getLargestDefect`, `NoModeKeepsEnteringEnergy`",
-     "role": "Menor autovalor sobre todos los modos."
+     "role": "Mayor entrada de la suma del flujo y el amortiguamiento, con malla fija y móvil."
     },
     {
      "part": "`TangentIsTheDerivativeOfTheDamping`",
@@ -54,9 +54,9 @@
    "equations": [
     "2\\Delta t\\,(a(u,u)-l(u))=\\rho\\left(\\|u\\|^2_{n+1}-\\|u^n\\|^2_n+\\|u-u^n\\|^2_n\\right)",
     "\\tilde u^{n+1}=\\tau_s\\rho\\left[\\frac{\\tilde u^n}{\\Delta t}-(\\nabla u^{n+1})a+\\xi^n\\right]",
-    "\\tau_s=\\frac{s_1}{\\rho/\\Delta t+\\rho/\\tau_1},\\quad \\tau_c=s_2\\,\\frac{\\rho h^2}{4\\tau_1},\\quad \\tau_p=\\frac{s_3}{\\rho/\\Delta t+\\rho/\\tau_1}"
+    "\\tau_s=\\frac{s_1}{\\rho/\\Delta t+\\rho/\\tau_1},\\quad \\tau_c=s_2\\,\\frac{\\rho h^2}{4k^4\\tau_1},\\quad \\tau_p=\\frac{s_3}{\\rho/\\Delta t+\\rho/\\tau_1}"
    ],
-   "method": "Repite cada comprobación con P1/P1 y P2/P1 en dos y tres dimensiones. Compara la matriz y la carga del integrador único con la suma de integrales de Rodin de orden alto. Compara los tres parámetros de cada celda con valores calculados a mano, para los grados 1 y 2. Avanza la subescala y la compara con su fórmula. Resuelve una presión afín y un tapón acelerado, que son exactos. El control del tapón quita la inercia del parámetro de presión.",
+   "method": "Repite los integradores, la energía y la subescala con P1/P1 y P2/P1 en dos y tres dimensiones. Compara la matriz y la carga del integrador único con la suma de integrales de Rodin del mismo orden. Compara los tres parámetros de cada celda con valores calculados a mano, para los grados 1 y 2. Avanza la subescala y la compara con su fórmula. Comprueba que la estabilización se anula con una presión afín. Resuelve un tapón acelerado y mide cómo baja el error de su presión con el paso de tiempo. El control del tapón quita la inercia del parámetro de presión.",
    "inputs": "Ninguna.",
    "options": [],
    "outputs": [],
@@ -184,7 +184,7 @@
     "\\int_\\Omega g\\cdot v\\,dx=\\int_\\Omega\\nabla u_i\\cdot v\\,dx",
     "\\int_\\Gamma\\tau\\cdot v\\,ds+\\varepsilon\\int_\\Omega\\tau\\cdot v\\,dx=\\int_\\Gamma\\mu\\,t\\cdot v\\,ds"
    ],
-   "method": "Toma una velocidad del espacio, de grado 1 o 2. Proyecta cada fila del gradiente y después el esfuerzo en la pared. Integra las cargas con órdenes $2K-1$ y $2K$. El control deja que Rodin deduzca el orden, que resulta demasiado bajo.",
+   "method": "Toma una velocidad de grado 2 y proyecta la primera fila de su gradiente. Aparte, toma un esfuerzo del espacio, de grado 1 o 2, y lo proyecta en la pared. Integra las cargas con órdenes $2K-1$ y $2K$. El control deja que Rodin deduzca el orden, que resulta demasiado bajo.",
    "inputs": "Ninguna.",
    "options": [],
    "outputs": [],
@@ -195,7 +195,7 @@
    "structure": [
     {
      "part": "`getGradientError`",
-     "role": "Primera proyección: filas del gradiente."
+     "role": "Primera proyección: primera fila del gradiente."
     },
     {
      "part": "`getStressError`",
@@ -212,7 +212,7 @@
    ],
    "improvements": [
     {
-     "what": "Pasar la recuperación de los solvers a una cabecera de `Copos/Flow` y probar esa función.",
+     "what": "Pasar a una cabecera, y probar, la recuperación que `Atrium`, `ArterialLesion3D` y `CoupledLV0DCoronary3D` escriben cada uno en su código. La de los programas planos ya está en `PlanarWallShear.h` y la de cuatro programas coronarios en `WallStress.h`, con sus pruebas.",
      "why": "Hoy la prueba comprueba el método, pero no el código que se ejecuta.",
      "priority": "media"
     }
@@ -224,7 +224,7 @@
     "copos/benchmarks/flow/ExactFlowTest.cpp",
     "copos/benchmarks/flow/ExactFlow.h"
    ],
-   "one_line": "Mide los órdenes de convergencia del paso estabilizado P1/P1 con cinco flujos exactos en malla fija.",
+   "one_line": "Mide los órdenes de convergencia del paso estabilizado P1/P1 con cuatro flujos exactos en malla fija.",
    "when_to_use": "Úsalo para saber si un cambio del paso de flujo conserva la precisión. No detecta errores en el término antisimétrico, la subescala dinámica ni la proyección de la divergencia: para eso está `StabilizedFlowTest`.",
    "equations": [
     "\\rho\\left(\\partial_t u+(u\\cdot\\nabla)u\\right)-\\nabla\\cdot\\left(\\mu(\\nabla u+\\nabla u^T)\\right)+\\nabla p=f,\\quad\\nabla\\cdot u=0",
@@ -593,7 +593,7 @@
    "files": [
     "copos/benchmarks/energy/StabilizedFlowEnergyTest.cpp"
    ],
-   "one_line": "Comprueba que la energía del flujo estabilizado no crece tras cientos de pasos casi sin viscosidad.",
+   "one_line": "Comprueba que la energía del flujo estabilizado no crece en corridas de hasta cien pasos casi sin viscosidad.",
    "when_to_use": "Úsalo al tocar la estabilización, las proyecciones retrasadas o las fronteras abiertas. Para el acoplamiento con una pared usa `CouplingEnergyTest`.",
    "equations": [
     "E=\\frac{\\rho}{2}\\|u\\|^2+\\frac{\\rho}{2}\\|\\tilde u\\|^2+\\frac{\\Delta t}{2}\\|\\sqrt{\\tau_c}\\,\\nabla\\cdot u\\|^2+\\frac{\\Delta t}{2}\\|\\sqrt{\\tau_p}\\,\\nabla p\\|^2",
@@ -787,7 +787,7 @@
     {
      "option": "-vt_levels",
      "default_value": "4",
-     "meaning": "Número de refinamientos."
+     "meaning": "Número de niveles, contando el más grueso. Cada nivel divide entre dos la malla y el paso del anterior; en `time`, solo el paso."
     },
     {
      "option": "-vt_n0",
@@ -857,7 +857,7 @@
     {
      "option": "-vt_vms",
      "default_value": "1",
-     "meaning": "Estabilización de la convección."
+     "meaning": "Estabilización de la convección y de la divergencia; 0 quita las dos."
     },
     {
      "option": "-vt_vms_scale, -vt_graddiv_scale, -vt_pressure_scale, -vt_stress_div_scale, -vt_stress_scale",
@@ -937,7 +937,7 @@
    ],
    "improvements": [
     {
-     "what": "Llevar a una cabecera de `Copos/Flow` los parámetros, las proyecciones y el paso de Newton que comparten el estudio y los solvers implícitos planos.",
+     "what": "Llevar a una cabecera de `Copos/Flow` las formas del flujo y de $\\psi$, que el estudio y los solvers implícitos planos todavía repiten. Los parámetros, la proyección y el paso de Newton ya se comparten.",
      "why": "La prueba comprobaría el código que se usa, no una copia.",
      "priority": "alta"
     }
@@ -1103,7 +1103,7 @@
   {
    "file": "copos/include/Copos/Flow/Backflow.h",
    "role": "Funciones de frontera para presiones impuestas. `entering` da la velocidad con que entra el fluido, `enters` indica dónde entra y `enteringTangent` da la derivada para Newton.",
-   "used_by": "Todos los solvers de flujo de aurícula, arterias y coronarias; `BackflowTest`, `ResidenceTimeTest`, `StabilizedFlowEnergyTest`.",
+   "used_by": "Los solvers de flujo de aurícula, salvo los `KokkosAtrium*`, y los de arterias y coronarias; `BackflowTest`, `ResidenceTimeTest`, `StabilizedFlowEnergyTest` y `test_viscoelastic_implicit`.",
    "notes": "Suma $\\frac{\\rho}{2}\\int_\\Gamma\\max(-c\\cdot n,0)\\,u\\cdot v$ en toda frontera con presión, tanto en entradas como en salidas. En malla móvil usa la velocidad relativa. `entering` declara su orden; con `enteringTangent` hay que fijar el orden $3K$ a mano."
   },
   {
@@ -1121,13 +1121,13 @@
   {
    "file": "copos/include/Copos/Flow/FlowIntegrator.h",
    "role": "Monta en un solo integrador de celda el bloque de velocidad del paso de Oseen: masa, convección, viscosidad, SUPG y grad-div.",
-   "used_by": "Aurículas, los seis drivers coronarios con subescalas separadas, y las pruebas de `flow`, `fsi` y `energy`.",
+   "used_by": "`Atrium`, `LeftAtrium2D`, los seis drivers coronarios con subescalas separadas, y las pruebas de `flow`, `fsi` y `energy` que usan `SplitSubscales.h`.",
    "notes": "Los coeficientes vienen de un modelo con `getOrder` y `getCoefficients`. Evalúa el estado una vez por punto e inserta cada entrada una vez."
   },
   {
    "file": "copos/include/Copos/Flow/SplitSubscales.h",
    "role": "Parámetros de estabilización, proyecciones retrasadas y subescala dinámica, y las clases `GalerkinStep` y `OseenStep` que dan los coeficientes de un paso. Incluye `addPressureStabilization`.",
-   "used_by": "Aurículas, los seis drivers coronarios con subescalas separadas, las pruebas de flujo y `StabilizedFlowEnergyTest`.",
+   "used_by": "`Atrium`, `LeftAtrium2D`, los seis drivers coronarios con subescalas separadas, `StabilizedFlowTest`, `ExactFlow.h`, `MovingMeshTest`, `SubscaleRecursionTest` y `StabilizedFlowEnergyTest`.",
    "notes": "Orden de uso en cada paso: mover la malla, `setTransport`, resolver y `advance`. `advance` debe usar los parámetros del paso recién resuelto. Con P2/P1 no agregues el término de presión."
   },
   {
@@ -1139,13 +1139,13 @@
   {
    "file": "copos/include/Copos/Flow/OrthogonalProjection.h",
    "role": "Proyección $L^2$ sobre un espacio de elementos finitos, con peso opcional como el radio.",
-   "used_by": "Lesiones arteriales, aurículas viscoelásticas, `test_viscoelastic_implicit` y `OrthogonalProjectionTest`.",
+   "used_by": "Lesiones arteriales, aurículas viscoelásticas, `PlanarWallShear.h` y con ella los seis programas planos, `test_viscoelastic_implicit` y `OrthogonalProjectionTest`.",
    "notes": "Fija el orden de la carga si contiene una función sin orden. En formas axisimétricas pasa el radio como peso."
   },
   {
    "file": "copos/include/Copos/Flow/MassSolver.h",
    "role": "Pone las opciones de PETSc de los sistemas con matriz de masa, salvo las que ya estén en la línea de comandos.",
-   "used_by": "Lesiones, aurículas, `CoupledLV0DCoronary3D` y `OrthogonalProjection.h`.",
+   "used_by": "`Atrium`, `ArterialLesion3D`, `CoupledLV0DCoronary3D`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `WallStress.h`, `PlanarWallShear.h` y `OrthogonalProjection.h`.",
    "notes": "Desactiva el criterio de divergencia de PETSc. Sin eso, una carga mucho menor que la anterior detiene el solver en la iteración 0."
   },
   {
@@ -1163,19 +1163,19 @@
   {
    "file": "copos/include/Copos/Flow/LogConformation.h",
    "role": "Álgebra puntual de la ecuación de log-conformación y sus derivadas exactas, sin mallas ni formas.",
-   "used_by": "Las tres lesiones arteriales, la aurícula plana implícita y las cuatro pruebas de `arteries`.",
+   "used_by": "Las tres lesiones arteriales, las dos aurículas planas logarítmicas, `LogConformationTest`, `PlanarLogConformationTest` y los dos estudios viscoelásticos.",
    "notes": "Solo necesita Eigen. `LogModel` guarda $\\lambda$, $\\lambda_0$, $\\epsilon$ y $c$."
   },
   {
    "file": "copos/include/Copos/Flow/PlanarLogConformation.h",
    "role": "Lleva el álgebra anterior a formas de Rodin para flujos planos y axisimétricos, en notación de Voigt.",
-   "used_by": "Las lesiones 2D y axisimétrica, la aurícula plana implícita, `PlanarLogConformationTest` y los dos estudios viscoelásticos.",
+   "used_by": "Las lesiones 2D y axisimétrica, las tres aurículas viscoelásticas, `PlanarLogConformationTest` y los dos estudios viscoelásticos.",
    "notes": "Incrementa `LogRevision` cada vez que cambie $\\psi$, $t$ o $u$. Si no, la ley devuelve valores guardados del estado anterior."
   },
   {
    "file": "copos/include/Copos/Run/CoronaryArteryAlerts.h",
    "role": "Prefijos de color para los mensajes de consola: 0D, 3D, SNES, KSP y tiempos.",
-   "used_by": "Aurículas, lesiones y `CoupledLV0DCoronary3D`.",
+   "used_by": "`Atrium`, `ArterialLesion3D` y `CoupledLV0DCoronary3D`.",
    "notes": "No afecta a los números."
   },
   {
@@ -1205,7 +1205,7 @@
   {
    "file": "copos/include/Copos/Ventricle/PoroelasticLV.h",
    "role": "Parámetros, forzamientos y escenarios del ventrículo izquierdo poroelástico reducido.",
-   "used_by": "Los tres drivers coronarios poroelásticos, `PoroelasticSphere_0D`, `PoroelasticWall_Layers` y `PoroelasticWall_Radial`.",
+   "used_by": "`PoroelasticSphere_0D`, `PoroelasticWall_Layers`, `PoroelasticWall_Radial`, `Atrium` por la presión auricular y, a través de las cabeceras de `Copos/Coronary`, todos los programas coronarios y `CCMLC2014_0D`.",
    "notes": "Sus valores de parámetros y sus forzamientos están congelados según `PROTOCOLO.md`."
   },
   {
@@ -1223,13 +1223,13 @@
   {
    "file": "copos/benchmarks/Box.h",
    "role": "Mallas de cajas con caras marcadas, recorrido de los puntos de cuadratura, integral de una función y cálculo de órdenes de convergencia.",
-   "used_by": "`ConvectiveSubscaleTest`, `ExactFlowTest`, `GeneralizedNewtonianTest`, `OrthogonalProjectionTest`, `ScalarTransportTest`, `StabilizedFlowTest`, `StabilizedFlowEnergyTest` y los dos estudios viscoelásticos.",
+   "used_by": "`AtriumRunTest`, `ConvectiveSubscaleTest`, `ExactFlowTest`, `GeneralizedNewtonianTest`, `OrthogonalProjectionTest`, `ScalarTransportTest`, `StabilizedFlowTest`, `StabilizedFlowEnergyTest`, `WallStressTest` y los dos estudios viscoelásticos.",
    "notes": "Úsala en toda prueba nueva en vez de escribir otra malla u otra integral. `visitQuadrature` acepta mallas repartidas y solo visita las celdas propias: suma después entre procesos."
   },
   {
    "file": "copos/benchmarks/Maximum.h",
    "role": "Máximos que conservan un NaN.",
-   "used_by": "Nueve pruebas.",
+   "used_by": "Dieciséis pruebas.",
    "notes": "`std::max` puede descartar un NaN y dejar pasar una corrida fallida. Usa siempre `getLargest` al medir un error."
   },
   {
@@ -1271,7 +1271,7 @@
   {
    "file": "copos/include/Copos/Coronary/Ventricle.h",
    "role": "Parámetros, ondas, estado inicial, avance e historia en CSV del ventrículo 0D de los programas coronarios.",
-   "used_by": "Los explícitos y el monolítico de `fsi/`, y los dos de `solid/`.",
+   "used_by": "Los explícitos y el monolítico de `fsi/`, los dos de `solid/`, `CCMLC2014_0D` y `HeartBeatTest`.",
    "notes": "El programa elige la ley de la sangre: Carreau-Yasuda o Quemada."
   },
   {
@@ -1308,7 +1308,7 @@
    "file": "copos/include/Copos/Coronary/NodalAverage.h",
    "role": "Divide una carga nodal entre el peso del nodo.",
    "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas de `poroelastic/`.",
-   "notes": "Solo cambia los nodos con peso."
+   "notes": "Donde el peso es cero, el valor queda en cero. Los programas la usan a través de `WallStress.h`."
   },
   {
    "file": "copos/benchmarks/flow/TubeViscosityTest.cpp, copos/benchmarks/fsi/InterfaceTest.cpp",
@@ -1337,7 +1337,7 @@
   {
    "file": "copos/include/Copos/Flow/BoundaryFunctional.h",
    "role": "Integral de una función sobre las marcas del borde que se pidan, sumada entre los procesos.",
-   "used_by": "Los seis programas planos, para caudales, longitudes y presiones medias.",
+   "used_by": "Los seis programas planos, los cuatro de `fsi/`, los tres poroelásticos con malla y `PlanarWallShearTest`, para caudales, longitudes y presiones medias.",
    "notes": "La integral es exacta con la cuadratura que declara la función."
   },
   {
@@ -1373,7 +1373,7 @@
   {
    "file": "copos/include/Copos/Run/LinearSolve.h",
    "role": "Resuelve un sistema lineal y detiene el programa si no converge. También ensambla y resuelve un flujo, y mide los dos tiempos.",
-   "used_by": "Todos los programas coronarios con PETSc salvo los de `solid/`, los programas planos y `SplitSubscales.h`.",
+   "used_by": "Los programas coronarios con PETSc, salvo los de `solid/` y el monolítico de `fsi/`; también los programas planos y `SplitSubscales.h`.",
    "notes": "El mensaje da el prefijo de las opciones y la razón de PETSc. Una razón igual a cero no es convergencia: PETSc la deja cuando el solver termina con error."
   },
   {
@@ -1385,7 +1385,7 @@
   {
    "file": "copos/include/Copos/Run/Mesh.h",
    "role": "Lee una malla MEDIT, la pasa a metros y calcula sus conexiones.",
-   "used_by": "Todos los programas con malla.",
+   "used_by": "Los programas de CPU con malla, salvo `ProteinTest`.",
    "notes": "`loadMesh(path, scale, dimension)` se detiene si la dimensión no es la pedida."
   },
   {

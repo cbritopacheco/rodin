@@ -14,7 +14,7 @@
     "C_i \\frac{d p_{tm,i}}{dt} = Q_i - q_{v,i}, \\quad q_{v,i} = \\frac{\\max(p_{tm,i},0)}{R_{v,i}\\chi_{v,i}}, \\quad p_{out,i} = \\tilde p + p_{tm,i} + R_{a,i}\\chi_{a,i} Q_i"
    ],
    "method": "Fluido con elementos P1/P1, BDF1 y malla móvil (ALE) que cumple la conservación geométrica; subescalas ortogonales dinámicas para la convección y la presión. Pared con elementos P1 en prismas o tetraedros, Newmark y Newton (SNES). Los dos dominios se reparten por separado entre procesos y se comunican en la interfaz con un `VecScatter`. El acoplamiento es Robin-Robin: una sola pasada por paso, o varias con aceleración IQN-ILS. El ventrículo 0D avanza una vez por paso y recibe el caudal de entrada y el drenaje de las salidas del paso anterior. El fluido se resuelve con GMRES(200) y ASM/ILU(1); la pared con MUMPS; el movimiento de la malla con CG y GAMG. Cada salida se mueve con la pared: su caudal es $\\int(u-w)\\cdot n$ y la resistencia de las arteriolas actúa sobre él con el área actual.",
-   "inputs": "Dos mallas MEDIT en milímetros (el programa las pasa a metros). Por defecto `resources/examples/Heart/CoronaryArtery/Stenosis80.mesh` (fluido) y `Prismatic80.mesh` (pared). Esos ficheros usan git LFS; las mismas mallas están comprimidas en `copos/solvers/coronary/cpu/poroelastic/meshes/` como `Stenosis80Fluid.mesh.gz` y `Stenosis80Solid.mesh.gz`, junto con las versiones sin estenosis `NoStenosis*`. Etiquetas del fluido: 2 interfaz con la pared, 4 entrada, 7, 8, 9, 10, 14 y 15 salidas. Etiquetas de la pared: 1 interfaz, 150 anillo de entrada, 151 a 156 anillos de salida, 101 zona en contacto con el corazón, 2 y 101 superficie exterior; el programa crea la 99, una banda de anillo fija en los extremos de la interfaz. Los nodos de la interfaz deben coincidir en las dos mallas. El generador de la geometría sin estenosis es `meshes/make_nostenosis_mesh.py`.",
+   "inputs": "Dos mallas MEDIT en milímetros (el programa las pasa a metros). Por defecto `resources/examples/Heart/CoronaryArtery/Stenosis80.mesh` (fluido) y `Prismatic80.mesh` (pared). Esos ficheros usan git LFS; las mismas mallas están comprimidas en `copos/solvers/coronary/cpu/poroelastic/meshes/` como `Stenosis80Fluid.mesh.gz` y `Stenosis80Solid.mesh.gz`, junto con las versiones sin estenosis `NoStenosis*`. Etiquetas del fluido: 2 interfaz con la pared, 4 entrada, 7, 8, 9, 10, 14 y 15 salidas. Etiquetas de la pared: 1 interfaz, 150 anillo de entrada, 151 a 156 anillos de salida, 101 zona en contacto con el corazón, 2 y 101 superficie exterior; el programa crea la 99, una banda de anillo fija junto a la entrada. Los extremos de las salidas quedan libres, con muelles y amortiguadores. Los nodos de la interfaz deben coincidir en las dos mallas. El generador de la geometría sin estenosis es `meshes/make_nostenosis_mesh.py`.",
    "options": [
     {
      "option": "-coronary_scenario",
@@ -107,15 +107,15 @@
    ],
    "example": "mpirun -n 8 copos/bin/CoronaryArtery_Explicit_PoroElastic_MPI -coronary_fluid_mesh Stenosis80Fluid.mesh -coronary_solid_mesh Stenosis80Solid.mesh -coronary_results_dir resultados_sano",
    "expected": "Un proceso y dos procesos coinciden: en un tubo de prueba con 60 pasos la mayor diferencia es $6\\cdot10^{-6}$ relativa. Con la interfaz convergida (`-coronary_coupling_iterations 10`) coincide con el programa monolítico: presiones a $10^{-6}$ y caudales a $10^{-3}$ o mejor. Con una sola pasada, la entrada difiere del monolítico un 17 % en los primeros milisegundos y un 2 % a los 0,06 s. La energía cuadra entre 99,95 y 99,96 % según `PROTOCOLO.md` (revisión a mano). `CoronaryTubePoroelastic` corre el programa entero en un tubo: el volumen de la luz sigue al caudal con un error del 0,1 %. Pruebas de `ctest` que cubren sus piezas: `BackflowTest`, `StabilizedFlowTest`, `OrthogonalProjectionTest`, `MovingMeshTest`, `SubscaleRecursionTest`, `CouplingEnergyTest`; el ventrículo, `RodinHeartPoroelasticSphereTest`. Malla real de estenosis (48508 tetraedros y 21317 prismas): unos 50 s por paso con 2 procesos en una máquina ocupada y 0,65 GB por proceso.",
-   "limits": "La convección y la geometría del fluido van un paso atrasadas: el orden en tiempo es 1. Las constantes de la ley de Yeoh están escritas en el código. El vaso de la malla se toma como geometría sin carga y se infla con el preesfuerzo. Los programas de coronaria no usan GPU. No hay una prueba automática con la geometría real: se comprueba a mano con una corrida de tres pasos, que describe `copos/benchmarks/README.md`. El arranque real no prueba un latido.",
+   "limits": "La convección usa la velocidad del paso anterior: el orden en tiempo es 1. La malla del fluido sí se mueve en cada pasada. Las constantes de la ley de Yeoh están escritas en el código. El vaso de la malla se toma como geometría sin carga y se infla con el preesfuerzo. Los programas de coronaria no usan GPU. No hay una prueba automática con la geometría real: se comprueba a mano con una corrida de tres pasos, que describe `copos/benchmarks/README.md`. El arranque real no prueba un latido.",
    "problems": [
     {
      "symptom": "El programa se detiene con `Fatal error: … did not converge` y un código distinto de 0.",
-     "cause": "Un sistema lineal, el Newton de la pared o el ventrículo no convergió en el paso que dice el mensaje.",
+     "cause": "Un sistema lineal, el Newton de la pared o el ventrículo no convergió. El mensaje da el paso si fue la pared, el tiempo si fue el ventrículo y el prefijo de PETSc si fue un sistema lineal.",
      "remedy": "Prueba un paso de tiempo menor. Mira el sistema que falla con `-coronary_fluid_ksp_monitor` o `-coronary_solid_snes_monitor`. El CSV conserva los pasos anteriores."
     },
     {
-     "symptom": "`The prestress stopped at … Pa.` o un preesfuerzo muy lento.",
+     "symptom": "`The prestress of the wall stopped at … of … Pa.` o un preesfuerzo muy lento.",
      "cause": "Los incrementos de presión de varios kPa quedan fuera de la zona donde Newton converge. El programa los parte por la mitad y, tras diez veces, se detiene con error.",
      "remedy": "Deja `-coronary_prestress_max_increment` en 150 Pa. Para una prueba corta, baja `-coronary_prestress_fraction`."
     },
@@ -179,7 +179,7 @@
      "role": "Divide una carga entre el peso de cada nodo."
     },
     {
-     "part": "`calibrateOutlets` y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
+     "part": "`calibrateOutlets` (`Copos/Coronary/PoroelasticArtery.h`) y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
      "role": "Ajustan $R_a$, $R_v$ y $C$ de cada salida y la avanzan un paso. `TubeViscosity.h` da la viscosidad de los vasos pequeños."
     },
     {
@@ -191,7 +191,7 @@
      "role": "Movimiento de la malla y dinámica de la pared."
     },
     {
-     "part": "`prestress` (`Copos/Coronary/StartLoad.h`)",
+     "part": "`prestressWall` (`Copos/Coronary/StartLoad.h`)",
      "role": "Infla la pared en reposo hasta la presión inicial, por incrementos. Uno que no converge se parte por la mitad."
     },
     {
@@ -227,7 +227,7 @@
    "one_line": "La misma coronaria con ventrículo poroelástico, pero con la interfaz fluido-pared resuelta en cada paso mediante Newton-GMRES.",
    "when_to_use": "Úsalo como referencia y cuando el error del acoplamiento explícito importe: pasos grandes, primeros instantes, comparación de esquemas. Es el que usa `run_fsi3d_cases.sh`. En el tubo de prueba cuesta algo más del doble que el explícito con una pasada. Para barridos largos usa `CoronaryArtery_Explicit_PoroElastic_MPI`.",
    "equations": [
-    "\\mathbf R(\\mathbf d_\\Gamma) = \\mathcal S^{-1}\\left(\\mathbf L_f(\\mathbf d_\\Gamma)\\right) - \\mathbf d_\\Gamma = \\mathbf 0",
+    "\\mathbf R(\\mathbf d_\\Gamma) = \\mathbf d_\\Gamma - \\mathcal S^{-1}\\left(\\mathbf L_f(\\mathbf d_\\Gamma)\\right) = \\mathbf 0",
     "\\mathbf J\\,\\mathbf z = \\mathbf z - \\mathbf J_s^{-1}\\,\\mathbf L\\left(\\mathbf z/\\Delta t\\right)",
     "\\rho_f\\left(\\partial_t \\mathbf u\\big|_{\\mathcal A} + (\\mathbf u-\\mathbf w)\\cdot\\nabla \\mathbf u\\right) - \\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\boldsymbol\\varepsilon(\\mathbf u)\\right) + \\nabla p = \\mathbf 0, \\qquad \\mathbf u = \\frac{\\mathbf d^{n+1}-\\mathbf d^n}{\\Delta t} \\ \\text{en } \\Gamma",
     "\\rho_s\\,\\ddot{\\mathbf d} - \\nabla_0\\cdot\\left(\\mathbf P(\\mathbf F) + \\eta_s \\nabla_0 \\dot{\\mathbf d}\\right) = \\mathbf 0"
@@ -312,8 +312,8 @@
    "problems": [
     {
      "symptom": "Cambiar `-coronary_robin_alpha` o `-coronary_coupling_iterations` no cambia nada.",
-     "cause": "Son opciones del esquema Robin-Robin y este programa no las tiene. PETSc no avisa de una opción desconocida.",
-     "remedy": "Usa `-coronary_newton_*` y `-coronary_geometry_*`. Añade `-options_left` para ver las opciones que nadie leyó."
+     "cause": "Son opciones del esquema Robin-Robin y este programa no las tiene. PETSc solo avisa al terminar, con `WARNING! There are options you set that were not used!` y la lista.",
+     "remedy": "Usa `-coronary_newton_*` y `-coronary_geometry_*`. Mira esa lista al final de la salida."
     },
     {
      "symptom": "El programa se detiene con `The coupling did not converge`.",
@@ -322,7 +322,7 @@
     },
     {
      "symptom": "El programa se detiene con `Fatal error: … did not converge` y un código distinto de 0.",
-     "cause": "Un sistema lineal, el Newton de la pared o el ventrículo no convergió en el paso que dice el mensaje.",
+     "cause": "Un sistema lineal, el Newton de la pared o el ventrículo no convergió. El mensaje da el paso si fue la pared, el tiempo si fue el ventrículo y el prefijo de PETSc si fue un sistema lineal.",
      "remedy": "Prueba un paso de tiempo menor. El CSV conserva los pasos anteriores."
     },
     {
@@ -357,7 +357,7 @@
      "role": "Ventrículo 0D poroelástico con la entrada de la arteria. `warmUp` recorre los latidos previos."
     },
     {
-     "part": "`calibrateOutlets` y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
+     "part": "`calibrateOutlets` (`Copos/Coronary/PoroelasticArtery.h`) y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
      "role": "Ajustan $R_a$, $R_v$ y $C$ de cada salida y la avanzan un paso. `TubeViscosity.h` da la viscosidad de los vasos pequeños."
     },
     {
@@ -381,7 +381,7 @@
      "role": "Resuelve la interfaz de cada paso."
     },
     {
-     "part": "`prestress` (`Copos/Coronary/StartLoad.h`)",
+     "part": "`prestressWall` (`Copos/Coronary/StartLoad.h`)",
      "role": "Infla la pared en reposo hasta la presión inicial, por incrementos. Uno que no converge se parte por la mitad."
     },
     {
@@ -491,7 +491,7 @@
     },
     {
      "symptom": "El programa se detiene con `Fatal error: … did not converge` y un código distinto de 0.",
-     "cause": "Un sistema lineal, el Newton de la pared o el ventrículo no convergió en el paso que dice el mensaje.",
+     "cause": "Un sistema lineal, el Newton de la pared o el ventrículo no convergió. El mensaje da el paso si fue la pared, el tiempo si fue el ventrículo y el prefijo de PETSc si fue un sistema lineal.",
      "remedy": "Prueba un paso de tiempo menor. El CSV conserva los pasos anteriores."
     },
     {
@@ -519,15 +519,15 @@
      "role": "Inicio y fin de PETSc, valores por defecto de MUMPS y lectura de opciones. Un valor fuera de rango detiene el programa."
     },
     {
-     "part": "`loadMesh` (`Copos/Run/Mesh.h`); `getVertices`, `setVertices`, `displaceVertices` (`Copos/Coronary/Mesh.h`)",
+     "part": "`loadMesh` (`Copos/Run/Mesh.h`); `MeshLift` (`Copos/Coronary/MeshLift.h`)",
      "role": "Lectura y movimiento de las mallas."
     },
     {
-     "part": "`tagRing`, `matchFaces`, `movePointToTwin` (`Copos/Coronary/Interface.h`)",
-     "role": "Banda fija junto a las tapas, parejas de caras y paso de un punto a la otra malla."
+     "part": "`tagRing` (`Copos/Coronary/Mesh.h`) y `matchVertices` (`Copos/Coronary/Interface.h`)",
+     "role": "Banda fija junto a la entrada y parejas de vértices de la interfaz."
     },
     {
-     "part": "`calibrateOutlets` y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
+     "part": "`calibrateOutlets` (`Copos/Coronary/PoroelasticArtery.h`) y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
      "role": "Ajustan $R_a$, $R_v$ y $C$ de cada salida y la avanzan un paso. `TubeViscosity.h` da la viscosidad de los vasos pequeños."
     },
     {
@@ -539,7 +539,7 @@
      "role": "Formas débiles."
     },
     {
-     "part": "`prestress` (`Copos/Coronary/StartLoad.h`)",
+     "part": "`prestressWall` (`Copos/Coronary/StartLoad.h`)",
      "role": "Infla la pared en reposo hasta la presión inicial, por incrementos. Uno que no converge se parte por la mitad."
     },
     {
@@ -586,7 +586,7 @@
     "\\tilde p = p_P(\\Phi) - \\lambda, \\qquad p_{ext} = \\frac{1}{V_{w0}}\\int \\tilde p\\, dV_0"
    ],
    "method": "Radios P1 en los nodos y porosidad y presión constantes por celda. BDF2 con un primer paso de Euler implícito. En cada paso se resuelve todo junto con Newton; la jacobiana se calcula por diferencias y se reutiliza mientras converge bien. Las presiones ventricular y aórtica se leen de un CSV y se repiten hasta que el latido es periódico. El lecho coronario es un compartimento con las mismas leyes que las salidas 3D. Los modos `shell` y `prop` resuelven la cáscara 0D y la carga proporcional con la misma forzante.",
-   "inputs": "No usa malla. Necesita `history=<csv>` con las columnas `t`, `pv` y `par` (en segundos y pascales), escrito por `PoroelasticSphere_0D`; se usa su último latido. Necesita también `bed_Ra` y `bed_Rv` en Pa s/m³, que imprime esa misma ejecución con `supply=compartment`. El modo `inflation` no necesita datos.",
+   "inputs": "No usa malla. Necesita `history=<csv>` con las columnas `t`, `pv` y `par` (en segundos y pascales), escrito por `PoroelasticSphere_0D`; se usa su último latido. El del ejemplo se crea con `copos/bin/PoroelasticSphere_0D healthy 10 sano_paper.csv supply=compartment`. Necesita también `bed_Ra` y `bed_Rv` en Pa s/m³, que imprime esa misma ejecución con `supply=compartment`. El modo `inflation` no necesita datos.",
    "options": [
     {
      "option": "mode",
@@ -676,14 +676,14 @@
     },
     {
      "file": "el dado en summary=",
-     "content": "Una línea por ejecución: `converged`, `cycles`, `mismatch`, `fwd_uL`, `rev_uL`, `Qcor_mean_mLmin`, `pext_mean_mmHg`, `ej_share_pct`, `phi_min`, `pP_mean_mmHg`."
+     "content": "Una línea por ejecución: `label`, `mode`, `converged`, `cycles`, `mismatch`, `fwd_uL`, `rev_uL`, `Qcor_mean_mLmin`, `pext_mean_mmHg`, `ej_share_pct`, `phi_min`, `pP_mean_mmHg`."
     },
     {
      "file": "pantalla",
      "content": "El mismo resumen, o el error frente a la solución exacta en `mode=inflation`."
     }
    ],
-   "example": "copos/bin/PoroelasticWall_Radial history=sano.csv bed_Ra=5.1925525e9 bed_Rv=7.7589865e8 out=radial.csv",
+   "example": "copos/bin/PoroelasticWall_Radial history=sano_paper.csv bed_Ra=5.1925525e9 bed_Rv=7.7589865e8 out=radial.csv",
    "expected": "`mode=inflation` con estiramiento 1,05: error del 0,0061 % con 64 celdas y del 0,0015 % con 128, orden 2. Caso sano `paper`: la cáscara da 86,745 mL/min, igual que el 0D (86,745); la pared radial, 87,43 mL/min con 64 celdas; la carga proporcional, 92,8 mL/min. Converge en unos 9 o 10 latidos. La pared con 64 celdas tarda 7,5 s; con 16 celdas y paso de 1 ms, 0,3 s. Pruebas de `ctest`: `ThickSphereTest` y `PoroelasticWallPrograms`, que compara el caudal medio con el de `PoroelasticWall_Layers`.",
    "limits": "Pared esférica, cuasiestática, con una sola unidad contráctil para todo el espesor. La porosidad local debe quedar por encima de cero: con `calibration=physiological` las capas internas se vacían en la eyección y Newton falla. La jacobiana es densa: el coste crece deprisa con las celdas.",
    "problems": [
@@ -693,7 +693,7 @@
      "remedy": "Usa `calibration=paper` y una `history` creada con ella. Los modos `shell` y `prop` sí funcionan con `physiological`."
     },
     {
-     "symptom": "`Unknown setting '…'` y código de salida 1.",
+     "symptom": "`Unknown setting nombre=valor.` y código de salida 1.",
      "cause": "La clave no existe. El programa no acepta claves que no lee.",
      "remedy": "Compara con la ayuda de la cabecera del fichero."
     },
@@ -772,7 +772,7 @@
     "C\\frac{dp_{tm}}{dt} = Q - q_v, \\quad Q = \\frac{p_{ar}-p_{ext}-p_{tm}}{R_a\\chi_a}, \\quad q_v = \\frac{\\max(p_{tm},0)}{R_v\\chi_v}"
    ],
    "method": "Volúmenes finitos en el radio. Las incógnitas son el radio, la porosidad de cada capa y cuatro variables de la unidad contráctil. BDF2 con arranque de Euler implícito. Newton con jacobiana por diferencias centradas, reutilizada, y búsqueda de línea que rechaza estados con porosidad no válida. Se repiten latidos hasta que el estado cambia menos de $10^{-6}$. El lecho coronario agrupa las seis salidas en un compartimento equivalente exacto.",
-   "inputs": "No usa malla. La forzante es un CSV con un latido cada 0,25 ms: fase, presión ventricular y presión aórtica en pascales. Hay dos en `copos/solvers/coronary/cpu/poroelastic/wall-layers/`: `healthy_forcing.csv` y `higher_severity_forcing.csv`. Usa siempre los parámetros `paper`.",
+   "inputs": "No usa malla. La forzante es un CSV de un latido, con una fila cada 0,25 ms (3401 filas) y once columnas: fase, presión ventricular y presión aórtica en pascales, y ocho valores de arranque, de los que solo cuenta la primera fila. Con menos filas o columnas el programa se detiene. Hay dos en `copos/solvers/coronary/cpu/poroelastic/wall-layers/`: `healthy_forcing.csv` y `higher_severity_forcing.csv`. Usa siempre los parámetros `paper`.",
    "options": [
     {
      "option": "argumento 1 (capas)",
@@ -907,7 +907,7 @@
     "C_{cav}\\,\\dot p_v + Q_{val} + 4\\pi(R_0+y)^2\\dot y = 0"
    ],
    "method": "Nueve incógnitas por paso: desplazamiento, porosidad, tres presiones y cuatro variables de la contracción. Se integran con BDF2, con un primer paso de Euler implícito, y se resuelven juntas con Newton y jacobiana exacta. La circulación es un Windkessel con ramas no newtonianas. El caudal coronario se elige con `supply`: una conductancia, una onda impuesta o un compartimento igual a las salidas 3D. Los ajustes repiten la simulación completa con el método de la secante o con Newton.",
-   "inputs": "No usa malla. Con `supply=wave` admite un CSV con tiempo en segundos y caudal en cualquier unidad; se escala a `qmean`.",
+   "inputs": "No usa malla. Con `supply=wave` admite un CSV, dado con `wave=<csv>`, con tiempo en segundos y caudal en cualquier unidad; se escala a `qmean`.",
    "options": [
     {
      "option": "primer argumento (escenario)",
@@ -990,7 +990,7 @@
     }
    ],
    "example": "copos/bin/PoroelasticSphere_0D healthy 10 sano.csv calibration=physiological supply=compartment",
-   "expected": "Con `supply=compartment` y 10 latidos. Sano, `physiological`: volumen sistólico 70,3 mL, fracción de eyección 59,8 %, aorta 120/80 mmHg, gradiente 3,8 mmHg, coronaria 94,7 mL/min. Sano, `paper`: 27,5 mL, 22,9 %, 102/81 mmHg, 9,5 mmHg y 86,7 mL/min. Estenosis aórtica, `physiological`: gradiente 61 mmHg y 82,3 mL/min. Tarda 0,4 s de procesador. Pruebas: `RodinHeartPoroelasticSphereTest`, `CirculationTest` y `ThickSphereTest`.",
+   "expected": "Con `supply=compartment` y 10 latidos. Sano, `physiological`: volumen sistólico 70,3 mL, fracción de eyección 59,8 %, aorta 120/80 mmHg, gradiente 3,8 mmHg, coronaria 94,7 mL/min. Sano, `paper`: 27,5 mL, 22,9 %, 102/81 mmHg, 9,5 mmHg y 86,7 mL/min. Estenosis aórtica, `physiological`: gradiente 61 mmHg y 82,3 mL/min. Tarda 0,4 s de procesador. Pruebas: `RodinHeartPoroelasticSphereTest`, `CirculationTest` y `TerminalCompartmentTest`.",
    "limits": "Una sola cavidad esférica con pared en equilibrio (sin inercia). Latido fijo de 0,85 s. La porosidad es un único número para toda la pared. No hay autorregulación coronaria.",
    "problems": [
     {
@@ -999,7 +999,7 @@
      "remedy": "Añade `calibration=physiological supply=compartment`."
     },
     {
-     "symptom": "`Unknown setting '…'` y código de salida 1.",
+     "symptom": "`Unknown setting nombre=valor.` y código de salida 1.",
      "cause": "La clave no existe. El programa no acepta claves que no lee.",
      "remedy": "Revisa la escritura con la ayuda de la cabecera."
     },
@@ -1029,7 +1029,7 @@
     },
     {
      "part": "`configure`",
-     "role": "Pasa de opciones a parámetros con `Copos/Ventricle/PoroelasticLV0D.h`."
+     "role": "Iteraciones y tolerancias de Newton del ventrículo."
     },
     {
      "part": "`healthyBudget`",
@@ -1037,7 +1037,7 @@
     },
     {
      "part": "`simulate`",
-     "role": "Recorre los latidos, escribe el CSV y calcula las medidas."
+     "role": "Pasa las opciones a parámetros con `Copos/Ventricle/PoroelasticLV0D.h`, recorre los latidos, escribe el CSV y calcula las medidas."
     },
     {
      "part": "`Metrics`",
@@ -1091,7 +1091,7 @@
    ],
    "example": "copos/bin/CCMLC2014_0D",
    "expected": "2550 filas en menos de 0,1 s. Una iteración de Newton en la mayoría de los pasos, con residuo escalado del orden de $10^{-9}$. Pruebas: `RodinHeartCCMLC2014Test`, `CirculationTest` y `HeartBeatTest`, que recorre tres latidos.",
-   "limits": "Sin opciones: para cambiar algo hay que editar y compilar. Tres latidos no garantizan un estado periódico. Escribe dos líneas por paso en pantalla.",
+   "limits": "Sin opciones: para cambiar algo hay que editar y compilar. Tres latidos no garantizan un estado periódico. No escribe nada en pantalla, salvo los errores.",
    "problems": [
     {
      "symptom": "`Fatal error: The ventricle did not converge` y código de salida 1.",
@@ -1120,8 +1120,8 @@
      "priority": "media"
     },
     {
-     "what": "Imprimir un resumen por latido en lugar de dos líneas por paso.",
-     "why": "La salida útil se pierde entre más de cinco mil líneas.",
+     "what": "Imprimir un resumen por latido.",
+     "why": "Hoy el programa no escribe nada en pantalla.",
      "priority": "baja"
     }
    ]
@@ -1143,7 +1143,7 @@
   {
    "file": "src/Rodin/Heart/CCMLC2014/Model/History.h",
    "role": "Guarda los estados anteriores que necesita BDF2.",
-   "used_by": "`Solver/Stepper.h`.",
+   "used_by": "Los dos `Solver/Stepper.h`, el de `CCMLC2014` y el de `PoroelasticSphere`.",
    "notes": "El tercer estado anterior se guarda y no entra en ninguna fórmula."
   },
   {
@@ -1168,7 +1168,7 @@
    "file": "src/Rodin/Heart/CCMLC2014/Physics/Windkessel.h",
    "role": "Caudal de las ramas de la circulación para sangre newtoniana, Carreau-Yasuda, Cross, ley de potencia y Quemada, con derivadas.",
    "used_by": "Los dos modelos de ventrículo y algunos programas FSI.",
-   "notes": "Se comprueba en `CirculationTest`. Siete tolerancias de su configuración no se usan."
+   "notes": "Se comprueba en `CirculationTest`."
   },
   {
    "file": "src/Rodin/Heart/CCMLC2014/Physics/ValveLaw.h, Physics/Kinematics.h, Physics/PassiveStress.h",
@@ -1186,7 +1186,7 @@
    "file": "src/Rodin/Heart/CCMLC2014/Solver/Stepper.h",
    "role": "Clase que usa el usuario: guarda el estado, avanza un paso con Newton, y permite volver atrás o guardar un punto de control.",
    "used_by": "Todos los programas con `CCMLC2014`.",
-   "notes": "Las tolerancias que documenta no se aplican si no se llama a sus métodos; valen las de `NewtonSolver` ($10^{-12}$ absoluta y $10^{-8}$ relativa)."
+   "notes": "Si no se llama a sus métodos, valen las tolerancias de `NewtonSolver` ($10^{-12}$ absoluta y $10^{-8}$ relativa)."
   },
   {
    "file": "src/Rodin/Heart/PoroelasticSphere.h, src/Rodin/Heart/PoroelasticSphere/PoroelasticSphere.h",
@@ -1215,20 +1215,20 @@
   {
    "file": "src/Rodin/Heart/PoroelasticSphere/Physics/Perfusion.h",
    "role": "Presión de almacenamiento, presión de poro, aporte arterial y drenaje venoso con viscosidad según el cizallamiento.",
-   "used_by": "`DynamicSystem.h`.",
+   "used_by": "`DynamicSystem.h` y los dos programas de la pared.",
    "notes": "Cerca de la saturación la ley se continúa en línea recta para que Newton no salga del dominio."
   },
   {
    "file": "src/Rodin/Heart/PoroelasticSphere/PassiveLaw.h",
    "role": "Componentes radial y circunferencial del esfuerzo pasivo: energía exponencial de tipo Usyk (por defecto) o la de `CCMLC2014`.",
    "used_by": "El modelo 0D y las dos paredes por capas.",
-   "notes": "Se comprueba en `ThickSphereTest`."
+   "notes": "Se comprueba en `RodinHeartPoroelasticSphereTest`."
   },
   {
    "file": "src/Rodin/Heart/PoroelasticSphere/Solver/Stepper.h",
    "role": "Clase que usa el usuario del ventrículo poroelástico: avanza, guarda y restaura el estado.",
    "used_by": "Los programas poroelásticos.",
-   "notes": "Casi igual al `Stepper.h` de `CCMLC2014`. Tiene el mismo problema con las tolerancias documentadas."
+   "notes": "Casi igual al `Stepper.h` de `CCMLC2014`. Tiene las mismas tolerancias por defecto."
   },
   {
    "file": "copos/solvers/coronary/cpu/poroelastic/README_PoroElastic.md",
@@ -1244,7 +1244,7 @@
   },
   {
    "file": "copos/solvers/coronary/cpu/poroelastic/run_fsi3d_cases.sh, run_poroelastic_scenarios.sh, run_poroelastic_scenarios_mpi.sh",
-   "role": "Lanzan los cuatro escenarios en las geometrías reales.",
+   "role": "Lanzan los escenarios en las geometrías reales. Por defecto, `run_fsi3d_cases.sh` corre los cuatro en la geometría sin estenosis; los otros dos corren tres (sin `lvh`) en las dos geometrías.",
    "used_by": "Los programas 3D poroelásticos.",
    "notes": "`run_fsi3d_cases.sh` usa el programa monolítico, 3 latidos y sistemas iterativos. Los programas terminan con un código distinto de 0 si un paso falla, así que el código de salida basta para saber si el caso terminó."
   },
@@ -1263,7 +1263,7 @@
   {
    "file": "copos/solvers/coronary/cpu/poroelastic/postprocess/",
    "role": "Figuras del ventrículo y del acoplamiento, campos 3D, perfiles en secciones y tablas.",
-   "used_by": "Los resultados de todos los programas de la carpeta.",
+   "used_by": "Los resultados de los programas de la carpeta, salvo `PoroelasticWall_Layers`.",
    "notes": "Buscan los ficheros por el nombre `CoronaryArtery_Explicit_PoroElastic`. Si se cambia ese nombre hay que cambiarlo aquí."
   },
   {

@@ -49,7 +49,7 @@ Aquí $h$ es el tamaño de la celda, $\Delta t$ el paso, $\lambda$ el tiempo de 
 
 \section{Explícito o monolítico}
 
-El acoplamiento explícito resuelve fluido y pared una vez por paso. Es más barato y no tiene una cota de energía
+El acoplamiento explícito resuelve fluido y pared por separado, una o pocas veces por paso. Es más barato y no tiene una cota de energía
 demostrada con la pared de los solvers. El monolítico resuelve todo junto con Newton: cuesta más por paso y es más robusto.
 En el tubo de prueba los dos difieren un 0{,}03\,\% en desplazamiento. Se empieza con el explícito y se compara
 algún paso con el monolítico antes de una campaña larga.
@@ -57,7 +57,7 @@ algún paso con el monolítico antes de una campaña larga.
 \section{CPU o GPU}
 
 Los programas de dispositivo se han comprobado con Kokkos \textbf{sobre CPU}. Los dos caminos de \code{Atrium} dan las mismas
-cifras (diferencia relativa de $10^{-14}$ a $10^{-13}$ en las mallas de prueba). En la rama actual no se ha corrido
+cifras (diferencia relativa por debajo de $10^{-10}$ en las mallas de prueba). En la rama actual no se ha corrido
 en una GPU real: antes de una campaña se repite \code{copos/solvers/atrium/gpu/gpu\_tests.sh} en la máquina.
 
 No hay solver de GPU para el ventrículo 0D, las coronarias ni las arterias.
