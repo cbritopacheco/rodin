@@ -45,6 +45,8 @@ copos_benchmark(ScalarTransportTest SUBJECT transport SOURCES
   transport/ScalarTransportTest.cpp)
 copos_benchmark(ResidenceTimeTest SUBJECT transport
   SOURCES transport/ResidenceTimeTest.cpp)
+copos_benchmark(KaplanMeierTest SUBJECT transport
+  SOURCES transport/KaplanMeierTest.cpp)
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
 copos_benchmark(TerminalCompartmentTest SUBJECT ventricle
@@ -220,8 +222,73 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(AxisymmetricWallViscosityControl
       PROPERTIES PASS_REGULAR_EXPRESSION "THE VISCOSITY OF THE WALL IS WRONG")
   endif()
+
+  set(ARTERY ArterialLesion3D_viscous_logarithmic_implicit)
+  set(ARTERY_MESH ${CMAKE_CURRENT_BINARY_DIR}/Artery.mesh)
+  if (TARGET ${ARTERY} OR TARGET Pathlines3D)
+    add_test(NAME ArteryMesh COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/copos/solvers/arteries/cpu/${ARTERY}/verification/make_check_mesh.py
+      ${ARTERY_MESH})
+    set_tests_properties(ArteryMesh PROPERTIES LABELS "copos;arteries"
+      FIXTURES_SETUP ArteryMesh)
+  endif()
+
+  # The Jacobian of the artery in three dimensions against finite differences, in
+  # each formulation. The control drops the second derivative of the exponential.
+  if (TARGET ${ARTERY})
+    # copos_artery_jacobian(<name> [<option>...])
+    function(copos_artery_jacobian name)
+      set(output ${CMAKE_CURRENT_BINARY_DIR}/${name}/case)
+      add_test(NAME ${name} COMMAND ${ARTERY} -al_mesh ${ARTERY_MESH}
+        -al_xdmf ${output} -al_csv ${output}.csv
+        -al_fluid gsptt -al_eta_p 0.0068 -al_ptt_epsilon 0.5 -al_lambda 0.114
+        -al_inlet_developed_conformation 1 -al_re 600 -al_wo 5.5
+        -al_steps_per_cycle 20 -al_time_order 2 -al_psi_order 2
+        -al_jacobian_check 2 -al_jacobian_perturbation 0.3 ${ARGN})
+      set_tests_properties(${name} PROPERTIES LABELS "copos;arteries"
+        FIXTURES_REQUIRED ArteryMesh
+        ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    endfunction()
+    copos_artery_jacobian(ArteryJacobian)
+    copos_artery_jacobian(ArteryJacobianExp -al_formulation exp)
+    copos_artery_jacobian(ArteryJacobianPsi -al_formulation psi)
+    copos_artery_jacobian(ArteryJacobianOwens -al_fluid owens)
+    copos_artery_jacobian(ArteryJacobianControl -al_newton_d2 0)
+    set_tests_properties(ArteryJacobianControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "verdict: INCONSISTENT")
+
+    # The wall shear with one and with two processes. In the control the run of two
+    # has another Reynolds number.
+    set(WALL_SHEAR ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/arteries/wall_shear_processes.py
+      ${MPIEXEC_EXECUTABLE} $<TARGET_FILE:${ARTERY}> ${ARTERY_MESH}
+      ${CMAKE_CURRENT_BINARY_DIR})
+    add_test(NAME ArteryWallShearTest COMMAND ${WALL_SHEAR}/ArteryWallShearTest)
+    add_test(NAME ArteryWallShearControl
+      COMMAND ${WALL_SHEAR}/ArteryWallShearControl -al_re 100)
+    set_tests_properties(ArteryWallShearTest ArteryWallShearControl PROPERTIES
+      LABELS "copos;arteries" FIXTURES_REQUIRED ArteryMesh
+      ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    set_tests_properties(ArteryWallShearControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "DEPENDS ON THE PROCESSES")
+  endif()
+
+  # Trajectories with a known residence. The control takes one sub-step per snapshot
+  # interval.
+  if (TARGET Pathlines3D)
+    set(PATHLINES ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/transport/pathlines_shear.py
+      $<TARGET_FILE:Pathlines3D> ${ARTERY_MESH} ${CMAKE_CURRENT_BINARY_DIR})
+    add_test(NAME PathlinesShearTest COMMAND ${PATHLINES}/PathlinesShearTest)
+    add_test(NAME PathlinesShearControl
+      COMMAND ${PATHLINES}/PathlinesShearControl -pl_substeps 1)
+    set_tests_properties(PathlinesShearTest PathlinesShearControl PROPERTIES
+      LABELS "copos;transport" FIXTURES_REQUIRED ArteryMesh
+      ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    set_tests_properties(PathlinesShearControl PROPERTIES PASS_REGULAR_EXPRESSION "WRONG")
+  endif()
 else()
-  message(STATUS "COPOS: no h5py, so no whole solver is tested")
+  message(STATUS "COPOS: no h5py, so the whole solvers are not tested")
 endif()
 
 # These programs are small too.

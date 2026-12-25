@@ -206,6 +206,5 @@ protocolo, añadir la fila al historial y anotar. Si no hay nada que valga la pe
 | el coste no baja al apagar una opción | se ensamblan integrales multiplicadas por cero | no añadirlas a la forma |
 | derivadas malas con ψ grande | diferencias finitas de autovalores | `LogConformation.h` |
 | varios ensayos a la vez van lentísimos | OpenMPI los fija al mismo núcleo | `OMPI_MCA_hwloc_base_binding_policy=none` |
-| TAWSS = 0 en algunos nodos de pared | interfaces de partición | `verification/README.md` |
 | el driver no lee la malla | puntero de Git LFS sin descargar | `git lfs pull`, o compilar con `-DRODIN_INSTALL_RESOURCES=OFF` |
 | `origin/<rama>` parece antigua | la referencia local no se actualizó | comparar con `git ls-remote` |

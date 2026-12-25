@@ -54,8 +54,10 @@ if (TARGET ArterialLesion2D_viscous_logarithmic_implicit)
       PRIVATE PlaneArtery)
   endforeach()
 endif()
-copos_program(Pathlines3D SOURCES arteries/cpu/Pathlines3D/Pathlines3D.cpp)
-target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
+copos_program(Pathlines3D PETSC SOURCES arteries/cpu/Pathlines3D/Pathlines3D.cpp)
+if (TARGET Pathlines3D)
+  target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
+endif()
 
 # ---- Species ---------------------------------------------------------------
 copos_program(ProteinTest PETSC SOURCES species/cpu/ProteinTest.cpp)

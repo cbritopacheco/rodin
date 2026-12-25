@@ -105,7 +105,8 @@ status() {
 case "${1:-start}" in
   status) status; exit 0 ;;
   stop)
-    [[ -f "$PIDFILE" ]] && pkill -TERM -P "$(cat "$PIDFILE")" 2>/dev/null; [[ -f "$PIDFILE" ]] && kill "$(cat "$PIDFILE")" 2>/dev/null
+    # The whole group: a run_3d.sh left alive would retry the case.
+    [[ -f "$PIDFILE" ]] && kill -TERM -- "-$(cat "$PIDFILE")" 2>/dev/null
     pkill -u "$USER" -f "$EXE3D" 2>/dev/null; rm -f "$PIDFILE"; echo stopped; exit 0 ;;
   start) ;;
   *) echo "usage: $0 [start|status|stop]"; exit 1 ;;
@@ -113,6 +114,8 @@ esac
 if [[ -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   echo "a launcher is already running (pid $(cat "$PIDFILE"))"; exit 1
 fi
+# The launcher leads its own process group, the one that stop ends.
+(( $(ps -o pgid= -p $$) == $$ )) || exec setsid bash "${BASH_SOURCE[0]}"
 echo $$ > "$PIDFILE"
 trap 'rm -f "$PIDFILE"' EXIT
 
@@ -122,11 +125,11 @@ if [[ "${SKIP_BUILD:-0}" != 1 ]]; then
 fi
 [[ -x "$EXE3D" && -x "$EXEPL" ]] || { echo "executables missing under $REPO/$BUILD"; exit 1; }
 
-pathlines() {   # folder: in the background, once
+pathlines() {   # folder: in the background, once; no child of this shell, for wait -n
   local d="$1"
   [[ -f "$d/DONE" && ! -f "$d/pathlines_lesion.csv" ]] || return 0
-  nohup "$EXEPL" -pl_case "$d" -pl_seeds "$PL_SEEDS" -pl_releases "$PL_RELEASES" -pl_horizon "$PL_HORIZON" \
-    > "$d/pathlines.log" 2>&1 &
+  ( nohup "$EXEPL" -pl_case "$d" -pl_seeds "$PL_SEEDS" -pl_releases "$PL_RELEASES" -pl_horizon "$PL_HORIZON" \
+      > "$d/pathlines.log" 2>&1 & )
 }
 job() {   # point fluid
   local P="$1" F="$2" D U ML ST RE WO L

@@ -132,7 +132,7 @@ def main():
     # Pass 2: L2 errors with a 4-point rule on the P1 interpolants.
     bary, w = TET4
     eu = nu = es = ns = 0.0
-    wall_err, wall_val = [], []
+    wall_val = []
     for d in data:
         T = d["tets"]
         P = d["X"][T]
@@ -177,10 +177,8 @@ def main():
         np.savetxt(os.path.splitext(a.profile)[0] + "_exact.csv",
                    np.column_stack([rr / (0.5 * D), sol.u(rr), sol.sigma_xx(rr), sol.sigma_xr(rr)]),
                    delimiter=",", comments="", header="r_over_R,u_exact,sxx_exact,sxr_exact")
-    # Wall nodes on MPI partition interfaces carry TAWSS = 0 in the 3D driver
-    # output (see the README); they are excluded and counted.
-    n_zero = int(np.sum(tw == 0.0))
-    tw = tw[tw > 0.0]
+    if not np.all(tw > 0.0):
+        sys.exit("%d of the %d wall nodes have no TAWSS" % (np.sum(~(tw > 0.0)), len(tw)))
     tw_ex = sol.wall_shear_stress
 
     out = dict(
@@ -189,7 +187,7 @@ def main():
         G_exact=sol.G, G_h=Gh, err_G=Gh / sol.G - 1.0,
         err_u=math.sqrt(eu / nu), err_sigma=math.sqrt(es / ns),
         tauw_exact=tw_ex, err_tauw_mean=tw.mean() / tw_ex - 1.0,
-        err_tauw_max=np.max(np.abs(tw / tw_ex - 1.0)), n_wall=len(tw), n_wall_zero=n_zero,
+        err_tauw_max=np.max(np.abs(tw / tw_ex - 1.0)), n_wall=len(tw),
         lam=lam, Ubar=Ubar)
     out["err_Q_region_vs_nominal"] = Qh / out["Q_nominal"] - 1.0
     print(" ".join("%s=%.6g" % (k, v) for k, v in out.items()))

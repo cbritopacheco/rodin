@@ -134,6 +134,8 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 |---|---|---|
 | `LogConformationTest` | derivadas puntuales de $e^\psi$ frente a diferencias en 60 dígitos | diferencias en doble precisión; una derivada que no es un número |
 | `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo; advección y divergencia por valor | derivada de $e^\psi$ congelada |
+| `ArteryJacobian{,Exp,Psi,Owens}` | la matriz de Newton del propio `ArterialLesion3D` = derivada del residuo, en cada formulación | sin la segunda derivada de $e^\psi$ |
+| `ArteryWallShearTest` | `TAWSS` de `ArterialLesion3D` con dos procesos = con uno, en cada vértice de cada proceso | la segunda ejecución con otro número de Reynolds |
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
 | `ViscoelasticKolmogorovTest` | el flujo de Kolmogorov, periódico y en 2 procesos, llega desde el reposo a su solución laminar: distancia menor que el 4 % | un paso de tiempo, sin polímero estirado: 88 % |
@@ -152,6 +154,8 @@ en su propio código.
 |---|---|---|
 | `ScalarTransportTest` | orden 2 en espacio (2D y 3D) y 1 en tiempo; norma que no crece; coeficientes comparados por valor | término antisimétrico fuera del residuo de SUPG con $\nabla\cdot a\ne0$: orden 1; sin él: la norma crece; historia integrada con un punto: un escalar uniforme deja de serlo |
 | `ResidenceTimeTest` | la edad exacta de una corriente uniforme se conserva a redondeo; masa exacta | historia integrada con un punto: la edad deja de ser exacta |
+| `KaplanMeierTest` | la fracción que queda tras un tiempo cuando algunas salidas no se ven, frente a una tabla publicada | contar como salidas las que no se ven: vida media 16 en lugar de 23 |
+| `PathlinesShearTest` | la residencia y el tiempo en la lesión de `Pathlines3D` en una velocidad con trayectorias exactas | un subpaso por intervalo: error de 0,019 ciclos en lugar de 7·10⁻⁵ |
 
 ## Ventrículo 0D
 
@@ -179,7 +183,8 @@ leyéndolo.
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real |
 | `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `AxisymmetricWallViscosity*`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
-| `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
+| `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
 | `Atrium`, CPU y dispositivo | las de flujo; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía, el modo Newton y la comparación de los dos caminos se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
-| `ProteinTest`, `Pathlines3D`, `KokkosAtriumRemesh` | — | sin prueba propia |
+| `Pathlines3D` | `KaplanMeierTest`, `PathlinesShearTest` | una velocidad que no sea paralela; su trazador, `Variational::Flow`, tiene pruebas en `tests/unit` |
+| `ProteinTest`, `KokkosAtriumRemesh` | — | sin prueba propia |

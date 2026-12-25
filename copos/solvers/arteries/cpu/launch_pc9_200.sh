@@ -60,6 +60,7 @@ WHAT="${1:-start}"
 case "$WHAT" in start|plan|status|stop|_run) ;; *) sed -n '2,52p' "$0"; exit 1 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 REPO="$(git -C "$HERE" rev-parse --show-toplevel)"
 cd "$REPO"
 
@@ -337,9 +338,9 @@ if [[ "${SKIP_3D:-0}" != 1 && "${SKIP_PARTITION_CHECK:-0}" != 1 ]]; then
   fi
 fi
 
-bash "$0" plan | tail -1
+bash "$SELF" plan | tail -1
 rm -f "$PIDFILE"
-setsid nohup env SKIP_BUILD=1 bash "$0" _run > "$LOG/queue.log" 2>&1 < /dev/null &
+setsid nohup env SKIP_BUILD=1 bash "$SELF" _run > "$LOG/queue.log" 2>&1 < /dev/null &
 sleep 5
 [[ -f "$PIDFILE" ]] || { echo "the queue did not start, see $LOG/queue.log"; exit 1; }
 echo "== queue started (pid $(cat "$PIDFILE")) -> $LOG/queue.log"
