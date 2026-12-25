@@ -73,7 +73,7 @@ namespace Rodin::Examples::Heart::ZeroD
   inline Factors calibration(const std::string& name)
   {
     // The defaults of PoroelasticLV.h are the physiological set (also used by
-    // the 3D drivers); "paper" restores the previous set (EF ~23 %).
+    // the 3D drivers); "paper" is a set of lower contractility (EF ~23 %).
     if (name == "physiological")
       return {};
     if (name == "paper")

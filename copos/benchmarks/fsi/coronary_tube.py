@@ -89,8 +89,10 @@ def check(directory, steps, volume_limit, gap_limit, has_heart):
     moved = np.abs(column["q_in"]) + np.abs(column["q_out_total"])
     error = np.linalg.norm(gain + leaving) / np.linalg.norm(moved[1:])
 
-    # A pressure that goes up and down changes sign at each step.
-    pressure = np.array([column[name] for name in column if name.startswith("p_out_")])
+    # A pressure that goes up and down changes sign at each step. The poroelastic programs
+    # write the one of the small vessels after each outlet.
+    pressure = np.array([column[name] for name in column
+                         if name.startswith(("p_out_", "p_c_"))])
     change = np.diff(pressure, axis=1)
     back = -(change[:, 1:] * change[:, :-1]).sum(axis=1) / (change**2).sum(axis=1)
 

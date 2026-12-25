@@ -134,13 +134,9 @@ int main(int argc, char** argv)
 
     MeshType meshFluid = loadMesh(cfg.fluidMeshPath, cfg.meshScale, 3);
     requireBoundary<BoundaryFluid>(meshFluid);
-    const size_t dimFluid = meshFluid.getSpaceDimension();
 
     MeshType meshSolid = loadMesh(cfg.solidMeshPath, cfg.meshScale, 3);
     requireBoundary<BoundarySolid>(meshSolid);
-    const size_t dimSolid = meshSolid.getSpaceDimension();
-
-    const size_t dim = dimFluid;
 
     // Ring band only around the inlet; the outlet ends are held by the
     // viscoelastic tethering springs.
@@ -177,9 +173,9 @@ int main(int argc, char** argv)
     using DisplacementFES = H1<1, Math::SpatialVector<Real>, MeshType>;
     using LaplacianFES = H1<1, Real, MeshType>;
 
-    VelocityFES uh(std::integral_constant<size_t, 1>{}, meshFluid, dimFluid);
+    VelocityFES uh(std::integral_constant<size_t, 1>{}, meshFluid, 3);
     PressureFES ph(std::integral_constant<size_t, 1>{}, meshFluid);
-    DisplacementFES dh(std::integral_constant<size_t, 1>{}, meshSolid, dimSolid);
+    DisplacementFES dh(std::integral_constant<size_t, 1>{}, meshSolid, 3);
     LaplacianFES lh(std::integral_constant<size_t, 1>{}, meshSolid);
 
     PETSc::Variational::TrialFunction u(uh);
@@ -308,7 +304,7 @@ int main(int argc, char** argv)
     // data per reference area are integrated on the moving wall.
     RealFunction inverseStretchFn = [&](const Point& pp) -> Real {
       const Index f = pp.getPolytope().getIndex();
-      return (f < fluidFaceInverseStretch.size()) ? fluidFaceInverseStretch[f] : 1.0;
+      return fluidFaceInverseStretch[f];
     };
 
     // Node-by-node transfers on the conforming interface.
@@ -455,16 +451,16 @@ int main(int argc, char** argv)
       b * BoundaryIntegral(vPred, w).over(solidOutletFaces) +
       heartK *
         BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) +
+          .over(BoundarySolid::Contact) +
       heartK *
         BoundaryIntegral(Dot(dState, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) -
+          .over(BoundarySolid::Contact) -
       heartK *
         BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) -
+          .over(BoundarySolid::Contact) -
       heartK *
         BoundaryIntegral(heartTarget * contactWeight, Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0])
+          .over(BoundarySolid::Contact)
       // Robin-Robin (solid side): P n_s + alpha v_G = alpha u_f + T, with the
       // BDF1 interface rate v_G = (d - d^n)/dt.
       + robinRateCoeff * BoundaryIntegral(Dot(d, w)).over(BoundarySolid::FSI) +
@@ -532,8 +528,9 @@ int main(int argc, char** argv)
     //   (1) 0D poroelastic LV advanced with the lagged 3D fluxes;
     //   (2) p_in = p_ar^{n+1}, p_out,i = p_tm,i^n + p_f^{n+1};
     //   (3) coupling iterates: solid SNES -> ALE lift -> fluid Oseen;
-    //   (4) fluxes, gradient recovery, WSS, outlet compartments with p_f^{n+1},
-    //       lagged fluxes for the next 0D step, commit.
+    //   (4) fluxes, outlet compartments with p_f^{n+1}, lagged fluxes for the next 0D
+    //       step, commit;
+    //   (5) gradient recovery, wall shear and output.
     // ==================================================================
     for (size_t step = 1; step <= cfg.nsteps; ++step)
     {

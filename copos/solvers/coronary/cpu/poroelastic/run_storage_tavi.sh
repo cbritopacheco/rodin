@@ -89,7 +89,7 @@ else
     lab="${cohort}_${state}"
     FIT=$("$EXE" healthy "$CYCLES" "$OUT/T_${lab}_poro.csv" "${PORO[@]}" \
       contractility="$CONTRACTILITY" target_grad="$grad" target_map="$map" \
-      label="${lab}_poro" summary="$OUT/summary_tavi.csv" 2>/dev/null)
+      label="${lab}_poro" summary="$OUT/summary_tavi.csv")
     KF=$(echo "$FIT" | val Kar_factor)
     RF=$(echo "$FIT" | val Rd_factor)
     PPS=$(echo "$FIT" | val pP_mean_mmHg)

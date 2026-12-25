@@ -41,8 +41,6 @@
 #ifndef EXAMPLES_HEART_CORONARYARTERY_COUPLEDLV0DCORONARY3D_H
 #define EXAMPLES_HEART_CORONARYARTERY_COUPLEDLV0DCORONARY3D_H
 
-#include <algorithm>
-#include <cmath>
 #include <fstream>
 #include <map>
 #include <string>
@@ -306,11 +304,13 @@ namespace Rodin::Examples::Heart
           Real maxValue = 1000.0;
           /// @brief Second plateau atrial pressure.
           Real secondThreshold = 1250.0;
-          /// @brief End of first down-ramp.
+
+        /// @brief End of the first descent.
           Real t1 = 0.02;
           /// @brief End of first plateau.
           Real t2 = 0.15;
-          /// @brief End of first return ramp.
+
+        /// @brief End of the first rise.
           Real t3 = 0.17;
           /// @brief End of second up-ramp.
           Real t4 = 0.56;

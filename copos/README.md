@@ -31,7 +31,7 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 |---|---|---|---|
 | ventrículo | `CCMLC2014_0D`, `PoroelasticSphere_0D` | sistema algebraico-diferencial de 9 incógnitas, BDF de paso variable, Newton escalado | 1 |
 | coronaria, flujo | `CoronaryArtery` | P2/P1, viscosidad dependiente del corte, acoplado al ventrículo 0D | MPI |
-| coronaria, pared | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | hiperelástico casi incompresible, Newmark | 1, MPI |
+| coronaria, pared | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | hiperelástico, incompresible (u-p) y compresible (nu = 0,3), Newmark | 1, MPI |
 | coronaria, fluido-estructura | `CoronaryArtery_FSI_PETSc_MPI` | monolítico sobre la configuración de referencia | MPI |
 | | `CoronaryArtery_FSI_Explicit_PETSc_Seq`, `…_P1P1_PETSc_Seq` | particionado Robin-Robin, subescalas ortogonales | 1 |
 | | `CoronaryArtery_FSI_Explicit_PETSc_MPI` | particionado Robin-Robin con relajación de Aitken, P2/P1 sin subescalas; el completo es `…_PETSc_Seq` | 1 |

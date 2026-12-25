@@ -44,6 +44,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -226,7 +227,6 @@ int main(int argc, char** argv)
         fluidRingFaces =
           tagRing(mesh, BoundaryFluid::FSI, BoundaryFluid::FSIRing, BoundaryFluid::Inlet);
       });
-    const size_t dimFluid = meshFluid.getSpaceDimension();
 
     MeshType meshSolid =
       loadMesh(context, cfg.solidMeshPath, cfg.meshScale, 3, [&](LocalMesh& mesh) {
@@ -234,9 +234,6 @@ int main(int argc, char** argv)
         solidRingFaces =
           tagRing(mesh, BoundarySolid::FSI, BoundarySolid::FSIRing, BoundarySolid::Inlet);
       });
-    const size_t dimSolid = meshSolid.getSpaceDimension();
-
-    const size_t dim = dimFluid;
 
     if (isRoot)
       std::cout << "FSI ring band: fluid=" << fluidRingFaces
@@ -247,9 +244,9 @@ int main(int argc, char** argv)
     using DisplacementFES = H1<1, Math::SpatialVector<Real>, MeshType>;
     using LaplacianFES = H1<1, Real, MeshType>;
 
-    VelocityFES uh(std::integral_constant<size_t, 1>{}, meshFluid, dimFluid);
+    VelocityFES uh(std::integral_constant<size_t, 1>{}, meshFluid, 3);
     PressureFES ph(std::integral_constant<size_t, 1>{}, meshFluid);
-    DisplacementFES dh(std::integral_constant<size_t, 1>{}, meshSolid, dimSolid);
+    DisplacementFES dh(std::integral_constant<size_t, 1>{}, meshSolid, 3);
     LaplacianFES lh(std::integral_constant<size_t, 1>{}, meshSolid);
 
     PETSc::Variational::TrialFunction u(uh);
@@ -468,16 +465,16 @@ int main(int argc, char** argv)
       b * BoundaryIntegral(vPred, w).over(solidOutletFaces) +
       heartK *
         BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) +
+          .over(BoundarySolid::Contact) +
       heartK *
         BoundaryIntegral(Dot(dState, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) -
+          .over(BoundarySolid::Contact) -
       heartK *
         BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) -
+          .over(BoundarySolid::Contact) -
       heartK *
         BoundaryIntegral(heartTarget * contactWeight, Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0])
+          .over(BoundarySolid::Contact)
       // Traction of the fluid on the wall.
       - BoundaryIntegral(solidTraction, w).over(BoundarySolid::FSI);
 
@@ -556,9 +553,8 @@ int main(int argc, char** argv)
     // Solid vectors (layout of the solid linear system = dh).
     ::Vec solidTemplate = solid.getLinearSystem().getVector();
     ::Vec newtonState = nullptr, newtonResidual = nullptr, newtonUpdate = nullptr,
-          solidWork = nullptr, solidZero = nullptr, solidTangentDisp = nullptr,
-          solidFreeMask = nullptr;
-    for (::Vec* v : {&newtonState, &newtonResidual, &newtonUpdate, &solidWork, &solidZero,
+          solidWork = nullptr, solidTangentDisp = nullptr, solidFreeMask = nullptr;
+    for (::Vec* v : {&newtonState, &newtonResidual, &newtonUpdate, &solidWork,
            &solidTangentDisp, &solidFreeMask})
       VecDuplicate(solidTemplate, v);
     // Free mask: 0 on the solid Dirichlet DOFs (inlet, ring), 1 elsewhere.
@@ -580,7 +576,7 @@ int main(int argc, char** argv)
     // its KSP, block (u, p) work vectors and the Gamma-row scatter.
     ::Mat AD = nullptr;
     ::VecScatter blockScatter = nullptr;
-    std::vector<PetscInt> blockRows;
+    std::vector<PetscInt> blockRows; // of the velocity of the interface
     ::KSP kspFluid = nullptr;
     KSPCreate(comm, &kspFluid);
     KSPSetOptionsPrefix(kspFluid, "coronary_fluid_");
@@ -592,11 +588,24 @@ int main(int argc, char** argv)
       VecDuplicate(b0, &fluidRhs);
       VecDuplicate(b0, &fluidState);
       VecDuplicate(b0, &fluidTangent);
+
+      // The trial and test fields share one layout, a block per process.
+      const PetscInt velocityOffset = flow.getFieldOffset(0, vecOf(interfaceVelocity));
+      for (const PetscInt dof : fluidInterfaceDofs)
+        blockRows.push_back(velocityOffset + dof);
+      const auto count = static_cast<PetscInt>(blockRows.size());
+      ::IS isBlock = nullptr, isVelocity = nullptr;
+      ISCreateGeneral(comm, count, blockRows.data(), PETSC_USE_POINTER, &isBlock);
+      ISCreateGeneral(
+        comm, count, fluidInterfaceDofs.data(), PETSC_USE_POINTER, &isVelocity);
+      VecScatterCreate(b0, isBlock, vecOf(interfaceVelocity), isVelocity, &blockScatter);
+      ISDestroy(&isBlock);
+      ISDestroy(&isVelocity);
     }
     size_t fluidKrylovIts = 0;
 
     // Outer GMRES: shell Jacobian z -> J z.
-    std::function<PetscErrorCode(::Vec, ::Vec)> jacobianAction;
+    std::function<void(::Vec, ::Vec)> jacobianAction;
     ::Mat jacobian = nullptr;
     {
       PetscInt nLocal = 0, nGlobal = 0;
@@ -608,7 +617,16 @@ int main(int argc, char** argv)
         (void (*)(void)) + [](::Mat J, ::Vec z, ::Vec y) -> PetscErrorCode {
           void* ctx = nullptr;
           MatShellGetContext(J, &ctx);
-          return (*static_cast<std::function<PetscErrorCode(::Vec, ::Vec)>*>(ctx))(z, y);
+          // PETSc is written in C, and no exception can cross it.
+          try
+          {
+            (*static_cast<std::function<void(::Vec, ::Vec)>*>(ctx))(z, y);
+          }
+          catch (const std::exception& e)
+          {
+            SETERRQ(PETSC_COMM_SELF, PETSC_ERR_NOT_CONVERGED, "%s", e.what());
+          }
+          return PETSC_SUCCESS;
         });
     }
     ::KSP kspNewton = nullptr;
@@ -689,30 +707,9 @@ int main(int argc, char** argv)
         flow.assemble().setFieldSplits();
         ::Vec bN = flow.getLinearSystem().getVector();
         ::Mat AN = flow.getLinearSystem().getOperator();
-        // The trial and test fields share one layout, a block per process.
-        const PetscInt vOff = flow.getFieldOffset(0, vecOf(interfaceVelocity));
-
-        // Block (u, p) rows of the interface velocity DOFs <-> fluid velocity
-        // vector: built once (the layout does not change).
-        if (!blockScatter)
-        {
-          std::vector<PetscInt> rows(fluidInterfaceDofs.size());
-          for (size_t k = 0; k < rows.size(); ++k)
-            rows[k] = vOff + fluidInterfaceDofs[k];
-          ::IS isB = nullptr, isU = nullptr;
-          ISCreateGeneral(comm, static_cast<PetscInt>(rows.size()), rows.data(),
-            PETSC_COPY_VALUES, &isB);
-          ISCreateGeneral(comm, static_cast<PetscInt>(fluidInterfaceDofs.size()),
-            fluidInterfaceDofs.data(), PETSC_COPY_VALUES, &isU);
-          VecScatterCreate(bN, isB, vecOf(interfaceVelocity), isU, &blockScatter);
-          ISDestroy(&isB);
-          ISDestroy(&isU);
-          blockRows = rows;
-        }
 
         // A_D: A_N with identity rows on Gamma (Dirichlet), one PC setup/step.
-        if (AD)
-          MatDestroy(&AD);
+        MatDestroy(&AD);
         MatDuplicate(AN, MAT_COPY_VALUES, &AD);
         MatSetOption(AD, MAT_KEEP_NONZERO_PATTERN, PETSC_TRUE);
         MatZeroRows(AD, static_cast<PetscInt>(blockRows.size()), blockRows.data(), 1.0,
@@ -729,7 +726,7 @@ int main(int argc, char** argv)
           ::Vec vel = vecOf(interfaceVelocity);
           VecScatterBegin(blockScatter, vel, fluidRhs, INSERT_VALUES, SCATTER_REVERSE);
           VecScatterEnd(blockScatter, vel, fluidRhs, INSERT_VALUES, SCATTER_REVERSE);
-          KSPSolve(kspFluid, fluidRhs, x);
+          Copos::Run::solve(kspFluid, fluidRhs, x);
           PetscInt its = 0;
           KSPGetIterationNumber(kspFluid, &its);
           fluidKrylovIts += static_cast<size_t>(its);
@@ -754,28 +751,25 @@ int main(int argc, char** argv)
           VecScale(load, -1.0);
           VecPointwiseMult(load, load, solidFreeMask);
         };
-        // interfaceVelocity <- (s - sRef)/dt on Gamma (solid vectors s, sRef).
-        auto setInterfaceVelocity = [&](::Vec s, ::Vec sRef) {
-          VecWAXPY(solidWork, -1.0, sRef, s);
-          VecScale(solidWork, 1.0 / dt);
+        // Velocity of the interface that gives an increment of the wall in the step.
+        auto setInterfaceVelocity = [&](::Vec increment) {
           ::Vec vel = vecOf(interfaceVelocity);
           VecSet(vel, 0.0);
-          VecScatterBegin(interfaceScatter.getScatter(), solidWork, vel, INSERT_VALUES,
+          VecScatterBegin(interfaceScatter.getScatter(), increment, vel, INSERT_VALUES,
             SCATTER_FORWARD);
-          VecScatterEnd(interfaceScatter.getScatter(), solidWork, vel, INSERT_VALUES,
+          VecScatterEnd(interfaceScatter.getScatter(), increment, vel, INSERT_VALUES,
             SCATTER_FORWARD);
+          VecScale(vel, 1.0 / dt);
         };
 
         // Jacobian-vector product of R: z -> z - dS, eq. (15) then the solid
         // tangent at the last solid Newton state (factorization reused).
-        jacobianAction = [&](::Vec z, ::Vec y) -> PetscErrorCode {
-          VecSet(solidZero, 0.0);
-          setInterfaceVelocity(z, solidZero); // du|_Gamma = z/dt
+        jacobianAction = [&](::Vec z, ::Vec y) {
+          setInterfaceVelocity(z);
           fluidSolve(true, fluidTangent);
           getInterfaceLoad(fluidTangent, true, solidWork);
-          KSPSolve(kspSolid.getHandle(), solidWork, solidTangentDisp);
+          Copos::Run::solve(kspSolid.getHandle(), solidWork, solidTangentDisp);
           VecWAXPY(y, -1.0, solidTangentDisp, z); // y = z - dS z
-          return PETSC_SUCCESS;
         };
 
         // (b) Newton iterations on the solid displacement (warm start from the
@@ -783,9 +777,9 @@ int main(int argc, char** argv)
         for (size_t k = 0; k <= cfg.newtonMaxIterations; ++k)
         {
           // F: fluid with u|_Gamma = (d_k - d^n)/dt.
-          setInterfaceVelocity(newtonState, vecOf(dOld));
+          VecWAXPY(solidWork, -1.0, vecOf(dOld), newtonState);
+          setInterfaceVelocity(solidWork);
           fluidSolve(false, fluidState);
-          Copos::Run::checkConverged(kspFluid);
           // S: solid loaded by the fluid reaction.
           getInterfaceLoad(
             fluidState, false, loadToTraction.getLinearSystem().getVector());
@@ -813,18 +807,21 @@ int main(int argc, char** argv)
             break;
           if (k == cfg.newtonMaxIterations)
           {
-            throw std::runtime_error("The coupling did not converge in step " +
-              std::to_string(step) + ": |R|/|d - d^n| = " + std::to_string(newtonRes) +
-              " after " + std::to_string(k) + " iterations.");
+            std::ostringstream message;
+            message << "The coupling did not converge in step " << step
+                    << ": |R|/|d - d^n| = " << newtonRes << " after " << k
+                    << " iterations.";
+            throw std::runtime_error(message.str());
           }
-          // J dz = -R (GMRES, Jacobian-free), d_{k+1} = d_k + dz.
+          // J dz = -R (GMRES, Jacobian-free), d_{k+1} = d_k + dz. An update that is not
+          // exact only slows the iterations down, so GMRES may stop at its limit.
           VecScale(newtonResidual, -1.0);
           VecSet(newtonUpdate, 0.0);
-          KSPSolve(kspNewton, newtonResidual, newtonUpdate);
+          if (KSPSolve(kspNewton, newtonResidual, newtonUpdate) != PETSC_SUCCESS)
+            throw std::runtime_error("The tangent problem of the coupling failed.");
           PetscInt its = 0;
           KSPGetIterationNumber(kspNewton, &its);
           gmresIts += static_cast<size_t>(its);
-          Copos::Run::checkConverged(kspFluid);
           VecAXPY(newtonState, 1.0, newtonUpdate);
         }
         newtonItsTotal += newtonIts;
@@ -929,16 +926,14 @@ int main(int argc, char** argv)
 
     xdmf_fluid.close();
     xdmf_solid.close();
-    for (::Vec* v : {&newtonState, &newtonResidual, &newtonUpdate, &solidWork, &solidZero,
+    for (::Vec* v : {&newtonState, &newtonResidual, &newtonUpdate, &solidWork,
            &solidTangentDisp, &solidFreeMask, &fluidRhs, &fluidState, &fluidTangent})
       VecDestroy(v);
-    if (AD)
-      MatDestroy(&AD);
+    MatDestroy(&AD);
     MatDestroy(&jacobian);
     KSPDestroy(&kspNewton);
     KSPDestroy(&kspFluid);
-    if (blockScatter)
-      VecScatterDestroy(&blockScatter);
+    VecScatterDestroy(&blockScatter);
     return EXIT_SUCCESS;
   });
 }

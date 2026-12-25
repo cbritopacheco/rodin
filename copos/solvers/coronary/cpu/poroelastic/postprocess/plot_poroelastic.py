@@ -108,8 +108,8 @@ def q_in(c):
     return -c["q_in"] * st.M3S_TO_MLMIN  # inflow positive, mL/min
 
 
-def p_out_mean(c):
-    keys = [k for k in c if k.startswith("p_out_")]
+def p_c_mean(c):
+    keys = [k for k in c if k.startswith("p_c_")]
     return np.mean([c[k] for k in keys], axis=0) / st.PA_PER_MMHG if keys else None
 
 
@@ -127,7 +127,7 @@ QUANTITIES = {
     "gamma": (lambda c: c["lv_shear_rate"], r"Pore shear rate $\dot\gamma$ [s$^{-1}$]"),
     "nu": (lambda c: 1e3 * c["lv_nu_eff"], r"Pore viscosity $\nu_{CY}$ [mPa$\,$s]"),
     "qin": (q_in, r"LCA inflow $Q_{in}$ [mL/min]"),
-    "pout": (p_out_mean, r"Mean outlet compartment pressure $p_c$ [mmHg]"),
+    "pout": (p_c_mean, r"Mean outlet compartment pressure $p_c$ [mmHg]"),
     "ptm": (lambda c: c["ptm_mean"] / st.PA_PER_MMHG,
             r"Transmural pressure $p_{tm}$ [mmHg]"),
     "phia": (lambda c: c["phi_a_mean"], r"Arteriolar viscosity ratio $\varphi_a$ [-]"),
@@ -240,7 +240,7 @@ def metrics_of(c):
         "phi_mean": mean_over(tau, phi),
         "phi_amp": float(phi.max() - phi.min()),
         "nu_mean": mean_over(tau, QUANTITIES["nu"][0](c)),
-        "pout_mean": mean_over(tau, p_out_mean(c)) if p_out_mean(c) is not None else np.nan,
+        "pout_mean": mean_over(tau, p_c_mean(c)) if p_c_mean(c) is not None else np.nan,
         "ptm_mean": mean_over(tau, QUANTITIES["ptm"][0](c)),
     }
     return m

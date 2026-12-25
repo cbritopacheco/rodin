@@ -13,7 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iostream>
+#include <stdexcept>
 
 #include <Rodin/Types.h>
 
@@ -90,12 +90,7 @@ namespace Copos::Coronary
         converged = std::abs(step) < StepTolerance * (1.0 + std::abs(ptm));
       }
       if (!converged || !std::isfinite(ptm))
-      {
-        std::cerr
-          << "Warning: the pressure of an outlet did not converge. It keeps the "
-             "value of the step before.\n";
-        ptm = old;
-      }
+        throw std::runtime_error("The pressure of an outlet did not converge.");
 
       phiA = factor(Q, gammaA);
       phiV = factor(qv, gammaV);

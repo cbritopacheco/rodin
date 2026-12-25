@@ -231,7 +231,6 @@ int main(int argc, char** argv)
         fluidRingFaces =
           tagRing(mesh, BoundaryFluid::FSI, BoundaryFluid::FSIRing, BoundaryFluid::Inlet);
       });
-    const size_t dimFluid = meshFluid.getSpaceDimension();
 
     MeshType meshSolid =
       loadMesh(context, cfg.solidMeshPath, cfg.meshScale, 3, [&](LocalMesh& mesh) {
@@ -239,9 +238,6 @@ int main(int argc, char** argv)
         solidRingFaces =
           tagRing(mesh, BoundarySolid::FSI, BoundarySolid::FSIRing, BoundarySolid::Inlet);
       });
-    const size_t dimSolid = meshSolid.getSpaceDimension();
-
-    const size_t dim = dimFluid;
 
     if (isRoot)
       std::cout << "FSI ring band: fluid=" << fluidRingFaces
@@ -270,9 +266,9 @@ int main(int argc, char** argv)
     using DisplacementFES = H1<1, Math::SpatialVector<Real>, MeshType>;
     using LaplacianFES = H1<1, Real, MeshType>;
 
-    VelocityFES uh(std::integral_constant<size_t, 1>{}, meshFluid, dimFluid);
+    VelocityFES uh(std::integral_constant<size_t, 1>{}, meshFluid, 3);
     PressureFES ph(std::integral_constant<size_t, 1>{}, meshFluid);
-    DisplacementFES dh(std::integral_constant<size_t, 1>{}, meshSolid, dimSolid);
+    DisplacementFES dh(std::integral_constant<size_t, 1>{}, meshSolid, 3);
     LaplacianFES lh(std::integral_constant<size_t, 1>{}, meshSolid);
 
     PETSc::Variational::TrialFunction u(uh);
@@ -405,7 +401,7 @@ int main(int argc, char** argv)
     // data per reference area are integrated on the moving wall.
     RealFunction inverseStretchFn = [&](const Point& pp) -> Real {
       const Index f = pp.getPolytope().getIndex();
-      return (f < fluidFaceInverseStretch.size()) ? fluidFaceInverseStretch[f] : 1.0;
+      return fluidFaceInverseStretch[f];
     };
 
     // Interface transfers through one solid -> fluid VecScatter of the
@@ -424,11 +420,7 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction robinDataFluid(uh);
     {
       PETSc::Variational::GridFunction onesSolid(dh);
-      onesSolid = VectorFunction(dim, [&](const Point&) {
-        Math::SpatialVector<Real> o(dim);
-        o.setConstant(1.0);
-        return o;
-      });
+      onesSolid = VectorFunction(1.0, 1.0, 1.0);
       interfaceScatter.copyToFluid(onesSolid, interfaceMask);
     }
 
@@ -527,16 +519,16 @@ int main(int argc, char** argv)
       b * BoundaryIntegral(vPred, w).over(solidOutletFaces) +
       heartK *
         BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) +
+          .over(BoundarySolid::Contact) +
       heartK *
         BoundaryIntegral(Dot(dState, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) -
+          .over(BoundarySolid::Contact) -
       heartK *
         BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0]) -
+          .over(BoundarySolid::Contact) -
       heartK *
         BoundaryIntegral(heartTarget * contactWeight, Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0])
+          .over(BoundarySolid::Contact)
       // Robin-Robin (solid side): P n_s + alpha v_G = alpha u_f + T, with the
       // BDF1 interface rate v_G = (d - d^n)/dt.
       + robinRateCoeff * BoundaryIntegral(Dot(d, w)).over(BoundarySolid::FSI) +
@@ -606,8 +598,9 @@ int main(int argc, char** argv)
     //   (1) 0D poroelastic LV advanced with the lagged 3D fluxes;
     //   (2) p_in = p_ar^{n+1}, p_out,i = p_tm,i^n + p_f^{n+1};
     //   (3) coupling iterates: solid SNES -> ALE lift -> fluid Oseen;
-    //   (4) fluxes, gradient recovery, WSS, outlet compartments with p_f^{n+1},
-    //       lagged fluxes for the next 0D step, commit.
+    //   (4) fluxes, outlet compartments with p_f^{n+1}, lagged fluxes for the next 0D
+    //       step, commit;
+    //   (5) gradient recovery, wall shear and output.
     // ==================================================================
     // IQN-ILS secant columns (residual and output differences of the
     // interface fixed point), newest first, kept across time steps.

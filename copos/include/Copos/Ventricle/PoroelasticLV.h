@@ -201,7 +201,7 @@ namespace Rodin::Examples::Heart
     in.alpha = 1.5;
     in.alphaR = 0.12;
     // Healthy beat: SV 70 mL, 120/80 mmHg, gradient < 5 mmHg, EF 60 %
-    // (previous set: k0 1.0e5, sigma0 1.25e5, Rp 5e7 / L 0.35 m,
+    // ("paper" set: k0 1.0e5, sigma0 1.25e5, Rp 5e7 / L 0.35 m,
     // Rd 1e8 / L 0.55 m, Cp 6e-9, Kar 1e-7; calibration=paper in the 0D tools).
     in.k0 = 1.9e5;
     in.sigma0 = 2.375e5;

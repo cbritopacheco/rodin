@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <iostream>
 #include <numbers>
 #include <sstream>
 #include <stdexcept>
@@ -921,7 +920,7 @@ namespace Rodin::Examples::Heart
                         << "  Ra=" << bc.Ra << "  Rv=" << bc.Rv << " Pa s/m^3"
                         << "  C=" << bc.C << " m^3/Pa"
                         << "  tau=C*Rv=" << tau << " s"
-                        << "  |  derivados: g_a=" << bc.gammaA << " g_v=" << bc.gammaV
+                        << "  |  derived: g_a=" << bc.gammaA << " g_v=" << bc.gammaV
                         << " 1/s"
                         << "  N_a=" << bc.Na << " N_v=" << bc.Nv << "  L_a=" << (La * 1e3)
                         << " L_v=" << (Lv * 1e3) << " mm"
@@ -938,31 +937,28 @@ namespace Rodin::Examples::Heart
         // Flow budget. With morphometricResistance the total is a prediction and
         // the ratio below is the falsifiable statement of the closure; with the
         // prescribed closure it is an identity and the ratio is 1.
-        Alert::Info() << "  [calib] caudal:"
-                      << "  cierre="
-                      << (m_cfg.morphometricResistance ? "morfometrico (N_a)"
-                                                       : "prescrito (lcaTargetFlow)")
+        Alert::Info() << "  [calib] flow:" << "  closure="
+                      << (m_cfg.morphometricResistance ? "morphometric (N_a)"
+                                                       : "prescribed (lcaTargetFlow)")
                       << "  N_a(total)=" << countTotal
-                      << "  Q(reposo)=" << (flowTotal / fVaso * 6.0e7) << " mL/min"
-                      << "  f_vaso=" << fVaso << "  Q(operativo)=" << (flowTotal * 6.0e7)
+                      << "  Q(rest)=" << (flowTotal / fVaso * 6.0e7) << " mL/min"
+                      << "  f_vaso=" << fVaso << "  Q(operating)=" << (flowTotal * 6.0e7)
                       << " mL/min"
-                      << "  |  referencia lcaTargetFlow=" << (m_cfg.lcaTargetFlow * 6.0e7)
-                      << " mL/min"
-                      << "  cociente prediccion/referencia="
+                      << "  |  reference lcaTargetFlow=" << (m_cfg.lcaTargetFlow * 6.0e7)
+                      << " mL/min" << "  prediction/reference="
                       << (flowTotal / fVaso / std::max<Real>(m_cfg.lcaTargetFlow, 1e-30))
                       << Alert::Raise;
 
         Alert::Info() << "  [calib] totals:"
                       << "  V0=" << (volumeTotal * 1e6) << " mL"
                       << "  C=" << m_cfg.coronaryComplianceTotal << " m^3/Pa"
-                      << "  |  WRMS table nodes=" << m_wrms.getSize() << "  reologia="
+                      << "  |  WRMS table nodes=" << m_wrms.getSize() << "  rheology="
                       << (m_cfg.rheologyModel == RheologyModel::Quemada
                              ? "Quemada"
                              : "Carreau-Yasuda")
                       << "  mu_ap(" << gammaA << ")=" << m_wrms(gammaA) << "  mu_ap("
-                      << gammaV << ")=" << m_wrms(gammaV)
-                      << "  (g_0 en reposo=" << gammaA0 << "/" << gammaV0
-                      << ", f_shear=" << fShear << ")"
+                      << gammaV << ")=" << m_wrms(gammaV) << "  (g_0 at rest=" << gammaA0
+                      << "/" << gammaV0 << ", f_shear=" << fShear << ")"
                       << "  (mu_N=" << muN << ", mu_inf=" << m_cfg.viscosity.muInf
                       << ", mu_0=" << m_cfg.viscosity.mu0 << ")"
                       << (m_cfg.constantOutletResistance
@@ -980,18 +976,16 @@ namespace Rodin::Examples::Heart
         // the pressure drop at that calibre and that velocity.
         const Real Tref = m_cfg.referenceTransitTime;
 
-        Alert::Info() << "  [calib] comprobacion de tiempo de transito:"
-                      << "  T_a=" << Ta << " s  T_v=" << Tv << " s"
-                      << "  (referencia " << Tref << " s)"
+        Alert::Info() << "  [calib] transit time:" << "  T_a=" << Ta << " s  T_v=" << Tv
+                      << " s" << "  (reference " << Tref << " s)"
                       << "  ->  T_a/T_ref=" << (Ta / Tref)
                       << "  T_v/T_ref=" << (Tv / Tref) << Alert::Raise;
 
         if (Ta < 0.5 * Tref || Ta > 2.0 * Tref || Tv < 0.5 * Tref || Tv > 2.0 * Tref)
           Alert::Warning()
-            << "  [calib] el tiempo de transito derivado se aparta mas de 2x "
-            << "de la referencia: el calibre, la velocidad y el reparto de "
-            << "presion no son mutuamente consistentes con un solo tramo "
-            << "efectivo por rama." << Alert::Raise;
+            << "  [calib] the transit time departs more than 2x from the reference: "
+            << "the radius, the velocity and the pressure split do not agree with one "
+            << "effective segment per limb." << Alert::Raise;
       }
     }
     else
@@ -1528,7 +1522,6 @@ namespace Rodin::Examples::Heart
   void CoupledLV0DCoronary3D::computeFluxes()
   {
     const auto normal = BoundaryNormal(m_mesh);
-    const auto& s = m_model.getState();
 
     m_flux = BoundaryIntegral(Dot(m_u.getSolution(), normal), m_qFlux).over(m_cfg.inlet);
 
@@ -1551,7 +1544,6 @@ namespace Rodin::Examples::Heart
     }
 
     m_stepData.flowBalance = m_stepData.qIn + m_stepData.qOutSum;
-    m_stepData.t = s.t;
   }
 
   void CoupledLV0DCoronary3D::computeWallShear()
@@ -1676,8 +1668,6 @@ namespace Rodin::Examples::Heart
 
     d.qIn = m_stepData.qIn;
     d.qOutSum = m_stepData.qOutSum;
-    d.qDistalSum = 0.0;
-    d.qCapChargingSum = 0.0;
     d.flowBalance = m_stepData.flowBalance;
     d.qOut = m_stepData.qOut;
 

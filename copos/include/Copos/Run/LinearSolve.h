@@ -26,7 +26,7 @@ namespace Copos::Run
    * @brief Stops the program when the last solve of a solver did not converge.
    *
    * PETSc keeps the last iterate and says nothing, so the program would go on with a
-   * field that solves no equation.
+   * field that solves no equation. A solve that ends with an error has no reason.
    *
    * @param[in] ksp Solver, after a solve.
    */
@@ -35,7 +35,7 @@ namespace Copos::Run
     ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
     PetscErrorCode ierr = KSPGetConvergedReason(ksp, &reason);
     assert(ierr == PETSC_SUCCESS);
-    if (reason >= 0)
+    if (reason > 0)
       return;
     const char* prefix = nullptr;
     ierr = KSPGetOptionsPrefix(ksp, &prefix);
@@ -47,6 +47,19 @@ namespace Copos::Run
     throw std::runtime_error("The linear solver '" + std::string(prefix ? prefix : "") +
       "' did not converge (" + KSPConvergedReasons[reason] + ") in " +
       std::to_string(iterations) + " iterations.");
+  }
+
+  /**
+   * @brief Solves a system with a solver of PETSc and checks that it converged.
+   * @param[in,out] ksp Solver, with its matrix.
+   * @param[in] rhs Right hand side.
+   * @param[out] solution Solution.
+   */
+  inline void solve(::KSP ksp, ::Vec rhs, ::Vec solution)
+  {
+    if (KSPSolve(ksp, rhs, solution) != PETSC_SUCCESS)
+      throw std::runtime_error("A linear solver of PETSc stopped with an error.");
+    checkConverged(ksp);
   }
 
   /**

@@ -34,9 +34,9 @@
  *   calibration=paper (default) | physiological
  *     Healthy baseline. "physiological" is the parameter set of
  *     PoroelasticLV.h, used by the FSI drivers: the healthy beat ejects 70 mL
- *     (EF 60 %) at 120/80 mmHg with a valve gradient of 4 mmHg. "paper" is the
- *     previous set of the FSI runs (stroke volume 27 mL, EF 23 %), which
- *     differs in the contractility, the systemic branches and the aortic valve.
+ *     (EF 60 %) at 120/80 mmHg with a valve gradient of 4 mmHg. "paper" has a
+ *     stroke volume of 27 mL (EF 23 %): it differs in the contractility, the
+ *     systemic branches and the aortic valve.
  *     The factors below multiply the chosen baseline, and the coronary bed is
  *     calibrated on its healthy budget.
  *   Factors on the scenario values:

@@ -61,7 +61,7 @@ namespace Copos::Coronary
     static constexpr Attribute Inlet = 150;
     static constexpr std::array<Attribute, 6> Outlets{{151, 152, 153, 154, 155, 156}};
     static constexpr Attribute FSIRing = 99;
-    static constexpr std::array<Attribute, 1> Contact{{101}};
+    static constexpr Attribute Contact = 101;
     static constexpr std::array<Attribute, 2> Outer{{2, 101}};
   };
 
@@ -595,7 +595,7 @@ namespace Copos::Coronary
         << ",lv_q_ar,lv_q_ven,lv_shear_rate,lv_nu_eff"
         << ",q_in,q_out_total,q_tissue,q_lumped";
     for (const auto outlet : BoundaryFluid::Outlets)
-      csv << ",q_out_" << outlet << ",p_out_" << outlet;
+      csv << ",q_out_" << outlet << ",p_c_" << outlet;
     csv << ",ptm_mean,phi_a_mean,phi_v_mean,stored_volume";
   }
 
