@@ -986,22 +986,103 @@ TEST(CCMLC2014Test, VanishingDropReachesTheNewtonianLimit)
   EXPECT_EQ(::testing::internal::GetCapturedStderr(), "");
 }
 
-/// @brief Checks both Quemada pressure regimes and the near-zero linear fallback.
+namespace
+{
+  /**
+   * @brief Flow of a Quemada fluid through a tube, integrated over the stress.
+   *
+   * With @f$ s = \sqrt{\tau / (\mu_{pl} \dot\gamma_c)} @f$ the law inverts to
+   * @f$ \dot\gamma = \dot\gamma_c x^2 @f$, where @f$ x @f$ is the positive root of
+   * @f$ x^2 + (1 - b s) x - a s = 0 @f$, @f$ a = 1 - k_0 \phi / 2 @f$ and
+   * @f$ b = 1 - k_\infty \phi / 2 @f$. The flow is
+   * @f$ (\pi R^3 / \tau_w^3) \int_0^{\tau_w} \tau^2 \dot\gamma \, d\tau @f$, and
+   * @f$ \tau = \tau_w t^2 @f$ makes the integrand smooth.
+   *
+   * @param input Model input parameters.
+   * @param tauW Wall shear stress.
+   * @param radius Tube radius.
+   * @return Flow.
+   */
+  Real quemadaTubeFlow(const Model::Input& input, Real tauW, Real radius)
+  {
+    constexpr int intervals = 2000;
+    const Real a = 1 - input.k_0 * input.phi_quemada / 2;
+    const Real b = 1 - input.k_Inf * input.phi_quemada / 2;
+    const Real sW = std::sqrt(tauW / (input.mu_plasma * input.gamma_c));
+    auto integrand = [&](Real t) {
+      const Real s = sW * t;
+      const Real x = (b * s - 1 + std::sqrt((b * s - 1) * (b * s - 1) + 4 * a * s)) / 2;
+      return 2 * std::pow(t, 5) * input.gamma_c * x * x;
+    };
+    Real sum = integrand(1);
+    for (int i = 1; i < intervals; ++i)
+      sum += ((i % 2 == 1) ? 4 : 2) * integrand(static_cast<Real>(i) / intervals);
+    return std::numbers::pi_v<Real> * std::pow(radius, 3) * sum / (3 * intervals);
+  }
+
+  /// @brief Quemada parameters below the packing limit of both coefficients.
+  Model::Input quemadaInput()
+  {
+    Model::Input input;
+    input.k_0 = 3.5;
+    input.k_Inf = 2;
+    input.phi_quemada = 0.45;
+    input.gamma_c = 10;
+    input.mu_plasma = 0.0012;
+    // The law takes the plasma viscosity. This one must not enter.
+    input.mu_Inf = 0.004;
+    return input;
+  }
+}
+
+/// @brief Checks the Quemada derivative at a small and a large pressure drop.
 TEST(CCMLC2014Test, QuemadaBranchFlowDerivativeAcrossPressureRegimes)
 {
   using Law = Heart::CCMLC2014::Physics::Rheology::Quemada;
-  Model::Input input;
-  input.k_0 = 3.5;
-  input.k_Inf = 2;
-  input.phi_quemada = 0.45;
-  input.gamma_c = 10;
-  input.mu_plasma = 0.0012;
-  input.mu_Inf = 0.004;
-  checkBranchFlowDerivative<Law>(input, 0.1);
-  checkBranchFlowDerivative<Law>(input, 1000);
-  const auto zero = Law::flowLaw(0, 0.1, 0.004, 1e8, input);
+  checkBranchFlowDerivative<Law>(quemadaInput(), 0.1);
+  checkBranchFlowDerivative<Law>(quemadaInput(), 1000);
+}
+
+/// @brief Checks the Quemada flow against the integral over the stress, over five decades.
+TEST(CCMLC2014Test, QuemadaBranchFlowMatchesTheStressIntegral)
+{
+  using Law = Heart::CCMLC2014::Physics::Rheology::Quemada;
+  const Model::Input input = quemadaInput();
+  constexpr Real length = 0.1;
+  constexpr Real radius = 0.004;
+  for (Real tauW = 1e-3; tauW < 200; tauW *= 2)
+  {
+    const Real flow =
+      Law::flowLaw(2 * length * tauW / radius, length, radius, 1e8, input).first;
+    EXPECT_NEAR(flow / quemadaTubeFlow(input, tauW, radius), 1, 1e-7) << tauW;
+  }
+}
+
+/// @brief Checks the Newtonian limits of the Quemada law and its fallback above the packing limit.
+TEST(CCMLC2014Test, QuemadaBranchFlowLimits)
+{
+  using Law = Heart::CCMLC2014::Physics::Rheology::Quemada;
+  constexpr Real length = 0.1;
+  constexpr Real radius = 0.004;
+  constexpr Real resistance = 1e8;
+  constexpr Real pressure = 1000;
+  const Real plasma = std::numbers::pi_v<Real> * std::pow(radius, 4) / (8 * length);
+
+  Model::Input input = quemadaInput();
+  const Real rest = 1 - input.k_0 * input.phi_quemada / 2;
+  const auto zero = Law::flowLaw(0, length, radius, resistance, input);
   EXPECT_EQ(zero.first, 0);
-  EXPECT_EQ(zero.second, 1e-8);
+  EXPECT_NEAR(zero.second * input.mu_plasma / (plasma * rest * rest), 1, 1e-12);
+
+  input.phi_quemada = 0;
+  const auto dilute = Law::flowLaw(pressure, length, radius, resistance, input);
+  EXPECT_NEAR(dilute.first * input.mu_plasma / (plasma * pressure), 1, 1e-7);
+  EXPECT_NEAR(dilute.second * input.mu_plasma / plasma, 1, 1e-7);
+
+  input.phi_quemada = 0.6;
+  const auto packed = Law::flowLaw(pressure, length, radius, resistance, input);
+  EXPECT_DOUBLE_EQ(packed.first, pressure / resistance);
+  EXPECT_DOUBLE_EQ(packed.second, 1 / resistance);
 }
 
 namespace
