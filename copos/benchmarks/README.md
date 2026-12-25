@@ -151,6 +151,12 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 | `ThickSphereTest` | inflado de una esfera gruesa, orden 2 | radio medio, como si fuera delgada |
 | `CCMLC2014Test`, `PoroelasticSphereTest` (`tests/unit`) | jacobianos fila a fila frente a diferencias, trayectoria de orden 2 | — |
 
+## Scripts de figuras
+
+| prueba | demuestra | control que falla |
+|---|---|---|
+| `PlotScripts` (`scripts/test_plots.py`) | media de una fase en dos trozos, viscosidad aparente de una ley de potencia, latido de cada fila de un CSV que crece, balance de sangre de una cáscara y del volumen de las salidas | trozos unidos por una recta; $\mu_{ap}=\mu$; 5 % más de espesor; 1 % menos de drenaje |
+
 ## Qué cubre cada solver
 
 Hay dos clases de prueba. Las que usan una cabecera de `include/Copos` o el propio programa comprueban **el código** del

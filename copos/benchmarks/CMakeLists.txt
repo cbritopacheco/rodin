@@ -152,6 +152,17 @@ else()
   message(STATUS "COPOS: no h5py, so the energy of whole solvers is not tested")
 endif()
 
+# The numbers of the plot scripts, against exact values.
+if (Python3_FOUND)
+  execute_process(COMMAND ${Python3_EXECUTABLE} -c "import matplotlib.pyplot, pandas"
+    RESULT_VARIABLE COPOS_PLOTS_MISSING OUTPUT_QUIET ERROR_QUIET)
+  if (NOT COPOS_PLOTS_MISSING)
+    add_test(NAME PlotScripts COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_plots.py)
+    set_tests_properties(PlotScripts PROPERTIES LABELS copos)
+  endif()
+endif()
+
 # These programs are small too.
 foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelControl
     ViscoelasticPressureTest ViscoelasticPressureControl ViscoelasticEnergyTest
