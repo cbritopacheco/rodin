@@ -221,8 +221,8 @@ namespace Rodin::Examples::ViscoelasticFluids
   };
 
   /**
-   * @brief Heart/OrthogonalProjection.h with the periodic constraint: the
-   *        L2 projection onto the periodic P1 space.
+   * @brief L2 projection onto the periodic P1 space: that of
+   *        Copos/Flow/OrthogonalProjection.h with the periodic constraint.
    *
    * @details The identification rows make the mass system nonsymmetric;
    *          the default solve is GMRES + Jacobi (options prefix kf_proj_).

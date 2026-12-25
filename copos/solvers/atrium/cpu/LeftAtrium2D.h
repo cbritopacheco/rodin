@@ -24,8 +24,8 @@
  *      MEDIT "Dimension 3" with z = 0, and Rodin reads the space dimension
  *      straight from that keyword, so loading it unchanged gives a 2D surface
  *      living in 3D: a three-component velocity and a boundary normal that is
- *      not the in-plane one.  LeftAtrium2D/make_la2d_mesh.py flattens it once; this
- *      example refuses anything whose space dimension is not 2.
+ *      not the in-plane one.  LeftAtrium2D/make_la2d_mesh.py flattens it once; the
+ *      program refuses anything whose space dimension is not 2.
  *
  *   2. There is no 0D ventricle.  Atrium closes the mitral outlet with the
  *      CCMLC2014 model and a diode.  Here both pressures are tabulated, and
@@ -515,11 +515,10 @@ namespace Rodin::Examples::Heart
       Real m_qOut = 0.0;
 
       /// @brief Flux through each PV ostium separately.
-      /// @details Reported because the aggregate cannot tell an evenly fed
-      ///          atrium from one where two ostia carry everything, and the
-      ///          first velocity field showed exactly two jets. Also the
-      ///          cheapest check on the label assignment: a patch this example
-      ///          calls a vein but the mesh calls wall carries no flux.
+      /// @details The total cannot tell an evenly fed atrium from one where
+      ///          two ostia carry everything. It also checks the labels: a
+      ///          patch that is a vein here and a wall in the mesh carries
+      ///          no flux.
       std::array<Real, 4> m_qInPatch{{0.0, 0.0, 0.0, 0.0}};
       Real m_speed = 0.0;
 

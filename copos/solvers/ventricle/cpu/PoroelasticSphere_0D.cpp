@@ -12,7 +12,7 @@
  * Usyk-type passive energy, CCMLC2014 activation, valves and Windkessel,
  * exponential pore storage, shear-dependent venous drainage). The model and
  * its parameters are those of the coronary FSI drivers
- * (CoronaryArtery/PoroelasticLV.h); only the coronary supply closure differs:
+ * (Copos/Ventricle/PoroelasticLV.h); only the coronary supply closure differs:
  *
  *   supply=lumped       Q_ar = gammaAr (p_ar - p~)                  (default)
  *   supply=wave         Q_ar = prescribed periodic coronary inflow wave

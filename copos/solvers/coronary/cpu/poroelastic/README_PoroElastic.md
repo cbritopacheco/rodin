@@ -109,6 +109,18 @@ RANKS_PER_CASE=30 CYCLES=4 copos/solvers/coronary/cpu/poroelastic/run_poroelasti
 # results/coronary_poroelastic_mpi/<geometry>/<scenario>
 ```
 
+## Studies of the 0D ventricle
+
+These studies need no mesh and no MPI. The three `run_*.sh` use `PoroelasticSphere_0D` and at the end draw their
+figures with a script of `postprocess/`.
+
+| script | question | figures |
+|---|---|---|
+| `run_0d_study.sh` | one healthy beat, prescribed inflow, load laws, one change at a time | `plot_0d_study.py` |
+| `run_radial_benchmark.sh` | the shell against the wall resolved in its thickness, `PoroelasticWall_Radial` | `plot_radial_benchmark.py` |
+| `run_storage_tavi.sh` | effect of the blood stored in the wall; before and after a new aortic valve | `plot_storage_tavi.py` |
+| [`wall-layers/compare_layers.py`](wall-layers/README.md) | wall of several layers, `PoroelasticWall_Layers` | none, `volumes.csv` |
+
 ## Post-processing (CMAME figures)
 
 ```sh
@@ -134,9 +146,9 @@ Sections (`sections_3d.py`): `fig3d_sections_<geometry>_<scenario>` (velocity on
 along the main vessel and its branches). PDF (vector,
 colour bars drawn by matplotlib) and 600 dpi PNG, widths 90/140/190 mm.
 
-XDMF wedges: Rodin now writes the middle nodes of quadratic wedges in the order of
-VTK (the former order twisted the faces and showed holes in ParaView). `render_3d.py`
-also reads files written before the fix; `postprocess/fix_xdmf_wedges.py RESULTS`
-rewrites their wedge topology in place (idempotent) for ParaView. Linear wedges keep
-the order of Rodin: ParaView shows them well in either order, and only the sign of
-their volume depends on it and on the version of VTK.
+XDMF wedges: Rodin writes the middle nodes of quadratic wedges in the order of
+VTK. In files with the other order ParaView shows twisted faces and holes:
+`postprocess/fix_xdmf_wedges.py RESULTS` rewrites their wedges in place and leaves
+correct files alone. `render_3d.py` reads both orders. Linear wedges keep the order
+of Rodin: ParaView shows them well in either order, and only the sign of their
+volume depends on it and on the version of VTK.
