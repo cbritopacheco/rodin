@@ -10,9 +10,10 @@
  *
  * Integrates @ref Rodin::Heart::PoroelasticSphereT (shell reduction,
  * Usyk-type passive energy, CCMLC2014 activation, valves and Windkessel,
- * exponential pore storage, shear-dependent venous drainage). The model and
- * its parameters are those of the coronary FSI drivers
- * (CoronaryArtery/PoroelasticLV.h); only the coronary supply closure differs:
+ * exponential pore storage, shear-dependent venous drainage). The model is
+ * that of the coronary FSI drivers (Copos/Ventricle/PoroelasticLV.h). They use
+ * calibration=physiological. The default of this program is another set of
+ * parameters, calibration=paper. The coronary supply closure is one of these:
  *
  *   supply=lumped       Q_ar = gammaAr (p_ar - p~)                  (default)
  *   supply=wave         Q_ar = prescribed periodic coronary inflow wave
@@ -44,6 +45,7 @@
  *     preload (atrial pressure)
  *   Absolute values: psv [Pa], gammaAr [m^3/(Pa s)] at the healthy viscosity,
  *     dt [s]
+ *   supply=lumped (default) | wave | compartment
  *   supply=wave:        qmean [mL/min] (default 90), wave=<csv t[s],Q[any unit]>
  *   supply=compartment: load=poro|prop, alpha (0.508), rscale (1),
  *                       qtarget [mL/min] (90), fit=<mean inflow, mL/min>
@@ -57,10 +59,11 @@
  *     (Newton on the logarithms with finite differences; the fitted factors
  *     are reported as Kar_factor and Rd_factor and multiply those given on the line)
  *   summary=<csv>  appends one line of last-cycle metrics;  label=<name>.
+ * A setting that is not in this list stops the program.
  */
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
+#include <format>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -71,6 +74,7 @@
 #include <string>
 #include <vector>
 
+#include "Copos/Run/Settings.h"
 #include "Copos/Ventricle/PoroelasticLV0D.h"
 
 using Real = Rodin::Real;
@@ -80,28 +84,13 @@ using namespace Rodin::Examples::Heart::ZeroD;
 
 namespace
 {
-
+  /// Case of the command line.
   struct Options
   {
-    std::string scenario = "healthy";
-    int cycles = 10;
+    std::string scenario;
+    int cycles;
     std::string csv;
-    std::map<std::string, std::string> kv;
-
-    bool has(const std::string& k) const
-    {
-      return kv.count(k) > 0;
-    }
-    Real num(const std::string& k, Real def) const
-    {
-      const auto it = kv.find(k);
-      return (it == kv.end()) ? def : std::stod(it->second);
-    }
-    std::string str(const std::string& k, const std::string& def) const
-    {
-      const auto it = kv.find(k);
-      return (it == kv.end()) ? def : it->second;
-    }
+    Copos::Run::Settings settings;
   };
 
   /// Periodic waveform of unit mean, sampled on [0, T).
@@ -240,30 +229,31 @@ namespace
   /// One simulation. Returns the last-cycle metrics; writes the CSV if asked.
   Metrics simulate(const Options& opt, Real rscale, bool write)
   {
-    const Real dt = opt.num("dt", 1e-3);
-    const std::string supply = opt.str("supply", "lumped");
+    const Real dt = opt.settings.num("dt", 1e-3);
+    const std::string supply = opt.settings.str("supply", "lumped");
     const bool wave = supply == "wave";
     const bool comp = supply == "compartment";
     if (!wave && !comp && supply != "lumped")
       throw std::runtime_error("supply must be lumped, wave or compartment.");
-    const bool prop = opt.str("load", "poro") == "prop";
-    const Real alpha = opt.num("alpha", 0.508);
-    const std::string storage = opt.str("storage", "evolving");
+    const bool prop = opt.settings.str("load", "poro") == "prop";
+    const Real alpha = opt.settings.num("alpha", 0.508);
+    const std::string storage = opt.settings.str("storage", "evolving");
     if (storage != "evolving" && storage != "fixed")
       throw std::runtime_error("storage must be evolving or fixed.");
     const bool frozen = storage == "fixed";
-    if (frozen && (prop || !opt.has("pPfix")))
+    if (frozen && (prop || !opt.settings.has("pPfix")))
       throw std::runtime_error("storage=fixed needs load=poro and pPfix=<mmHg>.");
-    const Real pPfix = opt.num("pPfix", 0.0) * mmHg;
+    const Real pPfix = opt.settings.num("pPfix", 0.0) * mmHg;
 
     // Baseline factors times the factors of this case.
-    const Factors base = calibration(opt.str("calibration", "paper"));
+    const Factors base = calibration(opt.settings.str("calibration", "paper"));
     Factors factors = base;
     for (const char* key : {"Kar", "viscosity", "h0", "stiffness", "C0", "K",
            "contractility", "Rd", "Rp", "Cp", "Cd", "Gven", "preload"})
     {
-      if (opt.has(key))
-        factors[key] = (factors.count(key) ? factors[key] : Real(1)) * opt.num(key, 1.0);
+      if (opt.settings.has(key))
+        factors[key] =
+          (factors.count(key) ? factors[key] : Real(1)) * opt.settings.num(key, 1.0);
     }
     Scenario scenario = Scenario::make(opt.scenario);
     scenario.bloodViscosity *=
@@ -273,10 +263,10 @@ namespace
     // node and supply delivered to the wall, both lagged one step.
     Real qInLag = 0.0, qTissueLag = 0.0;
     Model::Input in = makeInput(Scenario::make(opt.scenario),
-      (wave || comp) ? 0.0 : opt.num("gammaAr", 2.0e-10), factors);
+      (wave || comp) ? 0.0 : opt.settings.num("gammaAr", 2.0e-10), factors);
     in.qArterialExternal = [&qInLag](Real) { return qInLag; };
     in.qPerfusionExternal = [&qTissueLag](Real) { return qTissueLag; };
-    const Real psv = opt.num("psv", 1.0e3);
+    const Real psv = opt.settings.num("psv", 1.0e3);
     in.pSv = [psv](Real) { return psv; };
 
     Model model(in);
@@ -284,9 +274,10 @@ namespace
     model.initialize(makePoroelasticLVInitialState(in));
 
     Wave shape;
-    const Real qMean = opt.num("qmean", 90.0) / mLmin;
+    const Real qMean = opt.settings.num("qmean", 90.0) / mLmin;
     if (wave)
-      shape = opt.has("wave") ? Wave::fromFile(opt.str("wave", "")) : Wave::restingLCA();
+      shape = opt.settings.has("wave") ? Wave::fromFile(opt.settings.str("wave", ""))
+                                       : Wave::restingLCA();
 
     Rodin::Optional<WRMSTable> wrms; // Used by the compartment only.
     Compartment bed;
@@ -294,7 +285,7 @@ namespace
     {
       wrms.emplace(scenario.blood());
       // Bed calibrated once on the healthy budget, whatever the scenario.
-      const Real q0 = opt.num("qtarget", 90.0) / mLmin;
+      const Real q0 = opt.settings.num("qtarget", 90.0) / mLmin;
       const auto [parCal, pfCal] = healthyBudget(q0, dt, base);
       const WRMSTable ref{BloodRheology()};
       const Real dP = std::max<Real>(parCal - pfCal, 1.0), fv = 0.13;
@@ -325,7 +316,7 @@ namespace
 
     struct Row
     {
-      Real t, V, pv, par, pat, pf, pP, phi, h, Qar, Qven, nu, Qcor, ptm;
+      Real t, V, pv, par, pf, pP, phi, Qar, Qven, nu, Qcor, ptm;
     };
     std::vector<Row> last, prev;
     Real Vprev = volume(0.0);
@@ -364,15 +355,11 @@ namespace
       }
       Vprev = V;
       const int cyc = i / spc;
-      if (cyc == opt.cycles - 2)
+      if (cyc >= opt.cycles - 2)
       {
-        prev.push_back({s.t, V, s.pv, s.par, in.pAt(s.t), s.pf, s.pP, s.phi, s.thickness,
-          s.qArterial, s.qVenous, s.poreViscosity, qCor, bed.ptm});
-      }
-      if (cyc == opt.cycles - 1)
-      {
-        last.push_back({s.t, V, s.pv, s.par, in.pAt(s.t), s.pf, s.pP, s.phi, s.thickness,
-          s.qArterial, s.qVenous, s.poreViscosity, qCor, bed.ptm});
+        (cyc == opt.cycles - 1 ? last : prev)
+          .push_back({s.t, V, s.pv, s.par, s.pf, s.pP, s.phi, s.qArterial, s.qVenous,
+            s.poreViscosity, qCor, bed.ptm});
       }
     }
 
@@ -507,33 +494,30 @@ int main(int argc, char** argv)
 {
   try
   {
-    Options opt;
-    std::vector<std::string> pos;
-    for (int i = 1; i < argc; ++i)
-    {
-      const std::string a = argv[i];
-      const auto eq = a.find('=');
-      if (eq == std::string::npos)
-        pos.push_back(a);
-      else
-        opt.kv[a.substr(0, eq)] = a.substr(eq + 1);
-    }
-    if (pos.size() > 0)
-      opt.scenario = pos[0];
-    if (pos.size() > 1)
-      opt.cycles = std::max(2, std::atoi(pos[1].c_str()));
-    opt.csv =
-      (pos.size() > 2) ? pos[2] : ("poroelastic_sphere_0d_" + opt.scenario + ".csv");
-    const std::string label = opt.str("label", opt.scenario);
+    const Copos::Run::Settings settings(argc, argv,
+      {"calibration", "Kar", "viscosity", "h0", "stiffness", "C0", "K", "contractility",
+        "Rd", "Rp", "Cp", "Cd", "Gven", "preload", "psv", "gammaAr", "dt", "supply",
+        "qmean", "wave", "load", "alpha", "rscale", "qtarget", "fit", "storage", "pPfix",
+        "target_grad", "target_map", "summary", "label"});
+    const auto& arguments = settings.getPositional();
+    if (arguments.size() > 3)
+      throw std::runtime_error("Unknown setting '" + arguments[3] + "'.");
+    const std::string name = !arguments.empty() ? arguments[0] : "healthy";
+    Options opt{name, arguments.size() > 1 ? std::stoi(arguments[1]) : 10,
+      arguments.size() > 2 ? arguments[2] : "poroelastic_sphere_0d_" + name + ".csv",
+      settings};
+    if (opt.cycles < 2)
+      throw std::runtime_error("The metrics need two cycles at least.");
+    const std::string label = opt.settings.str("label", opt.scenario);
 
     // Optional fit of the bed resistance scale to a target mean inflow
     // (secant on log rscale; the run itself is the function evaluation).
-    Real rscale = opt.num("rscale", 1.0);
-    if (opt.has("fit"))
+    Real rscale = opt.settings.num("rscale", 1.0);
+    if (opt.settings.has("fit"))
     {
-      if (opt.str("supply", "lumped") != "compartment")
+      if (opt.settings.str("supply", "lumped") != "compartment")
         throw std::runtime_error("fit= requires supply=compartment.");
-      const Real target = opt.num("fit", 0.0);
+      const Real target = opt.settings.num("fit", 0.0);
       auto f = [&](Real r) {
         return std::log(simulate(opt, r, false).v.at("Qcor_mean_mLmin") / target);
       };
@@ -548,6 +532,8 @@ int main(int argc, char** argv)
         r1 = r2;
         f1 = f(r1);
       }
+      if (std::abs(f1) > 1e-5)
+        throw std::runtime_error("The fit of rscale did not converge.");
       rscale = r1;
     }
 
@@ -555,31 +541,26 @@ int main(int argc, char** argv)
     // the mean aortic pressure); Newton on log factors, finite differences.
     std::vector<std::pair<std::string, std::string>> knobs; // factor, metric
     std::vector<Real> targets;
-    if (opt.has("target_grad"))
+    if (opt.settings.has("target_grad"))
     {
       knobs.push_back({"Kar", "valve_grad_mmHg"});
-      targets.push_back(opt.num("target_grad", 0.0));
+      targets.push_back(opt.settings.num("target_grad", 0.0));
     }
-    if (opt.has("target_map"))
+    if (opt.settings.has("target_map"))
     {
       knobs.push_back({"Rd", "par_mean_mmHg"});
-      targets.push_back(opt.num("target_map", 0.0));
+      targets.push_back(opt.settings.num("target_map", 0.0));
     }
-    std::vector<Real> fitted(knobs.size(), 1.0);
     if (!knobs.empty())
     {
       const size_t nk = knobs.size();
       std::vector<Real> given(nk);
       for (size_t i = 0; i < nk; ++i)
-        given[i] = opt.num(knobs[i].first, 1.0);
+        given[i] = opt.settings.num(knobs[i].first, 1.0);
       auto eval = [&](const std::vector<Real>& lx) {
         Options o = opt;
         for (size_t i = 0; i < nk; ++i)
-        {
-          std::ostringstream v;
-          v << std::setprecision(17) << given[i] * std::exp(lx[i]);
-          o.kv[knobs[i].first] = v.str();
-        }
+          o.settings.set(knobs[i].first, std::format("{}", given[i] * std::exp(lx[i])));
         const Metrics r = simulate(o, rscale, false);
         std::vector<Real> f(nk);
         for (size_t i = 0; i < nk; ++i)
@@ -587,7 +568,7 @@ int main(int argc, char** argv)
         return f;
       };
       std::vector<Real> lx(nk, 0.0);
-      for (int it = 0; it < 15; ++it)
+      for (int it = 0;; ++it)
       {
         const auto f = eval(lx);
         Real err = 0.0;
@@ -596,6 +577,8 @@ int main(int argc, char** argv)
         std::cerr << "[fit] it " << it << "  max|log(m/target)| = " << err << '\n';
         if (err < 2e-4)
           break;
+        if (it == 15)
+          throw std::runtime_error("The fit of the operating point did not converge.");
         // Jacobian by forward differences (2x2 at most), then a damped step.
         std::vector<Real> J(nk * nk);
         const Real h = 0.02;
@@ -620,27 +603,23 @@ int main(int argc, char** argv)
           lx[i] += std::clamp<Real>(d[i], -1.0, 1.0);
       }
       for (size_t i = 0; i < nk; ++i)
-      {
-        fitted[i] = std::exp(lx[i]);
-        std::ostringstream v;
-        v << std::setprecision(17) << given[i] * fitted[i];
-        opt.kv[knobs[i].first] = v.str();
-      }
+        opt.settings.set(knobs[i].first, std::format("{}", given[i] * std::exp(lx[i])));
     }
 
     Metrics m = simulate(opt, rscale, true);
     // Factors on the calibration baseline (fitted or given), always reported
     // so that summaries of fitted and plain runs share one header.
-    m.set("Kar_factor", opt.num("Kar", 1.0));
-    m.set("Rd_factor", opt.num("Rd", 1.0));
-    std::cout << std::setprecision(8) << "[" << label << "]";
+    m.set("Kar_factor", opt.settings.num("Kar", 1.0));
+    m.set("Rd_factor", opt.settings.num("Rd", 1.0));
+    std::cout << std::setprecision(8) << "[" << label
+              << "]  calibration=" << opt.settings.str("calibration", "paper");
     for (const auto& k : m.order)
       std::cout << "  " << k << "=" << m.v.at(k);
     std::cout << '\n';
 
-    if (opt.has("summary"))
+    if (opt.settings.has("summary"))
     {
-      const std::string path = opt.str("summary", "");
+      const std::string path = opt.settings.str("summary", "");
       const bool fresh = !std::ifstream(path).good();
       std::ofstream s(path, std::ios::app);
       if (fresh)
