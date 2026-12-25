@@ -143,9 +143,11 @@ int main(int argc, char** argv)
     const Real dt = cfg.dt;
 
     MeshType meshFluid = loadMesh(cfg.fluidMeshPath, cfg.meshScale);
+    requireBoundary<BoundaryFluid>(meshFluid);
     const size_t dimFluid = meshFluid.getSpaceDimension();
 
     MeshType meshSolid = loadMesh(cfg.solidMeshPath, cfg.meshScale);
+    requireBoundary<BoundarySolid>(meshSolid);
     const size_t dimSolid = meshSolid.getSpaceDimension();
 
     const size_t dim = dimFluid;

@@ -236,6 +236,7 @@ int main(int argc, char** argv)
     std::size_t fluidRingFaces = 0, solidRingFaces = 0;
     MeshType meshFluid =
       loadMesh(context, cfg.fluidMeshPath, cfg.meshScale, [&](LocalMesh& mesh) {
+        requireBoundary<BoundaryFluid>(mesh);
         fluidRingFaces =
           tagRing(mesh, BoundaryFluid::FSI, BoundaryFluid::FSIRing, BoundaryFluid::Inlet);
       });
@@ -243,6 +244,7 @@ int main(int argc, char** argv)
 
     MeshType meshSolid =
       loadMesh(context, cfg.solidMeshPath, cfg.meshScale, [&](LocalMesh& mesh) {
+        requireBoundary<BoundarySolid>(mesh);
         solidRingFaces =
           tagRing(mesh, BoundarySolid::FSI, BoundarySolid::FSIRing, BoundarySolid::Inlet);
       });

@@ -31,6 +31,7 @@
 #include <Rodin/Geometry.h>
 #include <Rodin/Types.h>
 
+#include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/TissueOutlet.h"
 #include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Coronary/WallLayers.h"
@@ -61,13 +62,26 @@ namespace Copos::Coronary
     static constexpr std::array<Attribute, 2> Outer{{2, 101}};
   };
 
+  /**
+   * @brief Stops the program when a mesh has no face for a boundary condition.
+   * @tparam Boundary Labels of the mesh, BoundaryFluid or BoundarySolid.
+   * @param[in] mesh Whole mesh.
+   */
+  template <class Boundary>
+  void requireBoundary(const LocalMesh& mesh)
+  {
+    requireFaces(mesh, {Boundary::FSI, Boundary::Inlet});
+    for (const auto outlet : Boundary::Outlets)
+      requireFaces(mesh, {outlet});
+  }
+
   /// @brief Parameters of the artery, in SI units.
   struct PoroelasticArtery
   {
     using Real = Rodin::Real;
 
     std::string scenario = "healthy";
-    std::string resultsDir; ///< results_poroelastic_<scenario> when empty.
+    std::string resultsDir; ///< When empty, a folder named after the scenario.
     std::string fluidMeshPath =
       "../resources/examples/Heart/CoronaryArtery/Stenosis80.mesh";
     std::string solidMeshPath =
