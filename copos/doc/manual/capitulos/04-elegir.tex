@@ -63,20 +63,23 @@ importa el volumen y cada corrección es cara (sección~\ref{sec:acoplamiento}).
 sangre que cruza la pared por error, sobre el caudal, en el tubo de prueba P1/P1:
 
 \begin{center}\small
-\begin{tabular}{@{}lrrrr@{}}
+\begin{tabular}{@{}lrrrrr@{}}
 \toprule
-\cabecera{Correcciones por paso} & \cabecera{1} & \cabecera{2} & \cabecera{4} & \cabecera{6} \\
+\cabecera{Correcciones por paso} & \cabecera{1} & \cabecera{2} & \cabecera{3} & \cabecera{4} & \cabecera{6} \\
 \midrule
-Robin-Robin & 0{,}51 & 0{,}37 & 0{,}20 & 0{,}10 \\
-$\theta$ & 0{,}44 & 0{,}21 & 0{,}05 & 0{,}015 \\
+Robin-Robin & 0{,}51 & 0{,}37 & 0{,}27 & 0{,}20 & 0{,}10 \\
+$\theta$ & 0{,}44 & 0{,}21 & 0{,}11 & 0{,}05 & 0{,}015 \\
 \midrule
-Robin-Robin, coeficiente $\times3$ & 0{,}32 & 0{,}14 & 0{,}04 & 0{,}011 \\
-$\theta$, coeficiente $\times3$ & 0{,}23 & 0{,}011 & 0{,}006 & 0{,}004 \\
+Robin-Robin, coeficiente $\times3$ & 0{,}32 & 0{,}14 & 0{,}07 & 0{,}04 & 0{,}011 \\
+$\theta$, coeficiente $\times3$ & 0{,}23 & 0{,}011 & 0{,}004 & 0{,}006 & 0{,}004 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-La diferencia es del acoplamiento y no de la pared: Robin-Robin con $\gamma=1$ da los mismos 0{,}10 y 0{,}011.
+El valor de fábrica es tres correcciones con el coeficiente $\times1$. El coeficiente no cuesta tiempo: con
+\code{-coronary\_robin\_gamma 3} las mismas tres correcciones bajan de 0{,}27 a 0{,}07 en este tubo, y de 0{,}44 a 0{,}06 con P2/P1.
+
+La diferencia entre los dos métodos es del acoplamiento y no de la pared: Robin-Robin con $\gamma=1$ da los mismos 0{,}10 y 0{,}011.
 
 Con $\theta$ la pared usa Newmark con $\gamma=1$, que amortigua más las vibraciones rápidas. El programa rechaza un
 $\gamma$ menor, porque explota. En la versión con relajación de Aitken, Robin-Robin queda mejor (0{,}3\,\% frente a

@@ -48,7 +48,7 @@
     },
     {
      "option": "-coronary_coupling_iterations",
-     "default_value": "1",
+     "default_value": "3",
      "meaning": "Pasadas fluido-pared por paso. Con 1 el esquema es explícito; con 10 la interfaz converge."
     },
     {
@@ -456,7 +456,7 @@
     },
     {
      "option": "-coronary_coupling_iterations",
-     "default_value": "1",
+     "default_value": "3",
      "meaning": "Pasadas fluido-pared por paso."
     },
     {

@@ -146,8 +146,8 @@ acompañado de V3.
   método θ actualiza la reacción una vez más, antes de la sangre.
 - θ pide una pared con Newmark γ ≥ 1. Con γ = ½ explota cuando la sangre pesa mucho más que la pared: radio espectral
   de hasta 1,41 por paso. El artículo no lo dice, porque su pared usa otro esquema. Robin-Robin admite cualquier γ ≥ ½
-  y es el método por defecto: disipa en la interfaz `α/2 |w − u|²` por paso, y θ no disipa nada. Con dos correcciones,
-  θ puede explotar si la masa de la sangre es menor que 0,014 veces la de la pared.
+  y es el método por defecto, con tres correcciones por paso: disipa en la interfaz `α/2 |w − u|²` por paso, y θ no
+  disipa nada. Con dos correcciones, θ puede explotar si la masa de la sangre es menor que 0,014 veces la de la pared.
 - θ no se relaja: su reacción es la de la velocidad que la pared acaba de tener. Con Aitken explotaba.
 - Con aceleración de la interfaz (IQN) la reacción y la velocidad extrapoladas ya no corresponden. θ usa entonces el dato
   que recibió la pared, $\lambda^*=g-\alpha\dot d$.

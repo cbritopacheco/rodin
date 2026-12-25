@@ -65,7 +65,7 @@
     },
     {
      "option": "-coronary_coupling_iterations",
-     "default_value": "1",
+     "default_value": "3",
      "meaning": "Correcciones pared-fluido por paso. Con 1 el acoplamiento es débil."
     },
     {
@@ -148,7 +148,7 @@
     }
    ],
    "example": "./CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq -coronary_nsteps 5 -coronary_output_every 1",
-   "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 3 s de CPU. Primero escribe los datos de cada salida y `Wall in equilibrium under 10725 Pa`. En el primer paso la pared no se mueve (`last change 0`), porque parte en equilibrio, y la presión está entre 10243 y 10665 Pa. En el quinto paso está entre 10283 y 10609 Pa, y el último cambio es 0,02. Una corrida sana tiene un último cambio del orden de 1e-3 a 1e-2, presiones de salida sin saltos de un paso a otro y caudales de entrada y salida que se compensan salvo por el cambio de volumen de la luz. Con una corrección por paso el balance de volumen de la luz tiene un error de hasta el 30 % del caudal en los primeros pasos, en un tubo de 2880 tetraedros. Con `-coronary_coupling_iterations 6` baja al 2 %, y con las dos caras de acuerdo (40 correcciones) al 0,006 %: es la prueba `CoronaryTubeVolume`.",
+   "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 3 s de CPU. Primero escribe los datos de cada salida y `Wall in equilibrium under 10725 Pa`. Con las mallas de la prueba `CoronaryTubeP1P1`, en el primer paso la presión está entre 9960 y 10607 Pa y en el quinto entre 10470 y 10616 Pa. El último cambio baja de 8e-4 a 1e-4. Con una sola corrección es 0 en el primer paso, porque la pared parte en equilibrio. Una corrida sana tiene un último cambio de 1e-3 o menos, presiones de salida sin saltos de un paso a otro y caudales de entrada y salida que se compensan salvo por el cambio de volumen de la luz. Con una corrección por paso el balance de volumen de la luz tiene un error de hasta el 30 % del caudal en los primeros pasos, en un tubo de 2880 tetraedros. Con `-coronary_coupling_iterations 6` baja al 2 %, y con las dos caras de acuerdo (40 correcciones) al 0,006 %: es la prueba `CoronaryTubeVolume`.",
    "limits": "Un solo proceso. Las etiquetas están fijas en el código. No hay reinicio desde un paso guardado. El esquema no tiene una cota de energía demostrada: hay que mirar la energía o repetir con medio paso. Con la malla real `Prismatic80.mesh` el preesfuerzo no converge con 25 incrementos. Con los 50 por defecto Newton casi no avanza en las dos primeras iteraciones, y la prueba terminó ahí. La causa: los muelles de las salidas de la pared son blandos (1e5 Pa/m) y casi no la sujetan. Allí hay que quitar el preesfuerzo y subir la carga con `-coronary_prestress_steps 0 -coronary_ramp_steps 40`. Así corrieron 60 pasos sin fallos, pero al final la pared se había movido 3,3 mm y seguía moviéndose. En esa malla (48508 tetraedros y 21317 prismas) el programa usa 1 GB, un paso tarda unos 19 s de CPU y cada escritura ocupa 2,9 MB. El peso del movimiento del corazón en cada salida está puesto a mano para esta geometría.",
    "problems": [
     {
@@ -308,7 +308,7 @@
     "\\lambda^{*}=\\lambda^{n}+\\alpha\\,(u^{n}-\\dot d),\\qquad \\sigma_f n+\\alpha\\,u^{n+1}=\\alpha\\,\\dot d-\\lambda^{*}\\quad\\text{(sangre)}",
     "\\lambda^{n+1}=\\lambda^{*}+\\alpha\\,(u^{n+1}-\\dot d)"
    ],
-   "method": "Método de He, Wick, Yue y Zheng (arXiv:2612.16745). Cada paso resuelve la pared una vez y la sangre una vez; con `-coronary_coupling_iterations` se repite. La pared usa Newmark con $\\gamma=1$ y $\\beta=0.5625$, porque con $\\gamma=\\frac12$ el método explota cuando la sangre pesa mucho más que la pared. El resto es igual al programa P1/P1 de Robin-Robin.",
+   "method": "Método de He, Wick, Yue y Zheng (arXiv:2612.16745). Cada corrección resuelve la pared una vez y la sangre una vez; por defecto se hacen tres por paso (`-coronary_coupling_iterations`). La pared usa Newmark con $\\gamma=1$ y $\\beta=0.5625$, porque con $\\gamma=\\frac12$ el método explota cuando la sangre pesa mucho más que la pared. El resto es igual al programa P1/P1 de Robin-Robin.",
    "inputs": "Las mismas dos mallas que `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`, con las mismas etiquetas.",
    "options": [
     {
@@ -318,7 +318,7 @@
     },
     {
      "option": "-coronary_coupling_iterations",
-     "default_value": "1",
+     "default_value": "3",
      "meaning": "Correcciones pared-sangre por paso."
     },
     {
@@ -452,7 +452,7 @@
     },
     {
      "option": "-coronary_coupling_iterations",
-     "default_value": "1",
+     "default_value": "3",
      "meaning": "Correcciones pared-fluido por paso. Con 1 el acoplamiento es débil."
     },
     {
@@ -516,7 +516,7 @@
     }
    ],
    "example": "./CoronaryArtery_FSI_Explicit_PETSc_Seq -coronary_nsteps 5 -coronary_output_every 1",
-   "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 4 s de CPU. Escribe `Wall in equilibrium under 10725 Pa`. En el primer paso la pared no se mueve (`last change 0`), porque parte en equilibrio, y la presión está entre 10184 y 10714 Pa. En el quinto está entre 9647 y 10032 Pa. Con una corrección por paso el balance de volumen de la luz tiene un error de hasta el 21 % del caudal en los primeros pasos; con ocho correcciones baja al 0,2 %. Cuando el ventrículo se contrae, el caudal cae y cambia de signo.",
+   "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 4 s de CPU. Escribe `Wall in equilibrium under 10725 Pa`. En el primer paso la presión está entre 10160 y 10699 Pa y en el quinto entre 9619 y 10003 Pa. El último cambio baja de 4e-3 a 7e-4. Con una corrección por paso el balance de volumen de la luz tiene un error de hasta el 21 % del caudal en los primeros pasos; con ocho correcciones baja al 0,2 %. Cuando el ventrículo se contrae, el caudal cae y cambia de signo.",
    "limits": "Un solo proceso. Las etiquetas están fijas en el código. No hay reinicio desde un paso guardado. El esquema no tiene una cota de energía demostrada: hay que mirar la energía o repetir con medio paso. La pared está fija en la entrada y en las salidas. Las geometrías de las salidas van por etiqueta en el código. No calcula el esfuerzo de pared. Con las mallas reales un paso tarda cerca de un minuto de CPU. Allí el preesfuerzo se detuvo a 4826 de los 10725 Pa con 60 incrementos, antes de que el programa partiera los que no convergen. Con los 80 por defecto llegó a 8445 Pa en 25 minutos, y ahí terminó la prueba.",
    "problems": [
     {

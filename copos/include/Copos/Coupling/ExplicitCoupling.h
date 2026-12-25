@@ -127,7 +127,7 @@ namespace Copos::Coupling
     Rodin::Real coefficient = 0.0;
     Rodin::Real scale = 1.0;
 
-    std::size_t iterations = 1; ///< Solves of the wall and of the fluid per step.
+    std::size_t iterations = 3; ///< Solves of the wall and of the fluid per step.
     Rodin::Real tolerance = 1.0e-6; ///< Relative change of the wall that ends them.
   };
 

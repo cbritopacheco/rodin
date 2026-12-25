@@ -253,7 +253,7 @@
     },
     {
      "option": "-atrium_coupling_iterations",
-     "default_value": "1",
+     "default_value": "3",
      "meaning": "Correcciones pared-sangre por paso."
     },
     {
@@ -313,7 +313,7 @@
     }
    ],
    "example": "mpirun -n 16 ./AtriumFSI_Theta_PETSc_MPI -atrium_mesh Coarse.mesh",
-   "expected": "En una cámara pequeña (333 vértices de sangre y 324 de pared, prueba `AtriumChamber`), 40 pasos tardan 6 s. Con una corrección por paso, el volumen que gana la luz y la sangre que entra difieren un 4,2 % del caudal (5,3 % con Robin-Robin); con diez, un 0,5 %. En un latido entero la pared se mueve como mucho un 7 % del radio, igual con pasos de 1 ms y de 5 ms. En la malla real (140 259 vértices de sangre y 144 621 de pared) corrieron los primeros pasos con 4 procesos: 24 a 34 iteraciones del solver de la sangre, unas 330 del de la pared, cerca de 25 s por paso y 13 GB de memoria en total.",
+   "expected": "En una cámara pequeña (333 vértices de sangre y 324 de pared, prueba `AtriumChamber`), 40 pasos tardan 13 s. Con las tres correcciones de fábrica, el volumen que gana la luz y la sangre que entra difieren un 0,6 % del caudal (1 % con Robin-Robin); con una, un 4,2 %. En un latido entero con pasos de 5 ms difieren un 0,5 %, y la pared se mueve como mucho un 7 % del radio, igual con pasos de 1 ms y de 5 ms. En la malla real (140 259 vértices de sangre y 144 621 de pared) corrieron los primeros 14 pasos con 4 procesos y una corrección por paso: 13 a 20 iteraciones del solver de la sangre, 300 a 440 del de la pared, cerca de 50 s por paso y 13 GB de memoria en total. Con tres correcciones el paso cuesta casi el triple.",
    "limits": "El modelo es sencillo: la pared no tiene fibras ni contracción, la cara exterior está libre (no hay pericardio) y los anillos no se mueven. El espesor y la rigidez son iguales en toda la pared y no salen de una medida del paciente. La tensión inicial es la de una elasticidad lineal: equilibra la presión media, pero no es la única que lo hace. El balance de energía no tiene una cota demostrada. Nada se comparó con una medida.",
    "problems": [
     {

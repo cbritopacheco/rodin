@@ -232,7 +232,7 @@ namespace
   {
     size_t cells;
     size_t steps;
-    Copos::Coupling::Parameters coupling;
+    Copos::Coupling::Parameters coupling{.iterations = 1};
     bool updatesTraction = true;
   };
 
@@ -355,7 +355,8 @@ namespace
     {
       for (const Real scale : {1.0, 10.0})
       {
-        const Copos::Coupling::Parameters coupling{.scheme = scheme, .scale = scale};
+        const Copos::Coupling::Parameters coupling{
+          .scheme = scheme, .scale = scale, .iterations = 1};
         const Errors coarse = run({.cells = 6, .steps = 40, .coupling = coupling});
         const Errors fine = run({.cells = 12, .steps = 160, .coupling = coupling});
         const std::string name = getName(scheme) + ", scale " + std::to_string(scale);

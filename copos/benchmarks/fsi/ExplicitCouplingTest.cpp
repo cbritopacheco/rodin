@@ -162,7 +162,8 @@ namespace
       {
         for (const Real scale : Scales)
         {
-          const ExplicitCoupling coupling({.scheme = scheme, .scale = scale}, Impedance);
+          const ExplicitCoupling coupling(
+            {.scheme = scheme, .scale = scale, .iterations = 1}, Impedance);
           const Real alpha = coupling.getCoefficient();
           // The wall is released from a deformed position.
           State state{.d = 1e-4, .w = 0.02, .u = -0.01, .lambda = 500};
@@ -230,7 +231,7 @@ namespace
   {
     for (const Scheme scheme : Schemes)
     {
-      for (const std::size_t iterations : {1, 2, 6})
+      for (const std::size_t iterations : {1, 2, 3, 6})
       {
         for (const Real mass : {1e-1, 1e1, 1e3})
         {
@@ -275,7 +276,8 @@ namespace
     const State old{.u = 0.2, .lambda = 5};
     for (const Scheme scheme : Schemes)
     {
-      const ExplicitCoupling coupling({.scheme = scheme, .coefficient = Alpha}, 1);
+      const ExplicitCoupling coupling(
+        {.scheme = scheme, .coefficient = Alpha, .iterations = 1}, 1);
       State state = old;
       const Real wallTraction = old.lambda + Alpha * (old.u - Wall);
       coupling.advance(
@@ -306,7 +308,8 @@ namespace
   TEST(Copos_ExplicitCoupling, ThetaIsTheMethodOfTheArticle)
   {
     constexpr Real Dt = 1e-3;
-    const ExplicitCoupling coupling({.scheme = Scheme::Theta}, Impedance);
+    const ExplicitCoupling coupling(
+      {.scheme = Scheme::Theta, .iterations = 1}, Impedance);
     const Real alpha = coupling.getCoefficient();
 
     State state{.d = 1e-5, .w = 0.01, .u = -0.02, .lambda = 300};
@@ -332,7 +335,7 @@ namespace
   {
     for (const Scheme scheme : Schemes)
     {
-      const Parameters parameters{.scheme = scheme};
+      const Parameters parameters{.scheme = scheme, .iterations = 1};
       const Errors coarse = getErrors(parameters, 1e-3);
       const Errors fine = getErrors(parameters, 5e-4);
       EXPECT_GT(coarse.displacement / fine.displacement, 1.8) << getName(scheme);
@@ -346,8 +349,10 @@ namespace
   {
     for (const Real scale : {1.0, 10.0})
     {
-      const Real robin = getErrors({.scheme = Scheme::Robin, .scale = scale}, 1e-3).slip;
-      const Real theta = getErrors({.scheme = Scheme::Theta, .scale = scale}, 1e-3).slip;
+      const Real robin =
+        getErrors({.scheme = Scheme::Robin, .scale = scale, .iterations = 1}, 1e-3).slip;
+      const Real theta =
+        getErrors({.scheme = Scheme::Theta, .scale = scale, .iterations = 1}, 1e-3).slip;
       EXPECT_NEAR(robin / theta, 2, 0.1) << "scale " << scale;
     }
   }

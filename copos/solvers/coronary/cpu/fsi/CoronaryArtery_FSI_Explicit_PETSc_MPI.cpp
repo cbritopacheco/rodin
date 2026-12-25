@@ -144,7 +144,7 @@ namespace
     NewmarkParameters newmark{.beta = 0.3025, .gamma = 0.6};
 
     /// Exchange between the wall and the blood.
-    Copos::Coupling::Parameters coupling{.iterations = 3};
+    Copos::Coupling::Parameters coupling;
 
     /// Part of the change that the first iteration of the run keeps. Each step after it
     /// starts with the last value of Aitken.
