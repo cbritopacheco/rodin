@@ -250,24 +250,25 @@ namespace
     const auto kinetic = [&](const Velocity& velocity) {
       return Copos::Benchmarks::integrate(
         mesh, EnergyOrder, [&](const IntegrationPoint& ip) {
-        return 0.5 * Density * square(velocity.getValue(ip));
-      });
+          return 0.5 * Density * square(velocity.getValue(ip));
+        });
     };
     const auto total = [&](const Velocity& velocity, const Pressure& scalar) {
       const auto gradient = Jacobian(velocity);
       const auto slope = Grad(scalar);
       return Copos::Benchmarks::integrate(
         mesh, EnergyOrder, [&](const IntegrationPoint& ip) {
-        const Index cell = ip.getPoint().getPolytope().getIndex();
-        const auto g = gradient.getValue(ip);
-        const Real divergence =
-          subscales.getSqrtDivergenceParameter(cell) * (g(0, 0) + g(1, 1));
-        const Real sqrtPressure = subscales.getSqrtPressureParameter(cell);
-        const auto& s = subscales.getSubscale(cell);
-        return 0.5 * Density * (square(velocity.getValue(ip)) + s[0] * s[0] + s[1] * s[1]) +
-          0.5 * dt * divergence * divergence +
-          0.5 * dt * sqrtPressure * sqrtPressure * square(slope.getValue(ip));
-      });
+          const Index cell = ip.getPoint().getPolytope().getIndex();
+          const auto g = gradient.getValue(ip);
+          const Real divergence =
+            subscales.getSqrtDivergenceParameter(cell) * (g(0, 0) + g(1, 1));
+          const Real sqrtPressure = subscales.getSqrtPressureParameter(cell);
+          const auto& s = subscales.getSubscale(cell);
+          return 0.5 * Density *
+            (square(velocity.getValue(ip)) + s[0] * s[0] + s[1] * s[1]) +
+            0.5 * dt * divergence * divergence +
+            0.5 * dt * sqrtPressure * sqrtPressure * square(slope.getValue(ip));
+        });
     };
 
     subscales.setTransport(uOld, w);
@@ -307,8 +308,8 @@ namespace
         mesh.flush();
         for (auto it = mesh.getCell(); it; ++it)
         {
-          history.smallestCell = std::min(history.smallestCell,
-            it->getMeasure() * 2 * Divisions * Divisions);
+          history.smallestCell =
+            std::min(history.smallestCell, it->getMeasure() * 2 * Divisions * Divisions);
         }
       }
       pressure = data.pressure * std::sin(3 * t);

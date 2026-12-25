@@ -861,9 +861,9 @@ int main(int argc, char** argv)
   {
     const Settings a(argc, argv);
     a.requireKnown({"mode", "history", "bed_Ra", "bed_Rv", "bed_C", "qtarget", "scenario",
-        "calibration", "h0", "stiffness", "C0", "K", "viscosity", "contractility", "Gven",
-        "psv", "alpha", "rscale_rel", "cells", "dt", "max_cycles", "tol", "out",
-        "summary", "label", "mu", "stretch"});
+      "calibration", "h0", "stiffness", "C0", "K", "viscosity", "contractility", "Gven",
+      "psv", "alpha", "rscale_rel", "cells", "dt", "max_cycles", "tol", "out", "summary",
+      "label", "mu", "stretch"});
     if (!a.getOthers().empty())
       throw std::runtime_error("Unknown setting '" + a.getOthers().front() + "'.");
     if (a.get("mode", "radial") == "inflation")

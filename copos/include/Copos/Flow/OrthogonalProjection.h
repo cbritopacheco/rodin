@@ -44,7 +44,10 @@ namespace Rodin::Examples::Heart
       /// @param prefix PETSc options prefix of the mass solve; CG + Jacobi
       ///        unless overridden on the command line.
       OrthogonalProjection(const FES& fes, const std::string& prefix)
-        : m_trial(fes), m_test(fes), m_problem(m_trial, m_test), m_ksp(m_problem),
+        : m_trial(fes),
+          m_test(fes),
+          m_problem(m_trial, m_test),
+          m_ksp(m_problem),
           m_projection(fes)
       {
         Copos::Flow::configureMassSolver(m_ksp, prefix);
@@ -57,7 +60,8 @@ namespace Rodin::Examples::Heart
       template <class Expression>
       OrthogonalProjection& project(const Expression& f)
       {
-        m_problem = Variational::Integral(m_trial, m_test) - Variational::Integral(f, m_test);
+        m_problem =
+          Variational::Integral(m_trial, m_test) - Variational::Integral(f, m_test);
         return solve({});
       }
 
@@ -103,9 +107,15 @@ namespace Rodin::Examples::Heart
       }
 
       /// @brief The last projection, usable inside any form.
-      const GridFunctionType& get() const { return m_projection; }
+      const GridFunctionType& get() const
+      {
+        return m_projection;
+      }
 
-      GridFunctionType& get() { return m_projection; }
+      GridFunctionType& get()
+      {
+        return m_projection;
+      }
 
     private:
       /**

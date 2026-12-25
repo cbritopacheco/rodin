@@ -161,11 +161,15 @@ namespace Rodin::Examples::ViscoelasticFluids
       using Pairs = std::vector<std::pair<Index, Index>>;
 
       PeriodicIdentification(Trial& u, std::shared_ptr<const Pairs> pairs)
-        : m_u(u), m_pairs(std::move(pairs))
+        : m_u(u),
+          m_pairs(std::move(pairs))
       {}
 
       PeriodicIdentification(const PeriodicIdentification& other)
-        : Parent(other), m_u(other.m_u), m_pairs(other.m_pairs), m_dofs(other.m_dofs)
+        : Parent(other),
+          m_u(other.m_u),
+          m_pairs(other.m_pairs),
+          m_dofs(other.m_dofs)
       {}
 
       void assemble() override
@@ -182,17 +186,35 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_dofs = std::move(dofs);
       }
 
-      const DOFs& getDOFs() const override { return m_dofs; }
-      bool isComponent() const override { return false; }
-      const FormLanguage::Base& getOperand() const override { return m_u.get(); }
-      const FormLanguage::Base& getValue() const override { return m_u.get(); }
-      Optional<Identifiable::UUID> getValueUUID() const override { return m_u.get().getUUID(); }
-      PeriodicIdentification* copy() const noexcept override { return new PeriodicIdentification(*this); }
+      const DOFs& getDOFs() const override
+      {
+        return m_dofs;
+      }
+      bool isComponent() const override
+      {
+        return false;
+      }
+      const FormLanguage::Base& getOperand() const override
+      {
+        return m_u.get();
+      }
+      const FormLanguage::Base& getValue() const override
+      {
+        return m_u.get();
+      }
+      Optional<Identifiable::UUID> getValueUUID() const override
+      {
+        return m_u.get().getUUID();
+      }
+      PeriodicIdentification* copy() const noexcept override
+      {
+        return new PeriodicIdentification(*this);
+      }
 
     private:
       std::reference_wrapper<Trial> m_u;
       std::shared_ptr<const Pairs> m_pairs;
-      DOFs m_dofs{ IdentifiedDOFs{} };
+      DOFs m_dofs{IdentifiedDOFs{}};
   };
 
   /// @brief u = 0 at one global DOF (removes the pressure constant).
@@ -202,9 +224,15 @@ namespace Rodin::Examples::ViscoelasticFluids
     public:
       using Parent = DirichletBCBase<Real>;
 
-      PinnedDOF(Trial& u, Index dof) : m_u(u), m_dof(dof) {}
+      PinnedDOF(Trial& u, Index dof)
+        : m_u(u),
+          m_dof(dof)
+      {}
       PinnedDOF(const PinnedDOF& other)
-        : Parent(other), m_u(other.m_u), m_dof(other.m_dof), m_dofs(other.m_dofs)
+        : Parent(other),
+          m_u(other.m_u),
+          m_dof(other.m_dof),
+          m_dofs(other.m_dofs)
       {}
 
       void assemble() override
@@ -214,16 +242,31 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_dofs = std::move(dofs);
       }
 
-      const DOFs& getDOFs() const override { return m_dofs; }
-      bool isComponent() const override { return false; }
-      const FormLanguage::Base& getOperand() const override { return m_u.get(); }
-      const FormLanguage::Base& getValue() const override { return m_u.get(); }
-      PinnedDOF* copy() const noexcept override { return new PinnedDOF(*this); }
+      const DOFs& getDOFs() const override
+      {
+        return m_dofs;
+      }
+      bool isComponent() const override
+      {
+        return false;
+      }
+      const FormLanguage::Base& getOperand() const override
+      {
+        return m_u.get();
+      }
+      const FormLanguage::Base& getValue() const override
+      {
+        return m_u.get();
+      }
+      PinnedDOF* copy() const noexcept override
+      {
+        return new PinnedDOF(*this);
+      }
 
     private:
       std::reference_wrapper<Trial> m_u;
       Index m_dof;
-      DOFs m_dofs{ ValueDOFs{} };
+      DOFs m_dofs{ValueDOFs{}};
   };
 
   /**
@@ -240,12 +283,17 @@ namespace Rodin::Examples::ViscoelasticFluids
       using GridFunctionType = PETSc::Variational::GridFunction<FES>;
       using TrialFunctionType = PETSc::Variational::TrialFunction<GridFunctionType, FES>;
       using TestFunctionType = PETSc::Variational::TestFunction<FES>;
-      using ProblemType = Problem<PETSc::Math::LinearSystem, TrialFunctionType, TestFunctionType>;
+      using ProblemType =
+        Problem<PETSc::Math::LinearSystem, TrialFunctionType, TestFunctionType>;
       using Pairs = typename PeriodicIdentification<TrialFunctionType>::Pairs;
 
       PeriodicProjection(const FES& fes, std::shared_ptr<const Pairs> pairs)
-        : m_trial(fes), m_test(fes), m_problem(m_trial, m_test), m_ksp(m_problem),
-          m_projection(fes), m_pairs(std::move(pairs))
+        : m_trial(fes),
+          m_test(fes),
+          m_problem(m_trial, m_test),
+          m_ksp(m_problem),
+          m_projection(fes),
+          m_pairs(std::move(pairs))
       {
         m_ksp.setPrefix("kf_proj_");
       }
@@ -256,15 +304,21 @@ namespace Rodin::Examples::ViscoelasticFluids
       template <class Expression>
       PeriodicProjection& project(const Expression& f)
       {
-        m_problem = Integral(m_trial, m_test) - Integral(f, m_test)
-          + PeriodicIdentification<TrialFunctionType>(m_trial, m_pairs);
+        m_problem = Integral(m_trial, m_test) - Integral(f, m_test) +
+          PeriodicIdentification<TrialFunctionType>(m_trial, m_pairs);
         m_problem.solve(m_ksp);
         m_projection.setData(m_trial.getSolution().getData());
         return *this;
       }
 
-      const GridFunctionType& get() const { return m_projection; }
-      GridFunctionType& get() { return m_projection; }
+      const GridFunctionType& get() const
+      {
+        return m_projection;
+      }
+      GridFunctionType& get()
+      {
+        return m_projection;
+      }
 
     private:
       TrialFunctionType m_trial;
@@ -298,7 +352,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         ScalarTestFunctionType, VectorTestFunctionType>;
       using CellFESType = P0<Real, MeshType>;
       using CellGridFunctionType = PETSc::Variational::GridFunction<CellFESType>;
-      using Pairs = std::vector<std::pair<Index, Index>>;   ///< (slave, master) global DOFs
+      using Pairs = std::vector<std::pair<Index, Index>>; ///< (slave, master) global DOFs
 
       /// @brief Data of a run. The defaults are those of the steady case.
       struct Config
@@ -380,14 +434,15 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_force = nuT * m_cfg.U0 / (m_cfg.L * m_cfg.L);
 
         if (m_comm.rank() == RootRank)
-          std::cout << "[kolmogorov] " << m_cfg.name << ": Wi0=" << m_cfg.wi0 << " Re0=" << m_cfg.re0
-                    << " eta=" << m_cfg.eta << " U0=" << m_cfg.U0 << " L=" << m_cfg.L
-                    << "  ->  nu=" << m_nu << " nu_p=" << m_etaP << " tau=" << m_tau
-                    << " (lambda=" << m_lambda << ") F=" << m_force << "\n"
+          std::cout << "[kolmogorov] " << m_cfg.name << ": Wi0=" << m_cfg.wi0
+                    << " Re0=" << m_cfg.re0 << " eta=" << m_cfg.eta << " U0=" << m_cfg.U0
+                    << " L=" << m_cfg.L << "  ->  nu=" << m_nu << " nu_p=" << m_etaP
+                    << " tau=" << m_tau << " (lambda=" << m_lambda << ") F=" << m_force
+                    << "\n"
                     << "  mesh " << m_cfg.n << "x" << m_cfg.n << " on [0, 2pi]^2, "
                     << m_sPairs->size() << " periodic vertex pairs, " << m_comm.size()
-                    << " rank(s), dt=" << m_cfg.dt
-                    << ", T=" << m_cfg.T << ", laminar <K>=" << 0.25 * m_cfg.U0 * m_cfg.U0
+                    << " rank(s), dt=" << m_cfg.dt << ", T=" << m_cfg.T
+                    << ", laminar <K>=" << 0.25 * m_cfg.U0 * m_cfg.U0
                     << " <tr c>=" << 2.0 + 0.25 * m_cfg.wi0 * m_cfg.wi0 << std::endl;
       }
 
@@ -437,15 +492,15 @@ namespace Rodin::Examples::ViscoelasticFluids
             change = maxChange() / (m_cfg.dt * m_cfg.U0);
           }
 
-          const bool last = (n == steps) ||
-            (m_cfg.steadyTol > 0.0 && n > 0 && change < m_cfg.steadyTol);
+          const bool last =
+            (n == steps) || (m_cfg.steadyTol > 0.0 && n > 0 && change < m_cfg.steadyTol);
           if (n % m_cfg.sampleEvery == 0 || last)
           {
             const auto d = diagnostics();
             if (root)
             {
-              csv << m_t << ',' << d.K << ',' << d.Sigma << ',' << d.N1 << ',' << d.c12 << ','
-                  << d.U << ',' << d.uyRms << ',' << m_conformationIts << '\n';
+              csv << m_t << ',' << d.K << ',' << d.Sigma << ',' << d.N1 << ',' << d.c12
+                  << ',' << d.U << ',' << d.uyRms << ',' << m_conformationIts << '\n';
               csv.flush();
               std::cout << "  t=" << std::fixed << std::setprecision(3) << m_t
                         << std::scientific << std::setprecision(4) << "  K=" << d.K
@@ -472,13 +527,16 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto d = diagnostics();
         const Real Wi = m_tau * d.U / m_cfg.L;
         if (root)
-          std::cout << "[kolmogorov] final: <K>=" << d.K << " (laminar " << 0.25 * m_cfg.U0 * m_cfg.U0
-                    << ")  <tr c>=" << d.Sigma << " (laminar " << 2.0 + 0.25 * m_cfg.wi0 * m_cfg.wi0
-                    << ")  N1=" << d.N1 << " (laminar " << 0.25 * m_cfg.wi0 * m_cfg.wi0 << ")\n"
+          std::cout << "[kolmogorov] final: <K>=" << d.K << " (laminar "
+                    << 0.25 * m_cfg.U0 * m_cfg.U0 << ")  <tr c>=" << d.Sigma
+                    << " (laminar " << 2.0 + 0.25 * m_cfg.wi0 * m_cfg.wi0
+                    << ")  N1=" << d.N1 << " (laminar " << 0.25 * m_cfg.wi0 * m_cfg.wi0
+                    << ")\n"
                     << "  a posteriori: U=" << d.U << "  Wi=tau U/L=" << Wi
                     << "  Re=U L/nu_t=" << d.U * m_cfg.L / (m_nu * (1.0 + m_cfg.eta))
-                    << "\n  relative L2 distance to the laminar fixed point: u " << e.first
-                    << "  c " << e.second << "\nWritten " << csvName.str() << std::endl;
+                    << "\n  relative L2 distance to the laminar fixed point: u "
+                    << e.first << "  c " << e.second << "\nWritten " << csvName.str()
+                    << std::endl;
         // A distance that is not a number fails too.
         if (Copos::Benchmarks::Maximum{}(e.first, e.second) <= m_cfg.maxError)
           return 0;
@@ -491,7 +549,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     private:
       struct Diagnostics
       {
-          Real K = 0, Sigma = 0, N1 = 0, c12 = 0, U = 0, uyRms = 0;
+        Real K = 0, Sigma = 0, N1 = 0, c12 = 0, U = 0, uyRms = 0;
       };
 
       // ---- Mesh and periodic pairs ------------------------------------------
@@ -499,7 +557,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         return Copos::Run::shareMesh(context, [&] {
           Geometry::Mesh<Context::Local> mesh;
-          mesh = mesh.UniformGrid(Polytope::Type::Triangle, { cfg.n + 1, cfg.n + 1 });
+          mesh = mesh.UniformGrid(Polytope::Type::Triangle, {cfg.n + 1, cfg.n + 1});
           mesh.scale(2.0 * M_PI / static_cast<Real>(cfg.n));
           Copos::Run::computeConnectivity(mesh);
           return mesh;
@@ -511,7 +569,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         const Real h = 2.0 * M_PI / static_cast<Real>(m_cfg.n);
         const auto& x = m_mesh.getVertexCoordinates(vertex);
-        return { std::lround(x(0) / h), std::lround(x(1) / h) };
+        return {std::lround(x(0) / h), std::lround(x(1) / h)};
       }
 
       /**
@@ -529,13 +587,14 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         const long n = static_cast<long>(m_cfg.n);
         const size_t k = fes.getVectorDimension();
-        std::vector<long> local;   // records [grid, dof_0, ..., dof_{k-1}]
+        std::vector<long> local; // records [grid, dof_0, ..., dof_{k-1}]
         for (auto it = m_mesh.getVertex(); it; ++it)
         {
           const auto [i, j] = gridIndex(it->getIndex());
           if (i != 0 && j != 0 && i != n && j != n)
             continue;
-          const IndexArray dofs = fes.getDOFs(0, it->getIndex());   // copy: thread-local buffer
+          const IndexArray dofs =
+            fes.getDOFs(0, it->getIndex()); // copy: thread-local buffer
           assert(static_cast<size_t>(dofs.size()) == k);
           local.push_back(j * (n + 1) + i);
           for (size_t c = 0; c < k; ++c)
@@ -606,7 +665,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       static Eigen::Matrix2d logSPD(const Eigen::Matrix2d& c)
       {
         const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eig(c);
-        return eig.eigenvectors() * eig.eigenvalues().array().log().matrix().asDiagonal() *
+        return eig.eigenvectors() *
+          eig.eigenvalues().array().log().matrix().asDiagonal() *
           eig.eigenvectors().transpose();
       }
 
@@ -624,28 +684,34 @@ namespace Rodin::Examples::ViscoelasticFluids
           // u' = (d_y phi, -d_x phi), phi = sum of random low modes.
           std::mt19937 rng(m_cfg.seed);
           std::uniform_real_distribution<Real> phase(0.0, 2.0 * M_PI), amp(-1.0, 1.0);
-          struct Mode { int kx, ky; Real a, ph; };
+          struct Mode
+          {
+            int kx, ky;
+            Real a, ph;
+          };
           std::vector<Mode> modes;
           for (int kx = 1; kx <= 4; ++kx)
             for (int ky = -4; ky <= 4; ++ky)
-              modes.push_back({ kx, ky, amp(rng), phase(rng) });
+              modes.push_back({kx, ky, amp(rng), phase(rng)});
           const Real eps = m_cfg.perturbation * m_cfg.U0;
-          m_uOld.project(VectorFunction(dim, [this, modes, eps](const Point& p) -> Math::SpatialVector<Real> {
-            const auto& x = p.getPhysicalCoordinates();
+          m_uOld.project(VectorFunction(
+            dim, [this, modes, eps](const Point& p) -> Math::SpatialVector<Real> {
+              const auto& x = p.getPhysicalCoordinates();
               Eigen::Vector2d u = laminarVelocity(x(1));
-            for (const auto& m : modes)
-            {
-              const Real arg = m.kx * x(0) + m.ky * x(1) + m.ph;
-              const Real k = std::hypot(Real(m.kx), Real(m.ky));
-              u(0) += eps * m.a * m.ky * std::cos(arg) / k;
-              u(1) -= eps * m.a * m.kx * std::cos(arg) / k;
-            }
-            return Math::SpatialVector<Real>{{ u(0), u(1) }};
-          }));
-          m_psiOld.project(VectorFunction(size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {
-            const auto& x = p.getPhysicalCoordinates();
+              for (const auto& m : modes)
+              {
+                const Real arg = m.kx * x(0) + m.ky * x(1) + m.ph;
+                const Real k = std::hypot(Real(m.kx), Real(m.ky));
+                u(0) += eps * m.a * m.ky * std::cos(arg) / k;
+                u(1) -= eps * m.a * m.kx * std::cos(arg) / k;
+              }
+              return Math::SpatialVector<Real>{{u(0), u(1)}};
+            }));
+          m_psiOld.project(VectorFunction(
+            size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {
+              const auto& x = p.getPhysicalCoordinates();
               return pack(logSPD(laminarConformation(x(1))));
-          }));
+            }));
         }
         m_p.getSolution() = Real(0);
         m_uIt.setData(m_uOld.getData());
@@ -679,13 +745,15 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         const Real F = m_force, L = m_cfg.L;
         VectorFunction forcing(dim, [F, L](const Point& p) -> Math::SpatialVector<Real> {
-          return Math::SpatialVector<Real>{{ F * std::cos(p.getPhysicalCoordinates()(1) / L), 0.0 }};
+          return Math::SpatialVector<Real>{
+            {F * std::cos(p.getPhysicalCoordinates()(1) / L), 0.0}};
         });
 
         const auto streamV = Mult(Jacobian(m_v), m_uOld);
         const SubscaleFunction subscale(m_subscale, dim);
         const auto X = tensor(m_chi);
-        const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
+        const auto I =
+          MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
         const LogConformation law(m_psiIt, m_uIt, getModel(), m_psiRevision);
 
@@ -696,14 +764,14 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         m_flow =
           // ---- Momentum, sigma = s (exp(psi) - I), Kolmogorov forcing -----------
-            (rho / dt) * Integral(m_u, m_v) - (rho / dt) * Integral(m_uOld, m_v)
-          + rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam)
-          + 2.0 * etaS * Integral(symU, symV)
-          + s * Integral(T, symV) + s * Integral(C, symV) - s * Integral(I, symV)
-          - Integral(m_p, Div(m_v))
-          - Integral(Dot(forcing, m_v))
+          (rho / dt) * Integral(m_u, m_v) - (rho / dt) * Integral(m_uOld, m_v) +
+          rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam) +
+          2.0 * etaS * Integral(symU, symV) + s * Integral(T, symV) +
+          s * Integral(C, symV) - s * Integral(I, symV) - Integral(m_p, Div(m_v)) -
+          Integral(Dot(forcing, m_v))
           // ---- Continuity -----------------------------------------------------
-          + Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q)
+          + Integral(Div(m_u), m_q) +
+          m_cfg.pressurePenalty * Integral(m_p, m_q)
           // ---- Constitutive, psi form, BDF1, Newton ------------------------------
           + Integral(
               (1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt),
@@ -733,10 +801,10 @@ namespace Rodin::Examples::ViscoelasticFluids
           weight *
             Integral(Sqrt(m_alpha3) * tensor(m_piAdvPsi.get()), advection(m_chi, m_uOld))
           // ---- Doubly periodic box, pressure fixed at the centre ------------------
-          + PeriodicIdentification<VectorTrialFunctionType>(m_u, m_vPairs)
-          + PeriodicIdentification<ScalarTrialFunctionType>(m_p, m_sPairs)
-          + PeriodicIdentification<VectorTrialFunctionType>(m_psi, m_tPairs)
-          + PinnedDOF<ScalarTrialFunctionType>(m_p, m_pinnedPressure);
+          + PeriodicIdentification<VectorTrialFunctionType>(m_u, m_vPairs) +
+          PeriodicIdentification<ScalarTrialFunctionType>(m_p, m_sPairs) +
+          PeriodicIdentification<VectorTrialFunctionType>(m_psi, m_tPairs) +
+          PinnedDOF<ScalarTrialFunctionType>(m_p, m_pinnedPressure);
       }
 
       /**
@@ -873,11 +941,15 @@ namespace Rodin::Examples::ViscoelasticFluids
           uy2 += w * u(1) * u(1);
         });
         {
-          const std::vector<Real> local = { d.K, d.Sigma, d.N1, d.c12, d.U, uy2 };
+          const std::vector<Real> local = {d.K, d.Sigma, d.N1, d.c12, d.U, uy2};
           std::vector<Real> sum(local.size(), 0.0);
           boost::mpi::all_reduce(m_comm, local.data(), static_cast<int>(local.size()),
             sum.data(), std::plus<Real>());
-          d.K = sum[0]; d.Sigma = sum[1]; d.N1 = sum[2]; d.c12 = sum[3]; d.U = sum[4];
+          d.K = sum[0];
+          d.Sigma = sum[1];
+          d.N1 = sum[2];
+          d.c12 = sum[3];
+          d.U = sum[4];
           uy2 = sum[5];
         }
         const Real area = 4.0 * M_PI * M_PI;
@@ -907,12 +979,15 @@ namespace Rodin::Examples::ViscoelasticFluids
           ec += w * (c - ce).squaredNorm();
           nc += w * ce.squaredNorm();
         });
-        const std::vector<Real> local = { eu, nu, ec, nc };
+        const std::vector<Real> local = {eu, nu, ec, nc};
         std::vector<Real> sum(local.size(), 0.0);
         boost::mpi::all_reduce(m_comm, local.data(), static_cast<int>(local.size()),
           sum.data(), std::plus<Real>());
-        eu = sum[0]; nu = sum[1]; ec = sum[2]; nc = sum[3];
-        return { std::sqrt(eu / nu), std::sqrt(ec / nc) };
+        eu = sum[0];
+        nu = sum[1];
+        ec = sum[2];
+        nc = sum[3];
+        return {std::sqrt(eu / nu), std::sqrt(ec / nc)};
       }
 
       void updateOutputFields()
@@ -923,7 +998,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto J = Jacobian(m_u.getSolution());
         m_vorticity.project(RealFunction([J](const Point& p) {
           const auto g = J.getValue(p);
-          return g(1, 0) - g(0, 1); }));
+          return g(1, 0) - g(0, 1);
+        }));
       }
 
       Config m_cfg;
@@ -935,7 +1011,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       ScalarFESType m_sh;
       VectorFESType m_tauh;
       CellFESType m_ch;
-      std::shared_ptr<const Pairs> m_vPairs, m_sPairs, m_tPairs;   ///< global DOF pairs
+      std::shared_ptr<const Pairs> m_vPairs, m_sPairs, m_tPairs; ///< global DOF pairs
       Index m_pinnedPressure;
 
       VectorTrialFunctionType m_u;

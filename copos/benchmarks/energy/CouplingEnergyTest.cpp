@@ -101,20 +101,20 @@ namespace
 
   struct Case
   {
-      Real timeStep = 0.05;
-      size_t steps = 200;
+    Real timeStep = 0.05;
+    size_t steps = 200;
 
-      /// @brief Multiplier of alpha = sqrt(rho_s (lambda + 2 mu)).
-      Real robinScale = 1;
+    /// @brief Multiplier of alpha = sqrt(rho_s (lambda + 2 mu)).
+    Real robinScale = 1;
 
-      Coupling coupling = Coupling::RobinRobin;
-      WallScheme scheme = WallScheme::Newmark;
+    Coupling coupling = Coupling::RobinRobin;
+    WallScheme scheme = WallScheme::Newmark;
 
-      /// @brief Gives the fluid the Newmark velocity instead of (d - d_old)/dt.
-      bool newmarkVelocity = false;
+    /// @brief Gives the fluid the Newmark velocity instead of (d - d_old)/dt.
+    bool newmarkVelocity = false;
 
-      /// @brief Quadrature order of the interface loads. The matrices use two.
-      size_t loadOrder = 2;
+    /// @brief Quadrature order of the interface loads. The matrices use two.
+    size_t loadOrder = 2;
   };
 
   /// @brief Nodal values of a vector field along the interface.
@@ -252,7 +252,8 @@ namespace
 
     // The wall solves for d^{n+1}: mass (d - predictor) + stiffness = load. The
     // midpoint rule takes the stiffness of the mean displacement.
-    const Real mass = midpoint ? 2 * WallDensity / (dt * dt) : WallDensity / (beta * dt * dt);
+    const Real mass =
+      midpoint ? 2 * WallDensity / (dt * dt) : WallDensity / (beta * dt * dt);
     const Real implicitPart = midpoint ? 0.5 : 1.0;
     const bool newmarkVelocity = data.newmarkVelocity && !midpoint;
     const Real velocityFactor = newmarkVelocity ? gamma / (beta * dt) : 1 / dt;
@@ -270,8 +271,7 @@ namespace
         Integral(Jacobian(dOld) + Transpose(Jacobian(dOld)), Jacobian(dTest)) +
       (robin ? alpha * velocityFactor : 0) *
         BoundaryIntegral(dTrial, dTest).over(Interface) -
-      wallLoad +
-      DirichletBC(dTrial, VectorFunction{0.0, 0.0}).on(Ends);
+      wallLoad + DirichletBC(dTrial, VectorFunction{0.0, 0.0}).on(Ends);
 
     const VectorFunction robinFluid(
       size_t(2), [&](const Point& x) { return load(x.x()); });
@@ -282,12 +282,14 @@ namespace
     TestFunction w(uh);
     TestFunction q(ph);
     const Real h = Length / Columns;
-    const Real tau = PressureStabilization * h * h / (Viscosity + h * h * FluidDensity / dt);
+    const Real tau =
+      PressureStabilization * h * h / (Viscosity + h * h * FluidDensity / dt);
     const auto symmetric = [](const auto& field) {
       return Jacobian(field) + Transpose(Jacobian(field));
     };
     const auto fluidForm = [&] {
-      return (FluidDensity / dt) * Integral(u, w) - (FluidDensity / dt) * Integral(uOld, w) +
+      return (FluidDensity / dt) * Integral(u, w) -
+        (FluidDensity / dt) * Integral(uOld, w) +
         Viscosity * Integral(symmetric(u), Jacobian(w)) - Integral(p, Div(w)) +
         Integral(Div(u), q) + tau * Integral(Grad(p), Grad(q)) +
         DirichletBC(u, VectorFunction{0.0, 0.0}).on(Outer);
@@ -297,8 +299,7 @@ namespace
     Problem fluid(u, p, w, q);
     if (robin)
     {
-      fluid = fluidForm() + alpha * BoundaryIntegral(u, w).over(Interface) -
-        fluidLoad;
+      fluid = fluidForm() + alpha * BoundaryIntegral(u, w).over(Interface) - fluidLoad;
     }
     else
       fluid = fluidForm() + DirichletBC(u, wallMotion).on(Interface);
@@ -351,8 +352,8 @@ namespace
           const Real known = newmarkVelocity
             ? speed[i][c] + dt * (1 - gamma) * rate[i][c] - velocityFactor * next[i][c]
             : -velocityFactor * old[i][c];
-          robinData[i][c] = lambda[i][c] +
-            (robin ? alpha * (fluidVelocity[i][c] - known) : 0);
+          robinData[i][c] =
+            lambda[i][c] + (robin ? alpha * (fluidVelocity[i][c] - known) : 0);
         }
       }
       wall.assemble();
@@ -362,8 +363,7 @@ namespace
       GridFunction newVelocity(dh), newAcceleration(dh);
       if (midpoint)
       {
-        newVelocity.getData() =
-          (2 / dt) * (d.getData() - dOld.getData()) - v.getData();
+        newVelocity.getData() = (2 / dt) * (d.getData() - dOld.getData()) - v.getData();
         newAcceleration.getData() = a.getData();
       }
       else
@@ -491,6 +491,7 @@ namespace
   TEST(Copos_CouplingEnergy, ExplicitDirichletNeumannBlowsUp)
   {
     for (const Real dt : TimeSteps)
-      EXPECT_GT(getPeak(run({.timeStep = dt, .coupling = Coupling::DirichletNeumann})), 1e6);
+      EXPECT_GT(
+        getPeak(run({.timeStep = dt, .coupling = Coupling::DirichletNeumann})), 1e6);
   }
 }

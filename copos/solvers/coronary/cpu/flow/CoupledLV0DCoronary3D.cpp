@@ -914,19 +914,15 @@ namespace Rodin::Examples::Heart
 
         if (isRoot())
           Alert::Info() << "  [calib] outlet " << tag << "  rp=" << (rEq[tag] * 1e3)
-                        << " mm"
-                        << "  A=" << bc.area << " m^2"
-                        << "  Q=" << (Qi * 6.0e7) << " mL/min"
-                        << "  Ra=" << bc.Ra << "  Rv=" << bc.Rv << " Pa s/m^3"
-                        << "  C=" << bc.C << " m^3/Pa"
+                        << " mm" << "  A=" << bc.area << " m^2" << "  Q=" << (Qi * 6.0e7)
+                        << " mL/min" << "  Ra=" << bc.Ra << "  Rv=" << bc.Rv
+                        << " Pa s/m^3" << "  C=" << bc.C << " m^3/Pa"
                         << "  tau=C*Rv=" << tau << " s"
                         << "  |  derived: g_a=" << bc.gammaA << " g_v=" << bc.gammaV
-                        << " 1/s"
-                        << "  N_a=" << bc.Na << " N_v=" << bc.Nv << "  L_a=" << (La * 1e3)
-                        << " L_v=" << (Lv * 1e3) << " mm"
-                        << "  T_a=" << Ta << " T_v=" << Tv << " s"
-                        << "  dPa/dPv=" << dPa << "/" << dPv << " Pa"
-                        << "  ptm0=" << ptmRest << " Pa"
+                        << " 1/s" << "  N_a=" << bc.Na << " N_v=" << bc.Nv
+                        << "  L_a=" << (La * 1e3) << " L_v=" << (Lv * 1e3) << " mm"
+                        << "  T_a=" << Ta << " T_v=" << Tv << " s" << "  dPa/dPv=" << dPa
+                        << "/" << dPv << " Pa" << "  ptm0=" << ptmRest << " Pa"
                         << "  pc0/pout0=" << bc.pc << "/" << bc.pout
                         << " Pa (par=" << par0 << ", pim=" << pimRest << ")"
                         << Alert::Raise;
@@ -949,8 +945,7 @@ namespace Rodin::Examples::Heart
                       << (flowTotal / fVaso / std::max<Real>(m_cfg.lcaTargetFlow, 1e-30))
                       << Alert::Raise;
 
-        Alert::Info() << "  [calib] totals:"
-                      << "  V0=" << (volumeTotal * 1e6) << " mL"
+        Alert::Info() << "  [calib] totals:" << "  V0=" << (volumeTotal * 1e6) << " mL"
                       << "  C=" << m_cfg.coronaryComplianceTotal << " m^3/Pa"
                       << "  |  WRMS table nodes=" << m_wrms.getSize() << "  rheology="
                       << (m_cfg.rheologyModel == RheologyModel::Quemada

@@ -121,50 +121,65 @@ namespace Rodin::Examples::Heart
       struct RCR
       {
         /// @brief Microvascular transmural pressure, p_tm = p_c - p_im. State.
-          Real ptm = 0.0;
-          /// @brief Diagnostic: microvascular pressure, p_c = p_tm + p_im.
-          Real pc = 0.0;
+        Real ptm = 0.0;
+
+        /// @brief Diagnostic: microvascular pressure, p_c = p_tm + p_im.
+        Real pc = 0.0;
 
         /// @brief Diagnostic: mean pressure of the 3D flow on the outlet,
         ///        p_im + p_tm + R_a Phi_a Q.
-          Real pout = 0.0;
-          /// @brief Flow leaving the microvascular compartment towards the right
-          ///        atrium through the Starling throat.
-          Real qd = 0.0;
-          /// @brief Intramyocardial (tissue) pressure, p_im = alpha p_LV.
-          Real pim = 0.0;
+        Real pout = 0.0;
+
+        /// @brief Flow leaving the microvascular compartment towards the right
+        ///        atrium through the Starling throat.
+        Real qd = 0.0;
+
+        /// @brief Intramyocardial (tissue) pressure, p_im = alpha p_LV.
+        Real pim = 0.0;
 
         /// @brief Arteriolar lumped resistance at the reference viscosity.
         ///        Assembled implicitly on the outlet boundary.
-          Real Ra = 0.0;
-          /// @brief Venular lumped resistance at the reference viscosity.
-          Real Rv = 0.0;
-          /// @brief Microvascular compliance, C_tot weighted by the Murray split.
-          Real C = 0.0;
-          /// @brief Measured outlet area. Only used to scale the implicit
-          ///        resistance term, R_a A (u.n)(v.n).
-          Real area = 0.0;
-          /// @brief Calibrated branch flow, reference point of the rheological
-          ///        modulation Phi(q).
-          Real q0 = 0.0;
-          /// @brief Derived resting wall shear rate of the arteriolar limb (1/s).
-          /// @details g_a = r_a dP_a / (2 mu_N L_a). Not an input: it follows from
-          ///          the calibre, the path length and the pressure budget.
-          Real gammaA = 0.0;
-          /// @brief Derived resting wall shear rate of the venular limb (1/s).
-          Real gammaV = 0.0;
-          /// @brief Predicted arteriolar bed multiplicity, N_a. Diagnostic.
-          Real Na = 0.0;
-          /// @brief Predicted venular bed multiplicity, N_v. Diagnostic.
-          Real Nv = 0.0;
-          /// @brief Diagnostic: apparent-viscosity multiplier of the arteriolar limb.
-          Real muA = 1.0;
-          /// @brief Diagnostic: apparent-viscosity multiplier of the venular limb.
-          Real muV = 1.0;
-          /// @brief Diagnostic: stored microvascular volume, V = C p_tm.
-          Real vol = 0.0;
-          /// @brief Diagnostic: resting stored volume.
-          Real vol0 = 0.0;
+        Real Ra = 0.0;
+
+        /// @brief Venular lumped resistance at the reference viscosity.
+        Real Rv = 0.0;
+
+        /// @brief Microvascular compliance, C_tot weighted by the Murray split.
+        Real C = 0.0;
+
+        /// @brief Measured outlet area. Only used to scale the implicit
+        ///        resistance term, R_a A (u.n)(v.n).
+        Real area = 0.0;
+
+        /// @brief Calibrated branch flow, reference point of the rheological
+        ///        modulation Phi(q).
+        Real q0 = 0.0;
+
+        /// @brief Derived resting wall shear rate of the arteriolar limb (1/s).
+        /// @details g_a = r_a dP_a / (2 mu_N L_a). Not an input: it follows from
+        ///          the calibre, the path length and the pressure budget.
+        Real gammaA = 0.0;
+
+        /// @brief Derived resting wall shear rate of the venular limb (1/s).
+        Real gammaV = 0.0;
+
+        /// @brief Predicted arteriolar bed multiplicity, N_a. Diagnostic.
+        Real Na = 0.0;
+
+        /// @brief Predicted venular bed multiplicity, N_v. Diagnostic.
+        Real Nv = 0.0;
+
+        /// @brief Diagnostic: apparent-viscosity multiplier of the arteriolar limb.
+        Real muA = 1.0;
+
+        /// @brief Diagnostic: apparent-viscosity multiplier of the venular limb.
+        Real muV = 1.0;
+
+        /// @brief Diagnostic: stored microvascular volume, V = C p_tm.
+        Real vol = 0.0;
+
+        /// @brief Diagnostic: resting stored volume.
+        Real vol0 = 0.0;
       };
 
       /**
@@ -194,25 +209,27 @@ namespace Rodin::Examples::Heart
         /// @brief Plasma viscosity (Pa s).
         Real plasmaViscosity = 0.0017963;
 
-          /// @brief Haematocrit (volume fraction).
-          Real hematocrit = 0.45;
+        /// @brief Haematocrit (volume fraction).
+        Real hematocrit = 0.45;
 
-          /// @brief Zero-shear intrinsic viscosity. Derived from phi if <= 0.
+        /// @brief Zero-shear intrinsic viscosity. Derived from phi if <= 0.
         /// @details k_0, k_inf and gamma_c are functions of the haematocrit,
         ///          not constants: the law has a packing limit
         ///          phi_max = 2/k, so a k_0 frozen at its phi = 0.45 value
         ///          diverges above phi = 0.46. Left non-positive, they are
         ///          evaluated from the Cokelet correlations:
-          ///
-          ///            k_0     = exp( 3.874 - 10.41 phi + 13.8 phi^2 - 6.738 phi^3)
-          ///            k_inf   = exp( 1.3435 - 2.803 phi + 2.711 phi^2 - 0.6479 phi^3)
-          ///            gamma_c = exp(-6.1508 + 27.923 phi - 25.6 phi^2 + 3.697 phi^3)
-          Real k0 = 3.7;
-          /// @brief Infinite-shear intrinsic viscosity. Derived from phi if <= 0.
-          Real kInf = 1.66;
-          /// @brief Critical shear rate of the aggregation transition (1/s).
-          ///        Derived from phi if <= 0.
-          Real gammaC = 2.29;
+        ///
+        ///            k_0     = exp( 3.874 - 10.41 phi + 13.8 phi^2 - 6.738 phi^3)
+        ///            k_inf   = exp( 1.3435 - 2.803 phi + 2.711 phi^2 - 0.6479 phi^3)
+        ///            gamma_c = exp(-6.1508 + 27.923 phi - 25.6 phi^2 + 3.697 phi^3)
+        Real k0 = 3.7;
+
+        /// @brief Infinite-shear intrinsic viscosity. Derived from phi if <= 0.
+        Real kInf = 1.66;
+
+        /// @brief Critical shear rate of the aggregation transition (1/s).
+        ///        Derived from phi if <= 0.
+        Real gammaC = 2.29;
       };
 
       /**
@@ -220,23 +237,23 @@ namespace Rodin::Examples::Heart
        */
       struct CarreauYasuda
       {
-          /// @brief Low-shear viscosity.
+        /// @brief Low-shear viscosity.
         Real mu0 = 0.071;
 
-          /// @brief Infinite-shear viscosity.
+        /// @brief Infinite-shear viscosity.
         Real muInf = 0.004;
 
-          /// @brief Relaxation time.
+        /// @brief Relaxation time.
         Real lambda = 9.71;
 
-          /// @brief Power-law index.
+        /// @brief Power-law index.
         Real n = 0.25;
 
-          /// @brief Yasuda transition exponent.
+        /// @brief Yasuda transition exponent.
         Real yasuda = 1.82;
 
-          /// @brief Shear-rate regularization used in the 3D viscosity.
-          Real gammaRegularization = 1.0e-3;
+        /// @brief Shear-rate regularization used in the 3D viscosity.
+        Real gammaRegularization = 1.0e-3;
       };
 
       /**
@@ -245,12 +262,14 @@ namespace Rodin::Examples::Heart
       struct OutletFlowLaw
       {
         /// @brief Newton tolerance on the outlet transmural pressure (Pa).
-          Real outletStepTolerance = 1.0e-9;
-          /// @brief Maximum Newton iterations of the outlet update.
-          int outletMaxIterations = 50;
-          /// @brief Flow magnitude below which the rheological modulation is frozen
-          ///        at its low-shear plateau.
-          Real zeroFlowTolerance = 1.0e-16;
+        Real outletStepTolerance = 1.0e-9;
+
+        /// @brief Maximum Newton iterations of the outlet update.
+        int outletMaxIterations = 50;
+
+        /// @brief Flow magnitude below which the rheological modulation is frozen
+        ///        at its low-shear plateau.
+        Real zeroFlowTolerance = 1.0e-16;
 
         /// @brief Residual venous conductance kept when the throat is shut,
         ///        as a fraction of the open value.
@@ -260,12 +279,12 @@ namespace Rodin::Examples::Heart
         ///          leak keeps J away from C/dt and the switch
         ///          differentiable. At 1e-3 it moves the open-lumen solution
         ///          by less than 0.1 per cent.
-          Real closedLumenLeak = 1.0e-3;
+        Real closedLumenLeak = 1.0e-3;
 
         /// @brief Enforce the lower bound p_tm >= 0 assumed by the closure.
         /// @details The bound holds exactly while the venous lumen is open;
         ///          imposing it makes it hold unconditionally.
-          bool clampTransmuralPressure = true;
+        bool clampTransmuralPressure = true;
       };
 
       /**
@@ -273,22 +292,29 @@ namespace Rodin::Examples::Heart
        */
       struct Activation
       {
-          /// @brief Period of the prescribed cardiac cycle.
-          Real period = 0.85;
-          /// @brief Activation ramp start.
-          Real tRampStart = 0.15;
-          /// @brief Activation ramp end.
-          Real tRampEnd = 0.21;
-          /// @brief Activation plateau end.
-          Real tPlateauEnd = 0.36;
-          /// @brief Relaxation ramp end.
-          Real tRelaxEnd = 0.45;
-          /// @brief Negative activation plateau end.
-          Real tNegativeEnd = 0.6;
-          /// @brief Positive activation plateau value.
-          Real positiveValue = 35.0;
-          /// @brief Negative activation plateau value.
-          Real negativeValue = -20.0;
+        /// @brief Period of the prescribed cardiac cycle.
+        Real period = 0.85;
+
+        /// @brief Activation ramp start.
+        Real tRampStart = 0.15;
+
+        /// @brief Activation ramp end.
+        Real tRampEnd = 0.21;
+
+        /// @brief Activation plateau end.
+        Real tPlateauEnd = 0.36;
+
+        /// @brief Relaxation ramp end.
+        Real tRelaxEnd = 0.45;
+
+        /// @brief Negative activation plateau end.
+        Real tNegativeEnd = 0.6;
+
+        /// @brief Positive activation plateau value.
+        Real positiveValue = 35.0;
+
+        /// @brief Negative activation plateau value.
+        Real negativeValue = -20.0;
       };
 
       /**
@@ -332,122 +358,171 @@ namespace Rodin::Examples::Heart
        */
       struct LVModel
       {
-          /// @brief 0D fluid density.
-          Real rho = 1.0e3;
-          /// @brief Reference radius.
-          Real R0 = 2.45e-2;
-          /// @brief Reference wall thickness.
-          Real d0 = 1.4e-2;
-          /// @brief Passive elastic stiffness.
+        /// @brief 0D fluid density.
+        Real rho = 1.0e3;
 
-          Real Es = 3.0e6;
-          /// @brief Viscous parameter.
-          Real mu = 70.0;
-          /// @brief Viscous parameter.
-          Real eta = 70.0;
-          /// @brief Active stress gain.
-          Real alpha = 1.5;
-          /// @brief Load-dependent relaxation time scale.
-          Real alphaR = 0.12;
-          /// @brief Active stiffness scale.
-          Real k0 = 1.0e5;
-          /// @brief Active stress scale.
-          Real sigma0 = 1.2e5;
-          /// @brief Proximal arterial resistance.
-          Real Rp = 5e7;
-          /// @brief Proximal arterial compliance.
-          Real Cp = 5e-9;
-          /// @brief Distal arterial resistance.
-          Real Rd = 1.0e8;
-          /// @brief Distal arterial compliance.
-          Real Cd = 5.0e-10;
-          /// @brief Atrial valve coefficient.
-          Real Kat = 1.0e-6;
-          /// @brief Peripheral valve coefficient.
-          Real Kp = 5.0e-10;
-          /// @brief Arterial valve coefficient.
-          Real Kar = 2.e-7;
-          /// @brief LV cavity capacity.
-          Real cavityCapacity = 5.0e-12;
-          /// @brief Local 0D Newton absolute tolerance.
-          Real localTolerance = 1.0e-12;
-          /// @brief Local 0D Newton maximum iterations.
-          int localMaxIterations = 50;
-          /// @brief Local 0D Newton damping.
-          Real localDamping = 1.0;
-          /// @brief Absolute-value regularization.
-          Real absRegularization = 1.0e-14;
-          /// @brief Initial fiber deformation.
-          Real initFibDef = 0.0;
-          /// @brief Initial active stiffness.
-          Real initActiveStiffness = 0.0;
-          /// @brief Initial active stress.
-          Real initActiveStress = 0.0;
-          /// @brief Low-fiber-deformation target for load-dependent relaxation.
-          Real relaxationM0Low = 1.6;
-          /// @brief High-fiber-deformation target for load-dependent relaxation.
-          Real relaxationM0High = 1.0;
-          /// @brief Fiber deformation at which m0 reaches relaxationM0Low.
-          Real relaxationM0LowEc = 0.0;
-          /// @brief Fiber deformation at which m0 reaches relaxationM0High.
-          Real relaxationM0HighEc = 2.0;
-          /// @brief Systemic venous pressure callback value.
-          Real systemicVenousPressure = 1.0e3;
-          /// @brief Passive energy parameter mu1.
-          Real passiveMu1 = 0.0;
-          /// @brief Passive energy parameter mu2.
-          Real passiveMu2 = 0.0;
-          /// @brief Passive energy parameter C0.
-          Real passiveC0 = 1.9e3;
-          /// @brief Passive energy parameter C1.
-          Real passiveC1 = 1.1e-1;
-          /// @brief Passive energy parameter C2.
-          Real passiveC2 = 1.9e3;
-          /// @brief Passive energy parameter C3.
-          Real passiveC3 = 1.1e-1;
-          /// @brief 0D model maximum Newton iterations.
-          int maxIterations = 200;
-          /// @brief 0D model absolute tolerance.
-          Real absoluteTolerance = 1.0e-8;
-          /// @brief 0D model relative tolerance.
-          Real relativeTolerance = 1.0e-8;
-          /// @brief 0D model step tolerance.
-          Real stepTolerance = 1.0e-10;
-          /// @brief 0D model damping factor.
-          Real dampingFactor = 1.0;
-          /// @brief Initial LV fiber deformation state.
-          Real initialY = 0.0;
-          /// @brief Initial LV velocity state.
-          Real initialV = 0.0;
-          /// @brief Offset applied to atrial pressure to initialize pv.
-          Real initialPvOffset = -100.0;
-          /// @brief Initial arterial pressure.
-          Real initialPar = 11000.0;
-          /// @brief Initial distal pressure.
-          Real initialPd = 10000.0;
-          /// @brief Low-shear viscosity.
+        /// @brief Reference radius.
+        Real R0 = 2.45e-2;
+
+        /// @brief Reference wall thickness.
+        Real d0 = 1.4e-2;
+
+        /// @brief Passive elastic stiffness.
+
+        Real Es = 3.0e6;
+
+        /// @brief Viscous parameter.
+        Real mu = 70.0;
+
+        /// @brief Viscous parameter.
+        Real eta = 70.0;
+
+        /// @brief Active stress gain.
+        Real alpha = 1.5;
+
+        /// @brief Load-dependent relaxation time scale.
+        Real alphaR = 0.12;
+
+        /// @brief Active stiffness scale.
+        Real k0 = 1.0e5;
+
+        /// @brief Active stress scale.
+        Real sigma0 = 1.2e5;
+
+        /// @brief Proximal arterial resistance.
+        Real Rp = 5e7;
+
+        /// @brief Proximal arterial compliance.
+        Real Cp = 5e-9;
+
+        /// @brief Distal arterial resistance.
+        Real Rd = 1.0e8;
+
+        /// @brief Distal arterial compliance.
+        Real Cd = 5.0e-10;
+
+        /// @brief Atrial valve coefficient.
+        Real Kat = 1.0e-6;
+
+        /// @brief Peripheral valve coefficient.
+        Real Kp = 5.0e-10;
+
+        /// @brief Arterial valve coefficient.
+        Real Kar = 2.e-7;
+
+        /// @brief LV cavity capacity.
+        Real cavityCapacity = 5.0e-12;
+
+        /// @brief Local 0D Newton absolute tolerance.
+        Real localTolerance = 1.0e-12;
+
+        /// @brief Local 0D Newton maximum iterations.
+        int localMaxIterations = 50;
+
+        /// @brief Local 0D Newton damping.
+        Real localDamping = 1.0;
+
+        /// @brief Absolute-value regularization.
+        Real absRegularization = 1.0e-14;
+
+        /// @brief Initial fiber deformation.
+        Real initFibDef = 0.0;
+
+        /// @brief Initial active stiffness.
+        Real initActiveStiffness = 0.0;
+
+        /// @brief Initial active stress.
+        Real initActiveStress = 0.0;
+
+        /// @brief Low-fiber-deformation target for load-dependent relaxation.
+        Real relaxationM0Low = 1.6;
+
+        /// @brief High-fiber-deformation target for load-dependent relaxation.
+        Real relaxationM0High = 1.0;
+
+        /// @brief Fiber deformation at which m0 reaches relaxationM0Low.
+        Real relaxationM0LowEc = 0.0;
+
+        /// @brief Fiber deformation at which m0 reaches relaxationM0High.
+        Real relaxationM0HighEc = 2.0;
+
+        /// @brief Systemic venous pressure callback value.
+        Real systemicVenousPressure = 1.0e3;
+
+        /// @brief Passive energy parameter mu1.
+        Real passiveMu1 = 0.0;
+
+        /// @brief Passive energy parameter mu2.
+        Real passiveMu2 = 0.0;
+
+        /// @brief Passive energy parameter C0.
+        Real passiveC0 = 1.9e3;
+
+        /// @brief Passive energy parameter C1.
+        Real passiveC1 = 1.1e-1;
+
+        /// @brief Passive energy parameter C2.
+        Real passiveC2 = 1.9e3;
+
+        /// @brief Passive energy parameter C3.
+        Real passiveC3 = 1.1e-1;
+
+        /// @brief 0D model maximum Newton iterations.
+        int maxIterations = 200;
+
+        /// @brief 0D model absolute tolerance.
+        Real absoluteTolerance = 1.0e-8;
+
+        /// @brief 0D model relative tolerance.
+        Real relativeTolerance = 1.0e-8;
+
+        /// @brief 0D model step tolerance.
+        Real stepTolerance = 1.0e-10;
+
+        /// @brief 0D model damping factor.
+        Real dampingFactor = 1.0;
+
+        /// @brief Initial LV fiber deformation state.
+        Real initialY = 0.0;
+
+        /// @brief Initial LV velocity state.
+        Real initialV = 0.0;
+
+        /// @brief Offset applied to atrial pressure to initialize pv.
+        Real initialPvOffset = -100.0;
+
+        /// @brief Initial arterial pressure.
+        Real initialPar = 11000.0;
+
+        /// @brief Initial distal pressure.
+        Real initialPd = 10000.0;
+
+        /// @brief Low-shear viscosity.
         Real mu_0 = 0.071;
 
-          /// @brief Infinite-shear viscosity.
+        /// @brief Infinite-shear viscosity.
         Real mu_Inf = 0.0044;
 
-          /// @brief Relaxation time.
+        /// @brief Relaxation time.
         Real lambda = 9.91;
 
-          /// @brief Power-law index.
+        /// @brief Power-law index.
         Real n = 0.25;
 
-          /// @brief Yasuda transition exponent.
+        /// @brief Yasuda transition exponent.
         Real yasuda = 1.82;
 
-          /// @brief Proximal surrogate vessel radius.
-          Real proximalRadius = 0.0125;
-          /// @brief Proximal surrogate vessel length.
-          Real proximalLength = 0.4;
-          /// @brief Distal surrogate vessel radius.
-          Real distalRadius = 0.00175;
-          /// @brief Distal surrogate vessel length.
-          Real distalLength = 0.2;
+        /// @brief Proximal surrogate vessel radius.
+        Real proximalRadius = 0.0125;
+
+        /// @brief Proximal surrogate vessel length.
+        Real proximalLength = 0.4;
+
+        /// @brief Distal surrogate vessel radius.
+        Real distalRadius = 0.00175;
+
+        /// @brief Distal surrogate vessel length.
+        Real distalLength = 0.2;
       };
 
       /**
@@ -478,14 +553,16 @@ namespace Rodin::Examples::Heart
 
       struct Config
       {
-          /// @brief Input coronary fluid mesh path.
-          std::string meshPath = "CoronaryArtery.mesh";
-          /// @brief Basename for XDMF and related output files.
-          std::string xdmfBasename = "CoronaryArtery";
-          /// @brief CSV diagnostics output path.
-          std::string csvPath = "CoronaryArtery.csv";
+        /// @brief Input coronary fluid mesh path.
+        std::string meshPath = "CoronaryArtery.mesh";
 
-          /// @brief No-slip wall boundary attribute.
+        /// @brief Basename for XDMF and related output files.
+        std::string xdmfBasename = "CoronaryArtery";
+
+        /// @brief CSV diagnostics output path.
+        std::string csvPath = "CoronaryArtery.csv";
+
+        /// @brief No-slip wall boundary attribute.
         Attribute wall = 2;
 
         /// @brief Inlet boundary attribute (left main ostium, the largest cap).
@@ -497,13 +574,16 @@ namespace Rodin::Examples::Heart
 
         /// @brief Mesh coordinate scale applied after partitioning. The mesh
         ///        is in millimetres.
-          Real meshScale = 1.0e-3;
-          /// @brief Pressure stabilization parameter.
-          Real eps = 1.0e-12;
-          /// @brief 3D blood density.
-          Real rho = 1060.0;
-          /// @brief Inlet reversed-flow damping multiplier. Set to 0 to disable.
-          Real inletBackflowStabilization = 1.0;
+        Real meshScale = 1.0e-3;
+
+        /// @brief Pressure stabilization parameter.
+        Real eps = 1.0e-12;
+
+        /// @brief 3D blood density.
+        Real rho = 1060.0;
+
+        /// @brief Inlet reversed-flow damping multiplier. Set to 0 to disable.
+        Real inletBackflowStabilization = 1.0;
 
         /// @brief Lumped inlet resistance R_in (Pa s/m^3). Set to 0 to disable.
         /// @details Assembled as the normal impedance Z (u.n)(v.n) with
@@ -513,59 +593,67 @@ namespace Rodin::Examples::Heart
         ///          inlet of 19.40 mm^2.
         Real inletResistance = 2.578e7;
 
-          /// @brief Outlet backflow damping multiplier. Set to 0 to disable.
-          Real outletBackflowStabilization = 1.0;
+        /// @brief Outlet backflow damping multiplier. Set to 0 to disable.
+        Real outletBackflowStabilization = 1.0;
 
-          /// @brief Time-step size.
-          Real dt = 1.0e-3;
+        /// @brief Time-step size.
+        Real dt = 1.0e-3;
 
         /// @brief Number of time steps: three cycles of 0.85 s at dt = 1 ms.
         size_t nsteps = 2550;
 
-          /// @brief Factor applied to dt when the 3D KSP/SNES solve fails.
-          Real timeAdaptivityReductionFactor = 0.5;
-          /// @brief Maximum number of successive dt reductions per accepted step.
-          int timeAdaptivityMaxLevels = 8;
+        /// @brief Factor applied to dt when the 3D KSP/SNES solve fails.
+        Real timeAdaptivityReductionFactor = 0.5;
 
-          /// @brief 3D coronary flow linearization mode. Defaults to Oseen/Picard.
-          FlowMode flowMode = FlowMode::Oseen;
-          /// @brief Blood viscosity model shared by 3D flow and outlet laws.
-          CarreauYasuda viscosity;
+        /// @brief Maximum number of successive dt reductions per accepted step.
+        int timeAdaptivityMaxLevels = 8;
+
+        /// @brief 3D coronary flow linearization mode. Defaults to Oseen/Picard.
+        FlowMode flowMode = FlowMode::Oseen;
+
+        /// @brief Blood viscosity model shared by 3D flow and outlet laws.
+        CarreauYasuda viscosity;
 
         /// @brief Newtonian reference viscosity mu_N of the outlet
         ///        calibration. The rheological multipliers Phi are
         ///        normalized by it and never by the running rheology, so a
         ///        change of blood properties moves the flow instead of being
         ///        absorbed by the calibration.
-          Real newtonianCalibrationViscosity = 0.0035;
-          /// @brief Non-Newtonian outlet flow-law parameters.
-          OutletFlowLaw outletFlowLaw;
-          /// @brief Prescribed LV activation waveform parameters.
-          Activation activation;
-          /// @brief Prescribed atrial pressure waveform parameters.
-          AtrialPressure atrialPressure;
-          /// @brief 0D LV model parameters and initial conditions.
-          LVModel lv;
-          /// @brief Default RCR parameters copied to every outlet at startup.
+        Real newtonianCalibrationViscosity = 0.0035;
+
+        /// @brief Non-Newtonian outlet flow-law parameters.
+        OutletFlowLaw outletFlowLaw;
+
+        /// @brief Prescribed LV activation waveform parameters.
+        Activation activation;
+
+        /// @brief Prescribed atrial pressure waveform parameters.
+        AtrialPressure atrialPressure;
+
+        /// @brief 0D LV model parameters and initial conditions.
+        LVModel lv;
+
+        /// @brief Default RCR parameters copied to every outlet at startup.
         /// @details p_c is the microvascular pressure and initializes near
         ///          the right atrial level. The calibration overwrites these
         ///          with the steady state of the calibrated network.
-          RCR defaultRCR{.ptm = 1400.0, .pc = 2000.0, .pout = 2000.0};
+        RCR defaultRCR{.ptm = 1400.0, .pc = 2000.0, .pout = 2000.0};
 
-          /// @brief Enable the anatomical outlet calibration at startup.
+        /// @brief Enable the anatomical outlet calibration at startup.
         /// @details Outlet areas are measured on the mesh and the branch
         ///          flows split as Q_i proportional to r_i^3 (Murray's law)
         ///          summing to lcaTargetFlow. Disabling it leaves a single
         ///          vessel per bed and the configured geometry, for
         ///          diagnostic use only.
-          bool autoCalibrateOutlets = true;
-          /// @brief Total target coronary inflow distributed across outlets (m^3/s).
-          /// @details ~1.0e-6 m^3/s is about 60 mL/min; LCA rest flow ~150-250.
-          Real lcaTargetFlow = 1.5e-6;
+        bool autoCalibrateOutlets = true;
 
-          /// @brief Derive the bed resistance from morphometry instead of
-          ///        calibrating it to lcaTargetFlow.
-          /// @details When false (the default) R_a = dP_a / Q_i with
+        /// @brief Total target coronary inflow distributed across outlets (m^3/s).
+        /// @details ~1.0e-6 m^3/s is about 60 mL/min; LCA rest flow ~150-250.
+        Real lcaTargetFlow = 1.5e-6;
+
+        /// @brief Derive the bed resistance from morphometry instead of
+        ///        calibrating it to lcaTargetFlow.
+        /// @details When false (the default) R_a = dP_a / Q_i with
         ///          Q_i = lcaTargetFlow * w: the resting flow is an input
         ///          and the resistance follows, so nothing upstream, a
         ///          stenosis included, can move the calibration. When true
@@ -575,25 +663,25 @@ namespace Rodin::Examples::Heart
         ///          The two closures coincide for
         ///          arteriolarCount = lcaTargetFlow / (pi r_a^2 v_a), which
         ///          is the default below.
-          bool morphometricResistance = false;
+        bool morphometricResistance = false;
 
-          /// @brief Terminal arteriolar count of the whole bed, split by Murray.
-          /// @details Used only when morphometricResistance is true. The default
-          ///          reproduces lcaTargetFlow at the default (r_a, v_a).
-          ///          Coronary morphometry puts it at 1e5-1e6.
-          Real arteriolarCount = 1.5279e5;
+        /// @brief Terminal arteriolar count of the whole bed, split by Murray.
+        /// @details Used only when morphometricResistance is true. The default
+        ///          reproduces lcaTargetFlow at the default (r_a, v_a).
+        ///          Coronary morphometry puts it at 1e5-1e6.
+        Real arteriolarCount = 1.5279e5;
 
-          /// @brief Microvascular vasodilation factor. 1 = rest.
-          /// @details R_a and R_v are divided by it, so 4-5 reproduces the
+        /// @brief Microvascular vasodilation factor. 1 = rest.
+        /// @details R_a and R_v are divided by it, so 4-5 reproduces the
         ///          adenosine hyperaemia under which FFR is measured. At
         ///          rest the microvascular bed carries almost all the
         ///          resistance and an epicardial stenosis below ~90 per cent
         ///          area is not flow limiting; a stenosis study therefore
         ///          requires this above one.
-          Real vasodilationFactor = 1.0;
+        Real vasodilationFactor = 1.0;
 
         /// @brief Total microvascular compliance (m^3/Pa), split across the
-          ///        outlets by the Murray weight.
+        ///        outlets by the Murray weight.
         /// @details With R_v it sets the run-off time constant
         ///          tau = C R_v, reported at calibration and to be checked
         ///          against the diastolic decay. The systolic/diastolic
@@ -601,52 +689,56 @@ namespace Rodin::Examples::Heart
         ///          1e-10 to 3e-9, because the systolic impediment comes
         ///          from the tissue pressure entering p_out and not from the
         ///          storage.
-          Real coronaryComplianceTotal = 4e-10;
+        Real coronaryComplianceTotal = 4e-10;
 
-          /// @brief Rheological model of the 0D outlet closure.
-          RheologyModel rheologyModel = RheologyModel::CarreauYasuda;
-          /// @brief Quemada parameters, used when rheologyModel == Quemada.
-          Quemada quemada;
+        /// @brief Rheological model of the 0D outlet closure.
+        RheologyModel rheologyModel = RheologyModel::CarreauYasuda;
+
+        /// @brief Quemada parameters, used when rheologyModel == Quemada.
+        Quemada quemada;
 
         /// @brief Morphometric radius of the arteriolar limb (m).
         Real arteriolarRadius = 25.0e-6;
 
-          /// @brief Mean arteriolar velocity (m/s). Physiological range 2-10 mm/s.
-          Real arteriolarVelocity = 5.0e-3;
-          /// @brief Morphometric radius of the venular limb (m).
-          Real venularRadius = 30.0e-6;
-          /// @brief Mean venular velocity (m/s). Physiological range 1-5 mm/s.
-          Real venularVelocity = 3.0e-3;
-          /// @brief Reference mean transit time used only by the consistency
-          ///        check (s). Indicator dilution, ~1-2 s at rest.
-          Real referenceTransitTime = 1.5;
+        /// @brief Mean arteriolar velocity (m/s). Physiological range 2-10 mm/s.
+        Real arteriolarVelocity = 5.0e-3;
 
-          /// @brief Venular share of the microvascular pressure budget.
-          /// @details The measured coronary distribution of head loss is about
-          ///          75 per cent arteriolar/capillary and 10-15 per cent
+        /// @brief Morphometric radius of the venular limb (m).
+        Real venularRadius = 30.0e-6;
+
+        /// @brief Mean venular velocity (m/s). Physiological range 1-5 mm/s.
+        Real venularVelocity = 3.0e-3;
+
+        /// @brief Reference mean transit time used only by the consistency
+        ///        check (s). Indicator dilution, ~1-2 s at rest.
+        Real referenceTransitTime = 1.5;
+
+        /// @brief Venular share of the microvascular pressure budget.
+        /// @details The measured coronary distribution of head loss is about
+        ///          75 per cent arteriolar/capillary and 10-15 per cent
         ///          venular. It is the only quantity splitting the budget:
         ///          R_v = f_v dP / Q and R_a = (1 - f_v) dP / Q.
-          Real venularPressureFraction = 0.13;
+        Real venularPressureFraction = 0.13;
 
         /// @brief Fraction of LV pressure transmitted to the
         ///        intramyocardial compartment, p_im = alpha p_LV.
         /// @details Bed-averaged transmission. The tissue pressure runs from
-          ///          about p_LV in the subendocardium to a small fraction of
-          ///          it in the subepicardium, so a volume-weighted average
+        ///          about p_LV in the subendocardium to a small fraction of
+        ///          it in the subepicardium, so a volume-weighted average
         ///          over the wall is of order 0.5-0.7. It is the only
         ///          constant of the tissue-pressure block, and the model is
         ///          sensitive to it: the systolic/diastolic inflow ratio
         ///          should be checked against the chosen value.
         Real intramyocardialFraction = 0.75;
 
-          /// @brief Right atrial (coronary sinus) drainage pressure.
+        /// @brief Right atrial (coronary sinus) drainage pressure.
         Real rightAtrialPressure = 700.0;
 
         /// @brief Right atrial pressure seen by the running 0D outlets (Pa).
         ///        <= 0 means "same as rightAtrialPressure".
         Real operatingRightAtrialPressure = 700.0;
 
-          /// @brief Freeze the reduced outlet closure at its high-shear
+        /// @brief Freeze the reduced outlet closure at its high-shear
         ///        plateau, giving a constant outlet resistance.
         /// @details R_mu is replaced by R_inf = 8 mu_inf L / (N pi R^4): the
         ///          WRMS table is built with mu(gammadot) == mu_inf, so
@@ -655,11 +747,11 @@ namespace Rodin::Examples::Heart
         ///          from the active law (mu_inf for Carreau-Yasuda,
         ///          mu_F (1 - k_inf phi/2)^-2 for Quemada), so the flag is
         ///          exactly "same mu_inf, no shear thinning".
-          ///
+        ///
         ///          Only the 0D closure changes; Config::viscosity still
         ///          drives the 3D field, so a run and its R_mu twin differ
         ///          in the reduced outlet model alone.
-          bool constantOutletResistance = false;
+        bool constantOutletResistance = false;
 
         /// @brief Inlet tangential velocity damping coefficient.
         Real inletTangentialDamping = 1e3;
@@ -683,45 +775,45 @@ namespace Rodin::Examples::Heart
     private:
       struct StepData
       {
-          Real t = 0.0;
-          Real pat = 0.0;
-          Real psv = 0.0;
+        Real t = 0.0;
+        Real pat = 0.0;
+        Real psv = 0.0;
 
-          Real y = 0.0;
-          Real v = 0.0;
-          Real radius = 0.0;
-          Real lvVolume = 0.0;
-          Real lvFlow = 0.0;
-          Real pv = 0.0;
-          Real par = 0.0;
-          Real pd = 0.0;
+        Real y = 0.0;
+        Real v = 0.0;
+        Real radius = 0.0;
+        Real lvVolume = 0.0;
+        Real lvFlow = 0.0;
+        Real pv = 0.0;
+        Real par = 0.0;
+        Real pd = 0.0;
 
-          Real ec = 0.0;
-          Real gamma = 0.0;
-          Real beta = 0.0;
-          Real w = 1.0;
-          Real kc = 0.0;
-          Real tauc = 0.0;
+        Real ec = 0.0;
+        Real gamma = 0.0;
+        Real beta = 0.0;
+        Real w = 1.0;
+        Real kc = 0.0;
+        Real tauc = 0.0;
 
-          Real qIn = 0.0;
-          Real qOutSum = 0.0;
-          Real qDistalSum = 0.0;
-          Real qCapChargingSum = 0.0;
-          Real flowBalance = 0.0;
+        Real qIn = 0.0;
+        Real qOutSum = 0.0;
+        Real qDistalSum = 0.0;
+        Real qCapChargingSum = 0.0;
+        Real flowBalance = 0.0;
 
-          std::map<Attribute, Real> qOut;
-          std::map<Attribute, Real> qDistal;
-          std::map<Attribute, Real> pc;
-          std::map<Attribute, Real> pOut;
-          Real pim = 0.0;
+        std::map<Attribute, Real> qOut;
+        std::map<Attribute, Real> qDistal;
+        std::map<Attribute, Real> pc;
+        std::map<Attribute, Real> pOut;
+        Real pim = 0.0;
 
         /// @brief Mechanism diagnostics, summed or averaged over the
         ///        outlets: the state p_tm, the stored volume C p_tm and the
         ///        rheological modulation of each limb.
-          Real ptm = 0.0;
-          Real muARatio = 1.0;
-          Real muVRatio = 1.0;
-          Real storedVolume = 0.0;
+        Real ptm = 0.0;
+        Real muARatio = 1.0;
+        Real muVRatio = 1.0;
+        Real storedVolume = 0.0;
       };
 
       static Model::Input makeInput(const Config& cfg);

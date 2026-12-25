@@ -213,7 +213,13 @@ namespace Rodin::Examples::ViscoelasticFluids
   {
     public:
       RampedChannel(Real U, Real H, Real L, Real etaS, Real etaP, Real lambda, Real tStar)
-        : m_U(U), m_H(H), m_L(L), m_etaS(etaS), m_etaP(etaP), m_lambda(lambda), m_tStar(tStar)
+        : m_U(U),
+          m_H(H),
+          m_L(L),
+          m_etaS(etaS),
+          m_etaP(etaP),
+          m_lambda(lambda),
+          m_tStar(tStar)
       {}
 
       /// @brief f(t) = 6 s^5 - 15 s^4 + 10 s^3, s = t/t*, and 1 for t >= t*.
@@ -280,9 +286,14 @@ namespace Rodin::Examples::ViscoelasticFluids
     public:
       using Complex = std::complex<Real>;
 
-      MaxwellWomersley(Real U, Real A, Real h, Real L, Real omega, Real rho,
-        Real etaS, Real etaP, Real lambda)
-        : m_U(U), m_h(h), m_L(L), m_omega(omega), m_etaP(etaP), m_lambda(lambda)
+      MaxwellWomersley(Real U, Real A, Real h, Real L, Real omega, Real rho, Real etaS,
+        Real etaP, Real lambda)
+        : m_U(U),
+          m_h(h),
+          m_L(L),
+          m_omega(omega),
+          m_etaP(etaP),
+          m_lambda(lambda)
       {
         const Complex I(0.0, 1.0);
         const Complex etaStar = etaS + etaP / (1.0 + I * omega * lambda);
@@ -483,21 +494,33 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Squared L2 norms of the errors and of the reference field.
       struct Errors
       {
-          Real u = 0, gradU = 0, p = 0, sigma = 0;
-          Real uRef = 0, gradURef = 0, pRef = 0, sigmaRef = 0;
+        Real u = 0, gradU = 0, p = 0, sigma = 0;
+        Real uRef = 0, gradURef = 0, pRef = 0, sigmaRef = 0;
 
-          Real relU() const { return std::sqrt(u / uRef); }
-          Real relH1() const { return std::sqrt((u + gradU) / (uRef + gradURef)); }
-          Real relP() const { return std::sqrt(p / pRef); }
-          Real relSigma() const { return std::sqrt(sigma / sigmaRef); }
+        Real relU() const
+        {
+          return std::sqrt(u / uRef);
+        }
+        Real relH1() const
+        {
+          return std::sqrt((u + gradU) / (uRef + gradURef));
+        }
+        Real relP() const
+        {
+          return std::sqrt(p / pRef);
+        }
+        Real relSigma() const
+        {
+          return std::sqrt(sigma / sigmaRef);
+        }
       };
 
       /// @brief A stored discrete state (u, p, psi) on this solver's spaces.
       struct Snapshot
       {
-          VectorGridFunctionType u;
-          ScalarGridFunctionType p;
-          VectorGridFunctionType psi;
+        VectorGridFunctionType u;
+        ScalarGridFunctionType p;
+        VectorGridFunctionType psi;
       };
 
       ViscoelasticChannelTest(const Context::MPI& context, const Config& cfg,
@@ -539,7 +562,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_h = std::hypot(m_cfg.length / m_cfg.nx, 2.0 * m_cfg.halfHeight / m_cfg.ny);
       }
 
-      Real getMeshSize() const { return m_h; }
+      Real getMeshSize() const
+      {
+        return m_h;
+      }
 
       /// @brief From the exact state at t = 0 to t = T with steps dt.
       bool run(Real dt, Real T)
@@ -705,8 +731,8 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       Snapshot snapshot()
       {
-        Snapshot s{ VectorGridFunctionType(m_vh), ScalarGridFunctionType(m_sh),
-          VectorGridFunctionType(m_tauh) };
+        Snapshot s{VectorGridFunctionType(m_vh), ScalarGridFunctionType(m_sh),
+          VectorGridFunctionType(m_tauh)};
         s.u.setData(m_u.getSolution().getData());
         s.p.setData(m_p.getSolution().getData());
         s.psi.setData(m_psi.getSolution().getData());
@@ -778,9 +804,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         return Eigen::Vector2d(v(0), v(1));
       }
 
-      static void accumulate(Errors& e, Real w,
-        const Eigen::Vector2d& du, const Eigen::Matrix2d& dg, Real dp, const Eigen::Matrix2d& ds,
-        const Eigen::Vector2d& u, const Eigen::Matrix2d& g, Real p, const Eigen::Matrix2d& s)
+      static void accumulate(Errors& e, Real w, const Eigen::Vector2d& du,
+        const Eigen::Matrix2d& dg, Real dp, const Eigen::Matrix2d& ds,
+        const Eigen::Vector2d& u, const Eigen::Matrix2d& g, Real p,
+        const Eigen::Matrix2d& s)
       {
         e.u += w * du.squaredNorm();
         e.gradU += w * dg.squaredNorm();
@@ -803,7 +830,9 @@ namespace Rodin::Examples::ViscoelasticFluids
           });
 
         const auto& comm = m_mesh.getContext().getCommunicator();
-        const auto sum = [&](Real v) { return boost::mpi::all_reduce(comm, v, std::plus<Real>()); };
+        const auto sum = [&](Real v) {
+          return boost::mpi::all_reduce(comm, v, std::plus<Real>());
+        };
         Errors out;
         out.u = sum(local.u);
         out.gradU = sum(local.gradU);
@@ -821,12 +850,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         return Copos::Run::shareMesh(context, [&] {
           Geometry::Mesh<Context::Local> mesh;
-          mesh = mesh.UniformGrid(Polytope::Type::Triangle, { cfg.nx + 1, cfg.ny + 1 });
+          mesh = mesh.UniformGrid(Polytope::Type::Triangle, {cfg.nx + 1, cfg.ny + 1});
           for (auto it = mesh.getVertex(); it; ++it)
           {
             Math::SpatialPoint x = mesh.getVertexCoordinates(it->getIndex());
             x(0) = x(0) * cfg.length / static_cast<Real>(cfg.nx);
-            x(1) = -cfg.halfHeight + x(1) * 2.0 * cfg.halfHeight / static_cast<Real>(cfg.ny);
+            x(1) =
+              -cfg.halfHeight + x(1) * 2.0 * cfg.halfHeight / static_cast<Real>(cfg.ny);
             mesh.setVertexCoordinates(it->getIndex(), x);
           }
           mesh.flush();
@@ -862,10 +892,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         const size_t dim = m_mesh.getSpaceDimension();
         m_uOld.project(
           VectorFunction(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
-          const auto& x = p.getPhysicalCoordinates();
-          const Eigen::Vector2d u = m_exact->velocity(x(0), x(1), 0.0);
-          return Math::SpatialVector<Real>{{ u(0), u(1) }};
-        }));
+            const auto& x = p.getPhysicalCoordinates();
+            const Eigen::Vector2d u = m_exact->velocity(x(0), x(1), 0.0);
+            return Math::SpatialVector<Real>{{u(0), u(1)}};
+          }));
         m_psiOld.project(
           VectorFunction(size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {
             const auto& x = p.getPhysicalCoordinates();
@@ -905,32 +935,36 @@ namespace Rodin::Examples::ViscoelasticFluids
           0.5 * rho * m_cfg.outletBackflowStabilization * entering(m_uOld, normal);
 
         // Exact data at the current time m_t.
-        VectorFunction inletVelocity(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
-          const auto& x = p.getPhysicalCoordinates();
-          const Eigen::Vector2d u = m_exact->velocity(x(0), x(1), m_t);
-          return Math::SpatialVector<Real>{{ u(0), u(1) }};
-        });
+        VectorFunction inletVelocity(
+          dim, [this](const Point& p) -> Math::SpatialVector<Real> {
+            const auto& x = p.getPhysicalCoordinates();
+            const Eigen::Vector2d u = m_exact->velocity(x(0), x(1), m_t);
+            return Math::SpatialVector<Real>{{u(0), u(1)}};
+          });
         VectorFunction inletPsi(
           size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {
             if (!m_cfg.inletStress)
               return pack(Eigen::Matrix2d::Zero());
-          const auto& x = p.getPhysicalCoordinates();
+            const auto& x = p.getPhysicalCoordinates();
             return pack(logConformation(m_exact->stress(x(0), x(1), m_t),
               m_cfg.oldroydB.lambda, m_cfg.oldroydB.etaP));
-        });
+          });
         // t = (2 eta_s eps(u) + sigma - p I) n, n = e_x on the outlet x = L.
-        VectorFunction outletTraction(dim, [this, etaS](const Point& p) -> Math::SpatialVector<Real> {
-          const auto& x = p.getPhysicalCoordinates();
-          const Eigen::Matrix2d g = m_exact->velocityGradient(x(0), x(1), m_t);
-          const Eigen::Matrix2d T = etaS * (g + g.transpose()) + m_exact->stress(x(0), x(1), m_t) -
-            m_exact->pressure(x(0), x(1), m_t) * Eigen::Matrix2d::Identity();
-          return Math::SpatialVector<Real>{{ T(0, 0), T(1, 0) }};
-        });
+        VectorFunction outletTraction(
+          dim, [this, etaS](const Point& p) -> Math::SpatialVector<Real> {
+            const auto& x = p.getPhysicalCoordinates();
+            const Eigen::Matrix2d g = m_exact->velocityGradient(x(0), x(1), m_t);
+            const Eigen::Matrix2d T = etaS * (g + g.transpose()) +
+              m_exact->stress(x(0), x(1), m_t) -
+              m_exact->pressure(x(0), x(1), m_t) * Eigen::Matrix2d::Identity();
+            return Math::SpatialVector<Real>{{T(0, 0), T(1, 0)}};
+          });
 
         const auto streamV = Mult(Jacobian(m_v), m_uOld);
         const SubscaleFunction subscale(m_subscale, dim);
         const auto X = tensor(m_chi);
-        const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
+        const auto I =
+          MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
         const LogConformation law(m_psiIt, m_uIt, ob.getModel(), m_psiRevision);
 
@@ -941,13 +975,14 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         m_flow =
           // ---- Momentum, sigma = s (exp(psi) - I) ----------------------------
-            (rho / dt) * Integral(m_u, m_v) - (rho / dt) * Integral(m_uOld, m_v)
-          + rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam)
-          + 2.0 * etaS * Integral(symU, symV)
-          + s * Integral(T, symV) + s * Integral(C, symV) - s * Integral(I, symV)
-          - Integral(m_p, Div(m_v))
+          (rho / dt) * Integral(m_u, m_v) - (rho / dt) * Integral(m_uOld, m_v) +
+          rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam) +
+          2.0 * etaS * Integral(symU, symV) + s * Integral(T, symV) +
+          s * Integral(C, symV) - s * Integral(I, symV) -
+          Integral(m_p, Div(m_v))
           // ---- Continuity -----------------------------------------------------
-          + Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q)
+          + Integral(Div(m_u), m_q) +
+          m_cfg.pressurePenalty * Integral(m_p, m_q)
           // ---- Constitutive, psi form, BDF1, Newton ------------------------------
           + Integral(
               (1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt),
@@ -1135,16 +1170,16 @@ namespace Rodin::Examples::ViscoelasticFluids
   // ==========================================================================
   struct Options
   {
-      std::string study = "all";
-      int levels = 4;
-      int n0 = 2;            ///< space study: cells across 2H on the coarsest mesh
-      Real dt0 = 1.0 / 24.0; ///< space study: dt on the coarsest mesh
+    std::string study = "all";
+    int levels = 4;
+    int n0 = 2; ///< space study: cells across 2H on the coarsest mesh
+    Real dt0 = 1.0 / 24.0; ///< space study: dt on the coarsest mesh
     int n = 16; ///< time study: cells across 2H
     int steps0 = 20; ///< time study: steps per period on the coarsest level
     Real amplitude = 0.5;
-      Real womersley = std::sqrt(2.0 * M_PI);
+    Real womersley = std::sqrt(2.0 * M_PI);
     Real orderSlack = -1.0; ///< >= 0 checks the orders, see checkOrders
-      ViscoelasticChannelTest::Config solver;
+    ViscoelasticChannelTest::Config solver;
   };
 
   Real order(Real coarse, Real fine, Real ratio)
@@ -1207,12 +1242,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       U, H, L, cfg.oldroydB.etaS, cfg.oldroydB.etaP, lambda, tStar);
 
     if (root)
-      std::cout << "\n[space] ramped channel (Pacheco & Castillo 2023, Sec. 5.1.4): nu0=" << nu0
-                << " beta=" << beta << " lambda=" << lambda << " U=" << U << " H=" << H
-                << " L=" << L << " t*=" << tStar << " T=" << T << "  We=lambda U/H="
-                << lambda * U / H << "\n";
+      std::cout << "\n[space] ramped channel (Pacheco & Castillo 2023, Sec. 5.1.4): nu0="
+                << nu0 << " beta=" << beta << " lambda=" << lambda << " U=" << U
+                << " H=" << H << " L=" << L << " t*=" << tStar << " T=" << T
+                << "  We=lambda U/H=" << lambda * U / H << "\n";
 
-    std::vector<std::array<Real, 7>> rows;   // n, h, dt, eU, eH1, eP, eS
+    std::vector<std::array<Real, 7>> rows; // n, h, dt, eU, eH1, eP, eS
     for (int l = 0; l < opt.levels; ++l)
     {
       const int n = opt.n0 << l;
@@ -1221,21 +1256,23 @@ namespace Rodin::Examples::ViscoelasticFluids
       const Real dt = opt.dt0 / static_cast<Real>(1 << l);
       ViscoelasticChannelTest test(context, cfg, exact);
       if (root)
-        std::cout << "  level " << l << ": " << cfg.nx << "x" << cfg.ny << " squares, h="
-                  << test.getMeshSize() << ", dt=" << dt << ", " << std::lround(T / dt)
-                  << " steps ..." << std::endl;
+        std::cout << "  level " << l << ": " << cfg.nx << "x" << cfg.ny
+                  << " squares, h=" << test.getMeshSize() << ", dt=" << dt << ", "
+                  << std::lround(T / dt) << " steps ..." << std::endl;
       if (!test.run(dt, T))
         return 1;
       const auto e = test.errorToExact(T);
-      rows.push_back({ Real(n), test.getMeshSize(), dt, e.relU(), e.relH1(), e.relP(), e.relSigma() });
+      rows.push_back(
+        {Real(n), test.getMeshSize(), dt, e.relU(), e.relH1(), e.relP(), e.relSigma()});
     }
 
     if (root)
     {
       std::ofstream csv("vt_space.csv");
       csv << "n,h,dt,e_u_L2,e_u_H1,e_p_L2,e_sigma_L2\n";
-      std::cout << "\n   n      h         dt        u L2      ord   u H1      ord   p L2      ord"
-                   "   sigma L2  ord   (relative, t = T)\n";
+      std::cout
+        << "\n   n      h         dt        u L2      ord   u H1      ord   p L2      ord"
+           "   sigma L2  ord   (relative, t = T)\n";
       for (size_t i = 0; i < rows.size(); ++i)
       {
         const auto& r = rows[i];
@@ -1243,11 +1280,12 @@ namespace Rodin::Examples::ViscoelasticFluids
           return i == 0 ? ord(std::numeric_limits<Real>::quiet_NaN())
                         : ord(order(rows[i - 1][k], r[k], rows[i - 1][1] / r[1]));
         };
-        std::cout << std::setw(4) << int(r[0]) << "  " << std::scientific << std::setprecision(2)
-                  << r[1] << "  " << r[2] << "  " << r[3] << ' ' << o(3) << "  " << r[4] << ' '
-                  << o(4) << "  " << r[5] << ' ' << o(5) << "  " << r[6] << ' ' << o(6) << '\n';
-        csv << r[0] << ',' << r[1] << ',' << r[2] << ',' << r[3] << ',' << r[4] << ',' << r[5]
-            << ',' << r[6] << '\n';
+        std::cout << std::setw(4) << int(r[0]) << "  " << std::scientific
+                  << std::setprecision(2) << r[1] << "  " << r[2] << "  " << r[3] << ' '
+                  << o(3) << "  " << r[4] << ' ' << o(4) << "  " << r[5] << ' ' << o(5)
+                  << "  " << r[6] << ' ' << o(6) << '\n';
+        csv << r[0] << ',' << r[1] << ',' << r[2] << ',' << r[3] << ',' << r[4] << ','
+            << r[5] << ',' << r[6] << '\n';
       }
       std::cout << "Written vt_space.csv" << std::endl;
     }
@@ -1282,17 +1320,17 @@ namespace Rodin::Examples::ViscoelasticFluids
     cfg.oldroydB.lambda = lambda;
     cfg.ny = static_cast<size_t>(opt.n);
     cfg.nx = static_cast<size_t>(std::lround(opt.n * L / (2.0 * h)));
-    auto exact = std::make_shared<MaxwellWomersley>(U, opt.amplitude, h, L, omega, rho,
-      cfg.oldroydB.etaS, cfg.oldroydB.etaP, lambda);
+    auto exact = std::make_shared<MaxwellWomersley>(
+      U, opt.amplitude, h, L, omega, rho, cfg.oldroydB.etaS, cfg.oldroydB.etaP, lambda);
     const Real T = exact->getPeriod();
 
     ViscoelasticChannelTest test(context, cfg, exact);
     if (root)
       std::cout << "\n[time] pulsatile Oldroyd-B channel (exact): beta=" << beta
-                << " lambda=" << lambda << " Wo=" << opt.womersley << " A=" << opt.amplitude
-                << "  period T=" << T << "  De=lambda/T=" << lambda / T
-                << "  mesh " << cfg.nx << "x" << cfg.ny << " (h=" << test.getMeshSize()
-                << "), one period from the exact state\n";
+                << " lambda=" << lambda << " Wo=" << opt.womersley
+                << " A=" << opt.amplitude << "  period T=" << T
+                << "  De=lambda/T=" << lambda / T << "  mesh " << cfg.nx << "x" << cfg.ny
+                << " (h=" << test.getMeshSize() << "), one period from the exact state\n";
 
     const int finest = opt.steps0 << (opt.levels - 1);
     const Real dtRef = T / static_cast<Real>(4 * finest);
@@ -1310,21 +1348,24 @@ namespace Rodin::Examples::ViscoelasticFluids
       const int steps = opt.steps0 << l;
       const Real dt = T / static_cast<Real>(steps);
       if (root)
-        std::cout << "  level " << l << ": dt=" << dt << " (" << steps << " steps) ..." << std::endl;
+        std::cout << "  level " << l << ": dt=" << dt << " (" << steps << " steps) ..."
+                  << std::endl;
       if (!test.run(dt, T))
         return 1;
       const auto ex = test.errorToExact(T);
       const auto rf = test.errorTo(reference);
-      rows.push_back({ dt, Real(steps), ex.relU(), ex.relH1(), ex.relP(), ex.relSigma(),
-        rf.relU(), rf.relH1(), rf.relP(), rf.relSigma() });
+      rows.push_back({dt, Real(steps), ex.relU(), ex.relH1(), ex.relP(), ex.relSigma(),
+        rf.relU(), rf.relH1(), rf.relP(), rf.relSigma()});
     }
 
     if (root)
     {
       std::ofstream csv("vt_time.csv");
-      csv << "dt,steps,ex_u_L2,ex_u_H1,ex_p_L2,ex_sigma_L2,ref_u_L2,ref_u_H1,ref_p_L2,ref_sigma_L2\n";
-      std::cout << "\n  errors against the reference (temporal error alone), relative, t = T\n"
-                << "   dt        u L2      ord   u H1      ord   p L2      ord   sigma L2  ord\n";
+      csv << "dt,steps,ex_u_L2,ex_u_H1,ex_p_L2,ex_sigma_L2,ref_u_L2,ref_u_H1,ref_p_L2,"
+             "ref_sigma_L2\n";
+      std::cout
+        << "\n  errors against the reference (temporal error alone), relative, t = T\n"
+        << "   dt        u L2      ord   u H1      ord   p L2      ord   sigma L2  ord\n";
       for (size_t i = 0; i < rows.size(); ++i)
       {
         const auto& r = rows[i];
@@ -1332,18 +1373,19 @@ namespace Rodin::Examples::ViscoelasticFluids
           return i == 0 ? ord(std::numeric_limits<Real>::quiet_NaN())
                         : ord(order(rows[i - 1][k], r[k], rows[i - 1][0] / r[0]));
         };
-        std::cout << "  " << std::scientific << std::setprecision(2) << r[0] << "  " << r[6]
-                  << ' ' << o(6) << "  " << r[7] << ' ' << o(7) << "  " << r[8] << ' ' << o(8)
-                  << "  " << r[9] << ' ' << o(9) << '\n';
+        std::cout << "  " << std::scientific << std::setprecision(2) << r[0] << "  "
+                  << r[6] << ' ' << o(6) << "  " << r[7] << ' ' << o(7) << "  " << r[8]
+                  << ' ' << o(8) << "  " << r[9] << ' ' << o(9) << '\n';
       }
-      std::cout << "\n  errors against the exact solution (temporal + spatial), relative, t = T\n"
-                << "   dt        u L2      u H1      p L2      sigma L2\n";
+      std::cout
+        << "\n  errors against the exact solution (temporal + spatial), relative, t = T\n"
+        << "   dt        u L2      u H1      p L2      sigma L2\n";
       for (const auto& r : rows)
-        std::cout << "  " << std::scientific << std::setprecision(2) << r[0] << "  " << r[2]
-                  << "  " << r[3] << "  " << r[4] << "  " << r[5] << '\n';
+        std::cout << "  " << std::scientific << std::setprecision(2) << r[0] << "  "
+                  << r[2] << "  " << r[3] << "  " << r[4] << "  " << r[5] << '\n';
       std::cout << "  spatial floor (reference vs exact): " << refExact.relU() << "  "
-                << refExact.relH1() << "  " << refExact.relP() << "  " << refExact.relSigma()
-                << '\n';
+                << refExact.relH1() << "  " << refExact.relP() << "  "
+                << refExact.relSigma() << '\n';
       for (const auto& r : rows)
       {
         for (size_t k = 0; k < r.size(); ++k)
@@ -1495,8 +1537,10 @@ int main(int argc, char** argv)
     if (!all && opt.study != "space" && opt.study != "time" && opt.study != "energy")
       throw std::runtime_error("-vt_study must be space, time, energy or all.");
     if (root)
-      std::cout << "Log-conformation Oldroyd-B (psi form, Newton, P1/P1/P1, BDF1, split OSS): "
-                   "convergence tests" << std::endl;
+      std::cout
+        << "Log-conformation Oldroyd-B (psi form, Newton, P1/P1/P1, BDF1, split OSS): "
+           "convergence tests"
+        << std::endl;
 
     int status = 0;
     if (all || opt.study == "space")

@@ -109,9 +109,11 @@ namespace Rodin::Examples::ViscoelasticFluids
   using Rodin::Geometry::Polytope;
   using MeshType = Rodin::Geometry::Mesh<Rodin::Context::Local>;
   using VectorFESType = Rodin::Variational::VectorP1<MeshType>;
-  using VectorGridFunctionType = Rodin::Variational::GridFunction<VectorFESType, Rodin::Math::Vector<Real>>;
+  using VectorGridFunctionType =
+    Rodin::Variational::GridFunction<VectorFESType, Rodin::Math::Vector<Real>>;
   using ScalarFESType = Rodin::Variational::P1<Real, MeshType>;
-  using ScalarGridFunctionType = Rodin::Variational::GridFunction<ScalarFESType, Rodin::Math::Vector<Real>>;
+  using ScalarGridFunctionType =
+    Rodin::Variational::GridFunction<ScalarFESType, Rodin::Math::Vector<Real>>;
 
   /**
    * @brief Pathlines of the ArterialLesion3D output.
@@ -134,24 +136,31 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       /// @brief XDMF id of a tetrahedron in a mixed topology stream.
       static constexpr std::uint64_t XDMFTetrahedron = 6;
+
       /// @brief Cosine of the largest angle between a cap normal and the
       ///        axis (10 degrees): the caps are plane cuts normal to the
       ///        vessel, the wall normals are nearly normal to the axis.
       static constexpr Real CapAlignment = 0.985;
+
       /// @brief Seeds are placed inside this fraction of the inlet radius: the
       ///        no-slip ring carries no flow and its particles would never leave.
       static constexpr Real SeedRadiusFraction = 0.97;
+
       /// @brief Inward offset of the seeds from the inlet plane, relative to
       ///        the inlet radius, so that the locator finds them in a cell.
       static constexpr Real SeedInwardOffset = 1.0e-3;
+
       /// @brief A trajectory that moves less than this fraction of the axial
       ///        extent during one period is stagnant and stops ("trapped").
       static constexpr Real StagnationFraction = 1.0e-4;
+
       /// @brief Relative departure of the wall radius from the parent radius
       ///        that marks the lesion (the same as the postprocessing).
       static constexpr Real LesionDeviation = 0.05;
+
       /// @brief Sampling of the washout curve, in cycles.
       static constexpr Real WashoutStep = 0.05;
+
       /// @brief Relative tolerance on coordinates when merging the vertices
       ///        shared by the rank pieces (they come from the same mesh, so
       ///        they match to rounding).
@@ -178,7 +187,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       struct Piece
       {
         std::string meshFile, verticesPath, topologyPath;
-        std::vector<std::pair<std::string, std::string>> velocity;   ///< per step: file, path
+        std::vector<std::pair<std::string, std::string>>
+          velocity;   ///< per step: file, path
       };
 
       struct Cap
@@ -203,9 +213,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         size_t seed = 0, release = 0;
         Real releaseTime = 0.0, residence = 0.0, length = 0.0, maxSpeed = 0.0;
         std::string exit;
+
         /// Per region (0 the lesion slab, 1 the sac): time inside, and the
         /// times of the first entry and last exit (< 0: never entered).
-        std::array<Real, 2> inside{ { 0.0, 0.0 } }, firstIn{ { -1.0, -1.0 } }, lastIn{ { -1.0, -1.0 } };
+        std::array<Real, 2> inside{{0.0, 0.0}}, firstIn{{-1.0, -1.0}},
+          lastIn{{-1.0, -1.0}};
         std::vector<Sample> samples;
       };
 
@@ -229,24 +241,30 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto splitRef = [](const std::string& ref) {
           const auto colon = ref.find(':');
           if (colon == std::string::npos)
-            throw std::runtime_error("XDMF data item without file:path reference: " + ref);
+            throw std::runtime_error(
+              "XDMF data item without file:path reference: " + ref);
           std::string file = ref.substr(0, colon), path = ref.substr(colon + 1);
           const auto trim = [](std::string& s) {
-            const auto a = s.find_first_not_of(" \n\r\t"), b = s.find_last_not_of(" \n\r\t");
+            const auto a = s.find_first_not_of(" \n\r\t"),
+                       b = s.find_last_not_of(" \n\r\t");
             s = (a == std::string::npos) ? std::string() : s.substr(a, b - a + 1);
           };
-          trim(file); trim(path);
+          trim(file);
+          trim(path);
           return std::make_pair(file, path);
         };
         const auto visit = [&](const pt::ptree& grid, auto&& self) -> void {
           const std::string type = grid.get<std::string>("<xmlattr>.GridType", "Uniform");
           if (type == "Collection")
           {
-            const std::string ct = grid.get<std::string>("<xmlattr>.CollectionType", "Spatial");
+            const std::string ct =
+              grid.get<std::string>("<xmlattr>.CollectionType", "Spatial");
             if (ct == "Spatial")
             {
-              const auto* t = grid.get_child_optional("Time") ? &grid.get_child("Time") : nullptr;
-              times.push_back(t ? t->template get<Real>("<xmlattr>.Value") : Real(times.size()));
+              const auto* t =
+                grid.get_child_optional("Time") ? &grid.get_child("Time") : nullptr;
+              times.push_back(
+                t ? t->template get<Real>("<xmlattr>.Value") : Real(times.size()));
               steps.emplace_back();
             }
             for (const auto& [key, child] : grid)
@@ -259,15 +277,19 @@ namespace Rodin::Examples::ViscoelasticFluids
             const auto geo = splitRef(grid.get<std::string>("Geometry.DataItem"));
             piece.meshFile = geo.first;
             piece.verticesPath = geo.second;
-            piece.topologyPath = splitRef(grid.get<std::string>("Topology.DataItem")).second;
-            const std::string topo = grid.get<std::string>("Topology.<xmlattr>.TopologyType", "");
+            piece.topologyPath =
+              splitRef(grid.get<std::string>("Topology.DataItem")).second;
+            const std::string topo =
+              grid.get<std::string>("Topology.<xmlattr>.TopologyType", "");
             if (topo != "Mixed")
               throw std::runtime_error("expected a Mixed topology stream, got " + topo);
             for (const auto& [key, attr] : grid)
             {
-              if (key != "Attribute" || attr.template get<std::string>("<xmlattr>.Name", "") != "velocity")
+              if (key != "Attribute" ||
+                attr.template get<std::string>("<xmlattr>.Name", "") != "velocity")
                 continue;
-              piece.velocity.push_back(splitRef(attr.template get<std::string>("DataItem")));
+              piece.velocity.push_back(
+                splitRef(attr.template get<std::string>("DataItem")));
             }
             if (piece.velocity.empty())
               throw std::runtime_error("a grid of case.xdmf has no velocity attribute");
@@ -291,7 +313,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           for (std::string line; std::getline(log, line);)
           {
             std::smatch m;
-            if (line.find("[inflow]") != std::string::npos && std::regex_search(line, m, re))
+            if (line.find("[inflow]") != std::string::npos &&
+              std::regex_search(line, m, re))
             {
               m_period = std::stod(m[1]);
               break;
@@ -318,28 +341,36 @@ namespace Rodin::Examples::ViscoelasticFluids
         const size_t ranks = m_pieces.front().size();
         for (const auto& s : m_pieces)
           if (s.size() != ranks)
-            throw std::runtime_error("the snapshots do not all have the same number of rank pieces");
-        Alert::Info() << "[layout] " << times.size() << " snapshots in case.xdmf, " << ranks
-                      << " rank piece(s); using " << m_times.size() << " from t = " << m_times.front()
-                      << " to " << tEnd << " s (period " << m_period << " s, span/period = "
-                      << m_span / m_period << ", first snapshot " << snapGap
-                      << " s from the cycle start)" << Alert::Raise;
+            throw std::runtime_error(
+              "the snapshots do not all have the same number of rank pieces");
+        Alert::Info() << "[layout] " << times.size() << " snapshots in case.xdmf, "
+                      << ranks << " rank piece(s); using " << m_times.size()
+                      << " from t = " << m_times.front() << " to " << tEnd
+                      << " s (period " << m_period
+                      << " s, span/period = " << m_span / m_period << ", first snapshot "
+                      << snapGap << " s from the cycle start)" << Alert::Raise;
         if (m_span < 0.9 * m_period)
-          Alert::Warning() << "[layout] less than a cycle of snapshots: the field is extended "
-                              "periodically over " << m_span << " s" << Alert::Raise;
+          Alert::Warning()
+            << "[layout] less than a cycle of snapshots: the field is extended "
+               "periodically over "
+            << m_span << " s" << Alert::Raise;
       }
 
-      static std::vector<Real> readReal(const std::filesystem::path& file, const std::string& path)
+      static std::vector<Real> readReal(
+        const std::filesystem::path& file, const std::string& path)
       {
-        const auto h = IO::HDF5::File(H5Fopen(file.string().c_str(), H5F_ACC_RDONLY, H5P_DEFAULT));
+        const auto h =
+          IO::HDF5::File(H5Fopen(file.string().c_str(), H5F_ACC_RDONLY, H5P_DEFAULT));
         if (!h)
           throw std::runtime_error("cannot open " + file.string());
         return IO::HDF5::readVectorDataset<Real>(h.get(), path);
       }
 
-      static std::vector<IO::HDF5::U64> readUInt(const std::filesystem::path& file, const std::string& path)
+      static std::vector<IO::HDF5::U64> readUInt(
+        const std::filesystem::path& file, const std::string& path)
       {
-        const auto h = IO::HDF5::File(H5Fopen(file.string().c_str(), H5F_ACC_RDONLY, H5P_DEFAULT));
+        const auto h =
+          IO::HDF5::File(H5Fopen(file.string().c_str(), H5F_ACC_RDONLY, H5P_DEFAULT));
         if (!h)
           throw std::runtime_error("cannot open " + file.string());
         return IO::HDF5::readVectorDataset<IO::HDF5::U64>(h.get(), path);
@@ -358,7 +389,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         std::vector<std::vector<Real>> coords(pieces.size());
         for (size_t r = 0; r < pieces.size(); ++r)
         {
-          coords[r] = readReal(m_cfg.caseDir / pieces[r].meshFile, pieces[r].verticesPath);
+          coords[r] =
+            readReal(m_cfg.caseDir / pieces[r].meshFile, pieces[r].verticesPath);
           for (Real c : coords[r])
             scale = std::max(scale, std::abs(c));
         }
@@ -367,7 +399,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         {
           const auto& xs = coords[r];
           if (xs.size() % 3 != 0)
-            throw std::runtime_error("vertex array of piece " + std::to_string(r) + " is not 3D");
+            throw std::runtime_error(
+              "vertex array of piece " + std::to_string(r) + " is not 3D");
           const size_t n = xs.size() / 3;
           auto& map = m_pieceVertex[r];
           map.resize(n);
@@ -381,29 +414,35 @@ namespace Rodin::Examples::ViscoelasticFluids
             {
               lookup.emplace(key, vertices.size());
               map[i] = vertices.size();
-              vertices.push_back(Math::SpatialVector<Real>{{ xs[3 * i], xs[3 * i + 1], xs[3 * i + 2] }});
+              vertices.push_back(
+                Math::SpatialVector<Real>{{xs[3 * i], xs[3 * i + 1], xs[3 * i + 2]}});
             }
             else
               map[i] = it->second;
           }
-          const auto topo = readUInt(m_cfg.caseDir / pieces[r].meshFile, pieces[r].topologyPath);
+          const auto topo =
+            readUInt(m_cfg.caseDir / pieces[r].meshFile, pieces[r].topologyPath);
           for (size_t k = 0; k < topo.size();)
           {
             if (topo[k] != XDMFTetrahedron)
-              throw std::runtime_error("only tetrahedra are supported (XDMF type "
-                                       + std::to_string(topo[k]) + " found)");
+              throw std::runtime_error("only tetrahedra are supported (XDMF type " +
+                std::to_string(topo[k]) + " found)");
             if (k + 4 >= topo.size())
               throw std::runtime_error("truncated topology stream");
-            cells.push_back({ map[topo[k + 1]], map[topo[k + 2]], map[topo[k + 3]], map[topo[k + 4]] });
+            cells.push_back(
+              {map[topo[k + 1]], map[topo[k + 2]], map[topo[k + 3]], map[topo[k + 4]]});
             k += 5;
           }
         }
         MeshType::Builder builder;
-        builder.initialize(3).nodes(vertices.size()).reserve(0, vertices.size()).reserve(3, cells.size());
+        builder.initialize(3)
+          .nodes(vertices.size())
+          .reserve(0, vertices.size())
+          .reserve(3, cells.size());
         for (const auto& x : vertices)
           builder.vertex(x);
         for (const auto& c : cells)
-          builder.polytope(Polytope::Type::Tetrahedron, { c[0], c[1], c[2], c[3] });
+          builder.polytope(Polytope::Type::Tetrahedron, {c[0], c[1], c[2], c[3]});
         m_mesh = builder.finalize();
         Copos::Run::computeConnectivity(m_mesh);
         // The axis and extent of the vessel: principal direction of the
@@ -420,8 +459,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         }
         const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(cov);
         const Eigen::Vector3d a = eig.eigenvectors().col(2);
-        m_axis = Math::SpatialVector<Real>{{ a(0), a(1), a(2) }};
-        Real lo = std::numeric_limits<Real>::max(), hi = std::numeric_limits<Real>::lowest();
+        m_axis = Math::SpatialVector<Real>{{a(0), a(1), a(2)}};
+        Real lo = std::numeric_limits<Real>::max(),
+             hi = std::numeric_limits<Real>::lowest();
         for (const auto& x : vertices)
         {
           const Real s = x.dot(m_axis);
@@ -431,8 +471,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_axialExtent = hi - lo;
         Alert::Info() << "[mesh] " << vertices.size() << " vertices, " << cells.size()
                       << " tetrahedra from " << pieces.size() << " piece(s); axis ("
-                      << m_axis(0) << ", " << m_axis(1) << ", " << m_axis(2) << "), extent "
-                      << m_axialExtent << " m" << Alert::Raise;
+                      << m_axis(0) << ", " << m_axis(1) << ", " << m_axis(2)
+                      << "), extent " << m_axialExtent << " m" << Alert::Raise;
       }
 
       // ---- the velocity snapshots ----------------------------------------------
@@ -450,14 +490,15 @@ namespace Rodin::Examples::ViscoelasticFluids
             const auto vals = readReal(m_cfg.caseDir / file, path);
             const auto& map = m_pieceVertex[r];
             if (vals.size() != 3 * map.size())
-              throw std::runtime_error("velocity of piece " + std::to_string(r) + " at step "
-                                       + std::to_string(s) + " does not match its vertices");
+              throw std::runtime_error("velocity of piece " + std::to_string(r) +
+                " at step " + std::to_string(s) + " does not match its vertices");
             for (size_t i = 0; i < map.size(); ++i)
               for (size_t c = 0; c < 3; ++c)
-                u.getData()(m_fes->getGlobalIndex({ 0, map[i] }, c)) = vals[3 * i + c];
+                u.getData()(m_fes->getGlobalIndex({0, map[i]}, c)) = vals[3 * i + c];
           }
         }
-        Alert::Info() << "[velocity] " << m_u.size() << " snapshots loaded" << Alert::Raise;
+        Alert::Info() << "[velocity] " << m_u.size() << " snapshots loaded"
+                      << Alert::Raise;
       }
 
       /// @brief Velocity frozen at time t (periodic), linear between snapshots.
@@ -489,7 +530,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           ++k;
         const Real dt = m_times[k + 1] - m_times[k];
         const Real theta = dt > 0.0 ? std::clamp((tt - m_times[k]) / dt, 0.0, 1.0) : 0.0;
-        return FrozenVelocity{ &m_u[k], &m_u[k + 1], theta };
+        return FrozenVelocity{&m_u[k], &m_u[k + 1], theta};
       }
 
       // ---- the caps and the inlet -------------------------------------------------
@@ -498,9 +539,17 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Variational::BoundaryNormal normal(m_mesh);
         const Polytope::Traits triangle(Polytope::Type::Triangle);
         // Boundary faces aligned with the axis, grouped by their side.
-        struct FaceData { Index index; Real s; Math::SpatialVector<Real> n; Real area; Math::SpatialVector<Real> c; };
+        struct FaceData
+        {
+          Index index;
+          Real s;
+          Math::SpatialVector<Real> n;
+          Real area;
+          Math::SpatialVector<Real> c;
+        };
         std::vector<FaceData> aligned;
-        Real sMin = std::numeric_limits<Real>::max(), sMax = std::numeric_limits<Real>::lowest();
+        Real sMin = std::numeric_limits<Real>::max(),
+             sMax = std::numeric_limits<Real>::lowest();
         for (auto it = m_mesh.getBoundary(); it; ++it)
         {
           const Point p(*it, triangle.getCentroid());
@@ -510,14 +559,16 @@ namespace Rodin::Examples::ViscoelasticFluids
             n(c) = nv(c);
           if (std::abs(n.dot(m_axis)) < CapAlignment)
             continue;
-          FaceData f{ it->getIndex(), 0.0, n, it->getMeasure(), p.getPhysicalCoordinates() };
+          FaceData f{
+            it->getIndex(), 0.0, n, it->getMeasure(), p.getPhysicalCoordinates()};
           f.s = f.c.dot(m_axis);
           sMin = std::min(sMin, f.s);
           sMax = std::max(sMax, f.s);
           aligned.push_back(std::move(f));
         }
         if (aligned.empty())
-          throw std::runtime_error("no boundary face is aligned with the axis: no caps found");
+          throw std::runtime_error(
+            "no boundary face is aligned with the axis: no caps found");
         const Real sMid = 0.5 * (sMin + sMax);
         Cap caps[2];
         for (const auto& f : aligned)
@@ -536,13 +587,15 @@ namespace Rodin::Examples::ViscoelasticFluids
         for (Cap& cap : caps)
         {
           if (cap.faces.empty())
-            throw std::runtime_error("only one cap found: the mesh has no inlet/outlet pair along the axis");
+            throw std::runtime_error(
+              "only one cap found: the mesh has no inlet/outlet pair along the axis");
           cap.centroid /= cap.area;
           cap.normal.normalize();
           // Radius: the farthest vertex of the cap faces from its centroid.
           for (Index f : cap.faces)
             for (auto v = m_mesh.getFace(f)->getVertex(); v; ++v)
-              cap.radius = std::max(cap.radius, (m_mesh.getVertexCoordinates(v->getIndex()) - cap.centroid).norm());
+              cap.radius = std::max(cap.radius,
+                (m_mesh.getVertexCoordinates(v->getIndex()) - cap.centroid).norm());
           // Cycle-mean flux: trapezoid in time of int_cap u . n_out, u at the
           // face centroid (P1: the mean of its vertices).
           Real acc = 0.0;
@@ -573,15 +626,17 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_inlet = firstIsInlet ? caps[0] : caps[1];
         m_outlet = firstIsInlet ? caps[1] : caps[0];
         if (!(m_inlet.meanFlux < 0.0))
-          throw std::runtime_error("neither cap has a negative mean flux: no inflow found");
+          throw std::runtime_error(
+            "neither cap has a negative mean flux: no inflow found");
         m_meanSpeed = -m_inlet.meanFlux / m_inlet.area;
         for (Index f : m_outlet.faces)
           m_outletFaces.insert(f);
-        Alert::Info() << "[inlet] centroid (" << m_inlet.centroid(0) << ", " << m_inlet.centroid(1)
-                      << ", " << m_inlet.centroid(2) << ") m, radius " << m_inlet.radius
-                      << " m, " << m_inlet.faces.size() << " faces, mean flow "
-                      << -m_inlet.meanFlux << " m^3/s, mean speed " << m_meanSpeed
-                      << " m/s; outlet " << m_outlet.faces.size() << " faces, mean flux "
+        Alert::Info() << "[inlet] centroid (" << m_inlet.centroid(0) << ", "
+                      << m_inlet.centroid(1) << ", " << m_inlet.centroid(2)
+                      << ") m, radius " << m_inlet.radius << " m, "
+                      << m_inlet.faces.size() << " faces, mean flow " << -m_inlet.meanFlux
+                      << " m^3/s, mean speed " << m_meanSpeed << " m/s; outlet "
+                      << m_outlet.faces.size() << " faces, mean flux "
                       << m_outlet.meanFlux << " m^3/s" << Alert::Raise;
       }
 
@@ -595,7 +650,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           if (!capFaces.count(it->getIndex()))
             for (auto v = it->getVertex(); v; ++v)
               wallVertices.insert(v->getIndex());
-        std::vector<std::pair<Real, Real>> sr;   // (axial, radial) of each wall vertex
+        std::vector<std::pair<Real, Real>> sr; // (axial, radial) of each wall vertex
         sr.reserve(wallVertices.size());
         for (Index v : wallVertices)
           sr.push_back(axialRadial(m_mesh.getVertexCoordinates(v)));
@@ -604,7 +659,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           r[i] = sr[i].second;
         std::nth_element(r.begin(), r.begin() + r.size() / 2, r.end());
         m_parentRadius = r[r.size() / 2];
-        Real lo = std::numeric_limits<Real>::max(), hi = std::numeric_limits<Real>::lowest(), dev = 0.0;
+        Real lo = std::numeric_limits<Real>::max(),
+             hi = std::numeric_limits<Real>::lowest(), dev = 0.0;
         size_t n = 0;
         for (const auto& [sv, rv] : sr)
           if (std::abs(rv - m_parentRadius) > LesionDeviation * m_parentRadius)
@@ -625,9 +681,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_lesionHi = hi;
         m_dilation = dev > 0.0;
         const Real D = 2.0 * m_parentRadius;
-        Alert::Info() << "[lesion] parent D = " << D << " m; " << (m_dilation ? "dilation" : "constriction")
-                      << " over s/D in [" << lo / D << ", " << hi / D << "] from the inlet (length "
-                      << (hi - lo) / D << " D)" << (m_dilation ? "; sac: r > R inside it" : "") << Alert::Raise;
+        Alert::Info() << "[lesion] parent D = " << D << " m; "
+                      << (m_dilation ? "dilation" : "constriction") << " over s/D in ["
+                      << lo / D << ", " << hi / D << "] from the inlet (length "
+                      << (hi - lo) / D << " D)"
+                      << (m_dilation ? "; sac: r > R inside it" : "") << Alert::Raise;
       }
 
       /// @brief Whether the wall departs somewhere from the parent radius.
@@ -641,7 +699,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         const Math::SpatialVector<Real> d = x - m_inlet.centroid;
         const Real sv = d.dot(m_axis);
-        return { sv, (d - sv * m_axis).norm() };
+        return {sv, (d - sv * m_axis).norm()};
       }
 
       // ---- the seeds ---------------------------------------------------------------
@@ -652,7 +710,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         Math::SpatialVector<Real> e1(3), e2(3);
         {
           const Eigen::Vector3d nn(n(0), n(1), n(2));
-          const Eigen::Vector3d helper = std::abs(nn(0)) < 0.9 ? Eigen::Vector3d::UnitX() : Eigen::Vector3d::UnitY();
+          const Eigen::Vector3d helper =
+            std::abs(nn(0)) < 0.9 ? Eigen::Vector3d::UnitX() : Eigen::Vector3d::UnitY();
           const Eigen::Vector3d a = (helper - helper.dot(nn) * nn).normalized();
           const Eigen::Vector3d b = nn.cross(a);
           for (Index c = 0; c < 3; ++c)
@@ -670,8 +729,9 @@ namespace Rodin::Examples::ViscoelasticFluids
           // Fibonacci disc: near-uniform density over the area.
           const Real r = rMax * std::sqrt((k + 0.5) / static_cast<Real>(m_cfg.seeds));
           const Real phi = k * golden;
-          Math::SpatialVector<Real> x = m_inlet.centroid + r * (std::cos(phi) * e1 + std::sin(phi) * e2)
-            - (SeedInwardOffset * m_inlet.radius) * n;
+          Math::SpatialVector<Real> x = m_inlet.centroid +
+            r * (std::cos(phi) * e1 + std::sin(phi) * e2) -
+            (SeedInwardOffset * m_inlet.radius) * n;
           if (const auto p = m_locator->locate(x))
             m_seeds.push_back(*p);
           else
@@ -679,8 +739,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         }
         if (m_seeds.empty())
           throw std::runtime_error("no seed could be located inside the mesh");
-        Alert::Info() << "[seeds] " << m_seeds.size() << " seeds over the inlet (" << misses
-                      << " outside the mesh), " << m_cfg.releases << " release phases" << Alert::Raise;
+        Alert::Info() << "[seeds] " << m_seeds.size() << " seeds over the inlet ("
+                      << misses << " outside the mesh), " << m_cfg.releases
+                      << " release phases" << Alert::Raise;
       }
 
       // ---- the integration --------------------------------------------------------
@@ -699,8 +760,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real dtau = *median / static_cast<Real>(m_cfg.substeps);
         const Real stagnation = StagnationFraction * m_axialExtent;
         const size_t stagnationSteps = static_cast<size_t>(std::ceil(m_period / dtau));
-        Alert::Info() << "[integrate] mean transit L/U = " << transit << " s, t_max = " << tMax
-                      << " s (" << tMax / m_period << " cycles), sub-step " << dtau << " s (" << m_cfg.substeps
+        Alert::Info() << "[integrate] mean transit L/U = " << transit
+                      << " s, t_max = " << tMax << " s (" << tMax / m_period
+                      << " cycles), sub-step " << dtau << " s (" << m_cfg.substeps
                       << " per snapshot interval)" << Alert::Raise;
         // The tracer composes an operand with the flow map; only the traced
         // point is used here, the operand is a constant.
@@ -710,7 +772,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_trajectories.reserve(m_seeds.size() * m_cfg.releases);
         for (size_t m = 0; m < m_cfg.releases; ++m)
         {
-          const Real t0 = m_times.front() + m * m_period / static_cast<Real>(m_cfg.releases);
+          const Real t0 =
+            m_times.front() + m * m_period / static_cast<Real>(m_cfg.releases);
           for (size_t k = 0; k < m_seeds.size(); ++k)
           {
             Trajectory traj;
@@ -723,7 +786,7 @@ namespace Rodin::Examples::ViscoelasticFluids
             Math::SpatialVector<Real> x = p->getPhysicalCoordinates();
             {
               const auto v = velocityAt(t)(*p);
-              traj.samples.push_back({ x, t, v.norm() });
+              traj.samples.push_back({x, t, v.norm()});
             }
             Math::SpatialVector<Real> xStag = x;
             size_t sinceStag = 0;
@@ -740,7 +803,7 @@ namespace Rodin::Examples::ViscoelasticFluids
               traj.length += (xq - x).norm();
               const auto v = vel(q);
               traj.maxSpeed = std::max(traj.maxSpeed, v.norm());
-              traj.samples.push_back({ xq, t, v.norm() });
+              traj.samples.push_back({xq, t, v.norm()});
               x = xq;
               if (trace.exited())
               {
@@ -751,7 +814,8 @@ namespace Rodin::Examples::ViscoelasticFluids
                 if (poly.getDimension() == m_mesh.getDimension() - 1)
                   outlet = m_outletFaces.count(poly.getIndex()) > 0;
                 else
-                  outlet = std::abs((xq - m_outlet.centroid).dot(m_outlet.normal)) < SeedInwardOffset * m_outlet.radius * 10.0;
+                  outlet = std::abs((xq - m_outlet.centroid).dot(m_outlet.normal)) <
+                    SeedInwardOffset * m_outlet.radius * 10.0;
                 traj.exit = outlet ? "outlet" : "wall";
                 (outlet ? exited : wall)++;
                 break;
@@ -777,9 +841,9 @@ namespace Rodin::Examples::ViscoelasticFluids
             traj.residence = t - t0;
             m_trajectories.push_back(std::move(traj));
           }
-          Alert::Info() << "[integrate] release " << m + 1 << "/" << m_cfg.releases << " at t = " << t0
-                        << " s done: so far outlet " << exited << ", trapped " << trapped
-                        << ", wall " << wall << Alert::Raise;
+          Alert::Info() << "[integrate] release " << m + 1 << "/" << m_cfg.releases
+                        << " at t = " << t0 << " s done: so far outlet " << exited
+                        << ", trapped " << trapped << ", wall " << wall << Alert::Raise;
         }
       }
 
@@ -838,21 +902,25 @@ namespace Rodin::Examples::ViscoelasticFluids
         // CSV, one row per trajectory.
         {
           auto csv = openTable(".csv");
-          csv << "release,releaseTime,seed,x0,y0,z0,exit,residence,length,maxSpeed,samples,"
-                 "lesionTime,lesionSpan,sacTime,sacSpan,lesionEntryPhase,sacEntryPhase\n";
+          csv
+            << "release,releaseTime,seed,x0,y0,z0,exit,residence,length,maxSpeed,samples,"
+               "lesionTime,lesionSpan,sacTime,sacSpan,lesionEntryPhase,sacEntryPhase\n";
           for (const auto& tr : m_trajectories)
           {
             const auto& x0 = tr.samples.front().x;
-            csv << tr.release << ',' << tr.releaseTime << ',' << tr.seed << ',' << x0(0) << ',' << x0(1)
-                << ',' << x0(2) << ',' << tr.exit << ',' << tr.residence << ',' << tr.length << ','
-                << tr.maxSpeed << ',' << tr.samples.size();
+            csv << tr.release << ',' << tr.releaseTime << ',' << tr.seed << ',' << x0(0)
+                << ',' << x0(1) << ',' << x0(2) << ',' << tr.exit << ',' << tr.residence
+                << ',' << tr.length << ',' << tr.maxSpeed << ',' << tr.samples.size();
             for (size_t k = 0; k < 2; ++k)
-              csv << ',' << tr.inside[k] << ',' << (tr.firstIn[k] < 0.0 ? 0.0 : tr.lastIn[k] - tr.firstIn[k]);
+              csv << ',' << tr.inside[k] << ','
+                  << (tr.firstIn[k] < 0.0 ? 0.0 : tr.lastIn[k] - tr.firstIn[k]);
             // Phase of the first entry, t/T mod 1 of the run's clock (the inflow
             // starts at t = 0): when, in the cycle, the blood reaches the region.
             for (size_t k = 0; k < 2; ++k)
-              csv << ',' << (tr.firstIn[k] < 0.0 ? -1.0
-                               : std::fmod(tr.firstIn[k], m_period) / m_period);
+              csv << ','
+                  << (tr.firstIn[k] < 0.0
+                         ? -1.0
+                         : std::fmod(tr.firstIn[k], m_period) / m_period);
             csv << '\n';
           }
         }
@@ -860,7 +928,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         // the fractions of each fate.
         {
           auto st = openTable("_residence.csv");
-          st << "release,releaseTime,phase,n,outlet,trapped,wall,residenceMean,residenceMedian,residenceP90,residenceMax\n";
+          st << "release,releaseTime,phase,n,outlet,trapped,wall,residenceMean,"
+                "residenceMedian,residenceP90,residenceMax\n";
           for (size_t m = 0; m < m_cfg.releases; ++m)
           {
             std::vector<Real> res;
@@ -883,11 +952,18 @@ namespace Rodin::Examples::ViscoelasticFluids
                 ++wal;
             }
             std::sort(res.begin(), res.end());
-            const auto q = [&](Real f) { return res.empty() ? 0.0 : res[std::min(res.size() - 1, static_cast<size_t>(f * res.size()))]; };
-            const Real mean = res.empty() ? 0.0 : std::accumulate(res.begin(), res.end(), 0.0) / res.size();
-            st << m << ',' << t0 << ',' << std::fmod(t0 - m_times.front(), m_period) / m_period << ',' << n << ','
-               << out << ',' << trap << ',' << wal << ',' << mean << ',' << q(0.5) << ',' << q(0.9) << ','
-               << (res.empty() ? 0.0 : res.back()) << '\n';
+            const auto q = [&](Real f) {
+              return res.empty()
+                ? 0.0
+                : res[std::min(res.size() - 1, static_cast<size_t>(f * res.size()))];
+            };
+            const Real mean = res.empty()
+              ? 0.0
+              : std::accumulate(res.begin(), res.end(), 0.0) / res.size();
+            st << m << ',' << t0 << ','
+               << std::fmod(t0 - m_times.front(), m_period) / m_period << ',' << n << ','
+               << out << ',' << trap << ',' << wal << ',' << mean << ',' << q(0.5) << ','
+               << q(0.9) << ',' << (res.empty() ? 0.0 : res.back()) << '\n';
           }
         }
         if (hasLesion())
@@ -902,8 +978,12 @@ namespace Rodin::Examples::ViscoelasticFluids
         MeshType::Builder builder;
         builder.initialize(3).nodes(nv).reserve(0, nv).reserve(1, ne);
         std::vector<Real> time, speed, seedId, releaseId, residence, age, lesionT, sacT;
-        time.reserve(nv); speed.reserve(nv); seedId.reserve(nv); releaseId.reserve(nv);
-        residence.reserve(nv); age.reserve(nv);
+        time.reserve(nv);
+        speed.reserve(nv);
+        seedId.reserve(nv);
+        releaseId.reserve(nv);
+        residence.reserve(nv);
+        age.reserve(nv);
         Index next = 0;
         for (const auto& tr : m_trajectories)
         {
@@ -920,30 +1000,37 @@ namespace Rodin::Examples::ViscoelasticFluids
             lesionT.push_back(tr.inside[0] / m_period);
             sacT.push_back(tr.inside[1] / m_period);
             if (i > 0)
-              builder.polytope(Polytope::Type::Segment, { next - 1, next });
+              builder.polytope(Polytope::Type::Segment, {next - 1, next});
             ++next;
           }
         }
         MeshType lines = builder.finalize();
         lines.getConnectivity().compute(1, 0);
         ScalarFESType fes(lines);
-        ScalarGridFunctionType gTime(fes), gSpeed(fes), gSeed(fes), gRelease(fes), gResidence(fes), gAge(fes), gLesion(fes), gSac(fes);
+        ScalarGridFunctionType gTime(fes), gSpeed(fes), gSeed(fes), gRelease(fes),
+          gResidence(fes), gAge(fes), gLesion(fes), gSac(fes);
         const auto fill = [&](ScalarGridFunctionType& g, const std::vector<Real>& v) {
           for (Index i = 0; i < static_cast<Index>(v.size()); ++i)
-            g.getData()(fes.getGlobalIndex({ 0, i }, 0)) = v[i];
+            g.getData()(fes.getGlobalIndex({0, i}, 0)) = v[i];
         };
-        fill(gTime, time); fill(gSpeed, speed); fill(gSeed, seedId); fill(gRelease, releaseId);
-        fill(gResidence, residence); fill(gAge, age); fill(gLesion, lesionT); fill(gSac, sacT);
+        fill(gTime, time);
+        fill(gSpeed, speed);
+        fill(gSeed, seedId);
+        fill(gRelease, releaseId);
+        fill(gResidence, residence);
+        fill(gAge, age);
+        fill(gLesion, lesionT);
+        fill(gSac, sacT);
         IO::XDMF xdmf(boost::filesystem::path(m_cfg.outStem.string()));
         xdmf.setMesh(lines)
-            .add("time", gTime)
-            .add("speed", gSpeed)
-            .add("seed", gSeed)
-            .add("release", gRelease)
-            .add("residence", gResidence)
-            .add("age", gAge)
-            .add("lesionTime_T", gLesion)
-            .add("sacTime_T", gSac);
+          .add("time", gTime)
+          .add("speed", gSpeed)
+          .add("seed", gSeed)
+          .add("release", gRelease)
+          .add("residence", gResidence)
+          .add("age", gAge)
+          .add("lesionTime_T", gLesion)
+          .add("sacTime_T", gSac);
         xdmf.write(0.0);
         xdmf.close();
         Alert::Info() << "[write] " << m_trajectories.size() << " pathlines, " << nv
@@ -959,7 +1046,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         const char* names[2] = {"lesion", "sac"};
         auto sum = openTable("_lesion.csv");
-        sum << "region,period,released,entered,censored,timeMedian_T,timeP90_T,timeMean_T,"
+        sum
+          << "region,period,released,entered,censored,timeMedian_T,timeP90_T,timeMean_T,"
              "washoutP90_T,washoutHalf_T,remaining1T,remaining2T,remaining4T\n";
         auto wash = openTable("_washout.csv");
         wash << "region,tau_T,remaining\n";
@@ -976,7 +1064,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           for (const auto& tr : m_trajectories)
           {
             if (tr.exit == "wall")
-              continue;   // a tracing limit, not a fate
+              continue; // a tracing limit, not a fate
             ++released;
             if (tr.firstIn[k] < 0.0)
               continue;

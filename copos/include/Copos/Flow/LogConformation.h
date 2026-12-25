@@ -79,17 +79,17 @@ namespace Copos::Flow
   /// @brief The constants of the psi equation.
   struct LogModel
   {
-      double lambda = 0.0;
-      double lambda0 = 0.0;
-      double epsilon = 0.0;   ///< sPTT
-      double c = 0.0;         ///< 2 (1 - lambda0/lambda), on eps(u)
+    double lambda = 0.0;
+    double lambda0 = 0.0;
+    double epsilon = 0.0;   ///< sPTT
+    double c = 0.0;         ///< 2 (1 - lambda0/lambda), on eps(u)
 
     /// @brief Exp form (Config::formulation "exp"): the BDF history of the
     ///        conformation, E_hist = bdfA exp(psi^n) + bdfB exp(psi^{n-1}),
     ///        and the mass step, d/dt E ~ (E - E_hist)/dtM.
-      double bdfA = 1.0;
-      double bdfB = 0.0;
-      double dtM = 1.0;
+    double bdfA = 1.0;
+    double bdfB = 0.0;
+    double dtM = 1.0;
   };
 
   /// @brief Second divided difference exp[x, y, z], symmetric.
@@ -290,9 +290,9 @@ namespace Copos::Flow
   ///        0..5, and Q[a][b] = dN/dL_ab (N is linear in L).
   struct LogDerivatives
   {
-      Eigen::Matrix3d N;
-      std::array<Eigen::Matrix3d, 6> JN;
-      std::array<std::array<Eigen::Matrix3d, 3>, 3> Q;
+    Eigen::Matrix3d N;
+    std::array<Eigen::Matrix3d, 6> JN;
+    std::array<std::array<Eigen::Matrix3d, 3>, 3> Q;
   };
 
   inline LogDerivatives logDerivatives(const LogEig& e, const Eigen::Matrix3d& psi,

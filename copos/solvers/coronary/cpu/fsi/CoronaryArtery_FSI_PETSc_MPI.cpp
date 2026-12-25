@@ -235,9 +235,9 @@ int main(int argc, char** argv)
         FlatSet<Attribute> labels(Boundary::Outlets.begin(), Boundary::Outlets.end());
         labels.insert({Boundary::FSI, Boundary::Inlet, Boundary::SolidInlet});
         requireFaces(local, labels);
-      tagRing(
-        local, Boundary::FSI, Boundary::FSIRing, Boundary::Inlet, Boundary::Outlets);
-    });
+        tagRing(
+          local, Boundary::FSI, Boundary::FSIRing, Boundary::Inlet, Boundary::Outlets);
+      });
     endTimer(PETSC_COMM_WORLD, isRoot, "makeMesh", makeMeshStart);
 
     const size_t dim = mesh.getSpaceDimension();

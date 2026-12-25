@@ -62,74 +62,74 @@ namespace
 
   struct Box
   {
-      static MeshType makeMesh()
+    static MeshType makeMesh()
+    {
+      MeshType mesh;
+      mesh = mesh.UniformGrid(Polytope::Type::Tetrahedron, {4, 4, 4});
+      mesh.scale(1.0 / 3.0);
+      mesh.getConnectivity().compute(2, 3);
+      mesh.getConnectivity().compute(3, 2);
+      mesh.getConnectivity().compute(2, 1);
+      mesh.getConnectivity().compute(1, 2);
+      mesh.getConnectivity().compute(1, 0);
+      // Fluid enters through x = 0, attribute 1, and leaves elsewhere.
+      for (auto it = mesh.getBoundary(); it; ++it)
       {
-        MeshType mesh;
-        mesh = mesh.UniformGrid(Polytope::Type::Tetrahedron, {4, 4, 4});
-        mesh.scale(1.0 / 3.0);
-        mesh.getConnectivity().compute(2, 3);
-        mesh.getConnectivity().compute(3, 2);
-        mesh.getConnectivity().compute(2, 1);
-        mesh.getConnectivity().compute(1, 2);
-        mesh.getConnectivity().compute(1, 0);
-        // Fluid enters through x = 0, attribute 1, and leaves elsewhere.
-        for (auto it = mesh.getBoundary(); it; ++it)
-        {
-          Real x = 0;
-          for (auto v = it->getVertex(); v; ++v)
-            x = std::max(x, v->x());
-          mesh.setAttribute({2, it->getIndex()}, x < Rounding ? 1 : 2);
-        }
-        return mesh;
+        Real x = 0;
+        for (auto v = it->getVertex(); v; ++v)
+          x = std::max(x, v->x());
+        mesh.setAttribute({2, it->getIndex()}, x < Rounding ? 1 : 2);
       }
+      return mesh;
+    }
 
-      MeshType mesh = makeMesh();
-      VelocityFES vh{std::integral_constant<size_t, 1>{}, mesh, 3};
-      GridFunction<VelocityFES, Math::Vector<Real>> c{vh}, u{vh};
+    MeshType mesh = makeMesh();
+    VelocityFES vh{std::integral_constant<size_t, 1>{}, mesh, 3};
+    GridFunction<VelocityFES, Math::Vector<Real>> c{vh}, u{vh};
 
-      Box()
-      {
-        // Affine, so that c.n keeps its sign on each face of the box, with
-        // div c = 0.6.
-        c = VectorFunction{[](const Point& p) { return 1.0 + 0.2 * p.y(); },
-          [](const Point& p) { return 0.3 * p.y() - 0.1; },
-          [](const Point& p) { return 0.3 * p.z() + 0.1 * p.x(); }};
-        u = VectorFunction{
-          [](const Point& p) { return std::sin(2 * p.x() + p.y()) + 1.5; },
+    Box()
+    {
+      // Affine, so that c.n keeps its sign on each face of the box, with
+      // div c = 0.6.
+      c = VectorFunction{[](const Point& p) { return 1.0 + 0.2 * p.y(); },
+        [](const Point& p) { return 0.3 * p.y() - 0.1; },
+        [](const Point& p) { return 0.3 * p.z() + 0.1 * p.x(); }};
+      u =
+        VectorFunction{[](const Point& p) { return std::sin(2 * p.x() + p.y()) + 1.5; },
           [](const Point& p) { return std::cos(p.y() - 3 * p.z()); },
           [](const Point& p) { return p.x() * p.y() - p.z(); }};
-      }
+    }
 
-      template <class Form>
-      Real power(Form& form)
-      {
-        form.assemble();
-        const auto& x = u.getData();
-        return x.dot(form.getOperator() * x);
-      }
+    template <class Form>
+    Real power(Form& form)
+    {
+      form.assemble();
+      const auto& x = u.getData();
+      return x.dot(form.getOperator() * x);
+    }
 
-      /// @brief int g |u|^2 over the faces of the given attributes.
-      template <class Weight>
-      Real boundary(const Weight& g, const FlatSet<Attribute>& faces = {1, 2})
-      {
-        TrialFunction w(vh);
-        TestFunction v(vh);
-        BilinearForm b(w, v);
-        auto integral = exact(BoundaryIntegral(g * w, v));
-        integral.over(faces);
-        b = integral;
-        return power(b);
-      }
+    /// @brief int g |u|^2 over the faces of the given attributes.
+    template <class Weight>
+    Real boundary(const Weight& g, const FlatSet<Attribute>& faces = {1, 2})
+    {
+      TrialFunction w(vh);
+      TestFunction v(vh);
+      BilinearForm b(w, v);
+      auto integral = exact(BoundaryIntegral(g * w, v));
+      integral.over(faces);
+      b = integral;
+      return power(b);
+    }
 
-      Real convection()
-      {
-        TrialFunction w(vh);
-        TestFunction v(vh);
-        BilinearForm a(w, v);
-        a = exact(Integral(Density * Mult(Jacobian(w), c), v)) +
-          exact(Integral(0.5 * Density * Div(c) * w, v));
-        return power(a);
-      }
+    Real convection()
+    {
+      TrialFunction w(vh);
+      TestFunction v(vh);
+      BilinearForm a(w, v);
+      a = exact(Integral(Density * Mult(Jacobian(w), c), v)) +
+        exact(Integral(0.5 * Density * Div(c) * w, v));
+      return power(a);
+    }
   };
 
   TEST(Copos_Backflow, ConvectionLeavesTheBoundaryFlux)
@@ -174,8 +174,8 @@ namespace
     Box box;
     const BoundaryNormal n(box.mesh);
     const Real leaving = 0.5 * Density * box.boundary(Max(Dot(box.c, n), 0.0));
-    const Real total = box.convection() +
-      0.5 * Density * box.boundary(Copos::Flow::entering(box.c, n));
+    const Real total =
+      box.convection() + 0.5 * Density * box.boundary(Copos::Flow::entering(box.c, n));
     EXPECT_GT(leaving, 0);
     EXPECT_NEAR(total, leaving, Rounding * leaving);
   }

@@ -65,69 +65,74 @@ namespace Rodin::Examples::Heart
       /// @brief Carreau-Yasuda blood viscosity.
       struct CarreauYasuda
       {
-          Real mu0 = 0.0720;
-          Real muInf = 0.0049;
-          Real lambda = 6.1529;
-          Real n = 0.2081;
-          Real yasuda = 1.4173;
-          Real gammaRegularization = 1.0e-3;
+        Real mu0 = 0.0720;
+        Real muInf = 0.0049;
+        Real lambda = 6.1529;
+        Real n = 0.2081;
+        Real yasuda = 1.4173;
+        Real gammaRegularization = 1.0e-3;
       };
 
       /// @brief Parameters of the flow, the species, the solvers and the output.
       struct Config
       {
-          std::string meshPath = "../resources/examples/Heart/Atrium/Coarse.mesh";
-          std::string xdmfBasename = "Atrium";
-          std::string csvPath = "Atrium.csv";
+        std::string meshPath = "../resources/examples/Heart/Atrium/Coarse.mesh";
+        std::string xdmfBasename = "Atrium";
+        std::string csvPath = "Atrium.csv";
 
-          /// @brief No-slip wall.
-          Attribute wall = 4;
-          /// @brief Pulmonary vein inlets.
-          std::array<Attribute, 4> inlets{{1, 2, 3, 5}};
-          /// @brief Mitral outlet.
-          Attribute outlet = 6;
+        /// @brief No-slip wall.
+        Attribute wall = 4;
 
-          /// @brief Mesh coordinate scale applied after partitioning.
-          Real meshScale = 1.0e-3;
+        /// @brief Pulmonary vein inlets.
+        std::array<Attribute, 4> inlets{{1, 2, 3, 5}};
 
-          Real rho = 1060.0;
-          CarreauYasuda viscosity;
-          /// @brief Pressure penalty of the equal-order pair.
-          Real pressurePenalty = 1.0e-12;
+        /// @brief Mitral outlet.
+        Attribute outlet = 6;
 
-          /// @brief Pulmonary venous pressure, p = mean + amplitude sin(2 pi t/T).
-          Real inletPressureMean = 1200.0;
-          Real inletPressureAmplitude = 200.0;
+        /// @brief Mesh coordinate scale applied after partitioning.
+        Real meshScale = 1.0e-3;
 
-          /// @brief Normal impedance at the pressure-driven inlets (Pa s/m).
-          /// @details A pressure inlet with zero source impedance has no energy
-          ///          bound: the convective boundary flux grows like |u|^3 while
-          ///          only viscous dissipation opposes it.
-          Real inletImpedance = 1.0e3;
-          /// @brief Tangential damping at the inlets (Pa s/m).
-          Real inletTangentialDamping = 1.0e3;
-          Real inletBackflowStabilization = 1.0;
-          Real outletBackflowStabilization = 1.0;
+        Real rho = 1060.0;
+        CarreauYasuda viscosity;
 
-          /// @brief Mitral resistances (Pa s/m^3). The valve is a diode: open
-          ///        while the atrium is above the ventricle, closed otherwise.
-          Real mitralResistanceOpen = 5.0e6;
-          Real mitralResistanceClosed = 1.0e12;
+        /// @brief Pressure penalty of the equal-order pair.
+        Real pressurePenalty = 1.0e-12;
 
-          Real dt = 1.0e-3;
-          Real period = 0.85;
-          /// @brief Cycles solved before the species are switched on.
-          int flowCycles = 2;
-          int speciesCycles = 10;
+        /// @brief Pulmonary venous pressure, p = mean + amplitude sin(2 pi t/T).
+        Real inletPressureMean = 1200.0;
+        Real inletPressureAmplitude = 200.0;
 
-          /// @brief XDMF output period, in steps. Every cycle boundary is
-          ///        written regardless, so 0 keeps only those.
-          int outputEvery = 10;
+        /// @brief Normal impedance at the pressure-driven inlets (Pa s/m).
+        /// @details A pressure inlet with zero source impedance has no energy
+        ///          bound: the convective boundary flux grows like |u|^3 while
+        ///          only viscous dissipation opposes it.
+        Real inletImpedance = 1.0e3;
 
-          /// @brief Per-term stabilisation scales, so each can be dialled down
-          ///        on its own. 1 is the standard value, 0 removes the term.
-          Real vmsScale = 1.0;
-          Real gradDivScale = 1.0;
+        /// @brief Tangential damping at the inlets (Pa s/m).
+        Real inletTangentialDamping = 1.0e3;
+        Real inletBackflowStabilization = 1.0;
+        Real outletBackflowStabilization = 1.0;
+
+        /// @brief Mitral resistances (Pa s/m^3). The valve is a diode: open
+        ///        while the atrium is above the ventricle, closed otherwise.
+        Real mitralResistanceOpen = 5.0e6;
+        Real mitralResistanceClosed = 1.0e12;
+
+        Real dt = 1.0e-3;
+        Real period = 0.85;
+
+        /// @brief Cycles solved before the species are switched on.
+        int flowCycles = 2;
+        int speciesCycles = 10;
+
+        /// @brief XDMF output period, in steps. Every cycle boundary is
+        ///        written regardless, so 0 keeps only those.
+        int outputEvery = 10;
+
+        /// @brief Per-term stabilisation scales, so each can be dialled down
+        ///        on its own. 1 is the standard value, 0 removes the term.
+        Real vmsScale = 1.0;
+        Real gradDivScale = 1.0;
 
         /**
          * @brief Scale of the orthogonal pressure gradient term.
@@ -143,7 +148,7 @@ namespace Rodin::Examples::Heart
          * Without them both parameters are zero. The pressure gradient term
          * does not depend on this switch.
          */
-          bool useVMS = true;
+        bool useVMS = true;
 
         /**
          * @brief Solves the convective term by Newton passes at each step.
@@ -242,9 +247,10 @@ namespace Rodin::Examples::Heart
          */
         bool device = false;
 
-          ThrombosisParameters thrombosis;
-          /// @brief Codina crosswind constant. 0 disables it.
-          Real crosswindC = 0.7;
+        ThrombosisParameters thrombosis;
+
+        /// @brief Codina crosswind constant. 0 disables it.
+        Real crosswindC = 0.7;
 
         /**
          * @brief Scale of the Temam correction of the species transport.
@@ -265,10 +271,10 @@ namespace Rodin::Examples::Heart
          * 0 recovers the plain non-conservative form.
          */
         Real speciesTemamScale = 1.0;
-          bool solveKinetics = true;
+        bool solveKinetics = true;
 
-          /// @brief Divergence guard on max|u| (m/s).
-          Real maxVelocity = 5.0;
+        /// @brief Divergence guard on max|u| (m/s).
+        Real maxVelocity = 5.0;
 
         /**
          * @brief Gets the scale of the pressure gradient term.
@@ -285,15 +291,15 @@ namespace Rodin::Examples::Heart
       /// @brief Wall-clock cost of each phase of one step.
       struct Timing
       {
-          Real zeroD = 0.0;
-          Real vms = 0.0;
-          Real assembly = 0.0;
-          Real solve = 0.0;
-          Real shear = 0.0;
-          Real fluxes = 0.0;
-          Real species = 0.0;
-          Real output = 0.0;
-          Real total = 0.0;
+        Real zeroD = 0.0;
+        Real vms = 0.0;
+        Real assembly = 0.0;
+        Real solve = 0.0;
+        Real shear = 0.0;
+        Real fluxes = 0.0;
+        Real species = 0.0;
+        Real output = 0.0;
+        Real total = 0.0;
       };
   };
 
