@@ -1120,15 +1120,24 @@ namespace Rodin::Examples::Heart
     initialize();
 
     const Real PI = std::numbers::pi_v<Real>;
-    const int stepsPerCycle = static_cast<int>(m_cfg.period / m_cfg.dt + 0.5);
-    const int totalCycles = m_cfg.flowCycles + m_cfg.speciesCycles;
-    const int totalSteps = std::min(m_cfg.maxSteps, totalCycles * stepsPerCycle);
+    // The step need not divide the period, so the cycles are counted by time. The
+    // tolerance takes the rounding of a step that does divide it.
+    constexpr Real rounding = 1e-9;
+    const auto cyclesWithin = [&](int steps) {
+      return static_cast<int>(steps * m_cfg.dt / m_cfg.period + rounding);
+    };
+    const int totalCycles =
+      m_cfg.flowCycles + (m_cfg.solveKinetics ? m_cfg.speciesCycles : 0);
+    const int totalSteps = std::min(m_cfg.maxSteps,
+      static_cast<int>(std::ceil(totalCycles * m_cfg.period / m_cfg.dt - rounding)));
 
     if (isRoot())
     {
-      Alert::Info() << "[run] " << totalCycles << " cycles of " << stepsPerCycle
-                    << " steps (" << totalSteps << " total); species from cycle "
-                    << (m_cfg.flowCycles + 1) << " on; XDMF every " << m_cfg.outputEvery
+      Alert::Info() << "[run] " << totalCycles << " cycles, " << totalSteps << " steps; "
+                    << (m_cfg.solveKinetics
+                           ? "species from cycle " + std::to_string(m_cfg.flowCycles + 1)
+                           : "no species")
+                    << "; XDMF every " << m_cfg.outputEvery
                     << " steps and at every cycle boundary" << Alert::Raise;
     }
 
@@ -1142,8 +1151,8 @@ namespace Rodin::Examples::Heart
       const auto stepStart = CoronaryClock::now();
 
       m_t += m_cfg.dt;
-      const int cycle = step / stepsPerCycle;
-      const bool endOfCycle = (step % stepsPerCycle == stepsPerCycle - 1);
+      const int cycle = cyclesWithin(step);
+      const bool endOfCycle = cyclesWithin(step + 1) > cycle;
 
       if (isRoot())
       {
