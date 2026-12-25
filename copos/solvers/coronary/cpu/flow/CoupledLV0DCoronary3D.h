@@ -60,6 +60,7 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
 namespace Rodin::Examples::Heart
@@ -243,38 +244,11 @@ namespace Rodin::Examples::Heart
       };
 
       /**
-       * @brief Tabulated WRMS closure and scalar-solve tolerances of the 0D
-       *        outlet.
-       *
-       * @details Writing the flow of a generalized-Newtonian fluid in a tube
-       *          as Hagen-Poiseuille with an apparent viscosity,
-       *
-       *            Q = pi R^4 dp / (8 mu_ap L)   and   Q = pi R^3 I(tau_w)/tau_w^3
-       *            =>  mu_ap(tau_w) = tau_w^4 / (4 I(tau_w)),
-       *            with I(tau_w) = int_0^{tau_w} tau^2 gammadot(tau) dtau,
-       *
-       *          so mu_ap is a universal function of the wall shear stress for
-       *          a given rheology: it depends neither on R, nor on L, nor on
-       *          the branch. It is tabulated once in the nominal shear rate
-       *          gammadot = 4Q/(pi R^3) = tau_w / mu_ap and the 0D element
-       *          interpolates. With 241 log-spaced nodes the maximum log-log
-       *          interpolation error is 0.09 per cent.
+       * @brief Tolerances of the update of the 0D outlet.
        */
       struct OutletFlowLaw
       {
-          /// @brief Lower bound of the tabulated wall shear stress (Pa).
-          Real tableTauMin = 1.0e-6;
-          /// @brief Upper bound of the tabulated wall shear stress (Pa).
-          Real tableTauMax = 1.0e4;
-          /// @brief Number of log-spaced table nodes.
-          int tableNodes = 241;
-          /// @brief Quadrature nodes used once per table entry to evaluate I(tau_w).
-          int integralSteps = 2000;
-          /// @brief Wall shear root solver step tolerance, in log(gammadot).
-          Real shearStepTolerance = 1.0e-12;
-          /// @brief Wall shear root solver maximum iterations.
-          int shearMaxIterations = 200;
-          /// @brief Newton tolerance on the outlet transmural pressure (Pa).
+        /// @brief Newton tolerance on the outlet transmural pressure (Pa).
           Real outletStepTolerance = 1.0e-9;
           /// @brief Maximum Newton iterations of the outlet update.
           int outletMaxIterations = 50;
@@ -296,44 +270,6 @@ namespace Rodin::Examples::Heart
         /// @details The bound holds exactly while the venous lumen is open;
         ///          imposing it makes it hold unconditionally.
           bool clampTransmuralPressure = true;
-      };
-
-      /**
-       * @brief Universal WRMS apparent-viscosity table, log-log interpolated.
-       *
-       * @details Nodes are stored in the nominal shear rate
-       *          gammadot = 4Q/(pi R^3), which is monotone in tau_w, so the
-       *          lookup required by the 0D element (given a flow, return the
-       *          apparent viscosity) needs no root finding.
-       */
-      struct WRMSTable
-      {
-          /// @brief log(gammadot) nodes, strictly increasing.
-          std::vector<Real> logGamma;
-          /// @brief log(mu_ap) at each node.
-          std::vector<Real> logMu;
-
-        /// @brief Apparent viscosity at a nominal shear rate. Clamped rather
-        ///        than extrapolated: outside the table the plateaus of the
-        ///        constitutive law are the correct continuation.
-          Real operator()(Real gamma) const
-          {
-            if (logGamma.size() < 2)
-              return std::exp(logMu.empty() ? 0.0 : logMu.front());
-
-            const Real lg = std::log(std::max(gamma, 1e-300));
-
-            if (lg <= logGamma.front())
-              return std::exp(logMu.front());
-            if (lg >= logGamma.back())
-              return std::exp(logMu.back());
-
-            const auto it = std::upper_bound(logGamma.begin(), logGamma.end(), lg);
-            const std::size_t i = static_cast<std::size_t>(it - logGamma.begin()) - 1;
-            const Real w = (lg - logGamma[i]) / (logGamma[i + 1] - logGamma[i]);
-
-            return std::exp(logMu[i] + w * (logMu[i + 1] - logMu[i]));
-          }
       };
 
       /**
@@ -807,14 +743,16 @@ namespace Rodin::Examples::Heart
       ///          pressure p_tm. The residual derivative is
       ///          C/dt + dq_v/dp_tm > 0 everywhere, so the iteration converges
       ///          from any iterate without line search or bracketing.
-      static void updateOutlet0D(const Config& cfg, const WRMSTable& wrms,
-        const Model& model, RCR& bc, Real Q, Real dt);
+      static void updateOutlet0D(const Config& cfg,
+        const Copos::Coronary::TubeViscosity& wrms, const Model& model, RCR& bc, Real Q,
+        Real dt);
 
-      /// @brief Build the universal WRMS apparent-viscosity table.
-      /// @details mu_ap(tau_w) = tau_w^4 / (4 I(tau_w)) with
-      ///          I(tau_w) = int_0^{tau_w} tau^2 gammadot(tau) dtau. Independent
-      ///          of radius, length and branch, so it is built once.
-      static WRMSTable buildWRMSTable(const Config& cfg, const CarreauYasuda& visc);
+      /**
+       * @brief Builds the table of the viscosity of the blood in the small vessels.
+       * @param[in] cfg Configuration, with the law and its parameters.
+       * @return Apparent viscosity, the same for all the outlets and both limbs.
+       */
+      static Copos::Coronary::TubeViscosity makeTubeViscosity(const Config& cfg);
 
       static Real periodic_activation(const Activation& cfg, Real t);
       static Real atrial_pressure(const AtrialPressure& cfg, Real t);
@@ -898,9 +836,8 @@ namespace Rodin::Examples::Heart
       /// @brief Inlet normal impedance Z = R_in A_in (Pa s/m).
       Real m_inletImpedance = 0.0;
 
-      /// @brief Universal WRMS apparent-viscosity table. Built once at
-      ///        calibration and shared by every outlet and both limbs.
-      WRMSTable m_wrms;
+      /// @brief Viscosity of the blood in the small vessels.
+      Copos::Coronary::TubeViscosity m_wrms;
 
       mutable StepData m_stepData;
       std::ofstream m_csv;

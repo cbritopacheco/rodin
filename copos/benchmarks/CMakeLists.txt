@@ -36,6 +36,8 @@ copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
+copos_benchmark(TubeViscosityTest SUBJECT flow SOURCES flow/TubeViscosityTest.cpp)
+copos_benchmark(InterfaceTest SUBJECT fsi SOURCES fsi/InterfaceTest.cpp)
 copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
 copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
   SOURCES fsi/SubscaleRecursionTest.cpp)

@@ -5,7 +5,7 @@ algo, lee [PROTOCOLO.md](PROTOCOLO.md).
 
 ```
 copos/
-  include/Copos/   cabeceras compartidas: Flow, Solid, Ventricle, Transport, Species, Run
+  include/Copos/   cabeceras compartidas: Flow, Solid, Ventricle, Coronary, Transport, Species, Run
   solvers/         un solver por programa: <aplicación>/<cpu|gpu>
   benchmarks/      pruebas manufacturadas de cada formulación, con su control
 ```
