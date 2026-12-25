@@ -129,7 +129,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `LogConformationTest` | derivadas puntuales de $e^\psi$ frente a diferencias en 60 dígitos | diferencias en doble precisión; una derivada que no es un número |
-| `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo | derivada de $e^\psi$ congelada |
+| `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo; advección y divergencia por valor | derivada de $e^\psi$ congelada |
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
 | `test_kolmogorov_viscoelastic` | flujo de Kolmogorov; se corre a mano | — |
@@ -148,7 +148,8 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `CirculationTest` | BDF2 de paso variable, orden 2 también con pasos alternados; flujo exacto en un tubo de ley de potencia y de Cross | coeficientes de paso uniforme: orden 1; exponente 1 % distinto |
-| `ThickSphereTest` | inflado de una esfera gruesa, orden 2 | radio medio, como si fuera delgada |
+| `ThickSphereTest` | inflado de una esfera gruesa, orden 2; cociente de volúmenes de una pared escalada | radio medio, como si fuera delgada |
+| `TerminalCompartmentTest` | viscosidad aparente de un tubo (newtoniana y ley de potencia) y pasos exactos del lecho coronario terminal | exponente 1 % distinto |
 | `CCMLC2014Test`, `PoroelasticSphereTest` (`tests/unit`) | jacobianos fila a fila frente a diferencias, trayectoria de orden 2 | — |
 
 ## Qué cubre cada solver
@@ -161,7 +162,7 @@ leyéndolo.
 | solver | pruebas | sin cubrir |
 |---|---|---|
 | ventrículo 0D | `CirculationTest`, las de `tests/unit` | — |
-| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial); los dos se comparan entre sí | la pared por capas no tiene prueba automática |
+| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TerminalCompartmentTest`; los dos se comparan entre sí | la pared por capas no tiene prueba automática |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
 | fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |

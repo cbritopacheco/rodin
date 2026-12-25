@@ -45,6 +45,8 @@ copos_benchmark(ResidenceTimeTest SUBJECT transport
   SOURCES transport/ResidenceTimeTest.cpp)
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
+copos_benchmark(TerminalCompartmentTest SUBJECT ventricle
+  SOURCES ventricle/TerminalCompartmentTest.cpp)
 
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
