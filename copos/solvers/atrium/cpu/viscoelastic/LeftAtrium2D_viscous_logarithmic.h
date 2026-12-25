@@ -27,10 +27,11 @@
  * ostium/wall junctions sit at 40-80 1/s, so tau grows there without bound;
  * the PTT relaxation f/lambda grows with tr tau and caps it at about
  * 2 lambda |grad u|/epsilon. f is Picard-lagged at psi^k, which keeps the
- * step linear and only strengthens the relaxation. Only the formulation differs from LeftAtrium2D_viscous: same
- * mesh, data, P1 spaces, BDF1, lagged split-OSS stabilisation (51)-(54) with
- * sigma = (eta_p/lambda0)(exp(psi) - I), and the test function chi is still a
- * stress, as in the paper. The unknown is psi (Voigt: xx, xy, yy).
+ * step linear and only strengthens the relaxation. Only the formulation differs
+ * from LeftAtrium2D_viscous: same mesh, data, P1 spaces, BDF1, lagged split-OSS
+ * stabilisation (51)-(54) with sigma = (eta_p/lambda0)(exp(psi) - I), and the
+ * test function chi is still a stress, as in the paper. The unknown is psi
+ * (Voigt: xx, xy, yy).
  *
  * exp is treated semi-implicitly: linearised about psi^n (Sec. 7.2-7.3), with
  * the exact Frechet derivative (Daleckii-Krein), of which Eq. (75) is the
@@ -49,12 +50,12 @@
  * response to the velocity stays implicit. The stabilisation terms are lagged
  * (Sec. 7.1).
  *
- * Picard iterations within the step (Sec. 7.3), from (u^n, psi^n), with
- * under-relaxation omega, until max|psi^{k+1} - psi^k| < tol or
- * conformationIterations; a single one is the semi-implicit scheme, O(dt^2)
- * per step as BDF1. That scheme needs a Courant number max|u| dt/h below 4: in
- * a channel it blew up from 4.9 on, on three meshes (benchmarks/README.md). The convective velocity of the momentum equation and all
- * stabilisation data stay at step n.
+ * Picard iterations within the step (Sec. 7.3), from (u^n, psi^n), until
+ * max|psi^{k+1} - psi^k| < tol or conformationIterations; a single one is the
+ * semi-implicit scheme, O(dt^2) per step as BDF1. That scheme needs a Courant
+ * number max|u| dt/h below 4: in a channel it blew up from 4.9 on, on three
+ * meshes (benchmarks/README.md). The convective velocity of the momentum
+ * equation and all stabilisation data stay at step n.
  *
  * The pressure is the physical one: the -I of sigma is kept, not absorbed.
  */
@@ -332,9 +333,7 @@ namespace Rodin::Examples::Heart
           int conformationIterations = 1;
           /// @brief Stop when max|psi^{k+1} - psi^k| / max(1, max|psi^k|) is
           ///        below this; a stall is reported only above 100x it.
-          Real conformationTolerance = 1.0e-4;
-          /// @brief Under-relaxation omega; the paper reports 0.5 as useful.
-          Real conformationRelaxation = 1.0;
+        Real conformationTolerance = 1.0e-4;
 
           ThrombosisParameters thrombosis;
           /// @brief Codina crosswind constant. 0 disables it.

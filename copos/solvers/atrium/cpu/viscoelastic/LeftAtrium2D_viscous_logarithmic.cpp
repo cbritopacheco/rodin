@@ -13,7 +13,8 @@
  *   mpirun -n 4 ./copos/bin/LeftAtrium2D_viscous_logarithmic -la2d_dt 1e-3
  *
  * Options: those of LeftAtrium2D_viscous, plus -la2d_lambda0_factor (k),
- *          -la2d_lambda0_min and -la2d_ptt_epsilon (sPTT epsilon, 0 = Oldroyd-B).
+ *          -la2d_lambda0_min and -la2d_ptt_epsilon (sPTT epsilon, 0 = Oldroyd-B),
+ *          -la2d_conformation_its and -la2d_conformation_tol (iterations of a step).
  */
 #include <algorithm>
 #include <array>
@@ -1142,10 +1143,6 @@ namespace Rodin::Examples::Heart
     ::Vec increment = PETSC_NULLPTR;
     ierr = VecDuplicate(m_psiIt.getData(), &increment);
     assert(ierr == PETSC_SUCCESS);
-    ::Vec uIncrement = PETSC_NULLPTR;
-    ierr = VecDuplicate(m_uIt.getData(), &uIncrement);
-    assert(ierr == PETSC_SUCCESS);
-    const Real omega = m_cfg.conformationRelaxation;
     m_timing.assembly = 0.0;
     m_timing.solve = 0.0;
     m_conformationIts = 0;
@@ -1173,7 +1170,7 @@ namespace Rodin::Examples::Heart
       if (reason <= 0)
         break;
 
-      // psi^{k+1} = psi^k + omega (psi~ - psi^k), increment in the max norm.
+      // The increment of psi in the max norm.
       const ::Vec& solution = m_psi.getSolution().getData();
       ierr = VecWAXPY(increment, -1.0, m_psiIt.getData(), solution);
       assert(ierr == PETSC_SUCCESS);
@@ -1184,11 +1181,9 @@ namespace Rodin::Examples::Heart
       ierr = VecNorm(m_psiIt.getData(), NORM_INFINITY, &psiScale);
       assert(ierr == PETSC_SUCCESS);
       m_psiIncrement /= std::max<Real>(1.0, psiScale);
-      axpy(omega, increment, m_psiIt.getData());
+      m_psiIt.setData(solution);
       ++m_psiRevision;
-      ierr = VecWAXPY(uIncrement, -1.0, m_uIt.getData(), m_u.getSolution().getData());
-      assert(ierr == PETSC_SUCCESS);
-      axpy(omega, uIncrement, m_uIt.getData());
+      m_uIt.setData(m_u.getSolution().getData());
       ++m_conformationIts;
 
       if (isRoot() && m_step < 3)
@@ -1198,8 +1193,6 @@ namespace Rodin::Examples::Heart
         break;
     }
     ierr = VecDestroy(&increment);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecDestroy(&uIncrement);
     assert(ierr == PETSC_SUCCESS);
     (void)ierr;
 
@@ -1740,7 +1733,6 @@ int main(int argc, char** argv)
       getReal("-la2d_lambda0_min", cfg.oldroydB.lambda0Min);
       getReal("-la2d_ptt_epsilon", cfg.oldroydB.pttEpsilon);
       getReal("-la2d_conformation_tol", cfg.conformationTolerance);
-      getReal("-la2d_conformation_relax", cfg.conformationRelaxation);
       {
         PetscInt its = cfg.conformationIterations;
         PetscBool set = PETSC_FALSE;
