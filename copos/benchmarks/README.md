@@ -76,7 +76,8 @@ de la aurícula en cada `ctest`, si Python tiene `h5py`.
 | `…_viscous` | 90 %, conformación perdida | **explota** (0,02, 0,01 y 0,005) | no se corrió |
 
 - `…_viscous_logarithmic` es semi-implícito. Su límite es el número de Courant max|u|·Δt/h: de 15 corridas, las siete que
-  explotaron tenían 4,9 o más antes de explotar, y ninguna de las que terminaron pasó de 5,3. Se usa con menos de 4.
+  explotaron tenían 4,9 o más antes de explotar, y ninguna de las que terminaron pasó de 5,3. Se usa con menos de 4. La
+  regla se probó después con 192 × 32, Δt 0,005 y ±500 Pa (Courant 3,85): termina el ciclo con el 93 %.
 - `…_viscous` resuelve σ sin logaritmo. El tensor de conformación $I+\frac{\lambda}{\eta_p}\sigma$ deja de ser positivo
   cuando λ·max|u|/H pasa de 0,4 (48 × 8) o de 0,2 (96 × 16), con H el semiancho del canal, y reducir Δt no lo evita. Con
   48 × 8 y ±600 Pa la energía no explota, pero el tensor es imposible hasta en el 44 % de los nodos. El solver escribe el
