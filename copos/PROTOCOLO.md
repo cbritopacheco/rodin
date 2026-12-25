@@ -95,6 +95,9 @@ La fila «solver completo» se mide sobre la salida del propio programa con `ben
 `lesion_energy.py`), sin copiar su formulación. Es obligatoria para un solver que tenga su propio paso de flujo, y **cada
 opción que cambia el paso cuenta como otro solver**: el modo Newton ganaba energía donde el normal no.
 
+Paso a paso se mira $E$, no solo la energía cinética: en las coronarias con salidas que se mueven, dos o tres pasos de
+200 devuelven a la sangre lo que guardaron las subescalas, y sin contarlas parecen una ganancia.
+
 Esa medida es necesaria, no suficiente: lo que el solver disipa tapa una ganancia menor. Las impedancias de la aurícula
 escondían una del 5 % del trabajo. Cuando importa, se suma también cada disipación y se exige que el balance cierre a
 redondeo. Dos regímenes separan un esquema bueno de uno malo donde el caso normal no lo hace: viscosidad cien veces menor

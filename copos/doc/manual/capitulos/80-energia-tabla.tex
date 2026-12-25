@@ -27,12 +27,18 @@ el mismo, sin amortiguar lo que entra (control) & $48\times8$ & \textbf{gana ene
 \code{ArterialLesion3D}, $\mathrm{Wi}=1$ & gruesa; fina & no crea en total. 15; 11\,\%. En la gruesa, un paso gana $5\cdot10^{-4}$; en la fina, ninguno \\
 \code{ArterialLesion3D}, $\mathrm{Wi}=5$ & fina & no crea. 11\,\% \\
 \midrule
-coronarias poroelásticas y FSI explícita P1P1 & tubo de prueba & sano: 0{,}9995. Ningún paso gana \\
-la poroelástica explícita sin amortiguar (control) & tubo de prueba & \textbf{gana energía} en 178 de 200 pasos \\
+las dos poroelásticas con MPI y la FSI explícita P1P1 & tubo de prueba & sano: 0{,}9993 a 0{,}9996. Con la reserva de las subescalas, ningún paso gana \\
+FSI explícita P1P1 sin amortiguar lo que entra (control) & tubo de prueba & \textbf{gana energía} en 172 de 200 pasos \\
+la poroelástica explícita sin amortiguar (control) & tubo de prueba & \textbf{gana energía} en 90 de 100 pasos \\
 FSI monolítica & tubo de prueba & sano: 0{,}994. Ningún paso gana \\
 \code{CoronaryArtery}, los dos modos & tubo de prueba & sano: 0{,}998. Ningún paso gana \\
 \end{longtable}
 \end{center}
+
+La reserva de las subescalas es $\frac\rho2\|s\|^2+\frac{\Delta t}2(\|X_c\|^2+\|X_p\|^2)$, los términos de la ley de energía que no
+son energía cinética. Sin contarla, dos o tres pasos de cada 200 devuelven a la sangre algo de lo guardado,
+entre un 0{,}04 y un 2\,\% de su mayor energía cinética: no es una ganancia. Las cifras de las coronarias vienen de copias de los
+programas que suman cada término, no del \code{.csv}.
 
 Las filas de las coronarias cubren la sangre. No cubren la energía que pueda crear el acoplamiento explícito con la pared:
 esa parte se estudia en \code{CouplingEnergyTest}. Que la parte del esquema baje al refinar es buena señal: la
