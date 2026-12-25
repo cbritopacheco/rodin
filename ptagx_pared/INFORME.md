@@ -356,3 +356,40 @@ Con capacidad nueva + freno local v2.4 (`mixchi`) y con partición v2.4 + señal
 2. **No adoptar todavía la fórmula como definitiva**: en γ alto × aporte alto queda gobernada por Γ₀ y por S ~ K. Separar en el artículo: partición con capacidad (adoptable) frente a señal integral de PC (prescindible por ahora: no aporta y añade acoplo por columna).
 3. **Corregir primero la rama volumétrica de la aplicación** (12.1): es un error presente hoy, de efecto hasta ×6,6 según sus propios datos, independiente de qué cierre se elija.
 4. Identificar Γ₀ con datos (TM inmovilizada bajo flujo, orejuela humana — las referencias de su §4), reservando casos para validación; sin ajustar a la fibrina del propio modelo, como exige el documento.
+
+## 13. Implementación de `column_g6` en Rodin (entrega 1–2 de `Claude_PTAGX_1D.md`)
+
+Pedido: implementar la variante `column_g6` en `examples/Kokkos/Heart`, conservando el camino histórico, con las entregas en orden (1: mapa y auditoría; 2: difusión 1D e interfaz en CPU con T01–T07 y control cruzado plano). Entorno registrado: rama `claude/inspiring-heisenberg-w5xr7x` (el ejemplo Heart importado de `claude/project-thread-n6cibb`, commit `d48de0b`, sin cambios), g++ 13.3.0 (Ubuntu 24.04), `-O3 -std=c++17`, doble precisión, sin Kokkos (los tests PTAGX compilan con el stub serie del propio ejemplo). `sha256(ptagx/chemistry.inc) = 711b9c9c…` — coincide con la huella del documento: no hay diff que explicar.
+
+### 13.1 Auditoría previa (§1.3 del documento) [R]
+
+| Punto | Ruta y línea | Prueba |
+|---|---|---|
+| `buildFilm` activa película solo si δ_c < h_w | `ptagx/film.inc:97-102` | «the film goes where delta_c < h_w»; `delta[i]=0` si no |
+| Al desactivarla se reparte la dosis y `react` pierde χ, φ | `AtriumThrombosis.cpp:1450-1453` (reparto `layerSource`) y `:759` (`kin.react(value,F,C,dt,flux·source(i))`) | valores por omisión `chi=0, phi=1` en `chemistry.inc:146-147`; la dosis se conserva (chequeo impreso «dose … (1 = exact)») pero la regulación desaparece en la rama volumétrica |
+| `diffuseSpecies` explícita, por defecto apagada, recorta negativos | `AtriumThrombosis.cpp:915` (Euler explícito P1 agrupado), `:467` (`bool diffusion = false`), `:1001-1002` (`value > 0 ? value : 0`) | el recorte no es conservativo |
+| `locateFoot` proyecta a una cara al agotarse el paseo | `ptagx/foot.inc:60-71` | tras 512 pasos o frontera: b<0 se recorta a 0 y renormaliza; una coordenada −0,06 se convertiría en pie válido |
+
+`proteinC` está **activada** por omisión en la configuración recibida (`chemistry.inc:44`, `bool proteinC = true`; llave de configuración `apc`, `AtriumThrombosis.cpp:1216`) — control distinto de apagar χ, como pide el §0.
+
+### 13.2 Mecanismos de transferencia existentes en Rodin (§2)
+
+- `Rodin::Location::AABB` (`src/Rodin/Location/AABB.h`): localizador BVH con fase ancha/estrecha, recorte de sobrepaso y repliegue exhaustivo — **reutilizable** como búsqueda global robusta que le falta a `locateFoot`; solo CPU → mapa en preproceso, índices y pesos compactos a `Kokkos::View`.
+- `Rodin::Advection::Lagrangian` (`src/Rodin/Advection/Lagrangian.h`): advección SL variacional con políticas de golpe de frontera (desplazamiento interior, corrección de Taylor) — reutilizable para la integración de trayectorias; **no** trasladar automáticamente garantías de positividad.
+- `Rodin::Adaptation::DeformationMap` (`src/Rodin/Adaptation/DeformationMap.h`): Φ(x)=x+u con localización y propiedad del punto deformado — el patrón para la copia desplazada de la malla de especies (§3.2 del documento).
+
+### 13.3 Banco `verification/` del paquete CMAME [R]
+
+Ejecutado completo (846 filas, 282 corridas): `check.py` **verifica todo el conjunto**. Medianas/máximos de la serie `grid` a 10/40/120 s idénticos a los del documento: G6 (6+4+4) 0,398/1,453 · 0,275/2,733 · **0,439/2,913 %**; G16 0,305/1,396 · 0,245/0,907 · **0,219/0,977 %**. `transfer`/`patch` ≤ 1e-11; `steady` converge monótono en dt=0; balance ≤ 1,1e-13, sin negativos.
+
+### 13.4 Entrega 2: `ptagx/column.inc` + `test_column.cpp` [M]
+
+Nuevos ficheros (el resto del ejemplo intacto; registrado en `CMakeLists.txt` como `TestPTAGX_column`):
+- **`ptagx/column.inc`**: regla de la columna (`buildColumnRule`: r=6 Gauss en [0,δ], 4+4 con corte en 2δ, o 2k sin corte si b≤δ; `gaussLegendre` por Newton), factores de Thomas LDLᵀ del bloque de niveles B=M+ΔtK con el contacto ℓ=Δt·g_e, vector de respuesta v=B⁻¹e, **η=ℓ·1ᵀM_fB⁻¹e** (forma sin cancelación, exacta porque B·1=M·1+ℓe), `columnSolve` en sitio, y `reactColumn` (χ, φ de v2.4 solo en niveles regulados; `source=0`, `xaDone=false`).
+- **`test_column.cpp`** (CPU, ~1,2 s): T02 masas y exactitud Gauss (grado 11); T03 estado constante exacto a través de la interfaz (8,9e-16); T04 Schur vs solve directo ≤ 3,5e-16 en tres pasos 0,001/0,1/1 con datos no uniformes, defecto de inventario y energía ≤ 2e-16 contra las escalas físicas y problema de dosis pura exacto; T05 punto fijo del splitting 1,8e-16, drenaje=dosis, perfil cosh a **0,334 %** (dt=0,1) y 0,342 % (dt=0,025); T06 G+M+F conservado 1,2e-16/200 pasos, ΔF=0 sin precursor, decaimiento X^n=X⁰(1+kΔt)⁻ⁿ exacto; T07 q_X→0 suprime ambas rutas (razón 0, P intacto), límites anti-IIa (I=0, T=0, I≫T, T≫I, cota ≤ min(T,I)); T08/T10 canal Couette del banco: γ=0 exacto, auditoría de advección 2,1e-14, sin negativos, y el **control cruzado plano**: R64 banda 226,7102 nM, G6 230,1514 nM, error 1,5179 % — los tres idénticos al `channel.csv` del banco en todos los dígitos impresos (constantes de regresión embebidas con tolerancia 0,5 % / 0,15 pt).
+
+Decisiones: la condensación local separada de la advección (el documento §5); carga de Xa en la primera fila una sola vez; la masa de traza queda en la línea de volumen (sin masa adicional de banda al nodo de traza, §3); `M_PI` evitado (`acos(-1)`) por `-std=c++17` estricto. No se tocó `AtriumThrombosis.cpp` ni se cambió la producción por defecto, como exige el §7.
+
+### 13.5 Pendiente (entregas 3–5) y comando preparado
+
+Características y entradas/salidas en geometría mixta (4.1–4.3: usar `Location::AABB` + caché de pies por fase), corrección de la rama volumétrica (13.1), porte Kokkos con tiempos por fase, y el caso anatómico. Integración: `TestPTAGX_column` queda registrado; en una compilación normal de Rodin, `ctest -R PTAGX_column`. No se declara verificada la rama de producción con este banco.
