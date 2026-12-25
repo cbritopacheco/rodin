@@ -30,15 +30,16 @@ CYCLES="${CYCLES:-3}"
 STEPS="${STEPS:-400}"
 OUTPUT_EVERY="${OUTPUT_EVERY:-40}"
 PTT_EPS="${PTT_EPS:-0.1}"
+# Before OUT gets the name of the case: the script starts again from here.
+if [[ -z "${CAFFEINATED:-}" ]] && command -v caffeinate > /dev/null; then
+  export CAFFEINATED=1
+  exec caffeinate -ims "$0" "$@"
+fi
 OUT="${OUT:-$HOME/Results/axi_convergence}/S75_Re${RE}_Wi${WI}"
 
 if [[ ! -x "$EXE" ]]; then
   echo "Executable not found: $EXE (build target ArterialLesionAxi_viscous_logarithmic_implicit)"
   exit 1
-fi
-if [[ -z "${CAFFEINATED:-}" ]] && command -v caffeinate > /dev/null; then
-  export CAFFEINATED=1
-  exec caffeinate -ims "$0" "$@"
 fi
 
 for level in coarse medium fine; do

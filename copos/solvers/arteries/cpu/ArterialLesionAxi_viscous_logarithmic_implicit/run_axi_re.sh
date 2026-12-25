@@ -99,6 +99,12 @@ NEWTON_TOL="${NEWTON_TOL:-}"
 ETA_REF="${ETA_REF:-0.00345}"
 LAMBDA_R="${LAMBDA_R:-4.83}"
 
+# Before OUT gets the name of the case: the script starts again from here.
+if [[ -z "${CAFFEINATED:-}" ]] && command -v caffeinate > /dev/null; then
+  export CAFFEINATED=1
+  exec caffeinate -ims "$0" "$RE" "$@"
+fi
+
 OUTROOT="${OUT:-$HOME/Results/axi}"
 if [[ -n "$WAVEFORM" ]]; then
   OUT="$OUTROOT/Re${RE}_Wo${WO}_$(basename "${WAVEFORM%.*}")"
@@ -120,11 +126,6 @@ if [[ $cores -gt 0 && $NP -gt $cores ]]; then
   echo "WARNING: NP=$NP ranks on a machine with $cores cores (oversubscribed). Set NP=<cores> or less."
 fi
 mkdir -p "$OUT"
-
-if [[ -z "${CAFFEINATED:-}" ]] && command -v caffeinate > /dev/null; then
-  export CAFFEINATED=1
-  exec caffeinate -ims "$0" "$RE" "$@"
-fi
 
 SUMMARY="$OUT/summary.csv"
 [[ -f "$SUMMARY" ]] || echo "geometry,Re,Wo,fluid,Wi,steps_per_cycle,cycles,status,minutes,folder" > "$SUMMARY"

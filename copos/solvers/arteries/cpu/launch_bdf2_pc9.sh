@@ -55,6 +55,7 @@ WHAT="${1:-all}"
 case "$WHAT" in all|3d|axi|status|verif|verif3d|stop3d|_verif) ;; *) sed -n '2,50p' "$0"; exit 1 ;; esac
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
 REPO="$(git -C "$HERE" rev-parse --show-toplevel)"
 cd "$REPO"
 
@@ -197,10 +198,10 @@ launch() {   # log-name, then the command
 # ---- verification, then (verif3d) the 3D cases ------------------------------------------
 if [[ "$WHAT" == verif ]]; then
   echo "== verification (sPTT pipe, then Womersley 3D and axi) -> $OUT/verification"
-  launch verif env SKIP_BUILD=1 bash "$0" _verif
+  launch verif env SKIP_BUILD=1 bash "$SELF" _verif
 elif [[ "$WHAT" == verif3d ]]; then
   echo "== verification, then the 3D cases -> $OUT/verification, $OUT/3D"
-  launch verif bash -c "SKIP_BUILD=1 bash '$0' _verif; SKIP_BUILD=1 bash '$0' 3d"
+  launch verif bash -c "SKIP_BUILD=1 bash '$SELF' _verif; SKIP_BUILD=1 bash '$SELF' 3d"
 fi
 
 # ---- 3D -----------------------------------------------------------------------------
