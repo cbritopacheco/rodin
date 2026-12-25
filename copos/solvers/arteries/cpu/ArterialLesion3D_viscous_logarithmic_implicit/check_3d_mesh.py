@@ -6,8 +6,9 @@
 case: H, S25, S50, S75, A125, A150, A200. Checks: Dimension 3; every boundary
 facet of the tetrahedra tagged and every tagged triangle on the boundary; tags
 {1, 2, 3, 5}; positive volumes; volume, inlet and outlet areas and lesion wall
-area against the exact revolved profile; wall vertices on r(x); tag 5 exactly
-on |x| <= ell; element quality (radius ratio).
+area against the exact revolved profile, less what the polygons of the caps
+lose; wall vertices on r(x); tag 5 exactly on |x| <= ell; element quality
+(radius ratio).
 """
 import sys
 import numpy as np
@@ -137,10 +138,16 @@ def check(case, path):
           % (ales.sum(), alex, 100 * (ales.sum() / alex - 1), awall.sum(), awex, dev))
     print("      quality min %.3f, 1%% %.3f, median %.3f;  h at throat/centre %.4f (median), inlet faces %d"
           % (q.min(), np.percentile(q, 1), np.median(q), np.median(hmax[thr]), len(Qin)))
-    for name, val, ex in (("inlet", ain.sum(), np.pi / 4), ("outlet", aout.sum(), np.pi / 4)):
-        if abs(val / ex - 1) > 0.02:
-            bad("%s area off by %.1f%%" % (name, 100 * (val / ex - 1)))
-    if abs(vol.sum() / vex - 1) > 0.01:
+    # A cap is the polygon of its n rim vertices: sin(t)/t of the disk, t = 2 pi/n.
+    polygon = []
+    for name, ref, val in (("inlet", 1, ain.sum()), ("outlet", 2, aout.sum())):
+        rim = np.intersect1d(tri[tri[:, 3] == ref][:, :3] - 1, wv)
+        polygon.append(np.sinc(2 / len(rim)))
+        ratio = val / (np.pi / 4)
+        if not polygon[-1] - 0.02 < ratio < 1.02:
+            bad("%s area off by %.1f%%, its polygon by %.1f%%"
+                % (name, 100 * (ratio - 1), 100 * (polygon[-1] - 1)))
+    if not min(polygon) - 0.01 < vol.sum() / vex < 1.01:
         bad("volume off by %.2f%%" % (100 * (vol.sum() / vex - 1)))
     if q.min() < 0.05:
         bad("sliver tetrahedra (min quality %.3f)" % q.min())
