@@ -11,6 +11,9 @@ gradient onto the nodes, and here g is the one of the cells next to the wall: th
 differ by the mesh. The flow is slow, so that the viscosity changes much in a step. The
 control takes the viscosity of 2 u^{n+1} - u^n, the velocity that advects the next
 step.
+
+The outlet has a pressure of 10 kPa. A constant pressure must not move the fluid. If the
+quadrature of its traction is not exact, the fluid moves and the solver stops.
 """
 
 import argparse
@@ -90,6 +93,7 @@ def main():
             [program, "-al_mesh", "pipe.mesh", "-al_fluid", "cy", "-al_time_order", "2",
              "-al_re", "20", "-al_wo", "2", "-al_amplitude", "0.9", "-al_cycles", "1",
              "-al_steps_per_cycle", "10", "-al_output_every", "1",
+             "-al_outlet_pressure", "10000",
              *options],
             cwd=directory, stdin=subprocess.DEVNULL, stdout=output,
             stderr=subprocess.STDOUT, check=False).returncode

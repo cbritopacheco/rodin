@@ -653,8 +653,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
     const Real axisGamma = m_cfg.axisPenalty * eta0 / m_cfg.diameter;
 
-    RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
-    VectorFunction inletVelocity(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
+    VectorFunction inletVelocity(
+      dim, [this](const Point& p) -> Math::SpatialVector<Real> {
       const Real y = p.getPhysicalCoordinates()(1);
       return Math::SpatialVector<Real>{{
         m_meanVelocity * ramp(m_t) * m_inflow.velocity(y, m_t), 0.0 }};
@@ -766,8 +766,9 @@ namespace Rodin::Examples::ViscoelasticFluids
       Integral(r * (Sqrt(m_alphaPsi) * m_piAdvPsiT.get()), advT)
 
       // ---- Outlet: traction p_out n and directional do-nothing ---------------
-      + BoundaryIntegral(r * pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet)
-      + BoundaryIntegral(r * outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
+      + m_cfg.outletPressure *
+        BoundaryIntegral(r * Dot(m_v, normal)).over(m_cfg.labels.outlet) +
+      BoundaryIntegral(r * outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
 
       // ---- Axis: u_r = 0 by penalty -------------------------------------------
       + BoundaryIntegral(RealFunction(axisGamma) * Dot(Mult(radialProjector(), m_u), m_v)).over(m_cfg.labels.axis)
@@ -821,8 +822,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       0.5 * rho * m_cfg.outletBackflowStabilization * Copos::Flow::entering(m_uAdv, normal);
     const Real axisGamma = m_cfg.axisPenalty * eta0 / m_cfg.diameter;
 
-    RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
-    VectorFunction inletVelocity(dim, [this](const Point& p) -> Math::SpatialVector<Real> {
+    VectorFunction inletVelocity(
+      dim, [this](const Point& p) -> Math::SpatialVector<Real> {
       const Real y = p.getPhysicalCoordinates()(1);
       return Math::SpatialVector<Real>{{
         m_meanVelocity * ramp(m_t) * m_inflow.velocity(y, m_t), 0.0 }};
@@ -853,9 +854,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       + Integral(r * (m_alpha2 * divU), divV) -
       Integral(r * (Sqrt(m_alpha2) * m_piDiv.get()), divV)
 
-      + BoundaryIntegral(r * pOutFn * Dot(m_v, normal)).over(m_cfg.labels.outlet)
-      + BoundaryIntegral(r * outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet)
-      + BoundaryIntegral(RealFunction(axisGamma) * Dot(Mult(radialProjector(), m_u), m_v)).over(m_cfg.labels.axis)
+      + m_cfg.outletPressure *
+        BoundaryIntegral(r * Dot(m_v, normal)).over(m_cfg.labels.outlet) +
+      BoundaryIntegral(r * outletBackflow * Dot(m_u, m_v)).over(m_cfg.labels.outlet) +
+      BoundaryIntegral(RealFunction(axisGamma) * Dot(Mult(radialProjector(), m_u), m_v))
+        .over(m_cfg.labels.axis)
 
       + DirichletBC(m_u, inletVelocity).on(m_cfg.labels.inlet)
       + DirichletBC(m_u, Zero(dim)).on(m_wallSet);
