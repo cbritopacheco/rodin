@@ -125,6 +125,7 @@
 #include <Rodin/Scotch/MeshPartitioner.h>
 #endif
 
+#include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/OrthogonalProjection.h"
@@ -149,6 +150,9 @@ namespace Rodin::Examples::ViscoelasticFluids
   using Copos::Run::readOption;
 
   constexpr int RootRank = 0;
+
+  /// @brief Degree of the rule of the errors and the energies.
+  constexpr size_t ErrorOrder = 5;
 
   // ==========================================================================
   // Exact solutions of the Oldroyd-B channel problem
@@ -788,38 +792,15 @@ namespace Rodin::Examples::ViscoelasticFluids
         e.sigmaRef += w * s.squaredNorm();
       }
 
-      /// @brief Sum of f over the owned cells with the degree-5 Dunavant rule,
-      ///        reduced over the communicator.
+      /// @brief Sum of f over the cells of all the processes.
       template <class F>
       Errors integrate(F&& f) const
       {
-        static const std::array<std::array<Real, 2>, 7> xq = { {
-          { 1.0 / 3.0, 1.0 / 3.0 },
-          { 0.470142064105115, 0.470142064105115 }, { 0.059715871789770, 0.470142064105115 },
-          { 0.470142064105115, 0.059715871789770 },
-          { 0.101286507323456, 0.101286507323456 }, { 0.797426985353087, 0.101286507323456 },
-          { 0.101286507323456, 0.797426985353087 } } };
-        static const std::array<Real, 7> wq = { 0.225,
-          0.132394152788506, 0.132394152788506, 0.132394152788506,
-          0.125939180544827, 0.125939180544827, 0.125939180544827 };
-
-        const size_t D = m_mesh.getDimension();
-        const auto& shard = m_mesh.getShard();
         Errors local;
-        for (auto it = m_mesh.getCell(); it; ++it)
-        {
-          if (!shard.isOwned(D, it->getIndex()))
-            continue;
-          const Real area = it->getMeasure();
-          for (size_t k = 0; k < wq.size(); ++k)
-          {
-            Math::SpatialPoint rc(2);
-            rc(0) = xq[k][0];
-            rc(1) = xq[k][1];
-            const Point pt(*it, rc);
-            f(pt, local, wq[k] * area);
-          }
-        }
+        Copos::Benchmarks::visitQuadrature(
+          m_mesh, ErrorOrder, [&](const IntegrationPoint& ip, Real weight) {
+            f(ip.getPoint(), local, weight);
+          });
 
         const auto& comm = m_mesh.getContext().getCommunicator();
         const auto sum = [&](Real v) { return boost::mpi::all_reduce(comm, v, std::plus<Real>()); };

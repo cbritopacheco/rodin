@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -105,6 +104,32 @@ namespace Copos::Benchmarks
   }
 
   /**
+   * @brief Visits the quadrature points of the cells that this process owns.
+   * @param[in] mesh Mesh of one process or distributed.
+   * @param[in] order Degree integrated exactly.
+   * @param[in] visit Callable that takes an integration point and its weight.
+   */
+  template <class Mesh, class Visitor>
+  void visitQuadrature(const Mesh& mesh, size_t order, const Visitor& visit)
+  {
+    for (auto it = mesh.getCell(); it; ++it)
+    {
+      if constexpr (requires { mesh.getShard(); })
+      {
+        if (!mesh.getShard().isOwned(mesh.getDimension(), it->getIndex()))
+          continue;
+      }
+      const auto& qf = Rodin::QF::QuadratureFormula::get(order, it->getGeometry());
+      const auto& quadrature = it->getQuadrature(qf);
+      for (size_t q = 0; q < quadrature.getSize(); ++q)
+      {
+        visit(Rodin::Variational::IntegrationPoint(quadrature, q),
+          qf.getWeight(q) * quadrature.getPoint(q).getDistortion());
+      }
+    }
+  }
+
+  /**
    * @brief Integral of a scalar function over the cells of a mesh.
    * @param[in] mesh Mesh.
    * @param[in] order Degree integrated exactly.
@@ -115,16 +140,10 @@ namespace Copos::Benchmarks
   Rodin::Real integrate(const MeshType& mesh, size_t order, const Integrand& f)
   {
     Rodin::Real sum = 0;
-    for (auto it = mesh.getCell(); it; ++it)
-    {
-      const auto& qf = Rodin::QF::QuadratureFormula::get(order, it->getGeometry());
-      const auto& quadrature = it->getQuadrature(qf);
-      for (size_t q = 0; q < quadrature.getSize(); ++q)
-      {
-        const Rodin::Variational::IntegrationPoint ip(quadrature, q);
-        sum += qf.getWeight(q) * quadrature.getPoint(q).getDistortion() * f(ip);
-      }
-    }
+    visitQuadrature(mesh, order,
+      [&](const Rodin::Variational::IntegrationPoint& ip, Rodin::Real weight) {
+        sum += weight * f(ip);
+      });
     return sum;
   }
 

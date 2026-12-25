@@ -80,7 +80,6 @@
  * graddiv_scale, pressure_scale, stress_div_scale, stress_scale.
  */
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cmath>
 #include <fstream>
@@ -112,6 +111,7 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
+#include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
@@ -131,6 +131,9 @@ namespace Rodin::Examples::ViscoelasticFluids
   using namespace Copos::Flow::Planar;
 
   constexpr int RootRank = 0;
+
+  /// @brief Degree of the rule of the means and the errors.
+  constexpr size_t DiagnosticsOrder = 5;
 
   // ==========================================================================
   // Periodicity as identification constraints
@@ -294,7 +297,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Data of a run. The defaults are those of the steady case.
       struct Config
       {
-          std::string name = "steady";
+        std::string name = "steady";
         Real U0 = 4.0; ///< laminar amplitude (their Table I)
         Real L = 0.25; ///< forcing scale, f ~ cos(y/L): four periods in 2 pi
         Real wi0 = 8.0; ///< Wi0 = tau U0/L
@@ -936,36 +939,12 @@ namespace Rodin::Examples::ViscoelasticFluids
         return out;
       }
 
-      /// @brief Sum of f over this rank's owned cells, degree-5 Dunavant
-      ///        rule (the callers reduce over ranks).
+      /// @brief Visits the owned cells; the callers reduce over the processes.
       template <class F>
-      void quadrature(F&& f)
+      void quadrature(F&& f) const
       {
-        static const std::array<std::array<Real, 2>, 7> xq = { {
-          { 1.0 / 3.0, 1.0 / 3.0 },
-          { 0.470142064105115, 0.470142064105115 }, { 0.059715871789770, 0.470142064105115 },
-          { 0.470142064105115, 0.059715871789770 },
-          { 0.101286507323456, 0.101286507323456 }, { 0.797426985353087, 0.101286507323456 },
-          { 0.101286507323456, 0.797426985353087 } } };
-        static const std::array<Real, 7> wq = { 0.225,
-          0.132394152788506, 0.132394152788506, 0.132394152788506,
-          0.125939180544827, 0.125939180544827, 0.125939180544827 };
-        const size_t D = m_mesh.getDimension();
-        const auto& shard = m_mesh.getShard();
-        for (auto it = m_mesh.getCell(); it; ++it)
-        {
-          if (!shard.isOwned(D, it->getIndex()))
-            continue;
-          const Real area = it->getMeasure();
-          for (size_t k = 0; k < wq.size(); ++k)
-          {
-            Math::SpatialPoint rc(2);
-            rc(0) = xq[k][0];
-            rc(1) = xq[k][1];
-            const Point pt(*it, rc);
-            f(pt, wq[k] * area);
-          }
-        }
+        Copos::Benchmarks::visitQuadrature(m_mesh, DiagnosticsOrder,
+          [&](const IntegrationPoint& ip, Real weight) { f(ip.getPoint(), weight); });
       }
 
       Diagnostics diagnostics()
