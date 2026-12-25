@@ -85,9 +85,9 @@ same model with distributed meshes, assembly and solvers. Fluid and solid are
 partitioned independently (Scotch if available, otherwise
 `BalancedCompactPartitioner`); the interface fields (wall displacement, Robin
 datum `T + alpha u_f`) go through one PETSc `VecScatter` built from the
-reference coordinates of the conforming interface nodes. With 1 rank it
-reproduces the sequential run digit for digit; with 2 ranks and the iterative
-defaults the diagnostics agree to 6 digits.
+reference coordinates of the conforming interface nodes. With the default
+solvers one rank and the sequential run agree to 1e-5: the sequential fluid
+system uses LU and this one GMRES with rtol 1e-8.
 
 | prefix | problem | default |
 |---|---|---|
@@ -95,7 +95,7 @@ defaults the diagnostics agree to 6 digits.
 | `coronary_solid_` | wall Newton (SNES) | LU, MUMPS |
 | `coronary_ale_` | harmonic ALE lift | CG + GAMG, rtol 1e-10 |
 | `coronary_aux_` | contact weight, transmural xi | CG + GAMG |
-| `coronary_mass_` | gradient recovery, load of the monolithic wall | CG + Jacobi |
+| `coronary_mass_` | gradient recovery, load of the monolithic wall | CG + Jacobi, rtol 1e-10 |
 | `split_subscales_` | projections of the subscales | CG + Jacobi, rtol 1e-10 |
 | `pressure_traction_` | traction of the hand-off | CG + Jacobi, rtol 1e-12 |
 
