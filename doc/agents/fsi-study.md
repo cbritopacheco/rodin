@@ -208,6 +208,13 @@ The controls restore one of the old formulas.
   pushes the wall along minus the normal.
 - The resistance of an outlet acts on the new flow. With the flow of the last step the
   pressures of the outlets jump at every step: 98 % of each change is undone by the next.
+- The programs converge with order one in time. The error of the flows of P2/P1 after
+  0.02 s, against a run with 1.25e-4 s, is 7.4e-2, 3.1e-2 and 1.0e-2 of the flow of the
+  inlet with 1, 0.5 and 0.25 ms. A scheme of order one gives the ratios 2.33 and 3.
+- On `Prismatic80.mesh` the prestress of P1/P1 has no solution with 25 or 50 increments:
+  the springs of the outlets of the wall, 1e5 Pa/m, hardly hold it. With 1e9 Pa/m, the
+  value of the poroelastic programs, Newton converges with 10 increments. With
+  `-coronary_prestress_steps 0 -coronary_ramp_steps 200` the program runs.
 - `copos/benchmarks/fsi/coronary_tube.py` checks these points in a few seconds. The
   controls are options of the programs.
 

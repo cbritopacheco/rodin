@@ -13,8 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <numbers>
+#include <stdexcept>
 #include <utility>
 
 #include <Rodin/Heart/CCMLC2014.h>
@@ -56,7 +56,7 @@ namespace Copos::Coronary
     /**
      * @brief Advances one time step with the implicit Euler scheme.
      *
-     * A pressure whose equation has no solution keeps its value and gives a warning.
+     * An equation without solution throws.
      *
      * @param[in] blood Law of the blood.
      * @param[in] pv Pressure of the ventricle at the end of the step (Pa).
@@ -88,13 +88,12 @@ namespace Copos::Coronary
         lo = std::min(pcOld, pv) - span;
         hi = std::max(pcOld, pv) + span;
       }
-      if (residual(lo).first * residual(hi).first > 0.0)
-        std::cerr << "Warning: no interval holds the pressure of a compliance.\n";
-      else if (const auto root = makeNewton().solve(residual, pcOld, lo, hi))
-        pc = *root;
-      else
-        std::cerr << "Warning: the pressure of a compliance did not converge.\n";
-
+      if (!(residual(lo).first * residual(hi).first <= 0.0))
+        throw std::runtime_error("No interval has the pressure of an outlet.");
+      const auto root = makeNewton().solve(residual, pcOld, lo, hi);
+      if (!root)
+        throw std::runtime_error("The pressure of an outlet did not converge.");
+      pc = *root;
       pout = pc + pressureDrop(blood, Q, pout - pc);
     }
 
@@ -192,11 +191,7 @@ namespace Copos::Coronary
         const auto root =
           makeNewton().solve(residual, std::min(std::abs(guess), hi), 0.0, hi);
         if (!root)
-        {
-          std::cerr << "Warning: the pressure drop of the flow " << Q
-                    << " did not converge.\n";
-          return sign * hi;
-        }
+          throw std::runtime_error("The pressure drop of an outlet did not converge.");
         return sign * *root;
       }
   };

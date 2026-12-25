@@ -471,7 +471,8 @@ int main(int argc, char** argv)
         }
         difference = dState;
         difference -= dIter;
-        change = difference.norm() / dState.norm();
+        const Real size = dState.norm();
+        change = size > 0.0 ? difference.norm() / size : 0.0;
         if (iteration > 1)
         {
           // Relaxation that cancels the difference if it changes linearly (Aitken).

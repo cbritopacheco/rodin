@@ -803,7 +803,8 @@ int main(int argc, char** argv)
             std::to_string(step) + ", iteration " + std::to_string(iteration) + ".");
         }
         dIter -= dState;
-        change = dIter.norm() / dState.norm();
+        const Real size = dState.norm();
+        change = size > 0.0 ? dIter.norm() / size : 0.0;
         dIter = dState;
         if (iteration > 1 && change < cfg.couplingTolerance)
           break;
