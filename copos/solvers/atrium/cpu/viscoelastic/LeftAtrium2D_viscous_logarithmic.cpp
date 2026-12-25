@@ -32,6 +32,7 @@
  * Options: those of LogarithmicPlaneAtrium.h.
  */
 #include "LogarithmicPlaneAtrium.h"
+#include "Copos/Run/DistributedProgram.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -125,6 +126,6 @@ namespace Rodin::Examples::Heart
 
 int main(int argc, char** argv)
 {
-  using Rodin::Examples::Heart::LeftAtrium2DViscousLog;
-  return Rodin::Examples::Heart::runPlaneAtrium<LeftAtrium2DViscousLog>(argc, argv);
+  return Copos::Run::runSolver<Rodin::Examples::Heart::LeftAtrium2DViscousLog>(
+    argc, argv);
 }

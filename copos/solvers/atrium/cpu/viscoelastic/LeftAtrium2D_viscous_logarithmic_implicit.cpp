@@ -47,6 +47,7 @@
  *                        value of psi there is left free
  */
 #include "LogarithmicPlaneAtrium.h"
+#include "Copos/Run/DistributedProgram.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -126,7 +127,6 @@ namespace Rodin::Examples::Heart
 
 int main(int argc, char** argv)
 {
-  using Rodin::Examples::Heart::LeftAtrium2DViscousLogImplicit;
-  return Rodin::Examples::Heart::runPlaneAtrium<LeftAtrium2DViscousLogImplicit>(
+  return Copos::Run::runSolver<Rodin::Examples::Heart::LeftAtrium2DViscousLogImplicit>(
     argc, argv);
 }

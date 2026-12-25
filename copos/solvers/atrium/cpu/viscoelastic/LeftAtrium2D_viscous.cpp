@@ -39,6 +39,7 @@
 
 #include "ViscoelasticPlaneAtrium.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Run/DistributedProgram.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -150,6 +151,5 @@ namespace Rodin::Examples::Heart
 
 int main(int argc, char** argv)
 {
-  using Rodin::Examples::Heart::LeftAtrium2DViscous;
-  return Rodin::Examples::Heart::runPlaneAtrium<LeftAtrium2DViscous>(argc, argv);
+  return Copos::Run::runSolver<Rodin::Examples::Heart::LeftAtrium2DViscous>(argc, argv);
 }

@@ -45,13 +45,9 @@
 
 #include <array>
 #include <cassert>
-#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
-
-#include <boost/mpi/communicator.hpp>
-#include <boost/mpi/environment.hpp>
 
 #include <petscksp.h>
 
@@ -68,7 +64,6 @@
 #include "Copos/Flow/PlanarWallShear.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/Options.h"
-#include "Copos/Run/Program.h"
 #include "Copos/Run/TimeSeries.h"
 #include "Copos/Species/ThrombosisModel.h"
 
@@ -409,25 +404,6 @@ namespace Rodin::Examples::Heart
 
       std::ofstream m_csv;
   };
-
-  /**
-   * @brief The main function of a plane atrium program.
-   * @tparam Solver Solver to run. Its constructor takes the processes.
-   * @param[in] argc Number of arguments.
-   * @param[in] argv Arguments.
-   * @return Exit code.
-   */
-  template <class Solver>
-  int runPlaneAtrium(int argc, char** argv)
-  {
-    return Copos::Run::program(argc, argv, [&] {
-      Copos::Run::setDirectSolver();
-      boost::mpi::environment environment(argc, argv);
-      const boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
-      Solver(Rodin::Context::MPI(environment, world)).run();
-      return EXIT_SUCCESS;
-    });
-  }
 }
 
 #endif

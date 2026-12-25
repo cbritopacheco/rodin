@@ -25,6 +25,7 @@
 
 #include "PlaneAtrium.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/DistributedProgram.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -126,6 +127,5 @@ namespace Rodin::Examples::Heart
 
 int main(int argc, char** argv)
 {
-  return Rodin::Examples::Heart::runPlaneAtrium<Rodin::Examples::Heart::LeftAtrium2D>(
-    argc, argv);
+  return Copos::Run::runSolver<Rodin::Examples::Heart::LeftAtrium2D>(argc, argv);
 }
