@@ -395,6 +395,10 @@ namespace Rodin::Examples::Heart
         m_vectorProjection.getAssembly().setPattern(
           Assembly::Pattern::Transient, transient);
         m_wss.getAssembly().setPattern(Assembly::Pattern::Transient, transient);
+        m_flow.getAssembly().setPattern(
+          Assembly::Pattern::Parked, m_cfg.transientPattern == 1);
+        m_flow.getAssembly().setPattern(
+          Assembly::Pattern::Transient, m_cfg.transientPattern >= 2);
         const size_t budget = static_cast<size_t>(m_cfg.sortBudget) << 20;
         m_scalarProjection.getAssembly().setSortBudget(budget);
         m_vectorProjection.getAssembly().setSortBudget(budget);
@@ -477,11 +481,6 @@ namespace Rodin::Examples::Heart
           assert(ierr == PETSC_SUCCESS);
           (void)ierr;
         }
-        // The flow problem may have been assigned since the last assembly.
-        m_flow.getAssembly().setPattern(
-          Assembly::Pattern::Parked, m_cfg.transientPattern == 1);
-        m_flow.getAssembly().setPattern(
-          Assembly::Pattern::Transient, m_cfg.transientPattern >= 2);
         m_flow.assemble();
         if (m_cfg.nest && m_cfg.velocityBlocks)
         {
@@ -673,17 +672,6 @@ namespace Rodin::Examples::Heart
       ::Vec getPressure()
       {
         return m_p.getSolution().getData();
-      }
-
-      auto& getProblem()
-      {
-        return m_flow;
-      }
-
-      /// @brief Returns the number of unknowns. @return Global size.
-      size_t getSize() const
-      {
-        return m_vh.getSize() + m_sh.getSize();
       }
 
     private:

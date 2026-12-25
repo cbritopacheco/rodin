@@ -91,8 +91,8 @@ blood of Campo-Deano et al. (2013), `modes_eta`, `modes_lambda` and
 generalised Newtonian fluid with the same steady viscosity, so that the pair
 PTT, GNP isolates the memory of the blood as VE, CY does for Owens.
 
-**Blood.** `blood=legacy` (default) keeps the Carreau-Yasuda constants of
-`Atrium/Fluid`; `blood=ref` takes the set of whole blood at 37 °C of Boyd et al.
+**Blood.** `blood=legacy` (default) keeps the Carreau-Yasuda constants of the
+CPU driver; `blood=ref` takes the set of whole blood at 37 °C of Boyd et al.
 (2007). Every constant also has its key, and a run writes those it used to
 `<output>.params`.
 

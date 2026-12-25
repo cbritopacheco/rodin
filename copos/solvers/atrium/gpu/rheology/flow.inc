@@ -927,105 +927,19 @@
       }
   };
 
-  /// @brief Smooth step on [0, 1].
-  Real smooth(Real s)
-  {
-    s = s < 0 ? 0 : (s > 1 ? 1 : s);
-    return s * s * (3 - 2 * s);
-  }
-
-  /// Time of the cycle at which the ventricle starts to contract (s).
-  constexpr Real activationOnset = 0.15;
-
-  /// @brief Ventricular activation of Atrium/Fluid, periodic.
-  Real activation(Real period, Real t)
-  {
-    constexpr Real rampStart = activationOnset, rampEnd = 0.21, plateauEnd = 0.36,
-                   relaxEnd = 0.45, negativeEnd = 0.6, positive = 35, negative = -20;
-    const Real tau = t - period * std::floor(t / period);
-    if (tau < rampStart)
-      return 0;
-    if (tau < rampEnd)
-      return positive * smooth((tau - rampStart) / (rampEnd - rampStart));
-    if (tau < plateauEnd)
-      return positive;
-    if (tau < relaxEnd)
-    {
-      return positive +
-        (negative - positive) * smooth((tau - plateauEnd) / (relaxEnd - plateauEnd));
-    }
-    if (tau < negativeEnd)
-      return negative;
-    return negative * (1 - smooth((tau - negativeEnd) / (period - negativeEnd)));
-  }
+#include "../../ventricle.inc"
 
   /**
-   * @brief Lumped ventricle of Atrium/Fluid, its parameters unchanged.
+   * @brief Lumped ventricle whose atrial pressure is a variable of the driver.
    * @param period Cardiac period.
    * @param atrialPressure Mean pressure of the mitral plane, read at every step.
-   * @param stiffness Factor on C0 and C2 of the passive law: the diastolic
-   *        stiffness of the chamber, 1 for that of Atrium/Fluid.
+   * @param stiffness Factor on the diastolic stiffness of the chamber.
+   * @return Input of the ventricle.
    */
   Ventricle::Input ventricleInput(Real period, const Real* atrialPressure, Real stiffness = 1)
   {
-    Ventricle::Input input;
-    input.rho = 1.0e3;
-    input.R0 = 2.45e-2;
-    input.d0 = 1.4e-2;
-    input.Es = 3.0e6;
-    input.mu = 70.0;
-    input.eta = 70.0;
-    input.alpha = 1.5;
-    input.alphaR = 0.12;
-    input.k0 = 1.0e5;
-    input.sigma0 = 1.2e5;
-    input.Rp = 5.0e7;
-    input.Cp = 5.0e-9;
-    input.Rd = 1.0e8;
-    input.Cd = 5.0e-10;
-    input.proximalRadius = 0.0125;
-    input.proximalLength = 0.4;
-    input.distalRadius = 0.00175;
-    input.distalLength = 0.2;
-    input.mu_0 = 0.301;
-    input.mu_Inf = 0.0055;
-    input.lambda = 16.152;
-    input.n = 0.21;
-    input.yasuda = 0.77;
-    input.Kat = 1.0e-6;
-    input.Kp = 5.0e-10;
-    input.Kar = 2.0e-7;
-    input.cavityCapacity = 5.0e-12;
-    input.localTolerance = 1.0e-12;
-    input.localMaxIterations = 50;
-    input.localDamping = 1.0;
-    input.absRegularization = 1.0e-14;
-    input.pSv = [](Real) { return Real(1.0e3); };
-    input.pAt = [atrialPressure](Real) { return *atrialPressure; };
-    input.u = [period](Real t) { return activation(period, t); };
-    input.m0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec >= highEc)
-        return high;
-      if (ec <= lowEc)
-        return low;
-      const Real s = (ec - lowEc) / (highEc - lowEc);
-      return (1 - s) * low + s * high;
-    };
-    input.dm0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec <= lowEc || ec >= highEc)
-        return Real(0);
-      return (high - low) / (highEc - lowEc);
-    };
-    using PassiveEnergy = std::decay_t<decltype(input.passiveEnergy)>;
-    typename PassiveEnergy::Parameters hp;
-    hp.C0 = 1.9e3 * stiffness;
-    hp.C1 = 1.1e-1;
-    hp.C2 = 1.9e3 * stiffness;
-    hp.C3 = 1.1e-1;
-    input.passiveEnergy = PassiveEnergy(hp);
-    return input;
+    return ventricleInput(
+      period, [atrialPressure](Real) { return *atrialPressure; }, stiffness);
   }
 
 
