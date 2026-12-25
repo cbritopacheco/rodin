@@ -33,20 +33,15 @@
 #include "Rodin/Variational/ForwardDecls.h"
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <limits>
 #include <map>
 #include <numbers>
-#include <sstream>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <vector>
-#include <unordered_set>
 
 #include <petscsys.h>
 #include <petscvec.h>
@@ -55,32 +50,35 @@
 #include <Rodin/Assembly.h>
 #include <Rodin/Geometry.h>
 #include <Rodin/IO/XDMF.h>
-#include <Rodin/Math/RootFinding/NewtonRaphson.h>
 #include <Rodin/PETSc.h>
 #include <Rodin/Solid.h>
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
-#include "Rodin/Heart/CCMLC2014.h"
-
-// Entering flux at the open boundaries.
+#include "Copos/Coronary/Interface.h"
+#include "Copos/Coronary/Mesh.h"
+#include "Copos/Coronary/Ventricle.h"
+#include "Copos/Coronary/Windkessel.h"
 #include "Copos/Flow/Backflow.h"
-// Orthogonal subscales and the moving-mesh Oseen step in one cell integrator.
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
 using namespace Rodin::Math;
 using namespace Rodin::Solver;
 using namespace Rodin::Variational;
+using namespace Rodin::Examples::Heart;
+using namespace Copos::Coronary;
+using Copos::Run::readOption;
 using namespace Rodin::Heart;
 
 namespace
 {
-  using Model = Rodin::Heart::CCMLC2014T<>;
-  using MeshType = Geometry::Mesh<Context::Local>;
+  using MeshType = LocalMesh;
 
   struct BoundaryFluid
   {
@@ -98,95 +96,6 @@ namespace
     static constexpr Attribute FSIRing = 99;
     static constexpr std::array<Attribute, 11> Contact{
       {110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120}};
-  };
-
-  struct RCR
-  {
-    // RCR windkessel parameters matched to the WORKING CoupledLV0DCoronary3D
-    // setup (Rp, C, Rd, pd0, pc0, pout0) = (5e8, 5e-11, 1e9, 400, 10500, 11000).
-    // The previous (C = 1e-12, Rd = 5e10) gave a windkessel with ~no capacitive
-    // damping (cap = C/dt ~ 0, so pc jumps instantly with every flux ripple)
-    // and a 50x too-large distal resistance: that combination is what makes the
-    // explicit 0D-3D outlet coupling oscillate and blow up.
-    Real Rp = 5.0e8;
-    Real C = 5.0e-11;
-    Real Rd = 1.0e9;
-    Real pd = 400.0;
-    Real pc = 10500.0;
-    Real pout = 11000.0;
-    Real qd = 0.0;
-  };
-
-  struct CarreauYasuda
-  {
-    Real mu0 = 0.0186058;
-    Real muInf = 0.0042963;
-    Real lambda = 0.2435;
-    Real n = 0.2079;
-    Real yasuda = 1.5410;
-    Real gammaRegularization = 1.0e-3;
-  };
-
-  struct GeoArtery
-  {
-    Real Rp;
-    Real Lp;
-    Real Rd;
-    Real Ld;
-  };
-
-  struct OutletFlowLaw
-  {
-    /// @brief Proximal surrogate vessel radius.
-    Real proximalRadius = 6.e-4;
-
-    /// @brief Proximal surrogate vessel length.
-    Real proximalLength = 0.00075;
-
-    /// @brief Distal surrogate vessel radius.
-    Real distalRadius = 1e-4;
-
-    /// @brief Distal surrogate vessel length.
-    Real distalLength = 0.0025;
-
-    /// @brief Array with radius and large for each branch
-    std::unordered_map<Attribute, GeoArtery> geometricParam{
-      // {Rp, Lp, Rd, Ld}.  Proximal length Lp cut to 0.002 to lower the
-      // proximal resistance R_p ~ L_p/r_p^4: this shrinks the face overshoot
-      // p_out = p_c + R_p*Q so p_out stays at/below p_c <= par (forward
-      // gradient at the inlet, no reverse-flow instability).  Distal (Rd,Ld)
-      // unchanged so the steady flow split / drop is essentially preserved.
-      {7, {6.e-4, 0.002, 3e-4, 0.0025}},
-      {8, {4.e-4, 0.002, 2e-4, 0.0025}},
-      {9, {4.e-4, 0.002, 2e-4, 0.0025}},
-      {10, {4.e-4, 0.002, 2e-4, 0.0025}},
-      {14, {6.e-4, 0.002, 3e-4, 0.0025}},
-      {15, {6.e-4, 0.002, 3e-4, 0.0025}},
-    };
-
-    /// @brief Maximum bracketing expansions for outlet scalar solves.
-    int maxBracketIterations = 100;
-
-    /// @brief Flow inversion root solver absolute tolerance.
-    Real flowAbsoluteTolerance = 1.0e-10;
-
-    /// @brief Flow inversion root solver relative tolerance.
-    Real flowRelativeTolerance = 1.0e-9;
-
-    /// @brief Flow inversion root solver step tolerance.
-    Real flowStepTolerance = 1.0e-12;
-
-    /// @brief Flow inversion root solver maximum iterations.
-    int flowMaxIterations = 50;
-
-    /// @brief Flow magnitude treated as zero in pressure-drop inversion.
-    Real zeroFlowTolerance = 1.0e-16;
-
-    /// @brief Minimum pressure-drop bracket.
-    Real pressureDropBracketMin = 1.0;
-
-    /// @brief Distal capacitor bracket pressure pad.
-    Real distalPressureBracketPad = 1000.0;
   };
 
   struct Config
@@ -233,7 +142,7 @@ namespace
     // numbering), the proximal:distal split is held at ~5:95, the total tree
     // flow is set to lcaTargetFlow, and each outlet gets its own compliance
     // C_i = rcrTau / R_d,i so the RCR time constant is UNIFORM across the tree.
-    // This overrides the manual geometricParam radii.  Disable to use them.
+    // This overrides the radii of Config::outlets.  Disable to use them.
     bool autoCalibrateOutlets = true;
     Real lcaTargetFlow = 3.0e-6;     // m^3/s  (~180 mL/min; LCA ~150-250)
     Real rcrTau = 0.2;               // s  (coronary RCR time constant)
@@ -243,10 +152,23 @@ namespace
     Real pressurePenalty = 1.0e-9;
     Real inletBackflowStabilization = 1.0;
     Real outletBackflowStabilization = 1.0;
-    CarreauYasuda viscosity;
-    // Geometry + nonlinear-solve parameters for the non-Newtonian outlet flow
-    // law used by updateRCRNonNew (per-outlet proximal/distal surrogate vessels).
-    OutletFlowLaw outletFlowLaw;
+    BloodRheology viscosity{.mu0 = 0.0186058,
+      .muInf = 0.0042963,
+      .lambda = 0.2435,
+      .n = 0.2079,
+      .yasuda = 1.5410,
+      .gammaRegularization = 1.0e-3};
+
+    // Two tubes after each outlet: radius Rp and length Lp of the proximal one,
+    // radius Rd and length Ld of the distal one.
+    std::map<Attribute, Windkessel> outlets{
+      {7, {.Rp = 6.e-4, .Lp = 0.002, .Rd = 3e-4, .Ld = 0.0025}},
+      {8, {.Rp = 4.e-4, .Lp = 0.002, .Rd = 2e-4, .Ld = 0.0025}},
+      {9, {.Rp = 4.e-4, .Lp = 0.002, .Rd = 2e-4, .Ld = 0.0025}},
+      {10, {.Rp = 4.e-4, .Lp = 0.002, .Rd = 2e-4, .Ld = 0.0025}},
+      {14, {.Rp = 6.e-4, .Lp = 0.002, .Rd = 3e-4, .Ld = 0.0025}},
+      {15, {.Rp = 6.e-4, .Lp = 0.002, .Rd = 3e-4, .Ld = 0.0025}},
+    };
 
     Real inletImpedance = 1.e3;
     Real inletTangentialDamping = 1.e3;
@@ -384,7 +306,6 @@ namespace
     Real newmarkGamma = 0.6;
 
     size_t couplingIterations = 1; // loose Robin-Robin (no Aitken)
-    Real couplingRelaxation = 0.5; // (unused: Aitken removed)
     Real couplingTolerance = 1.0e-6; // relative interface-displacement tolerance
     // Robin transmission parameter (both sides of Gamma_FSI).  Optimal
     // scaling alpha = gamma*sqrt(rho_s E) (Burman et al. 2025, Sec. 4.1).
@@ -416,258 +337,6 @@ namespace
     Real heartDisplacementScale = 1.0;
   };
 
-  static Real periodic_activation(Real t)
-  {
-    const Real T = 0.85;
-    const Real tau = t - T * std::floor(t / T);
-    if (tau < 0.13)
-      return 0.0;
-    if (tau < 0.141)
-      return 35.0 * ((tau - 0.13) / 0.011);
-    if (tau < 0.281)
-      return 35.0;
-    if (tau < 0.361)
-      return 35.0 - 55.0 * ((tau - 0.281) / 0.08);
-    if (tau < 0.45)
-      return -20.0;
-    return 0.0;
-  }
-
-  static Real load_dependent_relaxation_m0(Real ec)
-  {
-    const Real lowEc = 0.0;
-    const Real highEc = 2.0;
-    const Real lowValue = 1.6;
-    const Real highValue = 1.0;
-    if (ec <= lowEc)
-      return lowValue;
-    if (ec >= highEc)
-      return highValue;
-    const Real s = (ec - lowEc) / (highEc - lowEc);
-    return (1.0 - s) * lowValue + s * highValue;
-  }
-
-  static Real load_dependent_relaxation_dm0(Real ec)
-  {
-    const Real lowEc = 0.0;
-    const Real highEc = 2.0;
-    const Real lowValue = 1.6;
-    const Real highValue = 1.0;
-    if (ec <= lowEc || ec >= highEc)
-      return 0.0;
-    return (highValue - lowValue) / (highEc - lowEc);
-  }
-
-  static Real atrial_pressure(Real t)
-  {
-    const Real T = 0.85;
-    const Real tau = t - T * std::floor(t / T);
-    const Real minValue = 500.0;
-    const Real maxValue = 1000.0;
-    const Real secondThreshold = 1250.0;
-    const Real t1 = 0.02;
-    const Real t2 = 0.15;
-    const Real t3 = 0.17;
-    const Real t4 = 0.56;
-    const Real t5 = 0.62;
-    const Real t6 = 0.85;
-
-    Real alpha = 0.0;
-    Real value = minValue;
-    if (tau < t1)
-    {
-      alpha = -(tau - t1) / t1;
-      value = alpha * minValue + (1.0 - alpha) * maxValue;
-    }
-    else if (tau < t2)
-    {
-      value = maxValue;
-    }
-    else if (tau < t3)
-    {
-      alpha = -(tau - t3) / (t3 - t2);
-      value = alpha * maxValue + (1.0 - alpha) * minValue;
-    }
-    else if (tau < t4)
-    {
-      alpha = -(tau - t4) / (t4 - t3);
-      value = alpha * minValue + (1.0 - alpha) * secondThreshold;
-    }
-    else if (tau < t5)
-    {
-      value = secondThreshold;
-    }
-    else if (tau < t6)
-    {
-      alpha = -(tau - t6) / (t6 - t5);
-      value = alpha * secondThreshold + (1.0 - alpha) * minValue;
-    }
-    return value;
-  }
-
-  static Model::Input makeModelInput()
-  {
-    Model::Input in;
-
-    in.rho = 1.0e3;
-    in.R0 = 2.36e-2;
-    in.d0 = 1.42e-2;
-
-    in.Es = 3.0e7;
-    in.mu = 70.0;
-    in.eta = 70.0;
-    in.alpha = 1.5;
-    in.alphaR = 0.12;
-    in.k0 = 1.0e5;
-    in.sigma0 = 1.24e5;
-
-    in.Rp = 8.0e6;
-    in.Cp = 2.5e-9;
-    in.Rd = 1.0e8;
-    in.Cd = 1.0e-8;
-
-    in.mu_0 = 0.0526559;
-    in.mu_Inf = 0.0052704;
-    in.lambda = 0.2435;
-    in.n = 0.2079;
-    in.m = 0.0035;
-    in.yasuda = 1.541;
-    in.mu_plasma = 0.0032704;
-    in.k_0 = 3.5678;
-    in.gamma_c = 10.2754;
-    in.k_Inf = 1.5352;
-    in.proximalRadius = 0.015;
-    in.proximalLength = 0.4;
-    in.distalRadius = 0.0007;
-    in.distalLength = 0.004;
-    in.windkesselRheology =
-      Rodin::Heart::CCMLC2014::Model::WindkesselRheology::CarreauYasuda;
-
-    in.Kat = 9.0e-6;
-    in.Kp = 5.0e-10;
-    in.Kar = 1.3e-5;
-    in.cavityCapacity = 5.0e-12;
-
-    in.localTolerance = 1.0e-12;
-    in.localMaxIterations = 50;
-    in.localDamping = 1.0;
-    in.absRegularization = 1.0e-14;
-
-    in.initFibDef = 0.0;
-    in.initActiveStiffness = 0.0;
-    in.initActiveStress = 0.0;
-
-    in.pSv = [](Real) { return 1.0e3; };
-    in.pAt = atrial_pressure;
-    in.u = periodic_activation;
-    in.m0 = load_dependent_relaxation_m0;
-    in.dm0 = load_dependent_relaxation_dm0;
-
-    using PassiveEnergy = std::decay_t<decltype(in.passiveEnergy)>;
-    typename PassiveEnergy::Parameters hp;
-    hp.mu1 = 0.0;
-    hp.mu2 = 0.0;
-    hp.C0 = 1.9e3;
-    hp.C1 = 1.1e-1;
-    hp.C2 = 1.9e3;
-    hp.C3 = 1.1e-1;
-    in.passiveEnergy = PassiveEnergy(hp);
-
-    return in;
-  }
-
-  static void initializeModel(Model& model, const Model::Input& in)
-  {
-    model.setMaxIterations(200)
-      .setAbsoluteTolerance(1.0e-8)
-      .setRelativeTolerance(1.0e-8)
-      .setStepTolerance(1.0e-10)
-      .setDampingFactor(1.0);
-
-    Model::State s0;
-    s0.t = 0.0;
-    s0.y = 0.0;
-    s0.v = 0.0;
-    s0.pv = in.pAt(0.0) - 100.0;
-    s0.par = 11000.0;
-    s0.pd = 10000.0;
-    s0.ec = in.initFibDef;
-    s0.gamma = std::sqrt(std::max<Real>(in.initActiveStiffness, 0.0));
-    s0.beta = (s0.gamma > 0.0) ? (in.initActiveStress / s0.gamma) : 0.0;
-    s0.kc = s0.gamma * s0.gamma;
-    s0.tauc = s0.gamma * s0.beta;
-    s0.w = in.m0(s0.ec);
-
-    model.initialize(s0);
-  }
-
-  // Load the coronary FSI mesh directly into a local (single-process) mesh.
-  // No partitioner / sharder: this is the sequential build.
-  static MeshType makeMesh(const Config& cfg, const std::string& meshPath)
-  {
-    MeshType mesh;
-    mesh.load(meshPath, IO::FileFormat::MEDIT);
-
-    if (mesh.getSpaceDimension() != 3)
-      throw std::runtime_error("Expected a 3D coronary FSI mesh.");
-
-    mesh.scale(cfg.meshScale);
-
-    const size_t D = mesh.getDimension();
-    mesh.getConnectivity().compute(D, D);
-    mesh.getConnectivity().compute(D, 0);
-    mesh.getConnectivity().compute(D, D - 1);
-    mesh.getConnectivity().compute(D - 1, D);
-    mesh.getConnectivity().compute(D - 1, 0);
-    mesh.getConnectivity().compute(D - 1, 1);
-    mesh.getConnectivity().compute(1, 0);
-
-    return mesh;
-  }
-
-  template <class MeshT>
-  static void saveReferenceVertices(
-    const MeshT& mesh, std::vector<Math::SpatialPoint>& vertices)
-  {
-    vertices.resize(mesh.getVertexCount());
-    for (auto it = mesh.getVertex(); it; ++it)
-      vertices[it->getIndex()] = mesh.getVertexCoordinates(it->getIndex());
-  }
-
-  template <class MeshT>
-  static void restoreMeshToReference(
-    MeshT& mesh, const std::vector<Math::SpatialPoint>& referenceVertices)
-  {
-    assert(mesh.getVertexCount() == referenceVertices.size());
-    for (auto it = mesh.getVertex(); it; ++it)
-    {
-      const Index vertex = it->getIndex();
-      mesh.setVertexCoordinates(vertex, referenceVertices[vertex]);
-    }
-    mesh.flush();
-  }
-
-  template <class MeshT, class FESType, class GridFunctionType>
-  static void moveMeshWithVertexDisplacement(MeshT& mesh,
-    const std::vector<Math::SpatialPoint>& referenceVertices,
-    const FESType& displacementFES, const GridFunctionType& displacement)
-  {
-    assert(mesh.getVertexCount() == referenceVertices.size());
-    const size_t dim = mesh.getSpaceDimension();
-
-    for (auto it = mesh.getVertex(); it; ++it)
-    {
-      const Index vertex = it->getIndex();
-      auto x = referenceVertices[vertex];
-
-      for (Index c = 0; c < static_cast<Index>(dim); ++c)
-        x(c) += displacement[displacementFES.getGlobalIndex({0, vertex}, c)];
-
-      mesh.setVertexCoordinates(vertex, x);
-    }
-    mesh.flush();
-  }
-
   // --------------------------------------------------------------------------
   // FSI interface map between the fluid and solid meshes.
   // --------------------------------------------------------------------------
@@ -675,13 +344,6 @@ namespace
   {
     Index fluid;
     Index solid;
-  };
-
-  struct InterfaceMap
-  {
-    std::unordered_map<Index, Index> fluidToSolid;
-    std::unordered_map<Index, Index> solidToFluid;
-    std::vector<InterfaceSegment> segments;
   };
 
   static Math::SpatialPoint centroid(const MeshType& mesh, const Polytope& polytope)
@@ -697,634 +359,56 @@ namespace
     return c;
   }
 
-  // Relabel the one-element-wide band of FSI faces that touch an inlet/outlet cap
-  // to a distinct "ring" attribute.  Rodin's DirichletBC is codimension-one: it
-  // constrains whole faces, never a bare edge, so to strongly pin a field to zero
-  // exactly on the cap rings (the curves where the FSI surface meets the caps) we
-  // promote the row of FSI faces adjacent to each cap into their own attribute.
-  // The caller then clamps that attribute and keeps the Robin transmission over
-  // the remaining (bulk) FSI faces.
-  static std::size_t tagFSIRingBand(MeshType& mesh, Attribute fsi, Attribute ring,
-    Attribute inlet, const std::array<Attribute, 6>& outlets)
-  {
-    const std::size_t faceDim = mesh.getDimension() - 1;
-
-    const auto isCap = [&](const Optional<Attribute>& a) {
-      if (!a)
-        return false;
-      if (*a == inlet)
-        return true;
-      for (const Attribute o : outlets)
-      {
-        if (*a == o)
-          return true;
-      }
-      return false;
-    };
-
-    // Vertices lying on any cap face; the ring curves are a subset of these.
-    std::unordered_set<Index> capVertices;
-    for (auto it = mesh.getBoundary(); it; ++it)
-    {
-      if (!isCap(it->getAttribute()))
-        continue;
-      for (const auto& v : it->getVertices())
-        capVertices.insert(v);
-    }
-
-    // Collect (don't mutate during iteration) every FSI face touching a cap vertex.
-    std::vector<Index> toRelabel;
-    for (auto it = mesh.getBoundary(); it; ++it)
-    {
-      if (it->getAttribute() != fsi)
-        continue;
-      for (const auto& v : it->getVertices())
-      {
-        if (capVertices.count(v))
-        {
-          toRelabel.push_back(it->getIndex());
-          break;
-        }
-      }
-    }
-
-    for (const Index f : toRelabel)
-      mesh.setAttribute({faceDim, f}, ring);
-
-    return toRelabel.size();
-  }
-
-  // Match each fluid FSI face to its geometric twin on the solid FSI surface by
-  // centroid proximity.  The two meshes are assumed CONFORMING on the interface
-  // (coincident faces); a tolerance absorbs floating-point / ASCII round-off.
-  static InterfaceMap buildInterfaceMap(
-    const MeshType& fluidReferenceMesh, const MeshType& solidReferenceMesh)
-  {
-    InterfaceMap map;
-
-    // Collect local solid FSI face centroids and the interface bounding box.
-    std::vector<std::pair<Math::SpatialPoint, Index>> solidFaces;
-    Math::SpatialPoint lo, hi;
-    bool haveBox = false;
-    for (auto it = solidReferenceMesh.getBoundary(); it; ++it)
-    {
-      if (it->getAttribute() != BoundarySolid::FSI)
-        continue;
-      Math::SpatialPoint c = centroid(solidReferenceMesh, *it);
-      solidFaces.emplace_back(c, it->getIndex());
-      if (!haveBox)
-      {
-        lo = c;
-        hi = c;
-        haveBox = true;
-      }
-      else
-      {
-        for (Index i = 0; i < static_cast<Index>(c.size()); ++i)
-        {
-          lo(i) = std::min(lo(i), c(i));
-          hi(i) = std::max(hi(i), c(i));
-        }
-      }
-    }
-
-    // Matching tolerance: a small fraction of the interface bounding-box diagonal
-    // (large enough to absorb round-off, far smaller than a face).
-    const Real diag = haveBox ? Real((hi - lo).norm()) : Real(0);
-    const Real tol = std::max(Real(1e-12), Real(1e-6) * diag);
-
-    // Spatial hash of solid centroids on a grid of cell size 'tol'.
-    auto cellOf = [&](const Math::SpatialPoint& c) {
-      std::array<long long, 3> k{0, 0, 0};
-      const Index n = std::min<Index>(3, static_cast<Index>(c.size()));
-      for (Index i = 0; i < n; ++i)
-        k[i] = static_cast<long long>(std::floor(c(i) / tol));
-      return k;
-    };
-    std::map<std::array<long long, 3>, std::vector<std::size_t>> grid;
-    for (std::size_t s = 0; s < solidFaces.size(); ++s)
-      grid[cellOf(solidFaces[s].first)].push_back(s);
-
-    // Match each local fluid FSI face to the nearest solid centroid within 'tol'.
-    std::size_t fluidCount = 0;
-    std::size_t unmatched = 0;
-    Real worst = 0.0;
-    for (auto it = fluidReferenceMesh.getBoundary(); it; ++it)
-    {
-      if (it->getAttribute() != BoundaryFluid::FSI)
-        continue;
-      ++fluidCount;
-
-      const Math::SpatialPoint c = centroid(fluidReferenceMesh, *it);
-      const auto base = cellOf(c);
-
-      Real best = std::numeric_limits<Real>::max();
-      Index bestSolid = 0;
-      bool found = false;
-      for (long long dx = -1; dx <= 1; ++dx)
-      {
-        for (long long dy = -1; dy <= 1; ++dy)
-        {
-          for (long long dz = -1; dz <= 1; ++dz)
-          {
-            const std::array<long long, 3> key{base[0] + dx, base[1] + dy, base[2] + dz};
-            const auto g = grid.find(key);
-            if (g == grid.end())
-              continue;
-            for (const std::size_t s : g->second)
-            {
-              const Real d = Real((solidFaces[s].first - c).norm());
-              if (d < best)
-              {
-                best = d;
-                bestSolid = solidFaces[s].second;
-                found = true;
-              }
-            }
-          }
-        }
-      }
-
-      if (!found || best > tol)
-      {
-        ++unmatched;
-        if (found)
-          worst = std::max(worst, best);
-        continue;
-      }
-
-      const Index fluidFace = it->getIndex();
-      map.fluidToSolid.emplace(fluidFace, bestSolid);
-      map.solidToFluid.emplace(bestSolid, fluidFace);
-      map.segments.push_back({fluidFace, bestSolid});
-    }
-
-    if (unmatched > 0)
-    {
-      std::ostringstream os;
-      os << "buildInterfaceMap: " << unmatched << " of " << fluidCount
-         << " fluid FSI face(s) had no solid twin within tol=" << tol
-         << " (nearest distance up to " << worst
-         << "; solid FSI faces=" << solidFaces.size() << "). "
-         << "If solid FSI faces=0 the FSI attribute is wrong/missing in the solid "
-            "mesh. If the distance is ~one face size, the meshes are "
-            "non-conforming on the interface.";
-      throw std::runtime_error(os.str());
-    }
-
-    return map;
-  }
-
-  [[maybe_unused]] static Point forwardFluidPointToSolid(
-    const Point& p, const MeshType& solidReferenceMesh, const InterfaceMap& map)
-  {
-    const auto found = map.fluidToSolid.find(p.getPolytope().getIndex());
-
-    if (found == map.fluidToSolid.end())
-      throw std::runtime_error("Fluid point is not on a mapped FSI face.");
-
-    auto solidFace = solidReferenceMesh.getFace(found->second);
-
-    // Geometric re-localization: matched faces need not share vertex ordering,
-    // so the source face's reference coordinate cannot be reused directly.
-    const Math::SpatialPoint pc = p.getPhysicalCoordinates();
-    Math::SpatialPoint rc;
-    solidFace->getTransformation().inverse(rc, pc);
-
-    return Point(*solidFace, rc, pc);
-  }
-
-  static Point forwardSolidPointToFluid(
-    const Point& p, const MeshType& fluidMesh, const InterfaceMap& map)
-  {
-    const auto found = map.solidToFluid.find(p.getPolytope().getIndex());
-
-    if (found == map.solidToFluid.end())
-      throw std::runtime_error("Solid point is not on a mapped FSI face.");
-
-    auto fluidFace = fluidMesh.getFace(found->second);
-
-    // Geometric re-localization on the twin face -- see forwardFluidPointToSolid.
-    const Math::SpatialPoint pc = p.getPhysicalCoordinates();
-    Math::SpatialPoint rc;
-    fluidFace->getTransformation().inverse(rc, pc);
-
-    return Point(*fluidFace, rc, pc);
-  }
-
-  // True iff every component is finite.  Cross-mesh interface samples on the
-  // Local mesh can return non-finite values at edge-case quadrature points
-  // (cell inverse-mapping near face boundaries);
-  static bool isFiniteVec(const Math::SpatialVector<Real>& x)
-  {
-    for (Index i = 0; i < x.size(); ++i)
-    {
-      if (!std::isfinite(x(i)))
-        return false;
-    }
-    return true;
-  }
-
-  static void setPETScDefault(const char* key, const char* value)
-  {
-    PetscBool set = PETSC_FALSE;
-    PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, key, &set);
-    if (!set)
-      PetscOptionsSetValue(PETSC_NULLPTR, key, value);
-  }
-
+  /**
+   * @brief Reads the options of the command line.
+   * @param[in,out] cfg Parameters. They keep their value when the option is absent.
+   */
   static void readOptions(Config& cfg)
   {
-    char meshPath[PETSC_MAX_PATH_LEN] = {};
-    PetscBool meshPathSet = PETSC_FALSE;
-    PetscOptionsGetString(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_fsi_mesh", meshPath,
-      sizeof(meshPath), &meshPathSet);
-
-    PetscReal dt = cfg.dt;
-    PetscBool dtSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_dt", &dt, &dtSet);
-    if (dtSet)
-      cfg.dt = dt;
-
-    PetscInt nsteps = static_cast<PetscInt>(cfg.nsteps);
-    PetscBool nstepsSet = PETSC_FALSE;
-    PetscOptionsGetInt(
-      PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_nsteps", &nsteps, &nstepsSet);
-    if (nstepsSet)
-      cfg.nsteps = static_cast<size_t>(std::max<PetscInt>(0, nsteps));
-
-    PetscInt couplingIterations = static_cast<PetscInt>(cfg.couplingIterations);
-    PetscBool couplingIterationsSet = PETSC_FALSE;
-    PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_coupling_iterations",
-      &couplingIterations, &couplingIterationsSet);
-    if (couplingIterationsSet)
+    readOption("-coronary_dt", cfg.dt);
+    readOption("-coronary_nsteps", cfg.nsteps);
+    readOption("-coronary_coupling_iterations", cfg.couplingIterations, 1);
+    readOption("-coronary_coupling_tolerance", cfg.couplingTolerance);
+    readOption("-coronary_prestress_steps", cfg.prestressSteps);
+    readOption("-coronary_prestress_fraction", cfg.prestressFraction, 0.0, 1.0);
+    readOption("-coronary_prestress_ramp_steps", cfg.prestressRampSteps);
+    readOption("-coronary_ramp_steps", cfg.rampSteps);
+    readOption("-coronary_vms_scale", cfg.vmsScale, 0.0);
+    readOption("-coronary_graddiv_scale", cfg.gradDivScale, 0.0);
+    readOption("-coronary_inlet_impedance", cfg.inletImpedance, 0.0);
+    readOption("-coronary_outlet_resistance_scale", cfg.outletResistanceScale, 0.0);
+    readOption("-coronary_pressure_drop_scale", cfg.pressureDropScale, 0.0);
+    readOption("-coronary_epicardial_drop", cfg.epicardialDrop, 0.0);
+    readOption("-coronary_auto_calibrate", cfg.autoCalibrateOutlets);
+    readOption("-coronary_lca_flow", cfg.lcaTargetFlow, 1.0e-12);
+    readOption("-coronary_rcr_tau", cfg.rcrTau, 1.0e-6);
+    readOption("-coronary_heart_disp_penalty", cfg.heartDisplacementPenalty, 0.0);
+    readOption("-coronary_heart_disp_scale", cfg.heartDisplacementScale);
+    readOption("-coronary_subtract_heart_offset", cfg.subtractHeartHandoffOffset);
+    readOption(
+      "-coronary_mesh_consistent_interface_vel", cfg.meshConsistentInterfaceVelocity);
+    readOption("-coronary_solid_viscosity", cfg.solidViscosity, 0.0);
+    readOption("-coronary_ale_stiff_power", cfg.aleStiffPower, 0.0);
+    readOption("-coronary_ale_ref_size", cfg.aleRefSize, 1.0e-30);
+    readOption("-coronary_robin_alpha", cfg.robinAlpha);
+    readOption("-coronary_robin_gamma", cfg.robinGamma);
+    if (readOption("-coronary_newmark_gamma", cfg.newmarkGamma, 0.5))
     {
-      cfg.couplingIterations =
-        static_cast<size_t>(std::max<PetscInt>(1, couplingIterations));
-    }
-
-    PetscReal couplingRelaxation = cfg.couplingRelaxation;
-    PetscBool couplingRelaxationSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_coupling_relaxation",
-      &couplingRelaxation, &couplingRelaxationSet);
-    if (couplingRelaxationSet)
-      cfg.couplingRelaxation = couplingRelaxation;
-
-    PetscReal couplingTolerance = cfg.couplingTolerance;
-    PetscBool couplingToleranceSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_coupling_tolerance",
-      &couplingTolerance, &couplingToleranceSet);
-    if (couplingToleranceSet)
-      cfg.couplingTolerance = couplingTolerance;
-
-    PetscInt prestressSteps = static_cast<PetscInt>(cfg.prestressSteps);
-    PetscBool prestressStepsSet = PETSC_FALSE;
-    PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_prestress_steps",
-      &prestressSteps, &prestressStepsSet);
-    if (prestressStepsSet)
-      cfg.prestressSteps = static_cast<size_t>(std::max<PetscInt>(0, prestressSteps));
-
-    PetscInt rampSteps = static_cast<PetscInt>(cfg.rampSteps);
-    PetscBool rampStepsSet = PETSC_FALSE;
-    PetscOptionsGetInt(
-      PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_ramp_steps", &rampSteps, &rampStepsSet);
-    if (rampStepsSet)
-      cfg.rampSteps = static_cast<size_t>(std::max<PetscInt>(0, rampSteps));
-
-    // Hybrid prestress: STATIC prestress fraction of par, then a small dynamic
-    // ramp of the remaining over prestressRampSteps.
-    PetscReal prestressFraction = cfg.prestressFraction;
-    PetscBool prestressFractionSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_prestress_fraction",
-      &prestressFraction, &prestressFractionSet);
-    if (prestressFractionSet)
-      cfg.prestressFraction = std::min<Real>(1.0, std::max<Real>(0.0, prestressFraction));
-
-    PetscInt prestressRampSteps = static_cast<PetscInt>(cfg.prestressRampSteps);
-    PetscBool prestressRampStepsSet = PETSC_FALSE;
-    PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_prestress_ramp_steps",
-      &prestressRampSteps, &prestressRampStepsSet);
-    if (prestressRampStepsSet)
-    {
-      cfg.prestressRampSteps =
-        static_cast<size_t>(std::max<PetscInt>(0, prestressRampSteps));
-    }
-
-    PetscReal vmsScale = cfg.vmsScale;
-    PetscBool vmsScaleSet = PETSC_FALSE;
-    PetscOptionsGetReal(
-      PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_vms_scale", &vmsScale, &vmsScaleSet);
-    if (vmsScaleSet)
-      cfg.vmsScale = std::max<Real>(0.0, vmsScale);
-
-    // Inlet normal impedance Z in  +Z (u.n)(v.n)  on the inlet.  This makes the
-    // inlet a Robin BC: p_inlet ~ pin - Z|u.n|, so a large Z artificially LOWERS
-    // the inlet pressure below the imposed pin.  Lower it (-> 0) to recover a
-    // pure pressure inlet p_inlet = pin = par.
-    PetscReal inletImpedance = cfg.inletImpedance;
-    PetscBool inletImpedanceSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_inlet_impedance",
-      &inletImpedance, &inletImpedanceSet);
-    if (inletImpedanceSet)
-      cfg.inletImpedance = std::max<Real>(0.0, inletImpedance);
-
-    PetscReal heartDisplacementPenalty = cfg.heartDisplacementPenalty;
-    PetscBool heartDisplacementPenaltySet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_heart_disp_penalty",
-      &heartDisplacementPenalty, &heartDisplacementPenaltySet);
-    if (heartDisplacementPenaltySet)
-      cfg.heartDisplacementPenalty = std::max<Real>(0.0, heartDisplacementPenalty);
-
-    // Scale on the imposed 0D-heart radial displacement (s.y ~ 6 mm is the LV
-    // scale, far too large to impose as a normal wall displacement on a coronary).
-    PetscReal heartDisplacementScale = cfg.heartDisplacementScale;
-    PetscBool heartDisplacementScaleSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_heart_disp_scale",
-      &heartDisplacementScale, &heartDisplacementScaleSet);
-    if (heartDisplacementScaleSet)
-      cfg.heartDisplacementScale = heartDisplacementScale;
-
-    // Mesh-consistent (BDF1) interface velocity for the fluid no-slip / Robin.
-    PetscBool meshConsistentVel =
-      cfg.meshConsistentInterfaceVelocity ? PETSC_TRUE : PETSC_FALSE;
-    PetscBool meshConsistentVelSet = PETSC_FALSE;
-    PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR,
-      "-coronary_mesh_consistent_interface_vel", &meshConsistentVel,
-      &meshConsistentVelSet);
-    if (meshConsistentVelSet)
-      cfg.meshConsistentInterfaceVelocity = (meshConsistentVel == PETSC_TRUE);
-
-    // Subtract the 0D-heart displacement present at the dynamic handoff.
-    PetscBool subHeartOffset = cfg.subtractHeartHandoffOffset ? PETSC_TRUE : PETSC_FALSE;
-    PetscBool subHeartOffsetSet = PETSC_FALSE;
-    PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_subtract_heart_offset",
-      &subHeartOffset, &subHeartOffsetSet);
-    if (subHeartOffsetSet)
-      cfg.subtractHeartHandoffOffset = (subHeartOffset == PETSC_TRUE);
-
-    // Newmark gamma (>= 0.5; > 0.5 adds numerical damping to kill structural
-    // ringing).  beta is auto-set to the unconditionally-stable (gamma+1/2)^2/4
-    // unless -coronary_newmark_beta is given explicitly.
-    PetscReal newmarkGamma = cfg.newmarkGamma;
-    PetscBool newmarkGammaSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_newmark_gamma",
-      &newmarkGamma, &newmarkGammaSet);
-    if (newmarkGammaSet)
-    {
-      cfg.newmarkGamma = std::max<Real>(0.5, newmarkGamma);
+      // The scheme is stable for any time step with this value.
       const Real g = cfg.newmarkGamma + 0.5;
-      cfg.newmarkBeta = 0.25 * g * g; // unconditional stability default
+      cfg.newmarkBeta = 0.25 * g * g;
     }
-
-    PetscReal newmarkBeta = cfg.newmarkBeta;
-    PetscBool newmarkBetaSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_newmark_beta",
-      &newmarkBeta, &newmarkBetaSet);
-    if (newmarkBetaSet)
-      cfg.newmarkBeta = std::max<Real>(1.0e-6, newmarkBeta);
-
-    // Solid Kelvin-Voigt viscous (strain-rate) damping, Pa.s.
-    PetscReal solidViscosity = cfg.solidViscosity;
-    PetscBool solidViscositySet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_solid_viscosity",
-      &solidViscosity, &solidViscositySet);
-    if (solidViscositySet)
-      cfg.solidViscosity = std::max<Real>(0.0, solidViscosity);
-
-    PetscReal gradDivScale = cfg.gradDivScale;
-    PetscBool gradDivScaleSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_graddiv_scale",
-      &gradDivScale, &gradDivScaleSet);
-    if (gradDivScaleSet)
-      cfg.gradDivScale = std::max<Real>(0.0, gradDivScale);
-
-    // ALE mesh-motion stiffening (Jacobian/element-size weighting).
-    PetscReal aleStiffPower = cfg.aleStiffPower;
-    PetscBool aleStiffPowerSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_ale_stiff_power",
-      &aleStiffPower, &aleStiffPowerSet);
-    if (aleStiffPowerSet)
-      cfg.aleStiffPower = std::max<Real>(0.0, aleStiffPower);
-
-    PetscReal aleRefSize = cfg.aleRefSize;
-    PetscBool aleRefSizeSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_ale_ref_size",
-      &aleRefSize, &aleRefSizeSet);
-    if (aleRefSizeSet)
-      cfg.aleRefSize = std::max<Real>(1.0e-30, aleRefSize);
-
-    PetscReal outletResistanceScale = cfg.outletResistanceScale;
-    PetscBool outletResistanceScaleSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_outlet_resistance_scale",
-      &outletResistanceScale, &outletResistanceScaleSet);
-    if (outletResistanceScaleSet)
-      cfg.outletResistanceScale = std::max<Real>(0.0, outletResistanceScale);
-
-    PetscReal pressureDropScale = cfg.pressureDropScale;
-    PetscBool pressureDropScaleSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_pressure_drop_scale",
-      &pressureDropScale, &pressureDropScaleSet);
-    if (pressureDropScaleSet)
-      cfg.pressureDropScale = std::max<Real>(0.0, pressureDropScale);
-
-    PetscReal epicardialDrop = cfg.epicardialDrop;
-    PetscBool epicardialDropSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_epicardial_drop",
-      &epicardialDrop, &epicardialDropSet);
-    if (epicardialDropSet)
-      cfg.epicardialDrop = std::max<Real>(0.0, epicardialDrop);
-
-    PetscBool autoCalib = cfg.autoCalibrateOutlets ? PETSC_TRUE : PETSC_FALSE;
-    PetscBool autoCalibSet = PETSC_FALSE;
-    PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_auto_calibrate",
-      &autoCalib, &autoCalibSet);
-    if (autoCalibSet)
-      cfg.autoCalibrateOutlets = (autoCalib == PETSC_TRUE);
-
-    PetscReal lcaTargetFlow = cfg.lcaTargetFlow;
-    PetscBool lcaTargetFlowSet = PETSC_FALSE;
-    PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_lca_flow",
-      &lcaTargetFlow, &lcaTargetFlowSet);
-    if (lcaTargetFlowSet)
-      cfg.lcaTargetFlow = std::max<Real>(1e-12, lcaTargetFlow);
-
-    PetscReal rcrTau = cfg.rcrTau;
-    PetscBool rcrTauSet = PETSC_FALSE;
-    PetscOptionsGetReal(
-      PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_rcr_tau", &rcrTau, &rcrTauSet);
-    if (rcrTauSet)
-      cfg.rcrTau = std::max<Real>(1e-6, rcrTau);
-
-    PetscReal robinAlpha = cfg.robinAlpha;
-    PetscBool robinAlphaSet = PETSC_FALSE;
-    PetscOptionsGetReal(
-      PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_robin_alpha", &robinAlpha, &robinAlphaSet);
-    if (robinAlphaSet)
-      cfg.robinAlpha = robinAlpha;
-
-    PetscReal robinGamma = cfg.robinGamma;
-    PetscBool robinGammaSet = PETSC_FALSE;
-    PetscOptionsGetReal(
-      PETSC_NULLPTR, PETSC_NULLPTR, "-coronary_robin_gamma", &robinGamma, &robinGammaSet);
-    if (robinGammaSet)
-      cfg.robinGamma = robinGamma;
-  }
-
-  // Non-Newtonian (Carreau-Yasuda) RCR outlet update.
-  static void updateRCRNonNew(
-    const Config& cfg, const Attribute& tag, const Model& model, RCR& bc, Real Q, Real dt)
-  {
-    const auto& s = model.getState();
-    const auto& h = model.getHistory();
-
-    const Real cap = bc.C / dt;
-    const Real pcOld = bc.pc;
-
-    const auto& law = cfg.outletFlowLaw;
-    const auto& cy = cfg.viscosity;
-
-    const Real radiusP = law.geometricParam.at(tag).Rp;
-    const Real lengthP = law.geometricParam.at(tag).Lp;
-
-    const Real radiusD = law.geometricParam.at(tag).Rd;
-    const Real lengthD = law.geometricParam.at(tag).Ld;
-
-    struct
-    {
-      Real mu_0, mu_Inf, lambda, n, yasuda;
-    } const blood{cy.mu0, cy.muInf, cy.lambda, cy.n, cy.yasuda};
-
-    auto flowLaw = [&](Real dp, Real L, Real radius) -> std::pair<Real, Real> {
-      // Poiseuille resistance at rest, for a tube without length or radius.
-      const Real atRest =
-        8.0 * cy.mu0 * L / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
-      return Heart::CCMLC2014::Physics::Rheology::CarreauYasuda::flowLaw(
-        dp, L, radius, atRest, blood);
-    };
-
-    auto solvePressureDropForFlow = [&](Real targetQ, Real L, Real radius,
-                                      Real guess) -> Real {
-      if (std::abs(targetQ) < law.zeroFlowTolerance)
-        return 0.0;
-
-      const Real sgn = (targetQ >= 0.0) ? 1.0 : -1.0;
-      const Real qAbs = std::abs(targetQ);
-
-      auto F = [&](Real x) -> std::pair<Real, Real> {
-        const auto [q, dq] = flowLaw(sgn * x, L, radius);
-        return {sgn * q - qAbs, dq};
-      };
-
-      Real hi = std::max<Real>(std::abs(guess), law.pressureDropBracketMin);
-
-      for (int k = 0; k < law.maxBracketIterations && F(hi).first < 0.0; ++k)
-        hi *= 2.0;
-
-      if (F(hi).first < 0.0)
-      {
-        std::cerr << "Warning: failed to bracket pressure drop for targetQ = " << targetQ
-                  << ". Returning last upper bound.\n";
-        return sgn * hi;
-      }
-
-      Math::RootFinding::NewtonRaphson<Real> solver(law.flowAbsoluteTolerance,
-        law.flowRelativeTolerance, law.flowStepTolerance, law.flowMaxIterations);
-
-      const auto root = solver.solve(F, std::min(std::abs(guess), hi), 0.0, hi);
-
-      if (!root)
-      {
-        std::cerr << "Warning: failed to invert flow law for targetQ = " << targetQ
-                  << ". Returning bracket upper bound.\n";
-        return sgn * hi;
-      }
-
-      return sgn * (*root);
-    };
-
-    const Real alpha = 0.7;
-    const Real dPim = alpha * (s.pv - h.nm1.pv) / dt;
-    const Real Qim = bc.C * dPim;
-
-    auto distalResidual = [&](Real pc) -> std::pair<Real, Real> {
-      const Real pim = alpha * s.pv;
-      const Real x = std::max(pc - pim, Real(0.0));
-      const auto [qd, dqd] = flowLaw(x, lengthD, radiusD);
-
-      const Real f = cap * (pc - pcOld) - Qim + qd - Q;
-      const Real df = cap + (pc > pim ? dqd : Real(0.0));
-      return {f, df};
-    };
-
-    Math::RootFinding::NewtonRaphson<Real> solver(law.flowAbsoluteTolerance,
-      law.flowRelativeTolerance, law.flowStepTolerance, law.flowMaxIterations);
-
-    Real span = std::max<Real>(
-      std::abs(Q) / cap + law.distalPressureBracketPad, law.distalPressureBracketPad);
-
-    Real lo = std::min(pcOld, s.pv) - span;
-    Real hi = std::max(pcOld, s.pv) + span;
-
-    for (int k = 0; k < law.maxBracketIterations &&
-         distalResidual(lo).first * distalResidual(hi).first > 0.0;
-         ++k)
-    {
-      span *= 2.0;
-      lo = std::min(pcOld, s.pv) - span;
-      hi = std::max(pcOld, s.pv) + span;
-    }
-
-    if (distalResidual(lo).first * distalResidual(hi).first > 0.0)
-    {
-      std::cerr << "Warning: failed to bracket distal capacitor pressure. "
-                << "Keeping previous pc.\n";
-      bc.pc = pcOld;
-    }
-    else
-    {
-      const auto pcNew = solver.solve(distalResidual, pcOld, lo, hi);
-
-      if (!pcNew)
-      {
-        std::cerr << "Warning: failed to solve distal capacitor equation. "
-                  << "Keeping previous pc.\n";
-        bc.pc = pcOld;
-      }
-      else
-      {
-        bc.pc = *pcNew;
-      }
-    }
-
-    const Real pim_f = alpha * s.pv;
-    const auto [qd, dqd_f] =
-      flowLaw(std::max(bc.pc - pim_f, Real(0.0)), lengthD, radiusD);
-    (void)dqd_f;
-    bc.qd = qd;
-
-    const Real oldGuess = bc.pout - bc.pc;
-    const Real dpP = solvePressureDropForFlow(Q, lengthP, radiusP, oldGuess);
-
-    bc.pout = bc.pc + dpP;
+    readOption("-coronary_newmark_beta", cfg.newmarkBeta, 1.0e-6);
   }
 
 } // namespace
 
 int main(int argc, char** argv)
 {
-  PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
+  return Copos::Run::program(argc, argv, [&] {
+    // A direct solver for every linear system that has no options of its own.
+    Copos::Run::setDirectSolver();
 
-  // Robust direct sub-solvers by default (overridable on the command line).
-  setPETScDefault("-ksp_type", "preonly");
-  setPETScDefault("-pc_type", "lu");
-  setPETScDefault("-pc_factor_mat_solver_type", "mumps");
-
-  // Sequential build: no boost::mpi environment / communicator / context.
-  // PETSc runs in serial (PETSC_COMM_SELF) and isRoot is trivially true.
-  const bool isRoot = true;
-
-  try
-  {
     Config cfg;
     readOptions(cfg);
 
@@ -1334,44 +418,47 @@ int main(int argc, char** argv)
     {
       std::error_code ec;
       std::filesystem::create_directories(cfg.resultsDir, ec);
-      if (ec && isRoot)
+      if (ec)
       {
         std::cerr << "Warning: could not create results directory '" << cfg.resultsDir
                   << "': " << ec.message() << '\n';
       }
     }
 
-    Model::Input modelInput = makeModelInput();
-    Model model(modelInput);
-    initializeModel(model, modelInput);
+    const Ventricle::Input modelInput =
+      makeVentricleInput(Heart::CCMLC2014::Model::WindkesselRheology::CarreauYasuda);
+    Ventricle model(modelInput);
+    initializeVentricle(model, modelInput);
 
     const std::string fluidMesh =
       "../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh";
-    MeshType meshFluid = makeMesh(cfg, fluidMesh);
+    MeshType meshFluid = loadMesh(fluidMesh, cfg.meshScale);
     const size_t dimFluid = meshFluid.getSpaceDimension();
 
     const std::string solidMesh =
       "../resources/examples/Heart/CoronaryArtery/FSISolid.mesh";
-    MeshType meshSolid = makeMesh(cfg, solidMesh);
+    MeshType meshSolid = loadMesh(solidMesh, cfg.meshScale);
     const size_t dimSolid = meshSolid.getSpaceDimension();
 
     // Spatial dimension shared by both blocks (used by the coupling fields).
     const size_t dim = dimFluid;
 
-    const std::size_t fluidRingFaces = tagFSIRingBand(meshFluid, BoundaryFluid::FSI,
+    const std::size_t fluidRingFaces = tagRing(meshFluid, BoundaryFluid::FSI,
       BoundaryFluid::FSIRing, BoundaryFluid::Inlet, BoundaryFluid::Outlets);
-    const std::size_t solidRingFaces = tagFSIRingBand(meshSolid, BoundarySolid::FSI,
+    const std::size_t solidRingFaces = tagRing(meshSolid, BoundarySolid::FSI,
       BoundarySolid::FSIRing, BoundarySolid::Inlet, BoundarySolid::Outlets);
-    if (isRoot)
-    {
-      std::cout << "FSI ring band: fluid=" << fluidRingFaces
-                << " face(s), solid=" << solidRingFaces << " face(s)\n";
-    }
+    std::cout << "FSI ring band: fluid=" << fluidRingFaces
+              << " face(s), solid=" << solidRingFaces << " face(s)\n";
 
-    std::vector<Math::SpatialPoint> referenceVertices;
-    saveReferenceVertices(meshFluid, referenceVertices);
+    const std::vector<Math::SpatialPoint> referenceVertices = getVertices(meshFluid);
 
-    const InterfaceMap interfaceMap = buildInterfaceMap(meshFluid, meshSolid);
+    const FaceTwins twins =
+      matchFaces(meshFluid, BoundaryFluid::FSI, meshSolid, BoundarySolid::FSI);
+
+    const FlatSet<Attribute> outletFaces(
+      BoundaryFluid::Outlets.begin(), BoundaryFluid::Outlets.end());
+    const FlatSet<Attribute> contactFaces(
+      BoundarySolid::Contact.begin(), BoundarySolid::Contact.end());
 
     // Fluid problem
     using VelocityFES = H1<2, Math::SpatialVector<Real>, MeshType>;
@@ -1484,25 +571,20 @@ int main(int argc, char** argv)
     xdmf_solid.write(0.0).flush();
 
     std::ofstream csv;
-    if (isRoot)
-    {
-      csv.open(cfg.csvPath);
-      csv << "t,lv_y,lv_v,lv_pv,lv_par,lv_pd,q_in,q_out_total";
-      for (const Attribute outlet : BoundaryFluid::Outlets)
-        csv << ",q_out_" << outlet << ",p_out_" << outlet;
-      csv << ",e_interface,coupling_rel\n";
-    }
-
-    std::map<Attribute, RCR> wk;
+    csv.open(cfg.csvPath);
+    csv << "t,lv_y,lv_v,lv_pv,lv_par,lv_pd,q_in,q_out_total";
     for (const Attribute outlet : BoundaryFluid::Outlets)
-      wk.emplace(outlet, RCR{});
+      csv << ",q_out_" << outlet << ",p_out_" << outlet;
+    csv << ",e_interface,coupling_rel\n";
+
+    std::map<Attribute, Windkessel> wk = cfg.outlets;
 
     // ---- Automatic Murray-law outlet calibration ------------------------
     // Set each outlet's RCR from its ACTUAL area: Q_i ~ r_i^3 (Murray), the
     // tree flow sums to lcaTargetFlow, R_p:R_d = proximalResistanceFraction,
     // and C_i = rcrTau / R_d,i (uniform RCR time constant).  This makes the
     // flow split follow the real branch sizes (so flow stops over-favouring
-    // the small branches) independently of the geometricParam radii.
+    // the small branches) independently of the radii of Config::outlets.
     if (cfg.autoCalibrateOutlets)
     {
       const Real mu0 = cfg.viscosity.mu0;
@@ -1534,18 +616,14 @@ int main(int argc, char** argv)
         const Real Rd = (1.0 - fp) * Ri; // distal (peripheral)
         const Real Rp = fp * Ri; // proximal (characteristic)
         // Back out the surrogate radii (keep Lp, Ld): r = (8 mu0 L/(pi R))^1/4.
-        auto& g = cfg.outletFlowLaw.geometricParam.at(tag);
+        auto& g = wk.at(tag);
         g.Rd = std::pow(8.0 * mu0 * g.Ld / (PI * Rd), 0.25);
         g.Rp = std::pow(8.0 * mu0 * g.Lp / (PI * Rp), 0.25);
-        wk[tag].C = cfg.rcrTau / Rd; // uniform tau = Rd*C
-        if (isRoot)
-        {
-          Alert::Info() << "  [calib] outlet " << tag
-                        << "  A=" << (rEq[tag] * rEq[tag] * PI) << " m^2"
-                        << "  Q=" << (Qi * 6.0e7) << " mL/min" << "  Rd=" << Rd
-                        << "  C=" << wk[tag].C << "  tau=" << (Rd * wk[tag].C) << " s"
-                        << Alert::Raise;
-        }
+        g.C = cfg.rcrTau / Rd; // uniform tau = Rd*C
+        Alert::Info() << "  [calib] outlet " << tag
+                      << "  A=" << (rEq[tag] * rEq[tag] * PI) << " m^2"
+                      << "  Q=" << (Qi * 6.0e7) << " mL/min" << "  Rd=" << Rd
+                      << "  C=" << g.C << "  tau=" << (Rd * g.C) << " s" << Alert::Raise;
       }
     }
 
@@ -1555,18 +633,9 @@ int main(int argc, char** argv)
       outletPressureValue[outlet] = wk.at(outlet).pout;
 
     auto pin = RealFunction([&](const Point&) { return pinValue; });
-    auto pout0 = RealFunction(
-      [&](const Point&) { return outletPressureValue[BoundaryFluid::Outlets[0]]; });
-    auto pout1 = RealFunction(
-      [&](const Point&) { return outletPressureValue[BoundaryFluid::Outlets[1]]; });
-    auto pout2 = RealFunction(
-      [&](const Point&) { return outletPressureValue[BoundaryFluid::Outlets[2]]; });
-    auto pout3 = RealFunction(
-      [&](const Point&) { return outletPressureValue[BoundaryFluid::Outlets[3]]; });
-    auto pout4 = RealFunction(
-      [&](const Point&) { return outletPressureValue[BoundaryFluid::Outlets[4]]; });
-    auto pout5 = RealFunction(
-      [&](const Point&) { return outletPressureValue[BoundaryFluid::Outlets[5]]; });
+    const auto pout = RealFunction([&](const Point& x) {
+      return outletPressureValue.at(*x.getPolytope().getAttribute());
+    });
 
     // ----------------------------------------------------------------------
     // Constitutive and time-integration constants.
@@ -1601,12 +670,9 @@ int main(int argc, char** argv)
     const Real robinAlpha = (cfg.robinAlpha > 0.0)
       ? cfg.robinAlpha
       : cfg.robinGamma * std::sqrt(cfg.solidDensity * solidYoungEquiv);
-    if (isRoot)
-    {
-      Alert::Info() << "Robin parameter alpha = " << robinAlpha
-                    << "  (gamma * sqrt(rho_s E_eq), gamma = " << cfg.robinGamma
-                    << ", E_eq = " << solidYoungEquiv << " Pa)" << Alert::Raise;
-    }
+    Alert::Info() << "Robin parameter alpha = " << robinAlpha
+                  << "  (gamma * sqrt(rho_s E_eq), gamma = " << cfg.robinGamma
+                  << ", E_eq = " << solidYoungEquiv << " Pa)" << Alert::Raise;
     // Both sides of the interface use one velocity: the backward difference that
     // moves the fluid boundary, or the Newmark velocity on request.
     const Real robinVelocityCoeff =
@@ -1628,43 +694,10 @@ int main(int argc, char** argv)
     uCur = zero;
     pCur = 0.0;
 
-    // Areal stretch J_a = A_t/A_0 at the CURRENT iterate dIter: pulls
-    // per-current-area interface data back to the reference solid surface.
-    auto arealStretchAt = [&](const Point& xs) -> Real {
-      Real stretch = 1.0;
-      const auto& verts = xs.getPolytope().getVertices();
-      if (dim == 3 && verts.size() == 3)
-      {
-        Math::SpatialPoint X0 = meshSolid.getVertexCoordinates(verts[0]);
-        Math::SpatialPoint X1 = meshSolid.getVertexCoordinates(verts[1]);
-        Math::SpatialPoint X2 = meshSolid.getVertexCoordinates(verts[2]);
-
-        Math::SpatialPoint x0 = X0, x1 = X1, x2 = X2;
-        for (Index c = 0; c < 3; ++c)
-        {
-          x0(c) += std::as_const(dIter)[dh.getGlobalIndex({0, verts[0]}, c)];
-          x1(c) += std::as_const(dIter)[dh.getGlobalIndex({0, verts[1]}, c)];
-          x2(c) += std::as_const(dIter)[dh.getGlobalIndex({0, verts[2]}, c)];
-        }
-
-        const auto triArea = [](const Math::SpatialPoint& a, const Math::SpatialPoint& b,
-                               const Math::SpatialPoint& c) -> Real {
-          const Math::SpatialPoint e1 = b - a;
-          const Math::SpatialPoint e2 = c - a;
-          const Real nx = e1(1) * e2(2) - e1(2) * e2(1);
-          const Real ny = e1(2) * e2(0) - e1(0) * e2(2);
-          const Real nz = e1(0) * e2(1) - e1(1) * e2(0);
-          return 0.5 * std::sqrt(nx * nx + ny * ny + nz * nz);
-        };
-
-        const Real A0 = triArea(X0, X1, X2);
-        const Real At = triArea(x0, x1, x2);
-        if (A0 > 0.0)
-          stretch = At / A0;
-      }
-      return stretch;
-    };
-    const auto arealStretch = RealFunction(arealStretchAt);
+    // It refers the data of the interface, given per current area, to the
+    // reference surface of the wall.
+    const auto arealStretch =
+      RealFunction([&](const Point& xs) { return getArealStretch(xs, dIter); });
 
     // ----------------------------------------------------------------------
     // Fluid Oseen / BDF1-ALE problem
@@ -1692,13 +725,13 @@ int main(int argc, char** argv)
       }
       else
       {
-        const Point xs = forwardFluidPointToSolid(xf, meshSolid, interfaceMap);
+        const Point xs = movePointToTwin(xf, meshSolid, twins.fluidToSolid);
         const auto us = solidVelocity(xs);
         for (Index i = 0; i < static_cast<Index>(dim); ++i)
           value(i) = us(i);
       }
 
-      if (!isFiniteVec(value))
+      if (!isFinite(value))
       {
         static bool reported = false;
         if (!reported)
@@ -1726,8 +759,6 @@ int main(int argc, char** argv)
       0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * outletBeta;
     const auto inletBackflow =
       0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity * inletBeta;
-
-    using namespace Rodin::Examples::Heart;
 
     SplitSubscalesParameters flowParameters;
     flowParameters.density = cfg.fluidDensity;
@@ -1758,31 +789,27 @@ int main(int argc, char** argv)
     //           resistance; no hand-tuned Z.
     //   A     = real outlet area.
     // It is re-evaluated each step (see the RCR update) and read by the flow
-    // through the zFn* RealFunctions, so the lagged value is picked up on every
+    // through the function outletImpedance, so the lagged value is picked up on every
     // re-assembly.  outletResistanceScale (default 1) is an optional safety
     // multiplier.  Initialised with the Poiseuille slope 8 mu0 Lp/(pi r^4).
-    std::array<Real, 6> outletArea{};
-    std::array<Real, 6> outletZ{};
+    std::map<Attribute, Real> outletArea;
+    std::map<Attribute, Real> outletZ;
     {
       PETSc::Variational::TestFunction qZ(ph);
       LinearForm<PressureFES, ::Vec> zArea(qZ);
-      for (size_t i = 0; i < BoundaryFluid::Outlets.size(); ++i)
+      for (const Attribute tag : BoundaryFluid::Outlets)
       {
-        zArea = BoundaryIntegral(one, qZ).over(BoundaryFluid::Outlets[i]);
+        zArea = BoundaryIntegral(one, qZ).over(tag);
         zArea.assemble();
-        outletArea[i] = std::max<Real>(zArea(one), 1e-12);
-        const auto& g = cfg.outletFlowLaw.geometricParam.at(BoundaryFluid::Outlets[i]);
+        outletArea[tag] = std::max<Real>(zArea(one), 1e-12);
+        const auto& g = wk.at(tag);
         const Real Rpois = 8.0 * cfg.viscosity.mu0 * g.Lp /
           (std::numbers::pi_v<Real> * std::pow(g.Rp, 4.0));
-        outletZ[i] = cfg.outletResistanceScale * Rpois * outletArea[i];
+        outletZ[tag] = cfg.outletResistanceScale * Rpois * outletArea[tag];
       }
     }
-    auto zFn0 = RealFunction([&](const Point&) { return outletZ[0]; });
-    auto zFn1 = RealFunction([&](const Point&) { return outletZ[1]; });
-    auto zFn2 = RealFunction([&](const Point&) { return outletZ[2]; });
-    auto zFn3 = RealFunction([&](const Point&) { return outletZ[3]; });
-    auto zFn4 = RealFunction([&](const Point&) { return outletZ[4]; });
-    auto zFn5 = RealFunction([&](const Point&) { return outletZ[5]; });
+    const auto outletImpedance = RealFunction(
+      [&](const Point& x) { return outletZ.at(*x.getPolytope().getAttribute()); });
 
     // The reaction is cubic in the velocity through the transport flux.
     auto interfaceReaction = BoundaryIntegral(interfaceCoefficient * Dot(u, v));
@@ -1797,46 +824,18 @@ int main(int argc, char** argv)
     flow = FlowBilinearIntegrator(oseenStep, u, v) - FlowLinearIntegrator(oseenStep, v) -
       Integral(p, Div(v)) + Integral(Div(u), q) + cfg.pressurePenalty * Integral(p, q) +
       BoundaryIntegral(inletBackflow * Dot(u, v)).over(BoundaryFluid::Inlet) +
-      BoundaryIntegral(outletBackflow * Dot(u, v))
-        .over(BoundaryFluid::Outlets[0], BoundaryFluid::Outlets[1],
-          BoundaryFluid::Outlets[2], BoundaryFluid::Outlets[3], BoundaryFluid::Outlets[4],
-          BoundaryFluid::Outlets[5]) +
+      BoundaryIntegral(outletBackflow * Dot(u, v)).over(outletFaces) +
       BoundaryIntegral(pin * Dot(v, normalFluid)).over(BoundaryFluid::Inlet) +
-      BoundaryIntegral(pout0 * Dot(v, normalFluid)).over(BoundaryFluid::Outlets[0]) +
-      BoundaryIntegral(pout1 * Dot(v, normalFluid)).over(BoundaryFluid::Outlets[1]) +
-      BoundaryIntegral(pout2 * Dot(v, normalFluid)).over(BoundaryFluid::Outlets[2]) +
-      BoundaryIntegral(pout3 * Dot(v, normalFluid)).over(BoundaryFluid::Outlets[3]) +
-      BoundaryIntegral(pout4 * Dot(v, normalFluid)).over(BoundaryFluid::Outlets[4]) +
-      BoundaryIntegral(pout5 * Dot(v, normalFluid)).over(BoundaryFluid::Outlets[5])
+      BoundaryIntegral(pout * Dot(v, normalFluid)).over(outletFaces)
       // Implicit local outlet resistance (delta form, per outlet):
       //   + Z_out (u.n)(v.n)  -  Z_out (u^n.n)(v.n).
       // The implicit (u) part damps a step-to-step flux change; the lagged
       // (u^n) part cancels it at steady state (u = u^n), so the converged
       // RCR outlet pressure is unchanged -- only the oscillation is killed.
-      + BoundaryIntegral(zFn0 * Dot(Dot(u, normalFluid) * normalFluid, v))
-          .over(BoundaryFluid::Outlets[0]) -
-      BoundaryIntegral(zFn0 * Dot(Dot(uOld, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[0]) +
-      BoundaryIntegral(zFn1 * Dot(Dot(u, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[1]) -
-      BoundaryIntegral(zFn1 * Dot(Dot(uOld, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[1]) +
-      BoundaryIntegral(zFn2 * Dot(Dot(u, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[2]) -
-      BoundaryIntegral(zFn2 * Dot(Dot(uOld, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[2]) +
-      BoundaryIntegral(zFn3 * Dot(Dot(u, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[3]) -
-      BoundaryIntegral(zFn3 * Dot(Dot(uOld, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[3]) +
-      BoundaryIntegral(zFn4 * Dot(Dot(u, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[4]) -
-      BoundaryIntegral(zFn4 * Dot(Dot(uOld, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[4]) +
-      BoundaryIntegral(zFn5 * Dot(Dot(u, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[5]) -
-      BoundaryIntegral(zFn5 * Dot(Dot(uOld, normalFluid) * normalFluid, v))
-        .over(BoundaryFluid::Outlets[5]) +
+      + BoundaryIntegral(outletImpedance * Dot(Dot(u, normalFluid) * normalFluid, v))
+          .over(outletFaces) -
+      BoundaryIntegral(outletImpedance * Dot(Dot(uOld, normalFluid) * normalFluid, v))
+        .over(outletFaces) +
       cfg.inletImpedance *
         BoundaryIntegral(Dot(Dot(u, normalFluid) * normalFluid, v))
           .over(BoundaryFluid::Inlet) +
@@ -1862,7 +861,7 @@ int main(int argc, char** argv)
 
     // ALE Dirichlet datum: solid displacement iterate sampled cross-mesh.
     auto interfaceSolidDisplacement = VectorFunction(dim, [&](const Point& xf) {
-      const Point xs = forwardFluidPointToSolid(xf, meshSolid, interfaceMap);
+      const Point xs = movePointToTwin(xf, meshSolid, twins.fluidToSolid);
 
       Math::SpatialVector<Real> value(dim);
       value.setZero();
@@ -1871,7 +870,7 @@ int main(int argc, char** argv)
       for (Index i = 0; i < static_cast<Index>(dim); ++i)
         value(i) = ds(i);
 
-      if (!isFiniteVec(value))
+      if (!isFinite(value))
       {
         static bool reported = false;
         if (!reported)
@@ -1918,8 +917,8 @@ int main(int argc, char** argv)
     // interface velocity that depends on the unknown. That part is integrated
     // with the same form as the tangent, so both use one quadrature.
     auto robinInterfaceData = VectorFunction(dim, [&](const Point& xs) {
-      const Point xf = forwardSolidPointToFluid(xs, meshFluid, interfaceMap);
-      const Real Ja = arealStretchAt(xs);
+      const Point xf = movePointToTwin(xs, meshFluid, twins.solidToFluid);
+      const Real Ja = getArealStretch(xs, dIter);
       const auto velocity = uCur(xf);
       const auto traction = interfaceTraction(xf);
 
@@ -1993,29 +992,11 @@ int main(int argc, char** argv)
       // (k (d.n)(w.n) [tangent] + k (dState.n)(w.n) - k disp_0D (w.n)
       //  [residual] = k (dState.n - disp_0D)(w.n)).
       + heartK *
-        BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0], BoundarySolid::Contact[1],
-            BoundarySolid::Contact[2], BoundarySolid::Contact[3],
-            BoundarySolid::Contact[4], BoundarySolid::Contact[5],
-            BoundarySolid::Contact[6], BoundarySolid::Contact[7],
-            BoundarySolid::Contact[8], BoundarySolid::Contact[9],
-            BoundarySolid::Contact[10]) +
+        BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid)).over(contactFaces) +
       heartK *
         BoundaryIntegral(Dot(dState, normalSolid), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0], BoundarySolid::Contact[1],
-            BoundarySolid::Contact[2], BoundarySolid::Contact[3],
-            BoundarySolid::Contact[4], BoundarySolid::Contact[5],
-            BoundarySolid::Contact[6], BoundarySolid::Contact[7],
-            BoundarySolid::Contact[8], BoundarySolid::Contact[9],
-            BoundarySolid::Contact[10]) -
-      heartK *
-        BoundaryIntegral(disp0DFn, Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0], BoundarySolid::Contact[1],
-            BoundarySolid::Contact[2], BoundarySolid::Contact[3],
-            BoundarySolid::Contact[4], BoundarySolid::Contact[5],
-            BoundarySolid::Contact[6], BoundarySolid::Contact[7],
-            BoundarySolid::Contact[8], BoundarySolid::Contact[9],
-            BoundarySolid::Contact[10])
+          .over(contactFaces) -
+      heartK * BoundaryIntegral(disp0DFn, Dot(w, normalSolid)).over(contactFaces)
 
       // Robin-Robin transmission (solid side), per current area (J_a):
       //   sigma_s n_s + alpha d_dot = alpha u_f^{lag} + lambda^{lag}.
@@ -2094,31 +1075,25 @@ int main(int argc, char** argv)
         snesPre.solve();
         if (!snesPre.converged())
         {
-          if (isRoot)
-          {
-            std::cerr << "Prestress SNES failed at increment " << k << " / "
-                      << cfg.prestressSteps << "; continuing with the last "
-                      << "converged (partial) prestress state.\n";
-          }
+          std::cerr << "Prestress SNES failed at increment " << k << " / "
+                    << cfg.prestressSteps << "; continuing with the last "
+                    << "converged (partial) prestress state.\n";
           break;
         }
       }
-      if (isRoot)
-      {
-        Alert::Info() << "Prestressed wall to " << prestressPressure << " Pa in "
-                      << cfg.prestressSteps << " increment(s)" << Alert::Raise;
-      }
+      Alert::Info() << "Prestressed wall to " << prestressPressure << " Pa in "
+                    << cfg.prestressSteps << " increment(s)" << Alert::Raise;
 
       // Commit the prestressed state as the dynamic initial condition (zero
       // velocity / acceleration are already set) and lift the fluid mesh.
       dOld.setData(dState.getData());
       dIter.setData(dState.getData());
-      restoreMeshToReference(meshFluid, referenceVertices);
+      setVertices(meshFluid, referenceVertices);
       ale.assemble(AssemblyTarget::RHS);
       aleSolver.solve();
       aleDisp.setData(dMove.getSolution().getData());
       aleDispOld.setData(aleDisp.getData());
-      moveMeshWithVertexDisplacement(meshFluid, referenceVertices, dfh, aleDisp);
+      displaceVertices(meshFluid, referenceVertices, aleDisp);
 
       // Pressurized fluid start: seed the fluid pressure at the SAME partial
       // prestress level (prestressFraction*par) so the transferred wall
@@ -2160,8 +1135,7 @@ int main(int argc, char** argv)
       const auto rep = model.step(dt);
       if (!rep.converged)
       {
-        if (isRoot)
-          std::cerr << "0D model failed at step " << step << '\n';
+        std::cerr << "0D model failed at step " << step << '\n';
         break;
       }
 
@@ -2254,23 +1228,20 @@ int main(int argc, char** argv)
       // Initialize the coupling iterate with the predictor.
       dIter = dPred;
 
-      if (isRoot)
-      {
-        Alert::Info() << "Coronary explicit ALE FSI step " << step << " / " << cfg.nsteps
-                      << "  (coupling iterations: " << cfg.couplingIterations << ")"
-                      << Alert::Raise;
-        // 0D heart-motion diagnostic: the radial displacement s.y from the 0D
-        // LV model that is imposed (weakly, penalty heartK) as the normal
-        // displacement on the basal/contact band (attributes 110..120).  If
-        // this is ~0 the 0D model is not contracting, so NO penalty value will
-        // move the band; if it is non-zero (~mm) but the band does not follow,
-        // the penalty heartK is too weak relative to inertia/stiffness -- raise
-        // -coronary_heart_disp_penalty.
-        Alert::Info() << "  [0D-heart] s.y = " << s.y << " m"
-                      << "   imposed disp0D = " << disp0D << " m"
-                      << "   (radial vel s.v = " << s.v << " m/s,"
-                      << "  penalty k = " << heartK << ")" << Alert::Raise;
-      }
+      Alert::Info() << "Coronary explicit ALE FSI step " << step << " / " << cfg.nsteps
+                    << "  (coupling iterations: " << cfg.couplingIterations << ")"
+                    << Alert::Raise;
+      // 0D heart-motion diagnostic: the radial displacement s.y from the 0D
+      // LV model that is imposed (weakly, penalty heartK) as the normal
+      // displacement on the basal/contact band (attributes 110..120).  If
+      // this is ~0 the 0D model is not contracting, so NO penalty value will
+      // move the band; if it is non-zero (~mm) but the band does not follow,
+      // the penalty heartK is too weak relative to inertia/stiffness -- raise
+      // -coronary_heart_disp_penalty.
+      Alert::Info() << "  [0D-heart] s.y = " << s.y << " m"
+                    << "   imposed disp0D = " << disp0D << " m"
+                    << "   (radial vel s.v = " << s.v << " m/s,"
+                    << "  penalty k = " << heartK << ")" << Alert::Raise;
 
       std::map<Attribute, Real> qOut;
       for (const Attribute outlet : BoundaryFluid::Outlets)
@@ -2289,12 +1260,9 @@ int main(int argc, char** argv)
           snes.solve();
           if (!snes.converged())
           {
-            if (isRoot)
-            {
-              std::cerr << "Solid SNES failed at step " << step << " (coupling iterate "
-                        << couple << ") after " << snes.getIterationNumber()
-                        << " iterations.\n";
-            }
+            std::cerr << "Solid SNES failed at step " << step << " (coupling iterate "
+                      << couple << ") after " << snes.getIterationNumber()
+                      << " iterations.\n";
             stepFailed = true;
             break;
           }
@@ -2325,20 +1293,17 @@ int main(int argc, char** argv)
           tmp *= gammaN * dt;
           solidVelocity += tmp;
 
-          if (isRoot)
-          {
-            Alert::Info() << "  coupling iterate " << couple << " / "
-                          << cfg.couplingIterations
-                          << "  relative interface change = " << rel
-                          << "  |d - dPrev| = " << deltaNorm << Alert::Raise;
-          }
+          Alert::Info() << "  coupling iterate " << couple << " / "
+                        << cfg.couplingIterations
+                        << "  relative interface change = " << rel
+                        << "  |d - dPrev| = " << deltaNorm << Alert::Raise;
 
           // Converged: skip the redundant ALE+fluid solve (iterate 1 must
           // always run the fluid).
           if (couple > 1 && rel < cfg.couplingTolerance)
             break;
 
-          restoreMeshToReference(meshFluid, referenceVertices);
+          setVertices(meshFluid, referenceVertices);
           // Re-assemble on the reference mesh so the FSI DirichletBC picks up
           // the CURRENT solid displacement iterate 'dIter' (see note above).
           ale.assemble(AssemblyTarget::RHS);
@@ -2356,14 +1321,10 @@ int main(int argc, char** argv)
             VecNorm(aleDisp.getData(), NORM_INFINITY, &aleNorm);
             if (!std::isfinite(static_cast<Real>(aleNorm)))
             {
-              if (isRoot)
-              {
-                std::cerr << "ALE lift non-finite at step " << step
-                          << " (coupling iterate " << couple
-                          << "): the fluid mesh is tangling -- reduce the "
-                          << "imposed interface displacement (e.g. "
-                          << "-coronary_heart_disp_scale) or the time step.\n";
-              }
+              std::cerr << "ALE lift non-finite at step " << step << " (coupling iterate "
+                        << couple << "): the fluid mesh is tangling -- reduce the "
+                        << "imposed interface displacement (e.g. "
+                        << "-coronary_heart_disp_scale) or the time step.\n";
               stepFailed = true;
               break;
             }
@@ -2374,7 +1335,7 @@ int main(int argc, char** argv)
           meshVelocity -= aleDispOld;
           meshVelocity *= 1.0 / dt;
 
-          moveMeshWithVertexDisplacement(meshFluid, referenceVertices, dfh, aleDisp);
+          displaceVertices(meshFluid, referenceVertices, aleDisp);
 
           subscales.setTransport(uOld, meshVelocity);
           flow.assemble().setFieldSplits();
@@ -2437,35 +1398,34 @@ int main(int argc, char** argv)
         PetscReal pMin = 0.0, pMax = 0.0;
         VecMin(pCur.getData(), PETSC_NULLPTR, &pMin);
         VecMax(pCur.getData(), PETSC_NULLPTR, &pMax);
-        if (isRoot)
-        {
-          Alert::Info() << "  [diag] p in [" << pMin << ", " << pMax << "] Pa"
-                        << "  mass(qIn+qOut) = " << (qIn + qOutSum)
-                        << "  E_iface = " << eInterface << " W"
-                        << "  | coupling: iters = " << couplesDone << "/"
-                        << cfg.couplingIterations << "  interface change = " << lastRel
-                        << Alert::Raise;
-        }
+        Alert::Info() << "  [diag] p in [" << pMin << ", " << pMax << "] Pa"
+                      << "  mass(qIn+qOut) = " << (qIn + qOutSum)
+                      << "  E_iface = " << eInterface << " W"
+                      << "  | coupling: iters = " << couplesDone << "/"
+                      << cfg.couplingIterations << "  interface change = " << lastRel
+                      << Alert::Raise;
       }
 
       // RCR / Windkessel update from the converged interface flux.
       for (const Attribute outlet : BoundaryFluid::Outlets)
-        updateRCRNonNew(cfg, outlet, model, wk[outlet], qOut[outlet], dt);
+      {
+        wk.at(outlet).advance(
+          cfg.viscosity, s.pv, model.getHistory().nm1.pv, qOut[outlet], dt);
+      }
 
       // Lagged implicit-resistance update: Z_i = scale * R_lag * A_i, with the
       // RCR proximal resistance evaluated at THIS step's flux (secant
       // dp_out/Q, Poiseuille fallback near zero flux).  Read by the flow's
-      // zFn* on the next assembly -> automatic, non-Newtonian-consistent Z.
-      for (size_t i = 0; i < BoundaryFluid::Outlets.size(); ++i)
+      // outletImpedance on the next assembly -> automatic, non-Newtonian-consistent Z.
+      for (const Attribute tag : BoundaryFluid::Outlets)
       {
-        const Attribute tag = BoundaryFluid::Outlets[i];
         const Real Qi = qOut[tag];
-        const Real dpP = wk[tag].pout - wk[tag].pc; // proximal drop
-        const auto& g = cfg.outletFlowLaw.geometricParam.at(tag);
+        const auto& g = wk.at(tag);
+        const Real dpP = g.pout - g.pc; // proximal drop
         const Real Rpois = 8.0 * cfg.viscosity.mu0 * g.Lp /
           (std::numbers::pi_v<Real> * std::pow(g.Rp, 4.0));
         const Real R = (std::abs(Qi) > 1e-10) ? std::abs(dpP / Qi) : Rpois;
-        outletZ[i] = cfg.outletResistanceScale * R * outletArea[i];
+        outletZ[tag] = cfg.outletResistanceScale * R * outletArea[tag];
       }
 
       // Advance the subscale and the projections on the mesh of this step.
@@ -2483,7 +1443,7 @@ int main(int argc, char** argv)
       xdmf_fluid.write(s.t).flush();
       xdmf_solid.write(s.t).flush();
 
-      if (isRoot && csv)
+      if (csv)
       {
         csv << s.t << ',' << s.y << ',' << s.v << ',' << s.pv << ',' << s.par << ','
             << s.pd << ',' << qIn << ',' << qOutSum;
@@ -2496,16 +1456,8 @@ int main(int argc, char** argv)
 
     xdmf_fluid.close();
     xdmf_solid.close();
-    if (isRoot && csv)
+    if (csv)
       csv.close();
-  }
-  catch (const std::exception& e)
-  {
-    std::cerr << "CoronaryArtery_FSI_Explicit_PETSc_Seq failed: " << e.what() << '\n';
-    PetscFinalize();
-    return 1;
-  }
-
-  PetscFinalize();
-  return 0;
+    return EXIT_SUCCESS;
+  });
 }
