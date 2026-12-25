@@ -1,0 +1,268 @@
+# Cierre de pared para PTAGX-c v2.4: película multicelda con eliminación local
+
+Banco plano 1D con la química real (`chemistry.inc`, sha256 `711b9c9c…7696`, coincide con el del procedimiento). Rama `claude/project-thread-n6cibb`, commit `d48de0b`. No se modificó ninguna tasa ni se añadió ningún parámetro bioquímico. No hay commits. No se portó nada a Kokkos.
+
+Cada resultado lleva una etiqueta: **[R]** reproducido contra cifras del procedimiento, **[M]** medición nueva con este banco, **[E]** estimación o supuesto.
+
+> **Actualización final: el modelo cerrado está en §10** (película G6/G4 móvil + banda exterior con corte fijo; el nivel de Xa solo como diagnóstico). La historia: §1 vale para lámina sin cizalla; §9 añade cizalla y nodos de Gauss; §10 cierra la banda exterior y responde a la pregunta del level set.
+>
+> **Actualización (ducto 2D, película móvil, Gauss).** La recomendación de §1 vale para la **lámina cerrada sin cizalla**. Con flujo, la película **no puede quedar fija**: error de hasta 31 % en el perfil ya a γ = 1 s⁻¹ y de varios miles de % a γ = 100 (§9). Con película **transportada**, **G4** (4 nodos de Gauss–Legendre, mismo estado y mismo coste de reacción que R4) sustituye a R4: converge con la malla donde R4 se estanca, y es mejor también en la lámina cerrada. **G6** es el candidato de precisión. Los cambios de tabla y de recomendación están en §9.
+
+## 1. Recomendación
+
+**Generalizar la película de una celda (A) a r celdas de pared, con el flujo J_X en la cara de pared y la misma eliminación local. Usar r = 4 por omisión.** A es el caso r = 1, así que se conserva como control.
+
+| | A (r = 1) | **R4 (r = 4)** | P (malla P1 + banda) |
+|---|---|---|---|
+| Estado extra por nodo de pared | 7 | 28 | 0 |
+| Sistema global | sólo sangre | sólo sangre | sólo sangre |
+| Geometría necesaria | δ_a, S_a | δ_a, S_a | pesos de banda 3D (celdas cortadas) |
+| Error máx. F(120 s), 240 escenarios | 9,4 % | **0,67 %** | 0,36 % (N = 48) |
+| Error máx. F_banda(40 s) | 51,9 % | **3,8 %** | 1,5 % (N = 48) |
+| Error máx. t_gel | 16,2 % | **2,3 %** | 11,4 %* (N = 48) |
+| Error con N = 16 capas (F_banda 40 s) | 25,9 % | **4,3 %** | 6,2 % |
+| ¿Baja con la malla? | no, meseta | meseta de 0,5–1,5 % | sí, a 0 |
+
+\* El 11 % de P sale de escenarios de gel lento (200–400 s, E = 0,3), donde C(t) es casi plana en el umbral. F(120 s) coincide a 0,01 % en esos mismos casos. Lo trato como mal condicionamiento del observable, no como fallo de P.
+
+Razones, ordenadas por peso:
+
+1. **A tiene un error de cierre que la malla no corrige** [M]. Con N de 8 a 96 se queda en 8 % (F120), 25 % (F_banda 40 s) y 5–8 % en tiempos. Crece con δ/ℓ_X, justo en la estasis de la orejuela (δ → 68 µm).
+2. **R4 converge al mismo continuo que P** [M]. R(r = 64, N = 192) y P(N = 384) dan F(120 s) = 74,2307 y 74,2312 nM en δ = 65 µm. La referencia no está sesgada hacia una familia.
+3. **Es local.** P exige integrar celdas cortadas por la distancia a la pared en 3D (concavidades, trabéculas, δ variable). R4 sólo necesita δ_a y S_a, como A.
+4. **Tolera mejor las mallas gruesas en F_banda y t_gel.** Con N ≤ 16 el error es 1,4–2,6 veces menor que el de P en F_banda(40 s) y 1,8 veces en t_gel. En F(120 s) P es mejor (0,70 frente a 1,25 % con N = 16). Ver §4.4.
+5. **Coste pequeño** [E]. Con una malla extruida en capas normales, las celdas de pared son ≈ 5–8 % de las llamadas a `react`. Pasar de N = 48 a N = 24 capas ahorra más de lo que cuesta R4.
+
+Alternativa: **P** es el método de precisión límite, pues converge a 0 sin meseta. Úsese como referencia de verificación en un ducto 3D, no como método de producción, mientras la integración de bandas cortadas no esté resuelta.
+
+**Cuándo basta A.** Si los observables son el orden de respuesta a los tratamientos y F a 600 s, A es aceptable. Los 4 tratamientos conservan el orden en 330/330 pares (F120), 342/342 (F600) y 337/337 (t_gel) con **todos** los candidatos, A incluido. Para δ ≲ 27 µm (γ ≳ 10 s⁻¹), A da F120 ≤ 1,0 % y t_gel ≤ 8 %. Para localización o tiempo de depósito, o para δ > 40 µm, usar R4.
+
+**Incertidumbre que ninguna malla reduce** [R]. La ubicación de la fuente de Xa (J_X/δ repartido frente a J_X en la pared) cambia F global hasta un 9,9 %, a δ = 65 µm. Es mayor que cualquier error numérico de R4 (≤ 0,7 %). Sólo la reduce un dato. R4 adopta el flujo en la pared. El mismo código admite `uniform` (fuente repartida) sin coste.
+
+## 2. Algoritmo (generaliza 3.2)
+
+Por punto de pared a, con celdas j = 1…r (1 en la pared, r junto a la traza), q_j = δ_a/r, y D común:
+
+```text
+g_j  = D / q                    # entre celdas
+g_e  = 2 D / q                  # última celda -> traza del nodo i
+B    = diag(q) + dt*(K_pelicula) + dt*g_e*e_r e_r^T      # r x r tridiagonal
+v    = B^-1 e_r ;  eta = dt*g_e*(1 - dt*g_e*v_r)         # una vez
+A[i,i] += eta                                            # una vez por conexión
+
+cada paso, por especie:
+    rhs_f = q*w*            ;  rhs_f[1] += dt*J_X   (sólo X)
+    s     = B^-1 rhs_f                                    # r^2 operaciones
+    rhs[i] += dt*g_e*s_r
+resolver sangre
+    w_d = s + dt*g_e*u_i*v                               # recuperación
+reacción: sangre (chi=0, phi=1); cada celda con chi, phi de su propia T, fuente 0
+```
+
+Para r = 1 esto es exactamente el apartado 3.2 (η = m_w θ). Todo lo demás de 3.1, 3.3 y 3.4 queda igual. En producción, J_X pasa de `source = J_X/δ` a la fila 1 del lado derecho local.
+
+## 3. Reproducción y verificación
+
+**[R] Tabla 5.3 del procedimiento.** Las 30 cifras (A, D, U, R, P; δ = 26,57 y 65 µm; ×1 y ×30; 120 y 600 s; fila fina; histórico `extra=1`) se reproducen con error máximo 0,0007 %. Fuente: `repro_tabla53.csv`. El ZIP no estaba disponible, así que este banco es independiente y esa tabla es su validación.
+
+**[M] Verificaciones** (`verificacion.py`):
+- Eliminación local frente a sistema completo, con r = 1…4, celdas graduadas, Δt de 0,05 a 1 s: diferencia relativa 4,3e-16.
+- Identidad de energía (3.4): residuo / E₀ = 3,6e-16.
+- Control lineal de Xa: defecto 1,6e-13 (el procedimiento daba 1,31e-13).
+- Invariantes no lineales en 24 corridas: G+M+F a 6e-14, M+F−C a 1e-16, (P+T−P₀)/P₀ ≤ 2e-13 (redondeo), c mínima 3e-184 nM.
+- Δt de 0,025 a 1 s: positivo siempre. Los observables globales varían ≲ 2 %. El error de A es el mismo a cualquier Δt, así que es **error de cierre espacial** y no temporal.
+
+**[M] Química 0D** (`test_quimica.py`) frente a `PTAGX_final.md` §6: t_C y t_F coinciden al 0,1 %. Queda un residuo de 0,04–0,09 s, que **no depende de Δt** y no sé explicar. No tengo su script de referencia, y no afecta a ninguna conclusión de este informe.
+
+## 4. Mediciones nuevas
+
+### 4.1 Barrido de 240 escenarios (`barrido_escenarios.csv`, `resumen_errores.csv`)
+δ ∈ {10; 26,57; 40; 65} µm, j_X/j₀ ∈ {0,3; 1; 3; 10; 30}, 4 tratamientos (anti-IIa 34 nM, control, anti-Xa 2,4, warfarina 0,7), E ∈ {0,3; 0,8; 1}. N = 48, Δt = 0,1 s, extra = 0. Referencia R(64, N = 192, Δt = 0,025). Error máximo |%|:
+
+| Modelo | F120 | F600 | F_banda 40 s | F_banda 120 s | t_gel | t_act |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 9,39 | 2,42 | 51,9 | 21,8 | 16,2 | 12,9 |
+| R2 | 2,33 | 0,60 | 16,5 | 6,4 | 5,5 | 4,9 |
+| R3 | 1,09 | 0,41 | 6,8 | 3,1 | 3,6 | 2,5 |
+| **R4** | **0,67** | 0,34 | 3,8 | 1,9 | 2,3 | 1,5 |
+| R6 | 0,38 | 0,31 | 1,8 | 1,0 | 1,2 | 0,8 |
+| P16 | 3,15 | 3,01 | 10,6 | 6,9 | 24,0 | 2,0 |
+| P24 | 1,37 | 1,62 | 5,9 | 3,8 | 19,6 | 1,3 |
+| P48 | 0,36 | 0,33 | 1,5 | 0,8 | 11,4 | 0,4 |
+
+Medianas: A 0,6 / 5,8 / 3,1 % (F120, F_banda 40 s, t_gel). R4 0,11 / 0,55 / 0,23 %. Error de A por espesor (F120 / F_banda 40 s / t_gel): δ = 10 µm: 0,3 / 2,5 / 0,7 %. δ = 26,57: 1,0 / 11,8 / 8,0. δ = 40: 2,9 / 29,2 / 12,4. δ = 65: 9,4 / 51,9 / 16,2. Las celdas graduadas (ρ = 1,5–3) no ganan de forma sistemática, así que uso celdas uniformes.
+
+### 4.2 Contraste analítico (`thiele_lineal.py`)
+Xa lineal estacionario, con φ = δ/ℓ_X. Cociente de la media de Xa en A frente al exacto: 0,998 (10 µm), 0,988 (26,57), 0,976 (40), **0,950 (65, φ² = 0,92)**. Con r = 4: 0,9966 a 65 µm. El déficit de A ≈ φ²/12 concuerda en orden de magnitud con el error medido en Xa de la banda (−6 %) a δ = 65 µm. El error total de A es mayor porque la química no lineal amplifica la media.
+
+### 4.3 Constante de Lévêque (`leveque_check.py`)
+`filmThickness` usa c_L = Γ(2/3)/9^(1/3) = 0,651 para flujo de pared prescrito. Resolviendo la capa 2D con u = γy, el cociente numérico/fórmula converge a 1: 0,961, 0,981, 0,990 para 200, 400 y 800 puntos (primer orden). La constante es correcta.
+
+### 4.4 Primer elemento de sangre (`estudio_h1.csv`, `estudio_malla_N.csv`)
+Peor error entre F120, F_banda, t_gel y t_act, para δ = 26,57–65 µm:
+
+| h1 (µm) | A | R4 | P |
+|---:|---:|---:|---:|
+| 5 | 25,6 | 1,8 | 1,0 |
+| 10 | 25,9 | 2,3 | 2,5 |
+| 20 | 26,8 | 3,8 | 6,0 |
+| 40 | 31,2 | 9,9 | 27,2 |
+| 80 | 45,3 | 27,0 | 13,1 |
+| 160 | 60,7 | 45,6 | 51,7 |
+
+La película **no rescata una malla gruesa**: con h1 ≳ 80 µm todos fallan, pues el gradiente de sangre (escala 50–250 µm) queda sin resolver. Regla práctica: h1 ≲ 0,4 δ_mín para P, y h1 ≲ 0,75 δ_mín para R4.
+
+Con el mapa sinh (b = 1 mm), el máximo para N = 24 (h1 = 9,6 µm) es: R4 2,0 % y P 3,1 % en F_banda 40 s. Para N = 48: R4 1,5 % y P 0,8 %. N = 24 es un punto de partida razonable (en lugar de 48) si se usa R4. El procedimiento ya exige una prueba de resolución, así que esto sólo orienta.
+
+### 4.5 Rutina histórica (`estudio_hist.csv`) [E]
+Mi traducción 1D de `Chemistry::film` (película con sangre retrasada en el vecino interior) no es el operador 3D de producción. A δ = 65 µm, con N de 16 a 48, da F120 de −11,0 a −8,8 %, F_banda(40 s) de −30 a −26 % y t_gel de +11 a +9 %. Es peor que A simultánea (−8,0 %, −23 %, +7,6 %) y depende de N. Sirve sólo como indicio de que el cambio de partición temporal no es neutro.
+
+## 5. Errores que cometí y qué cambió
+
+1. **P daba 104,7 frente a 80,48 nM.** `np.ascontiguousarray` no copia: el mapa de sangre modificó y^d antes de calcular el mapa regulado. Lo detecté porque la tabla 5.3 era una prueba, y lo corregí. §4.2 del procedimiento exige que ambos mapas partan del mismo estado.
+2. **Warfarina:** el P inicial debía ser (1−w)·P_ref. Lo corregí antes del barrido.
+3. **Tiempos con muestreo de 1 s:** error de hasta ≈ 6 %. Pasé a interpolar el cruce de umbral en cada paso.
+4. **Hipótesis H = 3D/δ para todas las especies:** la rechacé. Empeora (F_banda 40 s de −4 % a −10 %). El 2D/δ de A es el óptimo para una celda con flujo de pared, y el análisis de Padé lo explica (2D/δ para respuesta a flujo, 3D/δ para respuesta a traza).
+5. **Hipótesis "P falla con δ pequeño":** falsa. Con δ = 3–10 µm queda ≤ 1,4 %. El outlier era el mal condicionamiento del umbral.
+6. **Prueba de lavado tangencial (no válida):** apliqué λ = γy/ξ sólo a las celdas resueltas, con δ de Lévêque. Eso cuenta dos veces el lavado que ya codifica δ(γ), y sobreestima la pérdida convectiva real (en la capa de Lévêque u∂ₓc ≈ (u/3x)c). Con ella A sale 1–3 órdenes de magnitud mal a γ ≥ 100 s⁻¹, pero **eso es un artefacto del diseño**. No lo uso. R4 y P concuerdan con la referencia en ella, lo que sólo prueba coherencia entre cierres. Hace falta una referencia 2D (`estudio_wash.csv` queda como diagnóstico, no como evidencia).
+7. **`capacity()` del histórico** omitía la película. Lo corregí antes de citar la sección 4.5.
+
+## 6. Contraste con la literatura
+
+Sólo pude leer resúmenes, no los textos completos.
+- Kuharsky y Fogelson (2001, [Biophys J](https://pmc.ncbi.nlm.nih.gov/articles/PMC1301304)) suponen una capa fina bien mezclada. Es la hipótesis de A. Mi resultado cuantifica cuándo falla: φ = δ/ℓ_X ≳ 0,6, es decir, cuando la reacción compite con la difusión a través de la capa (criterio de Thiele).
+- Leiderman y Fogelson (2011, [artículo](https://pmc.ncbi.nlm.nih.gov/articles/pmid/20439306)) resuelven la zona de reacción espacialmente. R_r con r → ∞ y P equivalen a esa descripción en 1D.
+- Hansen, Arzani y Shadden (2019, [IJNMBE](https://doi.org/10.1002/cnm.3148)) piden mallas muy finas junto a la pared. Coincide con §4.4: la película no sustituye la resolución cercana a la pared.
+- Lévêque, c_L: verificado numéricamente (§4.3).
+
+## 7. Qué no se ha probado
+
+- **Geometría 3D**: curvatura, trabéculas, δ variable a lo largo de la pared, cruces de normales, ALE. El banco es una lámina plana cerrada.
+- **Transporte tangencial y cizalla real**: medido en un ducto 2D idealizado en §9; no en geometría 3D.
+- **Hemodinámica de la orejuela y flujo normal en la interfaz** (apartado 5 del 6).
+- **Datos experimentales.** Todo es contraste entre discretizaciones de la misma hipótesis.
+- **Coste real en GPU** [E]: la fracción de celdas de pared supone malla extruida (≈ 1/(N+25) de los nodos). En una malla de tetraedros no estructurada será distinta.
+- El ZIP `PTAGX_pared_pruebas.zip` y el chat enlazado no estaban accesibles. No tengo `anterior/`, `local_sinh.py` ni `desplaza.py`. Q-pies-w y SL-P1 (apartado 3.1) no están cubiertos: el banco es de difusión y reacción en reposo.
+- Cota del procedimiento (1 % en F media, 2 % en el mapa): R4 cumple F con N ≥ 24. El mapa 3D no se evaluó.
+
+## 8. Archivos
+
+`bench1d.py` (banco), `chem.py` y `chem_shim.cpp` (química), `repro_tabla.py`, `verificacion.py`, `sweep.py` + `analiza_barrido.py`, `malla_h1.py`, `malla_N.py`, `mallas_dt.py {dt,hist,wash}`, `thiele_lineal.py`, `leveque_check.py`, `coste.py`, `test_quimica.py`. Requisitos: Python 3.12, NumPy, SciPy, pandas, g++ C++17. Reproducción: ver `README.md`.
+
+## 9. Ducto 2D con cizalla, película móvil y nodos de Gauss
+
+Pedido: reproducir por separado el banco de `PTAGX_pelicula_Gauss.md` y ensayar R4 fija, R4 móvil, G4, G6 y una referencia P1 resuelta con transporte en la franja. Sus programas y CSV no se ejecutaron: lo reproduje con mi propio ducto (`duct2d.py`, advección upwind implícita en x con nx = 80, Couette u = γy, canal 10 × 1 mm, parche activo [2,5; 7,5] mm con E = 0,8 y E = 0 fuera, ξ = 5 mm, δ = `filmThickness(γ, ξ)`, anti-IIa 0 y 34 nM, flujos ×1 y ×30, γ ∈ {0; 0,1; 1; 10; 100}). Mis nodos de película se desplazan con u = γ·y_nodo, pero con mi operador, no con su traslación exacta. Cambia el operador numérico, no el modelo.
+
+**Verificaciones previas** [M]. Con γ = 0 el ducto reproduce la lámina 1D por columna (4 decimales). `repro_tabla.py` sigue en 0,0007 % tras añadir los nodos de Gauss. Equivalencia reducida/completa 6,5e-16 y balance de energía 3,6e-16. Un campo uniforme se conserva a 1e-18 con la traslación del caso pulsátil.
+
+### 9.1 Reproducción de sus cifras [R]
+
+Máximo, sobre 20 escenarios (γ × flujo × anti-IIa), de la discrepancia del perfil F_banda(x) frente a R64 móvil, que es su referencia (`ducto_gauss_metricas.csv`):
+
+| Modelo | 10 s (mío / suyo) | 40 s | 120 s |
+|---|---|---|---|
+| R4 móvil | 20,77 / 20,77 | 6,42 / 6,60 | 6,57 / 6,73 |
+| G4 | 9,71 / 9,71 | 1,75 / 1,86 | 1,89 / 2,02 |
+| R8 móvil | 4,37 / 4,37 | 1,58 / 1,65 | 1,62 / 1,68 |
+| G6 | 1,39 / 1,40 | 0,81 / 0,84 | 0,88 / 0,91 |
+
+Con γ = 1, ×1, 34 nM, 120 s: R4 **fija** 31,2 % (suyo 31,23), R4 móvil 0,58 % (0,57) y G4 0,14 % (0,14). **Sus conclusiones se confirman en lo que dependía del cierre**: la película fija falla y G4 supera a R4 móvil en 20/20 escenarios. Las diferencias de 0,1–0,2 puntos a 40 y 120 s vienen de mi operador de advección en x.
+
+### 9.2 Hallazgos que cambian la conclusión [M]
+
+1. **La película fija ya falla a γ = 1** (31 %; a γ = 10: 330 %; a γ = 100: más de 4000 %). El error crece con γ porque el Xa de pared se acumula en la película en vez de ser arrastrado aguas abajo. Es el mismo orden que su resultado.
+2. **Su referencia R64 móvil y la P1 resuelta coinciden hasta 0,2 %** a γ ≤ 1 y 0,6 % a γ = 10 (`R64mov` frente a `P1ref`). A γ = 100 la discrepancia llega a 4,3 %, pero eso es el error de la malla de sangre de P1 con N = 96, no del cierre (ver 3). Con malla igual, R64 y P1 dan el mismo resultado hasta 0,1 % también en flujo pulsátil. Su referencia no está sesgada por el cierre.
+3. **R4 móvil se estanca con la malla; G4 y G6 convergen** (`ducto_conv100.csv`, referencia P1 con N = 384, dt = 0,00625 s, banda móvil; perfil F_banda a 120 s, γ = 100, ×30):
+
+| N de sangre | 48 | 96 | 192 |
+|---|---:|---:|---:|
+| P1 | 51,6 | 12,9 | 3,1 |
+| R4 móvil | 2,2 | 2,9 | **5,7** |
+| G4 | 11,4 | 6,0 | 3,0 |
+| G6 | 10,3 | 4,9 | 1,9 |
+| R64 móvil | 9,3 | 4,0 | 1,0 |
+
+   R4 parece el mejor con malla gruesa, pero es una cancelación de errores: no baja al refinar. A γ = 10, ×1 va de 0,2 a 0,95 y a 1,4 %. Es una meseta de ≈ 1–6 %, como el 1,5 % de F_banda que ya veía en 1D. G4 y G6 siguen a R64 (G6 ≈ 1,9 % frente a 1,0 % del límite R64 con N = 192). La referencia P1 tiene un error propio de ≈ 1 % con N = 384, por el escalado N⁻².
+4. **A γ = 100 la malla de sangre domina todo.** P1 con N = 48 está a 52 % de la solución convergida, y con 96 a 13 %. Los cierres de película no lo arreglan: la película resuelve el reparto de masa dentro de δ, no el gradiente de Lévêque dentro de la sangre vecina. Un cierre exacto no sirve con un primer elemento grueso (confirma §4.4 y su prueba de una celda de 160 µm).
+5. **G4 contra R4 en la lámina cerrada 1D** (240 escenarios, N = 48, `barrido_gauss1d.csv`, error máx. %):
+
+| | F120 | F600 | F_banda 40 s | F_banda 120 s | t_gel | t_act |
+|---|---:|---:|---:|---:|---:|---:|
+| R4 | 0,67 | 0,34 | 3,76 | 1,90 | 2,26 | 1,54 |
+| **G4** | 0,55 | 0,32 | **1,59** | 0,94 | 1,30 | 0,90 |
+| R6 | 0,38 | 0,31 | 1,76 | 0,97 | 1,19 | 0,77 |
+| G6 | 0,37 | 0,31 | 1,11 | 0,49 | 0,85 | 0,53 |
+
+   G4 iguala a R6 con 4 celdas. Es mejor que R4 incluso sin flujo.
+6. **Inversión de flujo** (γ(t) = media + amp·cos 2πt, T = 1 s, `ducto_pulsatil_metricas.csv`; δ de la media del ciclo de |γ|): con un traslado de signo libre, R4 fija da 8–53 %. R4 móvil y G4 quedan en 0,5–9,6 % frente a P1 fino, con el mismo valor que R64 móvil a 0,3 puntos (la diferencia con P1 es la malla N = 48, dt = 0,05). Con oscilación de amplitud 100, todos los modelos dan 18–46 % frente a P1 fino (N = 192), pero P1 N = 96 también da 6–24 %: es la malla (N = 96, dt = 0,025, `p2.py`: G4 8,47 %, P1 8,34 %, R64 8,37 %, a N = 96).
+7. **Parche no uniforme.** El parche [2,5; 7,5] mm con E = 0 aguas arriba y abajo no cambia nada de lo anterior. Además, el barrido 2D de H = 3 mm con escalón de E (0,8 → 0,3), γ ∈ {1, 10, 100}, ×1, ×10, ×30 (`ducto_resultados.pkl`, `ducto_metricas.csv`) da el mismo orden: A fija 13 / 385 / 11250 % en D (γ = 1/10/100), R4 fija 14 / 352 / 8602 %, A móvil 4,8 / 27 / 75 %, **R4 móvil 0,3 / 1,3 / 5,3 %**, P1 N = 48 0,3 / 2,4 / 23 %. El tiempo de activación (mapa) tiene mediana de error 0,20 % con R4 móvil y 9 % con A fija; el umbral desajustado en 3 de 1390 columnas con R4 móvil.
+8. **Sensibilidad a δ** (γ = 10, ×1; `regulacion_delta.csv`): F(120 s) cambia +45 % (δ = 15 µm) y −30 % (δ = 65 µm) frente a δ = 26,57 µm, igual en P1 y G4 (±1,2 puntos). **Sin regulación** (χ = 0, φ = 1), F no cambia con δ (0,0 % en P1 y 0,8–0,9 % en G4). La dependencia con δ es toda regulación (trombomodulina, proteína C) en la zona de reacción, no un artefacto del cierre. Si δ fuera una incertidumbre geométrica, entra en F con ese peso.
+
+### 9.3 Recomendación revisada
+
+- **Para cizalla (ducto, orejuela): película móvil con nodos de Gauss, G4 por omisión** y **G6 como candidato de precisión**. G4 tiene el mismo estado (4 niveles × 7 especies) y el mismo coste de reacción que R4, y sólo cambia posiciones, masas (w_i δ) y conductancias.
+- **R4 uniforme queda sólo para sin flujo** (lámina cerrada, estasis). Con flujo se estanca. En lámina sin cizalla, G4 también es mejor.
+- A y R4 fijas **no** son aceptables con cizalla.
+- Coste [E]: G4 requiere desplazar la película con la velocidad del nivel (7 escalares por nivel). En 3D hace falta la conectividad tangencial en la pared y una regla para δ variable. Esto no es gratis y no afirmo ventaja de coste en GPU: no medí nada de GPU.
+- La malla de sangre sigue siendo la limitación a γ ≳ 30. Ni G6 la corrige.
+
+### 9.4 No hecho en esta ronda
+- Ítems 2 y 3 del documento (flujo normal en el techo con δ variable, capacidad dependiente del tiempo): sólo medí la dependencia con δ (§9.2.8).
+- Incertidumbre temporal del umbral de gel en el ducto: sólo la mediana y los desajustes en el mapa de activación.
+- Parches asimétricos aguas arriba/abajo por separado, y su prueba de una celda de 160 µm (no la repetí).
+- 3D, datos y GPU, igual que §7.
+- Hay un pequeño error mío: el barrido 2D usó dt y N distintos en candidatos y referencia a γ = 100, donde la malla domina (§9.2.4). Las cifras de γ = 100 de §9.2.7 son más débiles que las de γ ≤ 10.
+- Scripts: `duct2d.py`, `ducto_barrido.py`, `ducto_analiza.py`, `ducto_gauss.py`, `analiza_gauss.py`, `sweep_gauss1d.py`, `ducto_pulsatil.py`, `analiza_pulsatil.py`, `ducto_conv100.py`, `regulacion_delta.py`.
+
+## 10. Banda exterior, nivel de Xa y modelo final
+
+Pedido (documento `PTAGX_nivel.md` + pregunta sobre un *level set* en la película): ¿puede el perfil de Xa informar a la malla de la capa límite? Reproduje su banco con mi ducto (sus programas no se ejecutaron) y completé las pruebas que su documento deja pendientes. Scripts: `nivel_malla.py`, `nivel_repro.py`, `nivel_final.py`; datos: `nivel_repro.csv`, `nivel_final_ABCD.csv`. `bench1d.Slab` acepta ahora `bmesh=(centros, masas)`: sangre por celdas centradas (la tabla 5.3 sigue en 0,0007 %).
+
+### 10.1 Reproducción de su banco [R]
+
+Su banco: canal 10 × 1 mm, parche [2,5; 7,5] mm (E = 0,8), película G6 móvil en [0, δ] y 8 puntos exteriores en [δ, δ+160 µm] según la regla; referencia R64 + 48 celdas graduadas; 40 escenarios + 6 finos. Con mi operador de advección:
+
+| Regla exterior | mediana 120 s (mía / suya) | máx 120 s | máx fino |
+|---|---|---|---|
+| G8 | 0,876 / 0,888 | 7,41 / 7,49 | 7,64 / 7,57 |
+| **doble_delta (corte fijo en 2δ)** | **0,431 / 0,439** | **3,02 / 2,91** | 3,25 / 3,17 |
+| doble_nivel (corte en δ+ℓ_X) | 0,443 / 0,453 | 13,99 / 14,59 | 15,23 / 15,64 |
+| doble_pared (corte en δ+h_X) | 0,498 / 0,508 | 5,48 / 4,85 | 5,46 / 5,12 |
+| doble_XM | 0,698 / 0,693 | 13,81 / 14,59 | 15,23 / 15,64 |
+| sinh_delta | 0,497 / 0,504 | 3,54 / 3,59 | 3,98 / 4,02 |
+| sinh_nivel | 0,477 / 0,483 | 3,08 / 3,04 | 3,47 / 3,46 |
+
+Coinciden además: el corte fijo mejora a G8 en 38/40 casos (38/40 suyo); sus máximos a 10 y 40 s, 1,65/2,92 frente a 1,45/2,73 suyos; ℓ_M ≥ 160 µm en 15/40 casos (15 suyo); h_X a γ = 1 con mín/med/máx 18,08/47,07/54,21 µm (17,99/47,06/54,23 suyos); y el mecanismo del peor caso de `doble_nivel`: a γ = 100, ×30, el piloto da ℓ_X = 7,98 µm (7,54 suyo) y dedicar 4 de 8 puntos a esos 8 µm deja 4 para los 152 restantes.
+
+### 10.2 Respuesta a la pregunta del level set [M]
+
+**Sí se puede medir; no conviene retroalimentarlo a la malla.** La función de nivel φ_X = X − X_b − (X_w − X_b)/e con la convención 1/e es barata (no exige transportar otra variable) y reproduce bien el alcance real del Xa, que difiere de δ (a γ = 1, h_X va de 18 a 54 µm con δ = 39,4 µm). Pero usarla para **colocar la cuadratura** pierde frente al corte geométrico fijo en los extremos: 14,0 % frente a 3,0 % a cizalla alta. La razón es estructural, no de implementación: ℓ_X se hace pequeña justo cuando el lavado es fuerte, y concentrar puntos ahí desarma la resolución del resto de la banda, donde M y la trombina siguen teniendo estructura (ℓ_M > 160 µm en 15/40 casos). Queda como **diagnóstico**: detectar columnas donde h_X ≫ δ o h_X ≪ δ avisa de que una sola longitud describe mal la pared, sin tocar la discretización.
+
+### 10.3 Pruebas de cierre que su documento dejaba pendientes [M]
+
+Todas con referencia R64 móvil + 48 graduadas a iguales nx y dt (`nivel_final_ABCD.csv`).
+
+1. **Variantes de la regla** (40 escenarios): el corte en 2δ con grupos 4+4 es el óptimo probado. Corte en 3δ: mediana 1,19 (peor). Repartos 5+3 y 3+5: 0,61 y 0,59 (peores). Nada supera a doble_delta (0,43).
+2. **Película G4 frente a G6** con la misma banda: G4 da mediana 0,60 y máx 4,0 % a 120 s, pero 9,7 % a 10 s. **El transitorio temprano exige G6** (1,65 % a 10 s); si solo importan 40–120 s, G4 vale.
+3. **Flujo pulsátil e inversión** (γ(t) = media + amp·cos 2πt, T = 1 s; osc10, osc30, 3±30, 10±10; ×1 y ×30): las reglas fijas aguantan. doble_delta máx 2,4 %, sinh_delta máx 1,7 %, sin fallo nuevo. La fragilidad del nivel no se probó aquí porque ya quedó descartada en estacionario.
+4. **Espesor de la banda b**: con b = 80 µm todo ≤ 3,7 %. Con b = 320 µm, G8 se desploma (22,7 %), doble_delta sube a 5,1 % y **sinh_delta es la única estable (3,0 %)**, porque gradúa con escala δ independiente de b. El b = 160 µm de su banco no es universal: si la banda ha de ser gruesa, usar sinh_delta.
+5. **Refinado por separado** (γ = 100, ×30): dt de 0,1 a 0,025 no mueve el error (3,00 → 2,87) y nx de 80 a 320 tampoco (3,00 → 2,91): **el ≈3 % restante es resolución normal de la banda**. Con 16 puntos (8+8, mismo corte) baja a 0,96 %; pasar la película de G6 a G8 solo da 2,6 %.
+6. **Contraste cruzado y activación**: el candidato coincide con la familia P1 resuelta independiente a 0,24–1,93 % (γ ≤ 10); a γ = 100 la diferencia (5–10 %) es el error de malla propio de P1 N = 96 ya medido en §9. Mapas de tiempo de activación frente a la referencia: mediana 0,07–0,08 %, máx 1,0 %, 0 desajustes de umbral en 480 columnas.
+
+### 10.4 Modelo final
+
+Columna de pared, de la pared hacia la sangre:
+
+1. **Película móvil en [0, δ]** con **nodos de Gauss–Legendre**: posiciones q_iδ, masas w_iδ, conductancias D/(y_{i+1}−y_i), último nodo unido al primer punto exterior. **G6** por omisión en el banco (y siempre que importe t ≤ 10 s); **G4** como variante económica para observables a 40–600 s. J_X en la cara de pared; eliminación local idéntica a R_r; **regulación χ/φ solo en [0, δ]**; cada nodo se transporta con u(q_iδ); δ = `filmThickness` con la media del ciclo de |γ|.
+2. **Primera banda exterior [δ, δ+b]**, si la malla de sangre es gruesa: con b ≈ 160 µm, **8 puntos en dos grupos de Gauss de 4 con corte fijo en 2δ** (doble_delta, máx 3,0 %); con 16 puntos, 1,0 %. Si b ≳ 300 µm, **graduación sinh de escala δ** (sinh_delta, 3,0 %; doble 5,1 %, G8 22,7 %). Estos puntos son celdas de sangre normales (sin regulación), también advectadas con u(y_i).
+3. **Resto de la sangre**: celdas geométricas (8 µm × 1,25) o la malla graduada del proyecto. A γ ≳ 30 la malla de sangre sigue siendo el límite (§9.2.4); ningún cierre de pared lo corrige.
+4. **El nivel de Xa queda como diagnóstico** (§10.2), nunca como entrada de la malla ni de la química: sustituir δ por h_X en la regulación cambiaría el volumen regulado y reabriría la validación (lo advierte su §2 y no lo probé).
+5. Verificación: P1 resuelta (o R64 + banda graduada fina) como referencia, nunca como producción.
+
+Esto deja sin cambios la conclusión de §9 (película fija inaceptable con cizalla; Gauss mejor que uniforme a igual estado) y la de §1 para lámina sin cizalla (donde G4 también supera a R4).
+
+### 10.5 No probado
+- Pared curva, 3D, aurícula, datos fisiológicos, GPU (igual que §7/§9.4). El remapeo conservativo Q_ij de su §2 (puntos móviles durante la simulación) queda aplazado, como su propio documento decide.
+- Las variantes con piloto a 10 s (doble_XM10, doble_X10) y el corte 2δ con piloto: solo probé el corte 2δ estacionario (peor).
+- Sensibilidad de la convención 1/e a otros niveles.
+- La equivalencia de mis cifras con las suyas es a mi operador de advección (upwind implícito frente a su traslación exacta); en estacionario introduce 0,1–0,6 puntos de diferencia en los máximos.
