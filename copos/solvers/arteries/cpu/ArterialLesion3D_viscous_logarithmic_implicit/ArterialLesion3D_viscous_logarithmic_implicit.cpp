@@ -12,7 +12,7 @@
  *
  * Run (from the build directory):
  *   mpirun -n 8 ./copos/bin/ArterialLesion3D_viscous_logarithmic_implicit \
- *     -al_mesh ../resources/examples/viscoelastic_fluids/S75_pipe_coarse.mesh \
+ *     -al_mesh ../resources/examples/viscoelastic_fluids/S75_pipe_xcoarse.mesh \
  *     -al_re 300 -al_wo 4 -al_amplitude 0.5 -al_wi 1
  *
  * Options (all prefixed -al_), those of the 2D driver plus dt:
@@ -48,11 +48,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstdint>
-#include <filesystem>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -88,6 +89,8 @@
 #include "Copos/Flow/SubscaleFunction.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 #include "Copos/Transport/ResidenceTime.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -1476,8 +1479,23 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     if (m_cfg.formulation != "exp" && m_cfg.formulation != "psi" && m_cfg.formulation != "psi_rb")
       throw std::runtime_error("formulation must be psi_rb, exp or psi.");
+    // An option that the chosen equations do not read is an error.
+    const Config unset;
     if (m_cfg.formulation != "psi" && m_cfg.psiSkewAdvection)
       throw std::runtime_error("psi_skew is a term of the psi formulation only.");
+    if (m_cfg.formulation != "psi" && m_cfg.bdf2Extrapolate != unset.bdf2Extrapolate)
+      throw std::runtime_error("bdf2_extrapolate belongs to the psi formulation only.");
+    if (m_cfg.formulation != "psi_rb" && m_cfg.adjointReaction)
+      throw std::runtime_error(
+        "adjoint_reaction is a term of the psi_rb formulation only.");
+    if (m_cfg.formulation == "psi" &&
+      (m_cfg.c1 != unset.c1 || m_cfg.c2 != unset.c2 || m_cfg.c3 != unset.c3 ||
+        m_cfg.c4 != unset.c4 || !m_cfg.subscaleTimeResidual))
+      throw std::runtime_error(
+        "c1, c2, c3, c4 and subscale_time_residual are not of the psi formulation.");
+    if (twoField() && m_cfg.jacobianCheck > 0)
+      throw std::runtime_error(
+        "the two-field system (cy, newtonian) has no Jacobian to check.");
     if (m_cfg.fluid != "sptt" && m_cfg.fluid != "cy" && m_cfg.fluid != "gsptt" &&
         m_cfg.fluid != "owens" && m_cfg.fluid != "newtonian")
       throw std::runtime_error("fluid must be sptt, cy, gsptt, newtonian or owens.");
@@ -1584,7 +1602,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (m_cfg.flowWaveformPath.empty())
       m_inflow.setSinusoidal(m_cfg.amplitude);
     else
-      m_inflow.load(m_cfg.flowWaveformPath, static_cast<size_t>(std::max(1, m_cfg.harmonics)));
+      m_inflow.load(m_cfg.flowWaveformPath, static_cast<size_t>(m_cfg.harmonics));
     if (m_cfg.fluid == "sptt" || m_cfg.fluid == "newtonian")
       m_inflow.setFluid(rho, ob.etaS, ob.etaP, ob.lambda, omega, 0.5 * D);
     else
@@ -3992,7 +4010,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (trace)
     {
       ThreeDInfo() << "Assembling the flow system ("
-                   << (m_vh.getSize() + m_sh.getSize() + 2 * m_tauh.getSize())
+                   << (m_vh.getSize() + m_sh.getSize() +
+                        (twoField() ? 0 : 2 * m_tauh.getSize()))
                    << " unknowns) ..." << Alert::Raise;
       std::cout.flush();
     }
@@ -4069,8 +4088,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     bool converged = false;
     Real previous = -1.0;  // the last undamped increment, < 0 if none
-    const int maxIterations = std::max(1, m_cfg.conformationIterations);
-    for (int k = 0; k < maxIterations; ++k)
+    for (int k = 0; k < m_cfg.conformationIterations; ++k)
     {
       if (m_cfg.timeOrder == 2 && k == 0 && m_cfg.formulation == "psi")
       {
@@ -4120,7 +4138,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       };
 
       // Config::jacobianCheck: copies of the system of iterate 0.
-      const bool check = !two && m_cfg.jacobianCheck > 0 && k == 0 && m_step + 1 == m_cfg.jacobianCheck;
+      const bool check = k == 0 && m_step + 1 == m_cfg.jacobianCheck;
       ::Mat checkA = PETSC_NULLPTR;
       ::Vec checkB = PETSC_NULLPTR, checkX = PETSC_NULLPTR;
       if (check)
@@ -4204,14 +4222,20 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_timing.kspIterations += static_cast<int>(its);
       m_timing.solve += secondsSince(solveStart);
 
-      if (check && reason > 0)
+      if (check)
       {
-        checkJacobian(checkA, checkB, checkX, x);
-        MatDestroy(&checkA);
-        VecDestroy(&checkB);
-        VecDestroy(&checkX);
-        m_failure = "Jacobian check done (Config::jacobianCheck): stop";
-        m_jacobianChecked = true;
+        if (reason > 0)
+          m_jacobianConsistent = checkJacobian(checkA, checkB, checkX, x);
+        ierr = MatDestroy(&checkA);
+        assert(ierr == PETSC_SUCCESS);
+        ierr = VecDestroy(&checkB);
+        assert(ierr == PETSC_SUCCESS);
+        ierr = VecDestroy(&checkX);
+        assert(ierr == PETSC_SUCCESS);
+      }
+      if (m_jacobianConsistent)
+      {
+        m_failure = "the run ends after the Jacobian check";
         break;
       }
       if (reason <= 0)
@@ -4331,6 +4355,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
 
     // With the parameters and the velocity of the step, which is accepted here.
+    const auto advanceStart = CoronaryClock::now();
     advanceSubscales();
     advanceHistory();
     m_u.getSolution().setData(m_uIt.getData());
@@ -4338,13 +4363,15 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_psiO.getSolution().setData(m_psiItO.getData());
     ++m_psiRevision;
     updateConformation();
+    m_timing.vms += secondsSince(advanceStart);
 
     m_stress = std::max({ std::abs(m_sigmaD.max()), std::abs(m_sigmaD.min()),
       std::abs(m_sigmaO.max()), std::abs(m_sigmaO.min()) });
     return true;
   }
 
-  void ArterialLesion3DViscousLogImplicit::checkJacobian(::Mat A0, ::Vec b0, ::Vec x0, ::Vec x1)
+  bool ArterialLesion3DViscousLogImplicit::checkJacobian(
+    ::Mat A0, ::Vec b0, ::Vec x0, ::Vec x1)
   {
     // The system of a Newton iterate is A(x^k) x = b(x^k), the linearisation
     // of F about x^k: F(x) = A(x) x - b(x), F'(x^k) = A(x^k). With d = x1 - x0
@@ -4594,24 +4621,25 @@ namespace Rodin::Examples::ViscoelasticFluids
                       << bE[2] / std::max<Real>(bJ[2], 1e-300) << ", " << bE[3] / std::max<Real>(bJ[3], 1e-300)
                       << Alert::Raise;
     }
+    // Above this error a block misses a term of the derivative.
+    constexpr Real Consistent = 1.0e-5;
+    // Below this error at e = 0.1 the direction excites no nonlinearity.
+    constexpr Real Vacuous = 1.0e-4;
+    const bool exact = *std::max_element(best.begin(), best.end()) < Consistent;
+    const bool excited = std::min(first[2], first[3]) >= Vacuous;
     if (isRoot())
     {
-      constexpr Real Consistent =
-        1.0e-5; ///< above it a block misses a term of the derivative
-      constexpr Real Vacuous =
-        1.0e-4; ///< below it at e = 0.1 the direction excites no nonlinearity
-      const Real worst = *std::max_element(best.begin(), best.end());
-      const Real excited = std::min(first[2], first[3]);
       Alert::Info() << "[jacobian] verdict: "
-                    << (!(worst < Consistent)  ? "INCONSISTENT"
-                           : excited < Vacuous ? "VACUOUS"
-                                               : "CONSISTENT")
+                    << (!exact        ? "INCONSISTENT"
+                           : !excited ? "VACUOUS"
+                                      : "CONSISTENT")
                     << "  | best error by block u, p, psi_D, psi_O: " << best[0] << ", "
                     << best[1] << ", " << best[2] << ", " << best[3] << Alert::Raise;
     }
     for (::Vec* v : { &u0, &u1, &d0, &d1, &o0, &o1, &p0, &p1, &F0, &Fe, &Jd, &dx })
       VecDestroy(v);
     (void)ierr;
+    return exact && excited;
   }
 
   void ArterialLesion3DViscousLogImplicit::computeWallShear()
@@ -4797,13 +4825,17 @@ namespace Rodin::Examples::ViscoelasticFluids
                     << " steps (" << nominalSteps << " total), inflow ramped over "
                     << m_cfg.rampCycles << " cycle(s); XDMF every " << m_cfg.outputEvery
                     << " steps and at every cycle boundary" << Alert::Raise;
+      const char* residual = m_cfg.subscaleTimeResidual
+        ? ", d_t of the FE field in the stress subscale residual"
+        : ", stress subscale residual without d_t of the FE field";
+      if (m_cfg.formulation == "psi" || twoField())
+        residual = "";
       Alert::Info() << "[run] formulation " << m_cfg.formulation << ", "
-                    << (m_cfg.dynamicSubscales ? "dynamic" : "quasi-static") << " subscales"
-                    << (m_cfg.formulation == "psi" ? ""
-                          : (m_cfg.subscaleTimeResidual ? ", d_t of the FE field in the stress subscale residual" : ", stress subscale residual without d_t of the FE field"))
-                    << (twoField() ? "; two-field (u, p), generalised Newtonian, convection at u* (BDF extrapolation): one linear solve per step;"
-                                   : "; Newton on (u, p, psi) with the momentum convection at u* (BDF extrapolation);")
-                    << " the PC is an LU of an earlier Jacobian, GMRES solves the current one" << Alert::Raise;
+                    << (m_cfg.dynamicSubscales ? "dynamic" : "quasi-static")
+                    << " subscales" << residual << "; "
+                    << (twoField() ? "one linear solve of (u, p) per step"
+                                   : "Newton on (u, p, psi)")
+                    << ", convection at u* (BDF extrapolation)" << Alert::Raise;
       if (m_cfg.adaptiveTimeStep)
         Alert::Info() << "[run] step control: retry with dt x " << m_cfg.dtShrink << " (at most "
                       << m_cfg.maxStepRetries << " times, dt >= " << dtMin << " s), growth x "
@@ -4857,8 +4889,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         prepareStep();
         if (solveFlow())
           break;
-        if (m_jacobianChecked)
-          return 0;
+        if (m_jacobianConsistent)
+          return *m_jacobianConsistent ? EXIT_SUCCESS : JacobianCheckFailed;
 
         rejectStep();
         const Real next = m_cfg.dtShrink * m_dt;
@@ -4868,9 +4900,9 @@ namespace Rodin::Examples::ViscoelasticFluids
           // The last accepted state (rejectStep restored it), for locate_blowup.py.
           m_t = tStart;
           m_xdmf.write(m_t).flush();
-          Alert::Exception() << "[flow] diverged at step " << (step + 1) << ", t = " << m_t
-                             << " s, dt = " << m_dt << " s: " << m_failure << Alert::Raise;
-          return 1;
+          Alert::Exception() << "[flow] diverged at step " << (step + 1)
+                             << ", t = " << m_t << " s, dt = " << m_dt
+                             << " s: " << m_failure << Alert::Raise;
         }
         if (isRoot())
           Alert::Warning() << "[step] " << (step + 1) << " rejected at t = " << m_t
@@ -4997,164 +5029,118 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (isRoot())
       m_csv.close();
 
-    return 0;
+    // A check that the run did not reach has no verdict.
+    return m_cfg.jacobianCheck > 0 ? JacobianCheckFailed : EXIT_SUCCESS;
   }
 }
 
 int main(int argc, char** argv)
 {
-  PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
+  using Copos::Run::readOption;
+  using Simulation =
+    Rodin::Examples::ViscoelasticFluids::ArterialLesion3DViscousLogImplicit;
 
-  const auto setPETScDefault = [](const char* name, const char* value) {
-    PetscBool set = PETSC_FALSE;
-    PetscErrorCode ierr = PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name, &set);
-    if (ierr == PETSC_SUCCESS && !set)
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, name, value);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-  };
+  return Copos::Run::program(argc, argv, [&] {
+    Copos::Run::setDirectSolver();
+    boost::mpi::environment env(argc, argv);
+    boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
+    Rodin::Context::MPI context(env, world);
 
-  setPETScDefault("-ksp_type", "preonly");
-  setPETScDefault("-pc_type", "lu");
-  setPETScDefault("-pc_factor_mat_solver_type", "mumps");
-  setPETScDefault("-mat_mumps_icntl_20", "0");
-  setPETScDefault("-mat_mumps_icntl_21", "0");
+    Simulation::Config cfg;
+    readOption("-al_mesh", cfg.meshPath);
+    readOption("-al_xdmf", cfg.xdmfBasename);
+    readOption("-al_csv", cfg.csvPath);
+    readOption("-al_waveform", cfg.flowWaveformPath);
+    readOption("-al_fluid", cfg.fluid);
+    readOption("-al_formulation", cfg.formulation);
+    readOption("-al_c1", cfg.c1);
+    readOption("-al_c2", cfg.c2);
+    readOption("-al_c3", cfg.c3);
+    readOption("-al_c4", cfg.c4);
+    readOption("-al_dynamic_subscales", cfg.dynamicSubscales);
+    readOption("-al_adjoint_reaction", cfg.adjointReaction);
+    readOption("-al_subscale_time_residual", cfg.subscaleTimeResidual);
 
-  boost::mpi::environment env(argc, argv);
-  boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
-  Rodin::Context::MPI context(env, world);
+    readOption("-al_diameter", cfg.diameter);
+    readOption("-al_rho", cfg.rho);
+    readOption("-al_eta_s", cfg.oldroydB.etaS);
+    readOption("-al_eta_p", cfg.oldroydB.etaP);
+    readOption("-al_lambda", cfg.oldroydB.lambda);
+    readOption("-al_lambda0_factor", cfg.oldroydB.lambda0Factor);
+    readOption("-al_lambda0_min", cfg.oldroydB.lambda0Min);
+    readOption("-al_ptt_epsilon", cfg.oldroydB.pttEpsilon);
 
-  try
-  {
-    int status = 0;
+    readOption("-al_re", cfg.reynolds);
+    readOption("-al_wo", cfg.womersley);
+    readOption("-al_amplitude", cfg.amplitude);
+    readOption("-al_wi", cfg.weissenberg);
+    readOption("-al_de", cfg.deborah);
+    readOption("-al_ramp_cycles", cfg.rampCycles);
+    readOption("-al_harmonics", cfg.harmonics, 1);
+    readOption("-al_steps_per_cycle", cfg.stepsPerCycle, 1);
+    readOption("-al_dt", cfg.timeStep);
+    readOption("-al_cycles", cfg.cycles, 1);
+    readOption("-al_time_order", cfg.timeOrder);
+    readOption("-al_eta_ref", cfg.etaRef);
+    readOption("-al_cy_eta_zero", cfg.carreauYasuda.etaZero);
+    readOption("-al_cy_eta_inf", cfg.carreauYasuda.etaInf);
+    readOption("-al_cy_lambda", cfg.carreauYasuda.lambda);
+    readOption("-al_cy_n", cfg.carreauYasuda.n);
+    readOption("-al_cy_a", cfg.carreauYasuda.a);
+    readOption("-al_inlet_developed_conformation", cfg.inletDevelopedConformation);
+    readOption("-al_inlet_conformation_ramp", cfg.inletConformationRamp);
+    readOption("-al_bdf2_extrapolate", cfg.bdf2Extrapolate);
+    readOption("-al_output_every", cfg.outputEvery);
 
-    {
-      using Simulation = Rodin::Examples::ViscoelasticFluids::ArterialLesion3DViscousLogImplicit;
-      Simulation::Config cfg;
-
-      const auto getString = [](const char* name, std::string& out) {
-        char buffer[1024];
-        PetscBool set = PETSC_FALSE;
-        PetscOptionsGetString(PETSC_NULLPTR, PETSC_NULLPTR, name, buffer, sizeof(buffer), &set);
-        if (set)
-          out = buffer;
-      };
-      const auto getReal = [](const char* name, Rodin::Real& out) {
-        PetscBool set = PETSC_FALSE;
-        PetscReal value = 0.0;
-        PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-        if (set)
-          out = value;
-      };
-      const auto getInt = [](const char* name, int& out) {
-        PetscBool set = PETSC_FALSE;
-        PetscInt value = 0;
-        PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-        if (set)
-          out = static_cast<int>(value);
-      };
-      const auto getBool = [](const char* name, bool& out) {
-        PetscBool set = PETSC_FALSE;
-        PetscBool value = PETSC_FALSE;
-        PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-        if (set)
-          out = (value == PETSC_TRUE);
-      };
-
-      getString("-al_mesh", cfg.meshPath);
-      getString("-al_xdmf", cfg.xdmfBasename);
-      getString("-al_csv", cfg.csvPath);
-      getString("-al_waveform", cfg.flowWaveformPath);
-      getString("-al_fluid", cfg.fluid);
-      getString("-al_formulation", cfg.formulation);
-      getReal("-al_c1", cfg.c1);
-      getReal("-al_c2", cfg.c2);
-      getReal("-al_c3", cfg.c3);
-      getReal("-al_c4", cfg.c4);
-      getBool("-al_dynamic_subscales", cfg.dynamicSubscales);
-      getBool("-al_adjoint_reaction", cfg.adjointReaction);
-      getBool("-al_subscale_time_residual", cfg.subscaleTimeResidual);
-
-      getReal("-al_diameter", cfg.diameter);
-      getReal("-al_rho", cfg.rho);
-      getReal("-al_eta_s", cfg.oldroydB.etaS);
-      getReal("-al_eta_p", cfg.oldroydB.etaP);
-      getReal("-al_lambda", cfg.oldroydB.lambda);
-      getReal("-al_lambda0_factor", cfg.oldroydB.lambda0Factor);
-      getReal("-al_lambda0_min", cfg.oldroydB.lambda0Min);
-      getReal("-al_ptt_epsilon", cfg.oldroydB.pttEpsilon);
-
-      getReal("-al_re", cfg.reynolds);
-      getReal("-al_wo", cfg.womersley);
-      getReal("-al_amplitude", cfg.amplitude);
-      getReal("-al_wi", cfg.weissenberg);
-      getReal("-al_de", cfg.deborah);
-      getReal("-al_ramp_cycles", cfg.rampCycles);
-      getInt("-al_harmonics", cfg.harmonics);
-      getInt("-al_steps_per_cycle", cfg.stepsPerCycle);
-      getReal("-al_dt", cfg.timeStep);
-      getInt("-al_cycles", cfg.cycles);
-      getInt("-al_time_order", cfg.timeOrder);
-      getReal("-al_eta_ref", cfg.etaRef);
-      getReal("-al_cy_eta_zero", cfg.carreauYasuda.etaZero);
-      getReal("-al_cy_eta_inf", cfg.carreauYasuda.etaInf);
-      getReal("-al_cy_lambda", cfg.carreauYasuda.lambda);
-      getReal("-al_cy_n", cfg.carreauYasuda.n);
-      getReal("-al_cy_a", cfg.carreauYasuda.a);
-      getBool("-al_inlet_developed_conformation", cfg.inletDevelopedConformation);
-      getBool("-al_inlet_conformation_ramp", cfg.inletConformationRamp);
-      getInt("-al_bdf2_extrapolate", cfg.bdf2Extrapolate);
-      getInt("-al_output_every", cfg.outputEvery);
-
-      getReal("-al_outlet_pressure", cfg.outletPressure);
-      getReal("-al_vms_scale", cfg.vmsScale);
-      getReal("-al_graddiv_scale", cfg.gradDivScale);
-      getReal("-al_pressure_scale", cfg.pressureScale);
-      getReal("-al_stress_div_scale", cfg.stressDivScale);
-      getReal("-al_stress_scale", cfg.stressScale);
-      getInt("-al_conformation_its", cfg.conformationIterations);
-      getReal("-al_conformation_tol", cfg.conformationTolerance);
-      getReal("-al_newton_max_step", cfg.newtonMaxStep);
-      getReal("-al_max_velocity_factor", cfg.maxVelocityFactor);
-      getReal("-al_dump_stress", cfg.dumpStress);
-      getBool("-al_wall_kinematics", cfg.wallKinematics);
-      getBool("-al_two_field", cfg.twoField);
-      getBool("-al_residence_time", cfg.residenceTime);
-      getInt("-al_max_steps", cfg.maxSteps);
-      getInt("-al_jacobian_check", cfg.jacobianCheck);
-      getReal("-al_jacobian_perturbation", cfg.jacobianPerturbation);
-      getInt("-al_dump_max", cfg.dumpMax);
-      getBool("-al_vms", cfg.useVMS);
-      getBool("-al_inlet_conformation", cfg.inletConformation);
-      getBool("-al_trace_newton", cfg.traceNewton);
-      getBool("-al_newton_d2", cfg.newtonD2);
-      getInt("-al_psi_order", cfg.psiQuadratureOrder);
-      getReal("-al_inlet_perturbation", cfg.inletPerturbation);
-      getReal("-al_perturbation_cycles", cfg.perturbationCycles);
-      getBool("-al_adaptive_dt", cfg.adaptiveTimeStep);
-      getInt("-al_max_step_retries", cfg.maxStepRetries);
-      getReal("-al_dt_shrink", cfg.dtShrink);
-      getReal("-al_dt_grow", cfg.dtGrow);
-      getInt("-al_dt_grow_after", cfg.dtGrowAfter);
-      getInt("-al_newton_easy", cfg.newtonEasy);
-      getInt("-al_newton_hard", cfg.newtonHard);
-      getBool("-al_newton_predict", cfg.newtonPredict);
-      getReal("-al_newton_predict_safety", cfg.newtonPredictSafety);
-      getInt("-al_newton_calibrate_every", cfg.newtonCalibrateEvery);
-      getInt("-al_pc_reuse_solves", cfg.pcReuseSolves);
-      getReal("-al_pc_reuse_growth", cfg.pcReuseGrowth);
-      getBool("-al_outlet_conformation_inflow", cfg.outletConformationInflow);
-      getBool("-al_psi_skew", cfg.psiSkewAdvection);
-      getReal("-al_owens_lambda_h", cfg.owens.lambdaH);
-      getReal("-al_owens_eta_plasma", cfg.owens.etaPlasma);
-      getReal("-al_owens_a0", cfg.owens.a0);
-      getReal("-al_owens_a_crit", cfg.owens.aCrit);
-      getReal("-al_owens_gd_crit", cfg.owens.gdCrit);
-      getReal("-al_owens_gd_max", cfg.owens.gdMax);
-      getBool("-al_owens_b_floor", cfg.owens.bFloor);
-      getReal("-al_owens_n_inlet", cfg.owens.nInlet);
-      getReal("-al_owens_epsilon", cfg.owens.epsilon);
-      getReal("-al_owens_n0", cfg.owens.nInitial);
+    readOption("-al_outlet_pressure", cfg.outletPressure);
+    readOption("-al_vms_scale", cfg.vmsScale);
+    readOption("-al_graddiv_scale", cfg.gradDivScale);
+    readOption("-al_pressure_scale", cfg.pressureScale);
+    readOption("-al_stress_div_scale", cfg.stressDivScale);
+    readOption("-al_stress_scale", cfg.stressScale);
+    readOption("-al_conformation_its", cfg.conformationIterations, 1);
+    readOption("-al_conformation_tol", cfg.conformationTolerance);
+    readOption("-al_newton_max_step", cfg.newtonMaxStep);
+    readOption("-al_max_velocity_factor", cfg.maxVelocityFactor);
+    readOption("-al_dump_stress", cfg.dumpStress);
+    readOption("-al_wall_kinematics", cfg.wallKinematics);
+    readOption("-al_two_field", cfg.twoField);
+    readOption("-al_residence_time", cfg.residenceTime);
+    readOption("-al_max_steps", cfg.maxSteps);
+    readOption("-al_jacobian_check", cfg.jacobianCheck);
+    readOption("-al_jacobian_perturbation", cfg.jacobianPerturbation);
+    readOption("-al_dump_max", cfg.dumpMax);
+    readOption("-al_vms", cfg.useVMS);
+    readOption("-al_inlet_conformation", cfg.inletConformation);
+    readOption("-al_trace_newton", cfg.traceNewton);
+    readOption("-al_newton_d2", cfg.newtonD2);
+    readOption("-al_psi_order", cfg.psiQuadratureOrder, 1);
+    readOption("-al_inlet_perturbation", cfg.inletPerturbation);
+    readOption("-al_perturbation_cycles", cfg.perturbationCycles);
+    readOption("-al_adaptive_dt", cfg.adaptiveTimeStep);
+    readOption("-al_max_step_retries", cfg.maxStepRetries);
+    readOption("-al_dt_shrink", cfg.dtShrink);
+    readOption("-al_dt_grow", cfg.dtGrow);
+    readOption("-al_dt_grow_after", cfg.dtGrowAfter);
+    readOption("-al_newton_easy", cfg.newtonEasy);
+    readOption("-al_newton_hard", cfg.newtonHard);
+    readOption("-al_newton_predict", cfg.newtonPredict);
+    readOption("-al_newton_predict_safety", cfg.newtonPredictSafety);
+    readOption("-al_newton_calibrate_every", cfg.newtonCalibrateEvery);
+    readOption("-al_pc_reuse_solves", cfg.pcReuseSolves);
+    readOption("-al_pc_reuse_growth", cfg.pcReuseGrowth);
+    readOption("-al_outlet_conformation_inflow", cfg.outletConformationInflow);
+    readOption("-al_psi_skew", cfg.psiSkewAdvection);
+    readOption("-al_owens_lambda_h", cfg.owens.lambdaH);
+    readOption("-al_owens_eta_plasma", cfg.owens.etaPlasma);
+    readOption("-al_owens_a0", cfg.owens.a0);
+    readOption("-al_owens_a_crit", cfg.owens.aCrit);
+    readOption("-al_owens_gd_crit", cfg.owens.gdCrit);
+    readOption("-al_owens_gd_max", cfg.owens.gdMax);
+    readOption("-al_owens_b_floor", cfg.owens.bFloor);
+    readOption("-al_owens_n_inlet", cfg.owens.nInlet);
+    readOption("-al_owens_epsilon", cfg.owens.epsilon);
+    readOption("-al_owens_n0", cfg.owens.nInitial);
 
       // The XDMF and CSV writers do not create directories.
       if (world.rank() == 0)
@@ -5168,17 +5154,6 @@ int main(int argc, char** argv)
       }
       world.barrier();
 
-      Simulation simulation(context, cfg);
-      status = simulation.initialize().run();
-    }
-
-    PetscFinalize();
-    return status;
-  }
-  catch (const std::exception& e)
-  {
-    std::cerr << "Fatal error: " << e.what() << "\n";
-    PetscFinalize();
-    return 1;
-  }
+    return Simulation(context, cfg).initialize().run();
+  });
 }

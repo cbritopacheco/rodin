@@ -117,6 +117,7 @@
 #include <cstdint>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -439,7 +440,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         /// @brief Finite-difference check of the Newton Jacobian at this
         ///        step (>= 1; 0 is off): F(x) = A(x) x - b(x) at x^k and at
         ///        x^k + e d, d the first Newton increment, against A(x^k) d,
-        ///        for e = 1e-1 ... 1e-7; the run stops after the check.
+        ///        for e = 1e-1 ... 1e-7; the run stops after the check, with
+        ///        the verdict as its exit code (run()).
         int jacobianCheck = 0;
 
         /// @brief Amplitude a of the pseudo-random state and direction of
@@ -470,7 +472,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         /// @brief Tetrahedral MEDIT "Dimension 3" mesh in units of D.
         std::string meshPath =
-          "../resources/examples/viscoelastic_fluids/S75_pipe_coarse.mesh";
+          "../resources/examples/viscoelastic_fluids/S75_pipe_xcoarse.mesh";
 
         /// @brief Output paths; missing directories are created.
         std::string xdmfBasename =
@@ -543,7 +545,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        with the (1 - cos) ramp.
         int timeOrder = 1;
 
-        /// @brief BDF2: the projections taken at the extrapolation (u*, p*,
+        /// @brief BDF2 with "psi": the projections taken at the extrapolation (u*, p*,
         ///        psi*) instead of step n, as a bit mask: Pi[div u] 1,
         ///        Pi[grad p] 2, Pi[div sigma] 4, Pi[eps(u)] 8,
         ///        Pi[(u^n . grad) psi] 16, Pi[u^n . grad psi_t] 32
@@ -692,7 +694,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Wall-clock cost of each phase of one step.
       struct Timing
       {
-        Real vms = 0.0;
+        Real vms = 0.0; ///< parameters, projections, subscales and stress
         Real assembly = 0.0;
         Real solve = 0.0;
         Real shear = 0.0;
@@ -717,16 +719,17 @@ namespace Rodin::Examples::ViscoelasticFluids
         const ArterialLesion3DViscousLogImplicit&) = delete;
 
       ArterialLesion3DViscousLogImplicit& initialize();
+
+      /**
+       * @brief Runs the cycles, or the steps until the Jacobian check. It throws
+       *        if the flow diverges.
+       * @return Exit code: JacobianCheckFailed if the check was asked for and
+       *         its verdict is not CONSISTENT.
+       */
       int run();
 
-      Config& getConfig() noexcept
-      {
-        return m_cfg;
-      }
-      const Config& getConfig() const noexcept
-      {
-        return m_cfg;
-      }
+      /// @brief Exit code of a Jacobian check without the verdict CONSISTENT.
+      static constexpr int JacobianCheckFailed = 2;
 
     private:
       static MeshType makeMesh(const Rodin::Context::MPI& context, const Config& cfg);
@@ -894,7 +897,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Config::jacobianCheck, on the assembled system of Newton
       ///        iterate 0 (x0, A0, b0 copies, d the increment); returns after
       ///        printing, the caller stops the run.
-      void checkJacobian(::Mat A0, ::Vec b0, ::Vec x0, ::Vec x1);
+      /// @return Whether the verdict is CONSISTENT.
+      bool checkJacobian(::Mat A0, ::Vec b0, ::Vec x0, ::Vec x1);
       bool isOwens() const
       {
         return m_cfg.fluid == "owens";
@@ -1158,7 +1162,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       TwoFieldProblemType m_flow2;
       Rodin::Solver::KSP m_flow2KSP;
       bool m_flow2FieldSplitsSet = false;
-      bool m_jacobianChecked = false;
+      std::optional<bool> m_jacobianConsistent; ///< verdict of checkJacobian()
 
       /// @brief Eulerian residence time a (P1), its last two steps, BDF
       ///        history, and the volume and sac (r > D/2) means.
