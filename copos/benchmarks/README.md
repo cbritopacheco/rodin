@@ -131,6 +131,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `LogConformationTest` | derivadas puntuales de $e^\psi$ frente a diferencias en 60 dígitos | diferencias en doble precisión; una derivada que no es un número |
 | `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo | derivada de $e^\psi$ congelada |
 | `ArteryJacobian{,Exp,Psi,Owens}` | la matriz de Newton del propio `ArterialLesion3D` = derivada del residuo, en cada formulación | sin la segunda derivada de $e^\psi$ |
+| `ArteryWallShearTest` | `TAWSS` de `ArterialLesion3D` con dos procesos = con uno, en cada vértice de cada proceso | la segunda ejecución con otro número de Reynolds |
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
 | `test_kolmogorov_viscoelastic` | flujo de Kolmogorov; se corre a mano | — |
@@ -170,7 +171,7 @@ leyéndolo.
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy` | la ecuación del esfuerzo de `…_viscous` y `…_logarithmic`, salvo su energía; la geometría real |
 | `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `ViscoelasticEnergyTest`, `lesion_energy.py` | la forma axisimétrica y BDF2 solo se midieron a mano |
-| `ArterialLesion3D` | `LogConformationTest`, `ArteryJacobian*`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
+| `ArterialLesion3D` | `LogConformationTest`, `ArteryJacobian*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
 | `Atrium`, CPU y dispositivo | las de flujo; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía, el modo Newton y la comparación de los dos caminos se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
 | `Pathlines3D` | `KaplanMeierTest` | las trayectorias; su trazador, `Variational::Flow`, tiene pruebas en `tests/unit` |

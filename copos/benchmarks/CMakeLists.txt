@@ -155,12 +155,12 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   # each formulation. The control drops the second derivative of the exponential.
   set(ARTERY ArterialLesion3D_viscous_logarithmic_implicit)
   if (TARGET ${ARTERY})
-    set(ARTERY_MESH ${CMAKE_CURRENT_BINARY_DIR}/ArteryJacobian.mesh)
-    add_test(NAME ArteryJacobianMesh COMMAND ${Python3_EXECUTABLE}
+    set(ARTERY_MESH ${CMAKE_CURRENT_BINARY_DIR}/Artery.mesh)
+    add_test(NAME ArteryMesh COMMAND ${Python3_EXECUTABLE}
       ${PROJECT_SOURCE_DIR}/copos/solvers/arteries/cpu/${ARTERY}/verification/make_check_mesh.py
       ${ARTERY_MESH})
-    set_tests_properties(ArteryJacobianMesh PROPERTIES LABELS "copos;arteries"
-      FIXTURES_SETUP ArteryJacobian)
+    set_tests_properties(ArteryMesh PROPERTIES LABELS "copos;arteries"
+      FIXTURES_SETUP ArteryMesh)
     # copos_artery_jacobian(<name> [<option>...])
     function(copos_artery_jacobian name)
       set(output ${CMAKE_CURRENT_BINARY_DIR}/${name}/case)
@@ -171,7 +171,7 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
         -al_steps_per_cycle 20 -al_time_order 2 -al_psi_order 2
         -al_jacobian_check 2 -al_jacobian_perturbation 0.3 ${ARGN})
       set_tests_properties(${name} PROPERTIES LABELS "copos;arteries"
-        FIXTURES_REQUIRED ArteryJacobian
+        FIXTURES_REQUIRED ArteryMesh
         ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
     endfunction()
     copos_artery_jacobian(ArteryJacobian)
@@ -181,6 +181,21 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     copos_artery_jacobian(ArteryJacobianControl -al_newton_d2 0)
     set_tests_properties(ArteryJacobianControl
       PROPERTIES PASS_REGULAR_EXPRESSION "verdict: INCONSISTENT")
+
+    # The wall shear with one and with two processes. In the control the run of two
+    # has another Reynolds number.
+    set(WALL_SHEAR ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/arteries/wall_shear_processes.py
+      ${MPIEXEC_EXECUTABLE} $<TARGET_FILE:${ARTERY}> ${ARTERY_MESH}
+      ${CMAKE_CURRENT_BINARY_DIR})
+    add_test(NAME ArteryWallShearTest COMMAND ${WALL_SHEAR}/ArteryWallShearTest)
+    add_test(NAME ArteryWallShearControl
+      COMMAND ${WALL_SHEAR}/ArteryWallShearControl -al_re 100)
+    set_tests_properties(ArteryWallShearTest ArteryWallShearControl PROPERTIES
+      LABELS "copos;arteries" FIXTURES_REQUIRED ArteryMesh
+      ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    set_tests_properties(ArteryWallShearControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "DEPENDS ON THE PROCESSES")
   endif()
 else()
   message(STATUS "COPOS: no h5py, so the whole solvers are not tested")
