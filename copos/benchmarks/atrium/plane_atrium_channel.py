@@ -124,7 +124,8 @@ def main():
         print(f"{16 * refine} x {8 * refine} cells: error of the stress {error:.4f}, "
               f"stress of the outlet over that of the wall {outlet:.3f}")
     # Not a number fails.
-    if not (errors[1] <= min(args.tolerance, errors[0]) and outlet <= OUTLET_LIMIT):
+    if not (errors[1] <= errors[0] and errors[1] <= args.tolerance
+            and outlet <= OUTLET_LIMIT):
         print(f"THE STRESS IS WRONG: the limits are {args.tolerance} and {OUTLET_LIMIT}")
         return 1
     return 0
