@@ -30,14 +30,10 @@ This script reads the CSV produced by PoroelasticSphere_0D and provides:
 
 The CSV columns are those written by copos/solvers/ventricle/cpu/PoroelasticSphere_0D.cpp:
 
-    t, y, phi, pv, par, pd, ec, gamma, beta, w, kc, tauc,
-    V, Q, pat, lambdaBar, pf, Qcor
+    t, y, y_epi, h, phi, pv, par, pd, ec, kc, tauc, w, V, Q, pat, lambdaBar, pP,
+    pf, Qar, Qven, shear_rate, nu_eff, Qcor, ptm, pc, pext, chi_a, chi_v
 
-Model parameters that are not in the CSV (geometry, storage modulus,
-perfusion conductances, venous pressure) are needed for the derived
-diagnostics and conservation checks. They default to the values used in
-PoroelasticSphere_0D.cpp and can be overridden on the command line; keep
-them in sync with the run being analyzed.
+They give the reference shell of the run, so no parameter has to be repeated here.
 
 Examples
 --------
@@ -60,10 +56,6 @@ Live dashboard without saving:
 Periodically save tables while live-monitoring:
 
     python PoroelasticSphere_0D_Plot.py poroelastic_sphere_0d_cycle.csv --watch --save-every 20
-
-Analyze a run with different parameters:
-
-    python PoroelasticSphere_0D_Plot.py run.csv --R0 2.36e-2 --d0 1.42e-2 --gamma-ven 1.4e-9
 """
 
 import argparse
@@ -79,32 +71,25 @@ import pandas as pd
 PERIOD = 0.85
 
 # Systole is taken from the activation ramp to the end of the relaxation ramp
-# (periodic_activation: tau = 0.13 .. 0.45); the rest of the cycle is diastole.
-SYSTOLE = (0.13, 0.45)
+# (periodicActivation: tau = 0.15 .. 0.45); the rest of the cycle is diastole.
+SYSTOLE = (0.15, 0.45)
 
 PA_PER_MMHG = 133.322368
 
 # numpy renamed trapz to trapezoid in 2.0; support both.
 TRAPEZOID = getattr(np, "trapezoid", None) or np.trapz
 
-# Model parameters that the CSV does not carry. Defaults match
-# copos/solvers/ventricle/cpu/PoroelasticSphere_0D.cpp; main() overrides them from the CLI.
-PARAMS = {
-    "R0": 2.4e-2,      # reference cavity radius [m]
-    "d0": 1.45e-2,     # reference wall thickness [m]
-    "phi0": 0.1,       # reference porosity [-]
-    "KPhi": 2.0e5,     # fluid storage modulus [Pa]
-    "gammaAr": 7.0e-10,   # arterial perfusion conductance [m^3/(s Pa)]
-    "gammaVen": 7.0e-10,  # venous perfusion conductance [m^3/(s Pa)]
-    "pSv": 1.0e3,      # venous pressure [Pa]
-}
 
+def reference_shell(row):
+    """Mid-surface radius [m], thickness [m] and porosity [-] of the reference shell.
 
-def wall_reference_volume():
-    """Reference wall volume V_w0 = 4/3 pi (R_out^3 - R_in^3) [m^3]."""
-    rin = PARAMS["R0"]
-    rout = PARAMS["R0"] + PARAMS["d0"]
-    return 4.0 / 3.0 * np.pi * (rout ** 3 - rin ** 3)
+    The kinematics of the model give them from any row of the CSV: V = 4/3 pi (R0 + y)^3,
+    y_epi = y + (h - h0)/2 and h/h0 (1 + y/R0)^2 = 1 - phi0 + phi.
+    """
+    radius = np.cbrt(3 * row["V"] / (4 * np.pi))
+    R0 = radius - row["y"]
+    h0 = row["h"] - 2 * (row["y_epi"] - row["y"])
+    return R0, h0, 1 + row["phi"] - row["h"] / h0 * (radius / R0) ** 2
 
 
 def cols_present(df, cols):
@@ -179,10 +164,10 @@ def add_derived_columns(df):
 
     Added diagnostics:
     - volume ratio J and wall/blood volumes,
-    - venous outflow from the constitutive law and from the mass balance,
+    - venous outflow of the solver and from the mass balance,
     - mass-conservation residual (absolute and relative),
     - cavity-flow consistency check,
-    - storage-law check (p_tilde + lambda_bar against K_Phi (Phi - phi0)),
+    - storage-law check (p_tilde against p_P - lambda_bar),
     - perfusion pressure,
     - cardiac cycle index,
     - cycle-local time.
@@ -192,7 +177,8 @@ def add_derived_columns(df):
     for c in df.columns:
         df[c] = pd.to_numeric(df[c], errors="coerce")
 
-    vw0 = wall_reference_volume()
+    R0, h0, phi0 = reference_shell(df.iloc[0])
+    vw0 = 4 / 3 * np.pi * ((R0 + h0 / 2) ** 3 - (R0 - h0 / 2) ** 3)
     df["WallReferenceVolume_mL"] = 1e6 * vw0
 
     # ---- Cavity ---------------------------------------------------------
@@ -203,8 +189,7 @@ def add_derived_columns(df):
         df["CavityFlow_mL_s"] = 1e6 * df["Q"]
 
     if "y" in df:
-        df["EndocardialDisplacement_mm"] = 1e3 * df["y"]
-        df["EndocardialRadius_mm"] = 1e3 * (PARAMS["R0"] + df["y"])
+        df["MidwallDisplacement_mm"] = 1e3 * df["y"]
 
     for src, dst in (
         ("pv", "VentricularPressure_mmHg"),
@@ -221,30 +206,24 @@ def add_derived_columns(df):
 
     # ---- Wall poromechanics --------------------------------------------
     if "phi" in df:
-        df["VolumeRatio_J"] = 1.0 - PARAMS["phi0"] + df["phi"]
+        df["VolumeRatio_J"] = 1.0 - phi0 + df["phi"]
         df["WallBloodVolume_mL"] = 1e6 * vw0 * df["phi"]
         df["WallVolume_mL"] = 1e6 * vw0 * df["VolumeRatio_J"]
-        df["PorosityChange"] = df["phi"] - PARAMS["phi0"]
+        df["PorosityChange"] = df["phi"] - phi0
 
-    # The storage law p_tilde = K_Phi (Phi - phi0) - lambda_bar must hold
-    # exactly; this residual detects a parameter mismatch between the run and
-    # the values assumed by this script.
-    if all(c in df for c in ("pf", "phi", "lambdaBar")):
-        df["StorageLawResidual"] = (
-            df["pf"]
-            - (PARAMS["KPhi"] * (df["phi"] - PARAMS["phi0"]) - df["lambdaBar"])
-        )
+    # The interstitial pressure is the storage pressure minus the multiplier.
+    if all(c in df for c in ("pf", "pP", "lambdaBar")):
+        df["StorageLawResidual"] = df["pf"] - (df["pP"] - df["lambdaBar"])
 
     # ---- Perfusion ------------------------------------------------------
-    # Arterial inflow is reported by the solver; the venous outflow follows
-    # either from its own law or from the fluid mass balance
-    # V_w0 dPhi/dt = Q_in - Q_out. Comparing the two is the conservation
-    # check of the porosity equation.
+    # The solver reports the supply Q_ar of the wall and its drainage Q_ven. The
+    # drainage also follows from the blood-volume balance V_w0 dPhi/dt = Q_ar - Q_ven,
+    # and the difference checks the porosity equation.
     if "Qcor" in df:
         df["CoronaryArterialInflow_mL_min"] = 6e7 * df["Qcor"]
 
-    if "pf" in df:
-        df["CoronaryVenousOutflow"] = PARAMS["gammaVen"] * (df["pf"] - PARAMS["pSv"])
+    if "Qven" in df:
+        df["CoronaryVenousOutflow"] = df["Qven"]
         df["CoronaryVenousOutflow_mL_min"] = 6e7 * df["CoronaryVenousOutflow"]
 
     if all(c in df for c in ("t", "phi")):
@@ -252,8 +231,8 @@ def add_derived_columns(df):
         df["WallStorageFlux"] = vw0 * df["PorosityRate"]
         df["WallStorageFlux_mL_min"] = 6e7 * df["WallStorageFlux"]
 
-        if "Qcor" in df:
-            df["CoronaryVenousOutflowFromBalance"] = df["Qcor"] - df["WallStorageFlux"]
+        if "Qar" in df:
+            df["CoronaryVenousOutflowFromBalance"] = df["Qar"] - df["WallStorageFlux"]
             df["CoronaryVenousOutflowFromBalance_mL_min"] = (
                 6e7 * df["CoronaryVenousOutflowFromBalance"]
             )
@@ -263,7 +242,7 @@ def add_derived_columns(df):
             df["CoronaryVenousOutflowFromBalance"] - df["CoronaryVenousOutflow"]
         )
         df["AbsMassBalanceResidual"] = df["MassBalanceResidual"].abs()
-        denom = df["Qcor"].abs().replace(0.0, np.nan)
+        denom = df["Qar"].abs().replace(0.0, np.nan)
         df["RelativeMassBalanceResidual"] = df["AbsMassBalanceResidual"] / denom
 
     if all(c in df for c in ("par", "pf")):
@@ -687,8 +666,8 @@ def dashboard_specs():
                 lambda ax, df: ts(
                     ax,
                     df,
-                    ["EndocardialDisplacement_mm"],
-                    "Endocardial displacement",
+                    ["MidwallDisplacement_mm"],
+                    "Midwall displacement",
                     "mm",
                 ),
                 lambda ax, df: pv_loop(ax, df),
@@ -802,7 +781,7 @@ def dashboard_specs():
                     ax,
                     df,
                     ["StorageLawResidual"],
-                    "Storage-law residual  p_tilde - [K_Phi (Phi - phi0) - lambda_bar]",
+                    "Storage-law residual  p_tilde - (p_P - lambda_bar)",
                     "Pa",
                 ),
                 lambda ax, df: ts(
@@ -859,7 +838,7 @@ def diagnostic_columns(df):
             "DistalPressure_mmHg",
             "InterstitialPressure_mmHg",
             "PerfusionPressure_mmHg",
-            "EndocardialDisplacement_mm",
+            "MidwallDisplacement_mm",
             "CavityVolume_mL",
             "CavityFlow_mL_s",
             "phi",
@@ -1083,9 +1062,9 @@ def save_all_figures(df, outdir):
     make_ts("02_cavity_volume.png", ["CavityVolume_mL"], "Cavity volume", "mL")
     make_ts("03_cavity_flow.png", ["CavityFlow_mL_s"], "Cavity flow", "mL/s")
     make_ts(
-        "04_endocardial_kinematics.png",
-        ["EndocardialDisplacement_mm"],
-        "Endocardial displacement",
+        "04_midwall_kinematics.png",
+        ["MidwallDisplacement_mm"],
+        "Midwall displacement",
         "mm",
     )
 
@@ -1386,32 +1365,10 @@ def main():
     parser.add_argument("--systole", type=float, nargs=2, default=list(SYSTOLE),
                         metavar=("START", "END"), help="systolic window within a cycle [s]")
 
-    # Model parameters not carried by the CSV; keep in sync with the run.
-    parser.add_argument("--R0", type=float, default=PARAMS["R0"], help="reference cavity radius [m]")
-    parser.add_argument("--d0", type=float, default=PARAMS["d0"], help="reference wall thickness [m]")
-    parser.add_argument("--phi0", type=float, default=PARAMS["phi0"], help="reference porosity")
-    parser.add_argument("--KPhi", type=float, default=PARAMS["KPhi"], help="fluid storage modulus [Pa]")
-    parser.add_argument("--gamma-ar", type=float, default=PARAMS["gammaAr"],
-                        help="arterial perfusion conductance [m^3/(s Pa)]")
-    parser.add_argument("--gamma-ven", type=float, default=PARAMS["gammaVen"],
-                        help="venous perfusion conductance [m^3/(s Pa)]")
-    parser.add_argument("--psv", type=float, default=PARAMS["pSv"], help="venous pressure [Pa]")
-
     args = parser.parse_args()
 
     PERIOD = args.period
     SYSTOLE = (args.systole[0], args.systole[1])
-    PARAMS.update(
-        {
-            "R0": args.R0,
-            "d0": args.d0,
-            "phi0": args.phi0,
-            "KPhi": args.KPhi,
-            "gammaAr": args.gamma_ar,
-            "gammaVen": args.gamma_ven,
-            "pSv": args.psv,
-        }
-    )
 
     if args.watch:
         live_dashboard(
