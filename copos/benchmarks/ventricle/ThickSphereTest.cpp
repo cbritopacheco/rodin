@@ -78,6 +78,13 @@ namespace
     }
   }
 
+  TEST(Copos_ThickSphere, VolumeRatioOfAScaledWall)
+  {
+    const SphericalWall wall(Inner, Outer, 4);
+    for (int c = 0; c < wall.cells(); ++c)
+      EXPECT_NEAR(wall.volumeRatio(c, 2 * wall.node(c), 2 * wall.node(c + 1)), 8, 1e-13);
+  }
+
   TEST(Copos_ThickSphere, StretchOfTheMidSurfaceDoesNotConverge)
   {
     for (const Real stretch : Stretches)

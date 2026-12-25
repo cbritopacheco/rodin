@@ -13,6 +13,7 @@
  */
 
 #include <functional>
+#include <utility>
 
 #include <Rodin/Variational.h>
 

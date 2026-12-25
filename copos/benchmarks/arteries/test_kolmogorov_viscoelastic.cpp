@@ -7,18 +7,17 @@
 /**
  * @file test_kolmogorov_viscoelastic.cpp
  * @brief Two-dimensional viscoelastic Kolmogorov flow (Berti & Boffetta, Phys.
- *        Rev. E 82, 036314, 2010) with the fully-implicit log-conformation
- *        Oldroyd-B solver of Heart/LeftAtrium2D_viscous_logarithmic_implicit.
+ *        Rev. E 82, 036314, 2010) with the fully implicit log-conformation step of
+ *        solvers/atrium/cpu/viscoelastic/LeftAtrium2D_viscous_logarithmic_implicit.
  *
- * The flow solver is the parent one, term by term (psi form, Newton,
- * P1/P1/P1, BDF1, lagged split-OSS), with epsilon = 0 (Oldroyd-B). What is new:
- * the doubly periodic box [0, 2 pi]^2, the Kolmogorov forcing f = (F cos(y/L),
- * 0), and the diagnostics of the paper.
+ * The flow step copies that of the solver term by term (psi form, Newton,
+ * P1/P1/P1, BDF1, lagged split-OSS) for an Oldroyd-B fluid: no PTT factor, and
+ * lambda0 = lambda. The box [0, 2 pi]^2 is periodic in both directions, and the
+ * force is f = (F cos(y/L), 0).
  *
- * Periodicity. Rodin's PeriodicBC is not consumed by any assembler (the PETSc
- * LinearSystem::merge throws "Unimplemented"), but every assembler, PETSc
- * included, applies identification DirichletBCs through the same
- * ConstraintMap (A <- T^T A T plus reconstruction rows). PeriodicIdentification
+ * Periodicity. The PETSc assemblers of the CPU do not read a PeriodicBC, but they
+ * apply identification DirichletBCs through a ConstraintMap
+ * (A <- T^T A T plus reconstruction rows). PeriodicIdentification
  * below is such a DirichletBCBase: it ties each DOF of a vertex on x = 2 pi or
  * y = 2 pi to the same DOF of its image on x = 0 or y = 0 (corners to the
  * origin), for u, p and psi. The OSS projections carry the same constraint.
@@ -43,19 +42,20 @@
  *
  * Cases (-kf_case):
  *   steady      Wi0 = 8 < Wi_c ~ 10, from rest, marched until
- *               max|u^{n+1} - u^n|/(dt U0) < steady_tol; the relative L2
- *               errors of u and c against the laminar fixed point are printed.
- *               n = 48, dt = 0.1, T <= 15.
+ *               max|u^{n+1} - u^n|/(dt U0) < steady_tol. The run fails if the
+ *               relative L2 error of u or c against the laminar fixed point is
+ *               above max_error. n = 48, dt = 0.1, T <= 15.
  *   transition  Wi0 = 16 > Wi_c, from the laminar fixed point plus a small
  *               periodic, divergence-free perturbation, as in the paper; the
  *               time series of K and Sigma (their Figs. 1, 3, 4) are written.
  *               n = 64, dt = 0.02, T = 100 (5000 steps).
  *
- * Cost. Each step is a Newton loop (4-6 iterations) on the parent's forms;
+ * Cost. Each step is a Newton loop (4-6 iterations) on the forms of the flow;
  * about 87% of the time is their quadrature, 10% the MUMPS factorisations.
- * On one core: ~15 s per step at n = 48 and ~30 s at n = 64, so the steady
- * case takes well under an hour and the transition case more than a day;
- * both parts scale with the number of MPI ranks (1.8x on 2 ranks at n = 32).
+ * On one core a step of 5 iterations takes ~9 s at n = 48, and in proportion to
+ * the cells on other meshes: the steady case takes less than half an hour and the
+ * transition case about a day. Both parts scale with the number of MPI ranks (1.8x
+ * on 2 ranks at n = 32).
  * Memory at n = 64 (25k unknowns, six coupled fields) is ~300 MB on one
  * rank, dominated by the monolithic LU of the flow (~12M factor entries).
  * The mesh must resolve the forcing period 2 pi L: with fewer than about 8
@@ -75,18 +75,18 @@
  *   python3 ../copos/solvers/arteries/cpu/plot_kolmogorov.py kf_*.csv
  *
  * Options (prefix -kf_): case, wi (Wi0), re (Re0), eta, L, n (cells per side),
- * dt, T, steady_tol, perturbation, seed, sample_every, xdmf_every,
+ * dt, T, steady_tol, max_error, perturbation, seed, sample_every, xdmf_every,
  * conformation_its, conformation_tol, newton_max_step, vms, vms_scale,
  * graddiv_scale, pressure_scale, stress_div_scale, stress_scale.
  */
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cmath>
 #include <fstream>
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <random>
 #include <sstream>
@@ -99,7 +99,6 @@
 #include <boost/mpi/environment.hpp>
 #include <boost/serialization/vector.hpp>
 
-#include <petscsys.h>
 #include <petscvec.h>
 
 #include <Rodin/Alert.h>
@@ -112,9 +111,12 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
-#include "Copos/Flow/MassSolver.h"
+#include "../Box.h"
+#include "../Maximum.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -128,12 +130,10 @@ namespace Rodin::Examples::ViscoelasticFluids
   using namespace Copos::Flow;
   using namespace Copos::Flow::Planar;
 
-  namespace
-  {
-    using Copos::Flow::configureMassSolver;
+  constexpr int RootRank = 0;
 
-    constexpr int RootRank = 0;
-  }
+  /// @brief Degree of the rule of the means and the errors.
+  constexpr size_t DiagnosticsOrder = 5;
 
   // ==========================================================================
   // Periodicity as identification constraints
@@ -221,8 +221,8 @@ namespace Rodin::Examples::ViscoelasticFluids
   };
 
   /**
-   * @brief Heart/OrthogonalProjection.h with the periodic constraint: the
-   *        L2 projection onto the periodic P1 space.
+   * @brief The L2 projection of Copos/Flow/OrthogonalProjection.h onto the
+   *        periodic P1 space.
    *
    * @details The identification rows make the mass system nonsymmetric;
    *          the default solve is GMRES + Jacobi (options prefix kf_proj_).
@@ -294,24 +294,26 @@ namespace Rodin::Examples::ViscoelasticFluids
       using CellGridFunctionType = PETSc::Variational::GridFunction<CellFESType>;
       using Pairs = std::vector<std::pair<Index, Index>>;   ///< (slave, master) global DOFs
 
+      /// @brief Data of a run. The defaults are those of the steady case.
       struct Config
       {
-          std::string name = "steady";
-          Real U0 = 4.0;        ///< laminar amplitude (their Table I)
-          Real L = 0.25;        ///< forcing scale, f ~ cos(y/L): four periods in 2 pi
-          Real wi0 = 8.0;       ///< Wi0 = tau U0/L
-          Real re0 = 1.0;       ///< Re0 = U0 L/nu_t
-          Real eta = 0.2;       ///< nu_p/nu
-          size_t n = 64;        ///< cells per side of [0, 2 pi]
-          Real dt = 0.01;
-          Real T = 30.0;
+        std::string name = "steady";
+        Real U0 = 4.0; ///< laminar amplitude (their Table I)
+        Real L = 0.25; ///< forcing scale, f ~ cos(y/L): four periods in 2 pi
+        Real wi0 = 8.0; ///< Wi0 = tau U0/L
+        Real re0 = 1.0; ///< Re0 = U0 L/nu_t
+        Real eta = 0.2; ///< nu_p/nu
+        size_t n = 48; ///< cells per side of [0, 2 pi], 12 per forcing period
+        Real dt = 0.1; ///< large: only the fixed point matters
+        Real T = 15.0;
           bool fromRest = true;
           Real perturbation = 1.0e-3;  ///< relative amplitude of the initial perturbation
           unsigned seed = 1;
-          Real steadyTol = 0.0;        ///< > 0: stop once max|du|/(dt U0) is below it
+        Real steadyTol = 1.0e-6; ///< > 0: stop once max|du|/(dt U0) is below it
+        Real maxError = 0.1; ///< largest distance to the laminar fixed point
           int sampleEvery = 5;
           int xdmfEvery = 0;
-          // The parent's solver parameters.
+        // The parameters of the solver.
           Real pressurePenalty = 1.0e-12;
           Real vmsScale = 1.0, gradDivScale = 1.0, pressureScale = 1.0;
           Real stressDivScale = 1.0, stressScale = 1.0;
@@ -432,7 +434,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
           const bool last = (n == steps) ||
             (m_cfg.steadyTol > 0.0 && n > 0 && change < m_cfg.steadyTol);
-          if (n % std::max(1, m_cfg.sampleEvery) == 0 || last)
+          if (n % m_cfg.sampleEvery == 0 || last)
           {
             const auto d = diagnostics();
             if (root)
@@ -472,7 +474,13 @@ namespace Rodin::Examples::ViscoelasticFluids
                     << "  Re=U L/nu_t=" << d.U * m_cfg.L / (m_nu * (1.0 + m_cfg.eta))
                     << "\n  relative L2 distance to the laminar fixed point: u " << e.first
                     << "  c " << e.second << "\nWritten " << csvName.str() << std::endl;
-        return 0;
+        // A distance that is not a number fails too.
+        if (Copos::Benchmarks::Maximum{}(e.first, e.second) <= m_cfg.maxError)
+          return 0;
+        if (root)
+          std::cerr << "[kolmogorov] the distance is above " << m_cfg.maxError
+                    << std::endl;
+        return 1;
       }
 
     private:
@@ -605,12 +613,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
 
       // ---- Laminar fixed point, their Eq. (3), in Rodin variables ---------------
-      Eigen::Vector2d laminarVelocity(Real, Real y) const
+      Eigen::Vector2d laminarVelocity(Real y) const
       {
         return Eigen::Vector2d(m_cfg.U0 * std::cos(y / m_cfg.L), 0.0);
       }
 
-      Eigen::Matrix2d laminarConformation(Real, Real y) const
+      Eigen::Matrix2d laminarConformation(Real y) const
       {
         const Real a = m_tau * m_cfg.U0 * std::sin(y / m_cfg.L) / m_cfg.L;
         Eigen::Matrix2d c;
@@ -647,7 +655,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           const Real eps = m_cfg.perturbation * m_cfg.U0;
           m_uOld.project(VectorFunction(dim, [this, modes, eps](const Point& p) -> Math::SpatialVector<Real> {
             const auto& x = p.getPhysicalCoordinates();
-            Eigen::Vector2d u = laminarVelocity(x(0), x(1));
+              Eigen::Vector2d u = laminarVelocity(x(1));
             for (const auto& m : modes)
             {
               const Real arg = m.kx * x(0) + m.ky * x(1) + m.ph;
@@ -659,7 +667,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           }));
           m_psiOld.project(VectorFunction(size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {
             const auto& x = p.getPhysicalCoordinates();
-            return pack(logSPD(laminarConformation(x(0), x(1))));
+              return pack(logSPD(laminarConformation(x(1))));
           }));
         }
         m_p.getSolution() = Real(0);
@@ -670,7 +678,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         ++m_psiRevision;
       }
 
-      // ---- The parent's operators, unchanged ----------------------------------
+      // ---- The operators of the solver ----------------------------------------
       static Real cellSize(const Point& p)
       {
         return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
@@ -689,9 +697,16 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real h = cellSize(p);
         const Real speed = std::sqrt(Math::dot(uc, uc));
         const Real gradNorm = Jacobian(m_uOld).getValue(p).norm();
-        const Real f = 1.0;  // Oldroyd-B: no PTT factor
-        return 1.0 / (4.0 * f / (2.0 * m_etaP) +
-          0.25 * (m_lambda * speed / (2.0 * m_etaP * h) + m_lambda * gradNorm / m_etaP));
+        return 1.0 /
+          (4.0 / (2.0 * m_etaP) +
+            0.25 *
+              (m_lambda * speed / (2.0 * m_etaP * h) + m_lambda * gradNorm / m_etaP));
+      }
+
+      /// @brief Constants of the psi equation: no PTT factor and lambda0 = lambda.
+      LogModel getModel() const
+      {
+        return {m_lambda, m_lambda};
       }
 
       static void axpy(Real a, const ::Vec& x, ::Vec& y)
@@ -711,10 +726,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real rho = 1.0;
         const Real dt = m_cfg.dt;
         const Real etaS = m_nu;
-        const Real l0 = m_lambda;             // lambda0 = lambda: c = exp(psi)
-        const Real s = m_etaP / l0;
+        const Real s = m_etaP / m_lambda;
         const Real chiScale = 2.0;
-        const LogModel model{ m_lambda, l0, 0.0, 2.0 * (1.0 - l0 / m_lambda) };
 
         const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
         const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
@@ -731,7 +744,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto X = tensor(m_chi);
         const auto I = MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
-        const LogConformation law(m_psiIt, m_uIt, model, m_psiRevision);
+        const LogConformation law(m_psiIt, m_uIt, getModel(), m_psiRevision);
 
         const auto T = law.dexp(m_psi);
         const auto C = law.exp() - law.dexp(m_psiIt);
@@ -805,8 +818,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_piDiv.project(Sqrt(m_alpha2) * Div(m_uIt));
         m_piGradP.project(Sqrt(m_alphaP) * Grad(m_p.getSolution()));
         const Real s = m_etaP / m_lambda;
-        const LogModel model{m_lambda, m_lambda, 0.0, 0.0};
-        const LogConformation law(m_psiIt, m_uIt, model, m_psiRevision);
+        const LogConformation law(m_psiIt, m_uIt, getModel(), m_psiRevision);
         const auto twoEps = Jacobian(m_uIt) + Transpose(Jacobian(m_uIt));
         m_piDivSigma.project(Sqrt(m_alpha1) * (s * law.divExp(m_psiIt)));
         m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEps));
@@ -855,7 +867,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         assert(ierr == PETSC_SUCCESS);
         m_conformationIts = 0;
         m_uIt.setData(m_uOld.getData());
-        for (int k = 0; k < std::max(1, m_cfg.conformationIterations); ++k)
+        for (int k = 0; k < m_cfg.conformationIterations; ++k)
         {
           m_flow.assemble();
           if (!m_flowFieldSplitsSet)
@@ -927,36 +939,12 @@ namespace Rodin::Examples::ViscoelasticFluids
         return out;
       }
 
-      /// @brief Sum of f over this rank's owned cells, degree-5 Dunavant
-      ///        rule (the callers reduce over ranks).
+      /// @brief Visits the owned cells; the callers reduce over the processes.
       template <class F>
-      void quadrature(F&& f)
+      void quadrature(F&& f) const
       {
-        static const std::array<std::array<Real, 2>, 7> xq = { {
-          { 1.0 / 3.0, 1.0 / 3.0 },
-          { 0.470142064105115, 0.470142064105115 }, { 0.059715871789770, 0.470142064105115 },
-          { 0.470142064105115, 0.059715871789770 },
-          { 0.101286507323456, 0.101286507323456 }, { 0.797426985353087, 0.101286507323456 },
-          { 0.101286507323456, 0.797426985353087 } } };
-        static const std::array<Real, 7> wq = { 0.225,
-          0.132394152788506, 0.132394152788506, 0.132394152788506,
-          0.125939180544827, 0.125939180544827, 0.125939180544827 };
-        const size_t D = m_mesh.getDimension();
-        const auto& shard = m_mesh.getShard();
-        for (auto it = m_mesh.getCell(); it; ++it)
-        {
-          if (!shard.isOwned(D, it->getIndex()))
-            continue;
-          const Real area = it->getMeasure();
-          for (size_t k = 0; k < wq.size(); ++k)
-          {
-            Math::SpatialPoint rc(2);
-            rc(0) = xq[k][0];
-            rc(1) = xq[k][1];
-            const Point pt(*it, rc);
-            f(pt, wq[k] * area);
-          }
-        }
+        Copos::Benchmarks::visitQuadrature(m_mesh, DiagnosticsOrder,
+          [&](const IntegrationPoint& ip, Real weight) { f(ip.getPoint(), weight); });
       }
 
       Diagnostics diagnostics()
@@ -1003,9 +991,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         quadrature([&](const Point& pt, Real w) {
           const auto& x = pt.getPhysicalCoordinates();
           const auto u = uSol.getValue(pt);
-          const Eigen::Vector2d ue = laminarVelocity(x(0), x(1));
+          const Eigen::Vector2d ue = laminarVelocity(x(1));
           const Eigen::Matrix2d c = planarExp(unpack(psiSol.getValue(pt)));
-          const Eigen::Matrix2d ce = laminarConformation(x(0), x(1));
+          const Eigen::Matrix2d ce = laminarConformation(x(1));
           eu += w * (Eigen::Vector2d(u(0), u(1)) - ue).squaredNorm();
           nu += w * ue.squaredNorm();
           ec += w * (c - ce).squaredNorm();
@@ -1075,129 +1063,66 @@ namespace Rodin::Examples::ViscoelasticFluids
 
 int main(int argc, char** argv)
 {
-  PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
+  return Copos::Run::program(argc, argv, [&] {
+    using Copos::Run::readOption;
+    using Copos::Run::setDefaultOption;
 
-  const auto setPETScDefault = [](const char* name, const char* value) {
-    PetscBool set = PETSC_FALSE;
-    PetscErrorCode ierr = PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name, &set);
-    if (ierr == PETSC_SUCCESS && !set)
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, name, value);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-  };
-  setPETScDefault("-ksp_type", "preonly");
-  setPETScDefault("-pc_type", "lu");
-  setPETScDefault("-pc_factor_mat_solver_type", "mumps");
-  setPETScDefault("-mat_mumps_icntl_20", "0");
-  setPETScDefault("-mat_mumps_icntl_21", "0");
-  // Workspace margin (%) over MUMPS's analysis estimate. The identification
-  // rows are nonsymmetric, so pivoting adds fill beyond the estimate; with
-  // several ranks the default margin can fail with INFOG(1) = -9.
-  setPETScDefault("-mat_mumps_icntl_14", "100");
-  // Periodic projections: mass matrices plus identification rows, which are
-  // not symmetric but well conditioned. GMRES + Jacobi converges in < 20
-  // iterations and avoids keeping seven LU factors in memory.
-  setPETScDefault("-kf_proj_ksp_type", "gmres");
-  setPETScDefault("-kf_proj_pc_type", "jacobi");
-  setPETScDefault("-kf_proj_ksp_rtol", "1e-10");
+    Copos::Run::setDirectSolver();
+    // Workspace margin (%) over the estimate of the analysis of MUMPS. The
+    // identification rows are not symmetric, so the pivots add fill beyond it; with
+    // several ranks the default margin can fail with INFOG(1) = -9.
+    setDefaultOption("-mat_mumps_icntl_14", "100");
+    // Periodic projections: mass matrices plus identification rows, which are
+    // not symmetric but well conditioned. GMRES + Jacobi converges in < 20
+    // iterations and avoids keeping seven LU factors in memory.
+    setDefaultOption("-kf_proj_ksp_type", "gmres");
+    setDefaultOption("-kf_proj_pc_type", "jacobi");
+    setDefaultOption("-kf_proj_ksp_rtol", "1e-10");
 
-  boost::mpi::environment env(argc, argv);
-  boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
-  Rodin::Context::MPI context(env, world);
+    boost::mpi::environment env(argc, argv);
+    boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
+    const Rodin::Context::MPI context(env, world);
 
-  int status = 0;
-  try
-  {
     using Flow = Rodin::Examples::ViscoelasticFluids::KolmogorovFlow;
     Flow::Config cfg;
-
-    std::string which = "steady";
+    readOption("-kf_case", cfg.name);
+    if (cfg.name == "transition")
     {
-      char buffer[64];
-      PetscBool set = PETSC_FALSE;
-      PetscOptionsGetString(PETSC_NULLPTR, PETSC_NULLPTR, "-kf_case", buffer, sizeof(buffer), &set);
-      if (set)
-        which = buffer;
-    }
-    if (which == "steady")
-    {
-      cfg.name = "steady";
-      cfg.wi0 = 8.0;
-      cfg.fromRest = true;
-      cfg.n = 48;        // 12 cells per forcing period
-      cfg.T = 15.0;
-      cfg.dt = 0.1;      // only the fixed point matters: BDF1 with a large step
-      cfg.steadyTol = 1.0e-6;
-    }
-    else if (which == "transition")
-    {
-      cfg.name = "transition";
       cfg.wi0 = 16.0;
       cfg.fromRest = false;
-      cfg.n = 64;        // 16 cells per forcing period
+      cfg.n = 64;
       cfg.T = 100.0;
       cfg.dt = 0.02;
       cfg.steadyTol = 0.0;
+      cfg.maxError = std::numeric_limits<Rodin::Real>::infinity();
       cfg.xdmfEvery = 250;
     }
-    else
+    else if (cfg.name != "steady")
       throw std::runtime_error("-kf_case must be steady or transition.");
 
-    const auto getReal = [](const char* name, Rodin::Real& out) {
-      PetscBool set = PETSC_FALSE;
-      PetscReal value = 0.0;
-      PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-      if (set)
-        out = value;
-    };
-    const auto getInt = [](const char* name, int& out) {
-      PetscBool set = PETSC_FALSE;
-      PetscInt value = 0;
-      PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-      if (set)
-        out = static_cast<int>(value);
-    };
-    const auto getBool = [](const char* name, bool& out) {
-      PetscBool set = PETSC_FALSE;
-      PetscBool value = PETSC_FALSE;
-      PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-      if (set)
-        out = (value == PETSC_TRUE);
-    };
-    int n = static_cast<int>(cfg.n), seed = static_cast<int>(cfg.seed);
-    getReal("-kf_wi", cfg.wi0);
-    getReal("-kf_re", cfg.re0);
-    getReal("-kf_eta", cfg.eta);
-    getReal("-kf_L", cfg.L);
-    getInt("-kf_n", n);
-    getReal("-kf_dt", cfg.dt);
-    getReal("-kf_T", cfg.T);
-    getReal("-kf_steady_tol", cfg.steadyTol);
-    getReal("-kf_perturbation", cfg.perturbation);
-    getInt("-kf_seed", seed);
-    getInt("-kf_sample_every", cfg.sampleEvery);
-    getInt("-kf_xdmf_every", cfg.xdmfEvery);
-    getInt("-kf_conformation_its", cfg.conformationIterations);
-    getReal("-kf_conformation_tol", cfg.conformationTolerance);
-    getReal("-kf_newton_max_step", cfg.newtonMaxStep);
-    getBool("-kf_vms", cfg.useVMS);
-    getReal("-kf_vms_scale", cfg.vmsScale);
-    getReal("-kf_graddiv_scale", cfg.gradDivScale);
-    getReal("-kf_pressure_scale", cfg.pressureScale);
-    getReal("-kf_stress_div_scale", cfg.stressDivScale);
-    getReal("-kf_stress_scale", cfg.stressScale);
-    cfg.n = static_cast<size_t>(n);
-    cfg.seed = static_cast<unsigned>(seed);
+    readOption("-kf_wi", cfg.wi0, 0);
+    readOption("-kf_re", cfg.re0, 0);
+    readOption("-kf_eta", cfg.eta, 0);
+    readOption("-kf_L", cfg.L, 0);
+    readOption("-kf_n", cfg.n, 2);
+    readOption("-kf_dt", cfg.dt, 0);
+    readOption("-kf_T", cfg.T, 0);
+    readOption("-kf_steady_tol", cfg.steadyTol, 0);
+    readOption("-kf_max_error", cfg.maxError, 0);
+    readOption("-kf_perturbation", cfg.perturbation);
+    readOption("-kf_seed", cfg.seed);
+    readOption("-kf_sample_every", cfg.sampleEvery, 1);
+    readOption("-kf_xdmf_every", cfg.xdmfEvery, 0);
+    readOption("-kf_conformation_its", cfg.conformationIterations, 1);
+    readOption("-kf_conformation_tol", cfg.conformationTolerance, 0);
+    readOption("-kf_newton_max_step", cfg.newtonMaxStep, 0);
+    readOption("-kf_vms", cfg.useVMS);
+    readOption("-kf_vms_scale", cfg.vmsScale, 0);
+    readOption("-kf_graddiv_scale", cfg.gradDivScale, 0);
+    readOption("-kf_pressure_scale", cfg.pressureScale, 0);
+    readOption("-kf_stress_div_scale", cfg.stressDivScale, 0);
+    readOption("-kf_stress_scale", cfg.stressScale, 0);
 
-    Flow flow(context, cfg);
-    status = flow.run();
-  }
-  catch (const std::exception& e)
-  {
-    std::cerr << "test_kolmogorov_viscoelastic failed: " << e.what() << "\n";
-    status = 1;
-  }
-
-  PetscFinalize();
-  return status;
+    return Flow(context, cfg).run();
+  });
 }

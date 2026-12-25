@@ -10,7 +10,7 @@ ctest --test-dir build/copos -L energy     # solo las de energía
 ctest --test-dir build -R 'CCMLC2014|PoroelasticSphere|ReferenceALEFluid'
 ```
 
-Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle`.
+Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `transport`, `ventricle`, `run`.
 
 ## Energía: ¿explota el esquema estabilizado?
 
@@ -47,8 +47,8 @@ reciba como mucho lo que guardó el paso anterior (medido: 0,97).
 | control: parámetros del paso nuevo dentro de Π | 4 de 6 | 73 % de la energía inicial |
 | control: velocidad nueva en la proyección de la advección | 0 de 6, pero en 3 un término da hasta 2,9 veces lo que guardó | ninguno |
 
-En un barrido más amplio, hecho a mano, la fórmula anterior $\alpha\,\Pi[b^n]$ ganaba energía en 11 de 36 casos (hasta
-137 % en un paso) y la actual en ninguno, tampoco con la malla deformada.
+En un barrido más amplio, hecho a mano, la fórmula $\alpha\,\Pi[b^n]$ gana energía en 11 de 36 casos (hasta 137 %
+en un paso) y la de los solvers en ninguno, tampoco con la malla deformada.
 
 ### El solver completo
 
@@ -61,7 +61,7 @@ de la aurícula en cada `ctest`, si Python tiene `h5py`.
 |---|---|
 | los cuatro `LeftAtrium2D*`; presión de ±600 Pa que se invierte, Δt 0,02 s, 48 × 8 celdas | 89 a 90 % del trabajo |
 | control: `LeftAtrium2D` sin amortiguar lo que entra (`PlaneAtriumEnergyControl`) | 127 %, y se detiene en el paso 18 al pasar de 1 m/s |
-| `LeftAtrium2D` con la viscosidad dividida por 100, ±600 y ±2000 Pa (copia instrumentada) | 98 %; el esquema anterior, hasta 165 % |
+| `LeftAtrium2D` con la viscosidad dividida por 100, ±600 y ±2000 Pa (copia instrumentada) | 98 % |
 | `Atrium` P1, un ciclo con Δt 0,01 s | 13 %; el resto lo gastan las impedancias |
 | `Atrium` P1, sumando cada disipación | 97 %; el balance cierra a 10⁻⁶ |
 
@@ -93,7 +93,7 @@ sintético y 40 a 200 pasos de 1 ms. Cubre el fluido, no la energía que pueda c
 |---|---|---|
 | poroelásticos explícito y monolítico, fluido-estructura P1/P1 | 99,95 a 99,96 % | ninguno |
 | control: el poroelástico explícito sin amortiguar lo que entra | 100,3 % | 178 de 200 |
-| fluido-estructura monolítico | 99,4 % | ninguno; antes de corregir su Newton, 31 de 40 |
+| fluido-estructura monolítico | 99,4 % | ninguno |
 | `CoronaryArtery`, Oseen y Newton | 99,8 % | ninguno |
 
 `lesion_energy.py` hace lo mismo con los tres solvers de lesión arterial: caudal impuesto, energía elástica, radio y BDF2.
@@ -108,7 +108,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `BackflowTest` | la amortiguación cancela justo la energía que entra, para cada modo de P1 y P2, también en malla móvil; su derivada de Newton | la fórmula con el signo de la entrada cambiado; cuadratura de orden 2K; en Newton, la velocidad del paso anterior |
-| `StabilizedFlowTest` | integradores tabulados = formas; balance de energía en malla móvil; recursión de la subescala; presión de orden 1 al acelerar | $\tau_p$ sin inercia: orden 0,43 |
+| `StabilizedFlowTest` | integradores tabulados = formas; balance de energía en malla móvil; recursión de la subescala; parámetros por valor; presión de orden 1 al acelerar | $\tau_p$ sin inercia: orden 0,43 |
 | `ConvectiveSubscaleTest` | la subescala de cada celda: su media con radio, su recursión y el orden que declara | media sin el radio; sin memoria; función sin orden |
 | `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille; una presión lineal es exacta en P1/P1 | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge |
 | `GeneralizedNewtonianTest` | perfil exacto de un fluido que se adelgaza al cortar, orden 2 | exponente 1 % mayor: el error se estanca |
@@ -129,26 +129,29 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `LogConformationTest` | derivadas puntuales de $e^\psi$ frente a diferencias en 60 dígitos | diferencias en doble precisión; una derivada que no es un número |
-| `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo | derivada de $e^\psi$ congelada |
+| `PlanarLogConformationTest` | matrices de Newton de los solvers planos y axisimétrico = derivada del residuo; advección y divergencia por valor | derivada de $e^\psi$ congelada |
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
-| `test_kolmogorov_viscoelastic` | flujo de Kolmogorov; se corre a mano | — |
+| `ViscoelasticKolmogorovTest` | el flujo de Kolmogorov, periódico y en 2 procesos, llega desde el reposo a su solución laminar: distancia menor que el 4 % | un paso de tiempo, sin polímero estirado: 88 % |
 
 ## Transporte de un escalar
 
 Solo el operador, con reacciones lineales genéricas. Las cinéticas están congeladas y ninguna prueba las juzga.
+`ScalarTransportTest` es el único programa que incluye `Transport/AdvectionDiffusion.h`: los solvers escriben el operador
+en su propio código.
 
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `ScalarTransportTest` | orden 2 en espacio (2D y 3D) y 1 en tiempo; norma que no crece; coeficientes comparados por valor | término antisimétrico fuera del residuo de SUPG con $\nabla\cdot a\ne0$: orden 1; sin él: la norma crece; historia integrada con un punto: un escalar uniforme deja de serlo |
-| `ResidenceTimeTest` | la edad exacta de una corriente uniforme se conserva a redondeo | historia integrada con un punto: la edad deja de ser exacta |
+| `ResidenceTimeTest` | la edad exacta de una corriente uniforme se conserva a redondeo; masa exacta | historia integrada con un punto: la edad deja de ser exacta |
 
 ## Ventrículo 0D
 
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `CirculationTest` | BDF2 de paso variable, orden 2 también con pasos alternados; flujo exacto en un tubo de ley de potencia y de Cross | coeficientes de paso uniforme: orden 1; exponente 1 % distinto |
-| `ThickSphereTest` | inflado de una esfera gruesa, orden 2 | radio medio, como si fuera delgada |
+| `ThickSphereTest` | inflado de una esfera gruesa, orden 2; cociente de volúmenes de una pared escalada | radio medio, como si fuera delgada |
+| `TerminalCompartmentTest` | viscosidad aparente de un tubo (newtoniana y ley de potencia) y pasos exactos del lecho coronario terminal | exponente 1 % distinto |
 | `CCMLC2014Test`, `PoroelasticSphereTest` (`tests/unit`) | jacobianos fila a fila frente a diferencias, trayectoria de orden 2 | — |
 
 ## Qué cubre cada solver
@@ -161,7 +164,7 @@ leyéndolo.
 | solver | pruebas | sin cubrir |
 |---|---|---|
 | ventrículo 0D | `CirculationTest`, las de `tests/unit` | — |
-| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial); los dos se comparan entre sí | la pared por capas no tiene prueba automática |
+| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TerminalCompartmentTest`; los dos se comparan entre sí | la pared por capas no tiene prueba automática |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
 | fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |

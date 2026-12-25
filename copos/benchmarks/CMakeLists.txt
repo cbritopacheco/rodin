@@ -45,6 +45,8 @@ copos_benchmark(ResidenceTimeTest SUBJECT transport
   SOURCES transport/ResidenceTimeTest.cpp)
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
+copos_benchmark(TerminalCompartmentTest SUBJECT ventricle
+  SOURCES ventricle/TerminalCompartmentTest.cpp)
 
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
@@ -120,6 +122,21 @@ if (TARGET test_viscoelastic_implicit)
     PROPERTIES PASS_REGULAR_EXPRESSION "A TERM GIVES MORE THAN IT KEPT")
 endif()
 
+# The Kolmogorov flow from rest to its laminar fixed point, with one forcing period
+# in the box and on two processes, which share the periodic pairs. In the control
+# the run ends before the polymer is stretched.
+if (TARGET test_kolmogorov_viscoelastic)
+  set(KOLMOGOROV_STUDY ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+    $<TARGET_FILE:test_kolmogorov_viscoelastic> -kf_L 1 -kf_n 16 -kf_dt 1
+    -kf_steady_tol 1e-4 -kf_max_error 0.04)
+  add_test(NAME ViscoelasticKolmogorovTest COMMAND ${KOLMOGOROV_STUDY})
+  add_test(NAME ViscoelasticKolmogorovControl COMMAND ${KOLMOGOROV_STUDY} -kf_T 1)
+  set_tests_properties(ViscoelasticKolmogorovTest ViscoelasticKolmogorovControl
+    PROPERTIES LABELS "copos;arteries" PROCESSORS 2)
+  set_tests_properties(ViscoelasticKolmogorovControl
+    PROPERTIES PASS_REGULAR_EXPRESSION "the distance is above")
+endif()
+
 # The energy of the plane atrium solvers themselves, under a pressure that
 # reverses. In the control the fluid that enters is not damped.
 find_package(Python3 COMPONENTS Interpreter)
@@ -155,7 +172,8 @@ endif()
 # These programs are small too.
 foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelControl
     ViscoelasticPressureTest ViscoelasticPressureControl ViscoelasticEnergyTest
-    ViscoelasticEnergyControl ViscoelasticEnergyVelocityControl)
+    ViscoelasticEnergyControl ViscoelasticEnergyVelocityControl
+    ViscoelasticKolmogorovTest ViscoelasticKolmogorovControl)
   if (TEST ${name})
     set_tests_properties(${name} PROPERTIES
       ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")

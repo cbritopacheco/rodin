@@ -65,6 +65,7 @@
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/Program.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -427,10 +428,5 @@ namespace
 int main(int argc, char** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
-  PetscErrorCode ierr = PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-  if (ierr != PETSC_SUCCESS)
-    return 1;
-  const int result = RUN_ALL_TESTS();
-  ierr = PetscFinalize();
-  return ierr == PETSC_SUCCESS ? result : 1;
+  return Copos::Run::program(argc, argv, [] { return RUN_ALL_TESTS(); });
 }

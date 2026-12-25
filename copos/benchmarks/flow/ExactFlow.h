@@ -25,6 +25,8 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 
 #include "../Box.h"
 
@@ -271,17 +273,12 @@ namespace Copos::Benchmarks
   inline int runFlowTests(int argc, char** argv)
   {
     ::testing::InitGoogleTest(&argc, argv);
-    PetscErrorCode ierr = PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-    // The symmetric part of the matrix is positive, so LU needs no pivots.
-    if (ierr == PETSC_SUCCESS)
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_type", "preonly");
-    if (ierr == PETSC_SUCCESS)
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, "-pc_type", "lu");
-    if (ierr != PETSC_SUCCESS)
-      return 1;
-    const int result = RUN_ALL_TESTS();
-    ierr = PetscFinalize();
-    return ierr == PETSC_SUCCESS ? result : 1;
+    return Copos::Run::program(argc, argv, [] {
+      // The symmetric part of the matrix is positive, so LU needs no pivots.
+      Copos::Run::setDefaultOption("-ksp_type", "preonly");
+      Copos::Run::setDefaultOption("-pc_type", "lu");
+      return RUN_ALL_TESTS();
+    });
   }
 }
 

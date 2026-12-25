@@ -11,8 +11,9 @@
  * @file VMSConvectionIntegrator.h
  * @brief Dynamic projected-VMS convective stabilization integrators.
  *
- * This file defines two custom cell integrators used by the coronary
- * Navier--Stokes example.
+ * This file defines two custom cell integrators for the convection of the
+ * Navier--Stokes equations. SplitSubscales.h holds this term together with the
+ * others of the step; StabilizedFlowTest compares the two.
  *
  * The stabilized weak contribution implemented here is:
  *
@@ -67,21 +68,18 @@
  *
  * The integrators below do not implement a full residual-based VMS
  * Navier--Stokes method. They implement only the convective, projected,
- * term-by-term stabilization used by the coronary example experiments. The
- * advection velocity, projected convective acceleration, projected tau, and
- * dynamic subscale are treated as already known fields. Consequently this
- * contribution is suitable as a lagged Oseen/Picard stabilization term. If it
- * is used inside a Newton solve, it should be understood as a frozen
- * stabilization contribution unless the caller also differentiates these
- * external projected fields.
+ * term-by-term stabilization. The advection velocity, projected convective
+ * acceleration, projected tau, and dynamic subscale are treated as already known
+ * fields. Consequently this contribution is suitable as a lagged Oseen/Picard
+ * stabilization term. If it is used inside a Newton solve, it should be understood
+ * as a frozen stabilization contribution unless the caller also differentiates
+ * these external projected fields.
  */
 
 #include <algorithm>
 #include <cassert>
-#include <cmath>
-#include <memory>
+#include <cstdint>
 #include <stdexcept>
-#include <utility>
 
 #include <Eigen/Dense>
 

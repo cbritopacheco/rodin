@@ -9,6 +9,7 @@
  * @file
  * @brief Contracts of the stabilized Oseen step of the coronary examples.
  *
+ * - The parameters of the stabilization have the values computed by hand.
  * - The tabulated integrators equal the variational forms they stand for.
  * - One moving-mesh step satisfies the kinetic energy balance with the old mass
  *   integrated on the old mesh.
@@ -19,7 +20,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <iostream>
 
 #include <gtest/gtest.h>
@@ -32,9 +32,11 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Flow/VMSConvectionIntegrator.h"
+#include "Copos/Run/Program.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -259,23 +261,14 @@ namespace
     expectEqualVectors(load, loadExpected);
   }
 
-  template <int D, class Field>
+  template <class Field>
   Real integrateSquare(const MeshType& mesh, const Field& field)
   {
-    Real sum = 0;
-    for (auto it = mesh.getCell(); it; ++it)
-    {
-      const auto& qf = QF::QuadratureFormula::get(ExactOrder, it->getGeometry());
-      const auto& quadrature = it->getQuadrature(qf);
-      for (size_t q = 0; q < quadrature.getSize(); ++q)
-      {
-        const IntegrationPoint ip(quadrature, q);
+    return Copos::Benchmarks::integrate(
+      mesh, ExactOrder, [&](const IntegrationPoint& ip) {
         const auto value = field.getValue(ip);
-        sum += qf.getWeight(q) * quadrature.getPoint(q).getDistortion() *
-          Math::dot(value, value);
-      }
-    }
-    return sum;
+        return Math::dot(value, value);
+      });
   }
 
   /**
@@ -310,7 +303,7 @@ namespace
     VecDot(product, f.u.getData(), &power);
     VecDestroy(&product);
 
-    const Real energy = integrateSquare<D>(f.mesh, f.u);
+    const Real energy = integrateSquare(f.mesh, f.u);
     // Return to the old mesh, where nodal values are carried by the vertices.
     std::vector<Math::SpatialPoint> vertices;
     for (Index i = 0; i < f.mesh.getVertexCount(); ++i)
@@ -324,11 +317,49 @@ namespace
     for (Index i = 0; i < vertices.size(); ++i)
       f.mesh.setVertexCoordinates(i, vertices[i]);
     f.mesh.flush();
-    const Real energyOld = integrateSquare<D>(f.mesh, f.uOld);
+    const Real energyOld = integrateSquare(f.mesh, f.uOld);
     f.u -= f.uOld;
-    const Real increment = integrateSquare<D>(f.mesh, f.u);
+    const Real increment = integrateSquare(f.mesh, f.u);
     const Real expected = Density * (energy - energyOld + increment) / (2 * TimeStep);
     EXPECT_NEAR(PetscRealPart(power), expected, 1e-11 * Density * energy / TimeStep);
+  }
+
+  /**
+   * @brief Compares the parameters of every cell with values computed by hand.
+   *
+   * The cells have @f$h^2=1/18@f$. With @f$\rho=2@f$, @f$\mu=1/576@f$,
+   * @f$\Delta t=1/4@f$ and @f$|a|=3h/4@f$ the rate is
+   * @f$1/\tau_1=k^4/16+3k/2@f$, that is 25/16 for @f$k=1@f$ and 4 for
+   * @f$k=2@f$. The three multipliers are different, 2, 4 and 9.
+   *
+   * @tparam K Degree of the velocity.
+   * @param[in] convection Expected @f$\tau_s@f$.
+   * @param[in] sqrtDivergence Expected @f$\sqrt{\tau_c}@f$.
+   * @param[in] sqrtPressure Expected @f$\sqrt{\tau_p}@f$.
+   */
+  template <size_t K>
+  void checkParameters(Real convection, Real sqrtDivergence, Real sqrtPressure)
+  {
+    Fixture<2, K> f(false);
+    Heart::SplitSubscalesParameters parameters;
+    parameters.density = 2;
+    parameters.timeStep = 0.25;
+    parameters.convectionScale = 2;
+    parameters.divergenceScale = 4;
+    parameters.pressureScale = 9;
+    parameters.viscosity = [](Real) { return Real(1) / 576; };
+    typename Fixture<2, K>::Subscales subscales(parameters, f.ph, f.dh);
+    // The relative velocity is 3h/4 times (3, 4)/5.
+    const Real h = std::sqrt(Real(1) / 18);
+    f.w = VectorFunction(1.0, -2.0);
+    f.u = VectorFunction(1 + 0.45 * h, -2 + 0.6 * h);
+    subscales.setTransport(f.u, f.w);
+    for (Index cell = 0; cell < f.mesh.getCellCount(); ++cell)
+    {
+      EXPECT_NEAR(subscales.getConvectionParameter(cell), convection, 1e-14);
+      EXPECT_NEAR(subscales.getSqrtDivergenceParameter(cell), sqrtDivergence, 1e-14);
+      EXPECT_NEAR(subscales.getSqrtPressureParameter(cell), sqrtPressure, 1e-14);
+    }
   }
 
   template <int D, size_t K>
@@ -381,6 +412,12 @@ namespace
       EXPECT_NEAR(
         subscales.getSubscale(0)[i], next * Density / TimeStep * before[i], 1e-8);
     }
+  }
+
+  TEST(Rodin_Manufactured_PETSc_StabilizedFlow, Parameters)
+  {
+    checkParameters<1>(16.0 / 89, 5.0 / 12, std::sqrt(72.0 / 89));
+    checkParameters<2>(1.0 / 8, 1.0 / 6, 3.0 / 4);
   }
 
   TEST(Rodin_Manufactured_PETSc_StabilizedFlow, SeparateIntegrators)
@@ -534,10 +571,5 @@ namespace
 int main(int argc, char** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
-  PetscErrorCode ierr = PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-  if (ierr != PETSC_SUCCESS)
-    return 1;
-  const int result = RUN_ALL_TESTS();
-  ierr = PetscFinalize();
-  return ierr == PETSC_SUCCESS ? result : 1;
+  return Copos::Run::program(argc, argv, [] { return RUN_ALL_TESTS(); });
 }

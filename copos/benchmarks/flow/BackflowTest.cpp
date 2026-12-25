@@ -15,13 +15,13 @@
  *
  * With the entering part added on the whole boundary, what remains is
  * rho/2 int_Gamma max(c.n, 0) |u|^2, which is never negative. The control puts
- * max(+c.n, 0) on the inlet instead, as the solvers once did: the energy
- * brought in by the entering fluid survives, and the bound must fail.
+ * max(+c.n, 0) on the inlet instead: the energy brought in by the entering
+ * fluid survives, and the bound must fail.
  *
  * The bound holds for every velocity only if the damping is integrated with the
  * order of the flux, 3K. The entering speed declares its own order, so that the
  * solvers get it without writing it. The second control uses 2K, the order of
- * the mass, which the solvers used to take.
+ * the mass.
  */
 
 #include <iostream>

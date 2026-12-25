@@ -15,8 +15,8 @@
  * to rounding, for any mesh and time step. The upwind term of an outlet must
  * also vanish when the age outside is the age inside.
  *
- * The controls integrate the history with one point, as the 3D artery solver
- * did because its coefficient declares no degree. Each step then loses
+ * The controls integrate the history with one point, the rule that a form gets
+ * from a coefficient that declares no degree. Each step then loses
  * O(h^2) |grad a| to a spurious diffusion, so the error at a fixed time must
  * grow like 1/dt.
  */
@@ -142,9 +142,24 @@ namespace
       EXPECT_LT(stream.error(steps, form), Rounding) << steps << " steps";
   }
 
+  TEST(Copos_ResidenceTime, MassIsExact)
+  {
+    // The steady age cancels between the two sides whatever their rule is, so the
+    // rule is tested on the square of x, whose integral is 1/3.
+    Stream stream(Speed);
+    TrialFunction a(stream.sh);
+    TestFunction b(stream.sh);
+    BilinearForm mass(a, b);
+    mass =
+      withResidenceOrder(Integral(RealFunction([](const Point&) { return 1; }) * a, b));
+    mass.assemble();
+    const Math::Vector<Real> x = Speed * stream.steady.getData();
+    EXPECT_NEAR(x.dot(mass.getOperator() * x), 1.0 / 3, Rounding);
+  }
+
   TEST(Copos_ResidenceTime, OnePointHistoryDiffusesMoreWithSmallerSteps)
   {
-    // The form of the solver before, term by term.
+    // The forms of the solver without the common order of withResidenceOrder.
     Stream stream(Speed);
     const auto form = [&](const auto& a, const auto& b, Real dt) {
       const auto tau = stream.tau(dt);
