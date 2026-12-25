@@ -221,6 +221,7 @@ acompañado de V3.
 | «terminado, código 0» y no hay resultado | el código es el del último comando | buscar en el registro la línea de éxito |
 | un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁵ veces menor «diverge» en la iteración 0 | `Copos::Flow::configureMassSolver`, que pone `ksp_divtol 1e30`, o partir de cero |
 | dos corridas iguales con varios procesos difieren en los últimos dígitos | Scotch reparte la malla con varios hilos | `SCOTCH_PTHREAD_NUMBER=1` para comparar |
+| y siguen difiriendo con Scotch fijo | MUMPS repartido suma los mensajes en el orden en que llegan | comparar con un proceso, o con `-pc_type redundant`: cada proceso factoriza la matriz entera |
 | una prueba pequeña tarda 20 veces más | un hilo por núcleo en cada proceso | `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` |
 
 ## 8. Registro de errores y lecciones

@@ -16,7 +16,7 @@
     "C\\,\\dot p_{tm}=Q-\\frac{p_c-\\max(p_{im},p_{RA})}{R_v\\Phi_v},\\qquad p_c=p_{im}+p_{tm},\\quad p_{im}=\\alpha\\,p_{LV}"
    ],
    "method": "Usa elementos $P_2$ para la velocidad y $P_1$ para la presión en tetraedros, sin estabilización de la presión. El tiempo se integra con Euler implícito. En el modo `oseen` la velocidad $a$ que convecta y la viscosidad son las del paso anterior, y cada paso es un sistema lineal; en el modo `newton` son las del paso nuevo y se resuelven con SNES y tangente exacta. El término de Temam y el término con $\\max(-a\\cdot n,0)$ impiden que la convección o el flujo entrante creen energía. En cada paso avanza primero el ventrículo 0D, después el flujo 3D y al final los estados 0D de las salidas, cada uno con un Newton escalar. La resistencia arteriolar $R_a$ entra implícita en la matriz del 3D, por eso el acople 3D-0D no limita el paso. Los sistemas se resuelven con LU de MUMPS. Si el solucionador 3D falla, el paso completo se repite con un paso menor.",
-   "inputs": "Malla `resources/examples/Heart/CoronaryArtery/LCA_volumen_v22_smooth.mesh` en formato MEDIT y milímetros; el programa la escala a metros. Tiene 23760 vértices y 121036 tetraedros y está completa en el repositorio. Etiquetas de borde: 2 pared, 40 entrada (tronco izquierdo), 36, 37, 38 y 39 salidas. La ruta por defecto es relativa: corra desde el directorio de construcción o use `-coronary_mesh`. Si ninguna cara tiene una de esas etiquetas, el programa se detiene. No lee datos de caudal ni de presión: las ondas de activación y de presión auricular y todos los parámetros están en `Config`, en `CoupledLV0DCoronary3D.h`. Para una malla de prueba use `dev/fsi/coronary_tube.py` y cambie sus etiquetas por las de este programa.",
+   "inputs": "Malla `resources/examples/Heart/CoronaryArtery/LCA_volumen_v22_smooth.mesh` en formato MEDIT y milímetros; el programa la escala a metros. Tiene 23760 vértices y 121036 tetraedros y está completa en el repositorio. Etiquetas de borde: 2 pared, 40 entrada (tronco izquierdo), 36, 37, 38 y 39 salidas. La ruta por defecto es relativa: corra desde el directorio de construcción o use `-coronary_mesh`. Si ninguna cara tiene una de esas etiquetas, el programa se detiene. No lee datos de caudal ni de presión: los parámetros están en `Config`, en `CoupledLV0DCoronary3D.h`, y las ondas de activación y de presión auricular en `Copos/Ventricle/PoroelasticLV.h`. Para una malla de prueba use `dev/fsi/coronary_tube.py` y cambie sus etiquetas por las de este programa.",
    "options": [
     {
      "option": "-coronary_mesh",
@@ -126,7 +126,7 @@
     },
     {
      "part": "`Config` en `CoupledLV0DCoronary3D.h`",
-     "role": "Todos los parámetros con su unidad: malla, etiquetas, sangre, ventrículo, calibración y salida."
+     "role": "Los parámetros con su unidad: malla, etiquetas, sangre, ventrículo, calibración y salida. Las ondas están en `Copos/Ventricle/PoroelasticLV.h` y el estado inicial del ventrículo en `Copos/Coronary/Ventricle.h`."
     },
     {
      "part": "`RCR` y `OutletFlowLaw`",
@@ -594,7 +594,7 @@
  "support": [
   {
    "file": "copos/solvers/coronary/cpu/flow/CoupledLV0DCoronary3D.h",
-   "role": "Declara la clase `CoupledLV0DCoronary3D` y su estructura `Config`, que reúne todos los parámetros con sus unidades. También declara `RCR` (estado de cada salida) y `OutletFlowLaw`. La tabla de viscosidad aparente está en `Copos/Coronary/TubeViscosity.h`.",
+   "role": "Declara la clase `CoupledLV0DCoronary3D` y su estructura `Config`, que reúne los parámetros con sus unidades. También declara `RCR` (estado de cada salida) y `OutletFlowLaw`. La tabla de viscosidad aparente está en `Copos/Coronary/TubeViscosity.h`.",
    "used_by": "Solo `CoronaryArtery.cpp` y su propio `.cpp`.",
    "notes": "Empiece a leer por `Config`. Varios campos no tienen opción en la línea de comandos: `rheologyModel`, `vasodilationFactor`, `morphometricResistance`, `autoCalibrateOutlets`, `inletResistance` y `lcaTargetFlow`. Para usarlos hay que asignarlos en `CoronaryArtery.cpp`. Aunque se llama `RCR`, cada salida es una resistencia de Starling con un solo estado, la presión transmural."
   },

@@ -208,8 +208,8 @@
      "priority": "media"
     },
     {
-     "what": "Reducir los 3.8 KB por punto de `LogPoint`.",
-     "why": "Casi un tercio de esos datos solo lo usa la formulación `exp`.",
+     "what": "Reducir los 3.4 KB por punto de `LogPoint`.",
+     "why": "Cerca de un quinto de esos datos solo lo usa la formulación `exp`.",
      "priority": "baja"
     }
    ]

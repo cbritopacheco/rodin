@@ -162,7 +162,7 @@
     },
     {
      "part": "`setupWallShear` y `computeWallShear`",
-     "role": "La primera ensambla una vez las matrices de las proyecciones. La segunda proyecta en cada paso el gradiente y la tracción tangencial y acumula el ciclo."
+     "role": "La primera prepara las proyecciones y ensambla una vez la matriz de la tracción en la pared. La segunda proyecta en cada paso el gradiente y la tracción tangencial y acumula el ciclo."
     },
     {
      "part": "`closeCycle`",

@@ -90,7 +90,7 @@ Por orden de beneficio esperado:
    evaluar expresiones genéricas función a función.
 2. **Portar las correcciones 1, 2 y 4 a `Heart/Atrium`** (rama `model/Atrium`), que tiene el mismo código.
 3. **Medir Newton en S75** (Re 600, fluido R) antes y después de la corrección 1, y **repetir los ensayos** sin ∂_tψ en la subescala, ahora que se ensamblan bien.
-4. **Reducir `LogPoint`** (unos 3 KB por punto; la mitad solo la usa `exp`).
+4. **Reducir `LogPoint`** (3,4 KB por punto; un quinto solo lo usa `exp`).
 5. **WSS por reacción** (residuo del momento) en lugar del gradiente recuperado, que es O(h) en la pared.
 
 ### Compilar y ejecutar el protocolo

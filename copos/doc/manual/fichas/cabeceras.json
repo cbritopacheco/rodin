@@ -1139,7 +1139,7 @@
   {
    "file": "copos/include/Copos/Flow/OrthogonalProjection.h",
    "role": "Proyección $L^2$ sobre un espacio de elementos finitos, con peso opcional como el radio.",
-   "used_by": "Lesiones arteriales, aurículas viscoelásticas, `PlanarWallShear.h` y con ella los seis programas planos, `test_viscoelastic_implicit` y `OrthogonalProjectionTest`.",
+   "used_by": "Lesiones arteriales, `Atrium`, aurículas viscoelásticas, `PlanarWallShear.h` y con ella los seis programas planos, `test_viscoelastic_implicit` y `OrthogonalProjectionTest`.",
    "notes": "Fija el orden de la carga si contiene una función sin orden. En formas axisimétricas pasa el radio como peso."
   },
   {
@@ -1169,7 +1169,7 @@
   {
    "file": "copos/include/Copos/Flow/PlanarLogConformation.h",
    "role": "Lleva el álgebra anterior a formas de Rodin para flujos planos y axisimétricos, en notación de Voigt.",
-   "used_by": "Las lesiones 2D y axisimétrica, las tres aurículas viscoelásticas, `PlanarLogConformationTest` y los dos estudios viscoelásticos.",
+   "used_by": "Las lesiones 2D y axisimétrica, las tres aurículas viscoelásticas, la lesión 3D (solo `PointwiseScalar`), `PlanarLogConformationTest` y los dos estudios viscoelásticos.",
    "notes": "Incrementa `LogRevision` cada vez que cambie $\\psi$, $t$ o $u$. Si no, la ley devuelve valores guardados del estado anterior."
   },
   {
@@ -1182,7 +1182,7 @@
    "file": "copos/include/Copos/Run/CoronaryArteryTiming.h",
    "role": "Reloj y estructura para medir el tiempo de cada fase de un paso.",
    "used_by": "Aurículas, lesiones, `CoronaryArtery` y `CoupledLV0DCoronary3D`.",
-   "notes": "`StepTiming` y `MaxReal` solo los usa `CoupledLV0DCoronary3D`; los demás usan `secondsSince`."
+   "notes": "`StepTiming` solo lo usa `CoupledLV0DCoronary3D`; los demás usan `secondsSince`."
   },
   {
    "file": "copos/include/Copos/Solid/GradedYeoh.h",
@@ -1223,7 +1223,7 @@
   {
    "file": "copos/benchmarks/Box.h",
    "role": "Mallas de cajas con caras marcadas, recorrido de los puntos de cuadratura, integral de una función y cálculo de órdenes de convergencia.",
-   "used_by": "`AtriumRunTest`, `ConvectiveSubscaleTest`, `ExactFlowTest`, `GeneralizedNewtonianTest`, `OrthogonalProjectionTest`, `ScalarTransportTest`, `StabilizedFlowTest`, `StabilizedFlowEnergyTest`, `WallStressTest` y los dos estudios viscoelásticos.",
+   "used_by": "`AtriumRunTest`, `ConvectiveSubscaleTest`, `ExactFlowTest`, `GeneralizedNewtonianTest`, `MovingMeshTest`, `OrthogonalProjectionTest`, `PlanarLogConformationTest`, `ResidenceTimeTest`, `ScalarTransportTest`, `StabilizedFlowTest`, `StabilizedFlowEnergyTest`, `WallStressTest` y los dos estudios viscoelásticos.",
    "notes": "Úsala en toda prueba nueva en vez de escribir otra malla u otra integral. `visitQuadrature` acepta mallas repartidas y solo visita las celdas propias: suma después entre procesos."
   },
   {
@@ -1271,7 +1271,7 @@
   {
    "file": "copos/include/Copos/Coronary/Ventricle.h",
    "role": "Parámetros, ondas, estado inicial, avance e historia en CSV del ventrículo 0D de los programas coronarios.",
-   "used_by": "Los explícitos y el monolítico de `fsi/`, los dos de `solid/`, `CCMLC2014_0D` y `HeartBeatTest`.",
+   "used_by": "`CoronaryArtery` (solo el estado inicial y las tolerancias), los explícitos y el monolítico de `fsi/`, los dos de `solid/`, `CCMLC2014_0D` y `HeartBeatTest`.",
    "notes": "El programa elige la ley de la sangre: Carreau-Yasuda o Quemada."
   },
   {
@@ -1337,7 +1337,7 @@
   {
    "file": "copos/include/Copos/Flow/BoundaryFunctional.h",
    "role": "Integral de una función sobre las marcas del borde que se pidan, sumada entre los procesos.",
-   "used_by": "Los seis programas planos, los cuatro de `fsi/`, los tres poroelásticos con malla y `PlanarWallShearTest`, para caudales, longitudes y presiones medias.",
+   "used_by": "`CoronaryArtery`, los seis programas planos, los cuatro de `fsi/`, los tres poroelásticos con malla y `PlanarWallShearTest`, para caudales, longitudes y presiones medias.",
    "notes": "La integral es exacta con la cuadratura que declara la función."
   },
   {
@@ -1438,8 +1438,8 @@
   },
   {
    "file": "copos/include/Copos/Run/GhostedVector.h",
-   "role": "Suma, combinación, mayor valor absoluto y puesta a cero de vectores repartidos que guardan copias de los valores vecinos.",
-   "used_by": "`DampedNewton.h`, `PlanarWallShear.h`, los programas planos, la lesión 3D, la axisimétrica y `AtriumHost`.",
+   "role": "Suma, combinación, mayor valor absoluto, puesta a cero y refresco de las copias de vectores repartidos que guardan copias de los valores vecinos.",
+   "used_by": "`DampedNewton.h`, `PlanarWallShear.h`, `NodalAverage.h`, `InterfaceScatter.h`, los programas planos, la lesión 3D, la axisimétrica y `AtriumHost`.",
    "notes": "Refresca las copias después de cada suma. Sin eso, los procesos ven valores distintos en su frontera común. `getLargestEntry` no pierde un NaN, y un máximo de PETSc sí puede perderlo."
   }
  ]
