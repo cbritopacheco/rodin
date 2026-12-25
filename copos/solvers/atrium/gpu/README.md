@@ -1,9 +1,8 @@
 # Atrium on the device
 
-`KokkosAtriumFlow` is the first step of the port of
-`examples/Heart/Atrium/Viscoelastic` (branch `model/Atrium`) to the Kokkos
-module. It advances a Newtonian fluid in the fixed atrial volume over cardiac
-cycles, with the assembly and the linear solve on the device and one process.
+`KokkosAtriumFlow` advances a Newtonian fluid in the fixed atrial volume over
+cardiac cycles, with the assembly and the linear solve on the device and one
+process. The CPU driver of this page is `Atrium` (`../cpu/Atrium.cpp`).
 
 The same source builds two executables that differ only in the linear algebra:
 
@@ -18,12 +17,12 @@ Kokkos (`Rodin::Kokkos::PETSc`). Each solve starts from the previous step.
 `KokkosAtriumRheologyPETSc` (`AtriumRheology.cpp`, PETSc path only) adds the
 fluids of the CPU driver: see [Rheology](#rheology).
 
-## Ported
+## Domain and openings
 
 - The domain: a tetrahedral MEDIT mesh of the fluid in millimetres
   (`resources/examples/Heart/Atrium/Coarse.mesh`), labels 1, 2, 3, 5 veins,
   6 mitral plane, 4 wall.
-- The openings of Atrium/Fluid: venous traction $-p_{pv}(t)\,n$ with
+- The openings of the CPU driver: venous traction $-p_{pv}(t)\,n$ with
   impedance, mitral traction $-(p_v+Z\,u\cdot n)\,n$ with the lumped ventricle
   `Rodin::Heart::CCMLC2014` and its valve law, no slip on the wall. The
   ventricle runs on the host.
@@ -37,12 +36,12 @@ fluids of the CPU driver: see [Rheology](#rheology).
 - Skew-symmetric convection in place of the backflow term: energy neutral for
   either direction of the flow through an opening. The natural condition then
   carries $\tfrac12\rho(w\cdot n)u$, so the opening tractions are not
-  identical to those of Atrium/Fluid.
+  identical to those of the CPU driver.
 - Streamline diffusion and a pressure Laplacian with the cellwise
   $\tau=[(2/\Delta t)^2+(2|w|/h)^2+(4\nu/h^2)^2]^{-1/2}$, evaluated on the device.
   They are not residual based: no orthogonal projection, no dynamic subscale,
   and a consistency error of order $\tau$.
-- Venous impedance on the whole velocity; Atrium/Fluid uses equal normal and
+- Venous impedance on the whole velocity; the CPU driver uses equal normal and
   tangential coefficients, so the two coincide at its defaults.
 
 - The ventricle reads $p_v+Q/K$ as its atrial pressure, the mean of the
@@ -51,7 +50,7 @@ fluids of the CPU driver: see [Rheology](#rheology).
   $p+\tfrac12\rho(u\cdot n)^2$, so the mean of $p$ falls below $p_v$ at the
   peak of the filling, which closed the valve in mid-diastole and left the
   ventricle with less than the volume that crossed the plane. On the test mesh
-  $p_v$ at the end of the first cycle is now 220 Pa (CPU driver: 218 Pa; mean
+  $p_v$ at the end of the first cycle is 220 Pa (CPU driver: 218 Pa; mean
   of $p$: 20 Pa).
 
 ## Rheology
@@ -119,7 +118,7 @@ kernels up to commit 2702be8 indexed the velocity by vertex, so the
 gradients of CY, VE and TVE were those of a permuted velocity: of the right
 size on a mesh of 2 mm, where they went unnoticed, and of order $U/h$ on
 small cells, which is the divergence of VE and TVE on `Coarse.mesh`. The
-tables of the kernels are now built by degree of freedom, and the run stops
+tables of the kernels are built by degree of freedom, and the run stops
 if the numbering is not the expected one. Results of CY, VE and TVE of
 earlier commits are void; N has no vertex kernel and is not affected.
 
@@ -234,7 +233,9 @@ build-cuda/copos/bin/KokkosAtriumFlow /path/to/Coarse.mesh \
 
 Keys: `cycles`, `steps` (per cycle), `period`, `rho`, `mu`, `p_in`,
 `p_in_amplitude`, `ramp`, `z_in`, `lv` (0: prescribed `p_out`), `output`,
-`output_every`, `tolerance`, `restart`, `max_iterations`, `scale`.
+`output_every`, `scale` and, for the iterative solvers, `tolerance`,
+`max_iterations` and `restart`. The last one belongs to the native GMRES: with
+PETSc it is `-ksp_gmres_restart`. An unknown key stops the program.
 
 ```sh
 build-cuda/copos/bin/KokkosAtriumFlowPETSc /path/to/Coarse.mesh \
