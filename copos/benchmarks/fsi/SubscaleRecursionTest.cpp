@@ -38,7 +38,6 @@
  *   mpiexec -n 2 SubscaleRecursionTest
  */
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -57,6 +56,8 @@
 
 #include "../Maximum.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -337,18 +338,13 @@ namespace
 
 int main(int argc, char** argv)
 {
-  const boost::mpi::environment environment(argc, argv);
-  const boost::mpi::communicator world;
-  const Context::MPI mpi(environment, world);
-  context = &mpi;
   ::testing::InitGoogleTest(&argc, argv);
-  PetscErrorCode ierr = PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-  if (ierr != PETSC_SUCCESS)
-    return 1;
-  ierr = PetscOptionsSetValue(PETSC_NULLPTR, "-split_subscales_ksp_rtol", "1e-14");
-  if (ierr != PETSC_SUCCESS)
-    return 1;
-  const int result = RUN_ALL_TESTS();
-  ierr = PetscFinalize();
-  return ierr == PETSC_SUCCESS ? result : 1;
+  return Copos::Run::program(argc, argv, [&] {
+    Copos::Run::setDefaultOption("-split_subscales_ksp_rtol", "1e-14");
+    const boost::mpi::environment environment(argc, argv);
+    const boost::mpi::communicator world;
+    const Context::MPI mpi(environment, world);
+    context = &mpi;
+    return RUN_ALL_TESTS();
+  });
 }

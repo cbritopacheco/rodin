@@ -29,7 +29,6 @@
  * object.
  */
 
-#include <cassert>
 #include <cmath>
 #include <string>
 
@@ -42,6 +41,8 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 
 #include "../Box.h"
 
@@ -191,9 +192,7 @@ namespace
     };
     EXPECT_LT(getError("small_"), RoundOff);
 
-    [[maybe_unused]] const PetscErrorCode ierr =
-      PetscOptionsSetValue(PETSC_NULLPTR, "-control_ksp_divtol", "1e4");
-    assert(ierr == PETSC_SUCCESS);
+    Copos::Run::setDefaultOption("-control_ksp_divtol", "1e4");
     EXPECT_GT(getError("control_"), 1);
   }
 }
@@ -201,15 +200,9 @@ namespace
 int main(int argc, char** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
-  PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-  for (const char* prefix : {"weighted_", "kept_", "order_", "small_", "control_"})
-  {
-    const std::string option = "-" + std::string(prefix) + "ksp_rtol";
-    [[maybe_unused]] const PetscErrorCode ierr =
-      PetscOptionsSetValue(PETSC_NULLPTR, option.c_str(), "1e-12");
-    assert(ierr == PETSC_SUCCESS);
-  }
-  const int result = RUN_ALL_TESTS();
-  PetscFinalize();
-  return result;
+  return Copos::Run::program(argc, argv, [] {
+    for (const std::string name : {"weighted", "kept", "order", "small", "control"})
+      Copos::Run::setDefaultOption("-" + name + "_ksp_rtol", "1e-12");
+    return RUN_ALL_TESTS();
+  });
 }

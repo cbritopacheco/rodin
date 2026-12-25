@@ -15,8 +15,8 @@
  * to rounding, for any mesh and time step. The upwind term of an outlet must
  * also vanish when the age outside is the age inside.
  *
- * The controls integrate the history with one point, as the 3D artery solver
- * did because its coefficient declares no degree. Each step then loses
+ * The controls integrate the history with one point, the rule that a form gets
+ * from a coefficient that declares no degree. Each step then loses
  * O(h^2) |grad a| to a spurious diffusion, so the error at a fixed time must
  * grow like 1/dt.
  */
@@ -159,7 +159,7 @@ namespace
 
   TEST(Copos_ResidenceTime, OnePointHistoryDiffusesMoreWithSmallerSteps)
   {
-    // The form of the solver before, term by term.
+    // The forms of the solver without the common order of withResidenceOrder.
     Stream stream(Speed);
     const auto form = [&](const auto& a, const auto& b, Real dt) {
       const auto tau = stream.tau(dt);

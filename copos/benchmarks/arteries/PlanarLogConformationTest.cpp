@@ -22,8 +22,8 @@
  * quadrature rule of the terms are at stake. The advection and the divergence
  * have no kernel, so they are compared with the values of a linear tensor.
  *
- * The control linearises div exp(psi) with Dexp_psi frozen, as the plane
- * solvers did: its matrix must miss the difference by far.
+ * The control linearises div exp(psi) with Dexp_psi frozen: its matrix must
+ * miss the difference by far.
  */
 
 #include <cmath>

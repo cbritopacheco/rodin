@@ -50,9 +50,12 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -69,14 +72,11 @@ namespace
   /// @brief Penalty that fixes the constant of the pressure in the closed box.
   constexpr Real PressurePenalty = 1e-9;
 
-  using MeshType = Mesh<Context::Local>;
+  using Copos::Benchmarks::getFace;
+  using Copos::Benchmarks::MeshType;
 
-  enum Boundary : Attribute
-  {
-    Wall = 1,
-    Left = 2,
-    Right = 3
-  };
+  /// @brief Sides where a pressure may act. The other two are always walls.
+  constexpr Attribute Left = getFace(0, false), Right = getFace(0, true);
 
   struct Case
   {
@@ -151,22 +151,8 @@ namespace
     }
   };
 
-  template <class Field>
-  Real integrateSquare(const MeshType& mesh, const Field& value)
-  {
-    Real sum = 0;
-    for (auto it = mesh.getCell(); it; ++it)
-    {
-      const auto& qf = QF::QuadratureFormula::get(4, it->getGeometry());
-      const auto& quadrature = it->getQuadrature(qf);
-      for (size_t q = 0; q < quadrature.getSize(); ++q)
-      {
-        const IntegrationPoint ip(quadrature, q);
-        sum += qf.getWeight(q) * quadrature.getPoint(q).getDistortion() * value(ip);
-      }
-    }
-    return sum;
-  }
+  /// @brief Exact for the square of a velocity of degree two.
+  constexpr size_t EnergyOrder = 4;
 
   /// @brief Runs the stabilized step of degree K / P1 on the unit square.
   template <size_t K>
@@ -182,26 +168,7 @@ namespace
     const Real dt = data.timeStep;
     const bool open = data.pressure != 0;
 
-    MeshType mesh;
-    mesh = mesh.UniformGrid(Polytope::Type::Triangle, {Divisions + 1, Divisions + 1});
-    mesh.scale(1.0 / Divisions);
-    for (size_t d = 0; d <= 2; ++d)
-    {
-      for (size_t dp = 0; dp <= 2; ++dp)
-        mesh.getConnectivity().compute(d, dp);
-    }
-    for (auto it = mesh.getBoundary(); it; ++it)
-    {
-      Real low = 1, high = 0;
-      for (auto v = it->getVertex(); v; ++v)
-      {
-        low = std::min(low, v->x());
-        high = std::max(high, v->x());
-      }
-      const Attribute side = high < 1e-12 ? Left : low > 1 - 1e-12 ? Right : Wall;
-      mesh.setAttribute({1, it->getIndex()}, side);
-    }
-
+    MeshType mesh = Copos::Benchmarks::makeUnitBox<2>(Divisions);
     std::vector<Math::SpatialPoint> reference;
     for (Index vertex = 0; vertex < mesh.getVertexCount(); ++vertex)
       reference.push_back(mesh.getVertexCoordinates(vertex));
@@ -240,9 +207,6 @@ namespace
     Heart::SplitSubscales<Velocity, Pressure, MeshVelocity> subscales(parameters, ph, wh);
     const Heart::OseenStep step(uOld, w, subscales);
 
-    const RealFunction sqrtTauP([&](const Point& x) {
-      return subscales.getSqrtPressureParameter(x.getPolytope().getIndex());
-    });
     const BoundaryNormal n(mesh);
     Real pressure = 0;
     const RealFunction applied([&](const Point&) { return pressure; });
@@ -262,29 +226,20 @@ namespace
     right.over(Right).setOrder(3 * K);
     missing.setOrder(3 * K - 1);
 
-    const auto solve = [&](auto& flow) {
-      flow.assemble();
-      Solver::KSP solver(flow);
-      solver.setType(KSPPREONLY);
-      ::PC pc = PETSC_NULLPTR;
-      KSPGetPC(solver.getHandle(), &pc);
-      PCSetType(pc, PCLU);
-      PCFactorSetMatSolverType(pc, MATSOLVERMUMPS);
-      solver.solve();
-    };
     Problem flow(u, p, v, q);
     const auto zero = VectorFunction{0.0, 0.0};
+    const Attribute bottom = getFace(1, false), top = getFace(1, true);
     auto wall = DirichletBC(u, zero);
     if (open)
-      wall.on(Wall);
+      wall.on(bottom, top);
     else
-      wall.on(Wall, Left, Right);
+      wall.on(bottom, top, Left, Right);
     flow = Heart::FlowBilinearIntegrator(step, u, v) -
       Heart::FlowLinearIntegrator(step, v) - Integral(p, Div(v)) + Integral(Div(u), q) +
-      PressurePenalty * Integral(p, q) +
-      Integral(sqrtTauP * sqrtTauP * Grad(p), Grad(q)) -
-      Integral(sqrtTauP * subscales.getPressureGradient(), Grad(q)) + missing + left +
-      leftReversed + right + BoundaryIntegral(applied * n, v).over(Left) + wall;
+      PressurePenalty * Integral(p, q) + missing + left + leftReversed + right +
+      BoundaryIntegral(applied * n, v).over(Left) + wall;
+    if constexpr (K == 1)
+      Heart::addPressureStabilization(flow, subscales, p, q);
 
     const auto square = [](const auto& a) {
       Real sum = 0;
@@ -293,14 +248,16 @@ namespace
       return sum;
     };
     const auto kinetic = [&](const Velocity& velocity) {
-      return integrateSquare(mesh, [&](const IntegrationPoint& ip) {
+      return Copos::Benchmarks::integrate(
+        mesh, EnergyOrder, [&](const IntegrationPoint& ip) {
         return 0.5 * Density * square(velocity.getValue(ip));
       });
     };
     const auto total = [&](const Velocity& velocity, const Pressure& scalar) {
       const auto gradient = Jacobian(velocity);
       const auto slope = Grad(scalar);
-      return integrateSquare(mesh, [&](const IntegrationPoint& ip) {
+      return Copos::Benchmarks::integrate(
+        mesh, EnergyOrder, [&](const IntegrationPoint& ip) {
         const Index cell = ip.getPoint().getPolytope().getIndex();
         const auto g = gradient.getValue(ip);
         const Real divergence =
@@ -356,7 +313,8 @@ namespace
       }
       pressure = data.pressure * std::sin(3 * t);
       subscales.setTransport(uOld, w);
-      solve(flow);
+      flow.assemble();
+      Solver::KSP(flow).solve();
       PETSc::Variational::LinearForm load(flux);
       load = BoundaryIntegral(applied * n, flux).over(Left);
       load.assemble();
@@ -477,10 +435,8 @@ namespace
 int main(int argc, char** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
-  PetscErrorCode ierr = PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-  if (ierr != PETSC_SUCCESS)
-    return 1;
-  const int result = RUN_ALL_TESTS();
-  ierr = PetscFinalize();
-  return ierr == PETSC_SUCCESS ? result : 1;
+  return Copos::Run::program(argc, argv, [] {
+    Copos::Run::setDirectSolver();
+    return RUN_ALL_TESTS();
+  });
 }

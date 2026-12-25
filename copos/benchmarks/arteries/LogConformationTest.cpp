@@ -19,7 +19,7 @@
  * the scalar equation of the hoop component t.
  *
  * The control differentiates the definitions in double precision with step
- * 1e-6, as the plane and axisymmetric solvers did. At spread eigenvalues
+ * 1e-6. At spread eigenvalues
  * L E + E L^T loses exp(l_max - l_min), so without the PTT factor, whose growth
  * hides the loss in a relative error, it must miss the derivative by far.
  *
