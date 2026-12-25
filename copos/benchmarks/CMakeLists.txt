@@ -46,6 +46,17 @@ copos_benchmark(ResidenceTimeTest SUBJECT transport
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
 
+# How the programs read their options and how they end. With an error in one
+# process the others must not wait for it.
+copos_benchmark(OptionsTest SUBJECT run PETSC SOURCES run/OptionsTest.cpp)
+if (TARGET OptionsTest)
+  add_test(NAME ProgramErrorEndsAll
+    COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+      $<TARGET_FILE:OptionsTest> -fail)
+  set_tests_properties(ProgramErrorEndsAll PROPERTIES LABELS "copos;run"
+    TIMEOUT 60 PASS_REGULAR_EXPRESSION "Fatal error: this error is on purpose")
+endif()
+
 # Whether the energy blows up after many steps.
 copos_benchmark(StabilizedFlowEnergyTest SUBJECT energy PETSC SOURCES
   energy/StabilizedFlowEnergyTest.cpp)

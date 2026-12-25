@@ -11,38 +11,15 @@
 #ifndef COPOS_FLOW_MASSSOLVER_H
 #define COPOS_FLOW_MASSSOLVER_H
 
-#include <cassert>
 #include <string>
-
-#include <petscsys.h>
 
 #include <Rodin/PETSc.h>
 #include <Rodin/Solver.h>
 
+#include "Copos/Run/Options.h"
+
 namespace Copos::Flow
 {
-  /**
-   * @brief Sets a PETSc option unless the command line already gives it.
-   * @param[in] prefix Prefix of the solver, without the leading dash.
-   * @param[in] suffix Name of the option after the prefix.
-   * @param[in] value Default value.
-   */
-  inline void setPrefixedDefault(
-    const std::string& prefix, const char* suffix, const char* value)
-  {
-    const std::string name = "-" + prefix + suffix;
-    PetscBool set = PETSC_FALSE;
-    PetscErrorCode ierr =
-      PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set);
-    assert(ierr == PETSC_SUCCESS);
-    if (!set)
-    {
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value);
-      assert(ierr == PETSC_SUCCESS);
-    }
-    (void)ierr;
-  }
-
   /**
    * @brief Prepares the solver of a projection: CG and Jacobi, never the direct
    *        solver of the coupled flow.
@@ -57,9 +34,9 @@ namespace Copos::Flow
    */
   inline void configureMassSolver(Rodin::Solver::KSP& ksp, const std::string& prefix)
   {
-    setPrefixedDefault(prefix, "ksp_type", "cg");
-    setPrefixedDefault(prefix, "pc_type", "jacobi");
-    setPrefixedDefault(prefix, "ksp_divtol", "1e30");
+    Run::setDefaultOption("-" + prefix + "ksp_type", "cg");
+    Run::setDefaultOption("-" + prefix + "pc_type", "jacobi");
+    Run::setDefaultOption("-" + prefix + "ksp_divtol", "1e30");
     ksp.setPrefix(prefix);
   }
 }

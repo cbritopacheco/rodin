@@ -112,7 +112,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   namespace
   {
     using Copos::Flow::configureMassSolver;
-    using Copos::Flow::setPrefixedDefault;
+    using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
 
@@ -2374,9 +2374,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     configureMassSolver(m_vectorProjectionKSP, "al_vproj_");
     configureMassSolver(m_wssKSP, "al_wss_");
     // The aggregate-size transport is not symmetric: GMRES + block Jacobi (ILU).
-    setPrefixedDefault("al_struct_", "ksp_type", "gmres");
-    setPrefixedDefault("al_struct_", "pc_type", "bjacobi");
-    setPrefixedDefault("al_struct_", "ksp_rtol", "1e-10");
+    setDefaultOption("-al_struct_ksp_type", "gmres");
+    setDefaultOption("-al_struct_pc_type", "bjacobi");
+    setDefaultOption("-al_struct_ksp_rtol", "1e-10");
     m_structureKSP.setPrefix("al_struct_");
 
     updateConformation();  // psi = 0: tau = I, sigma = 0
@@ -2412,9 +2412,9 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_ageOld.setName("residenceTime");
       m_xdmf.add("residenceTime", m_ageOld);
       // The age transport is not symmetric: GMRES + block Jacobi (ILU).
-      setPrefixedDefault("al_age_", "ksp_type", "gmres");
-      setPrefixedDefault("al_age_", "pc_type", "bjacobi");
-      setPrefixedDefault("al_age_", "ksp_rtol", "1e-10");
+      setDefaultOption("-al_age_ksp_type", "gmres");
+      setDefaultOption("-al_age_pc_type", "bjacobi");
+      setDefaultOption("-al_age_ksp_rtol", "1e-10");
       m_ageKSP.setPrefix("al_age_");
     }
 

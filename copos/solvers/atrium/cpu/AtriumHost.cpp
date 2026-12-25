@@ -56,7 +56,7 @@ namespace Rodin::Examples::Heart
   namespace
   {
     using Copos::Flow::configureMassSolver;
-    using Copos::Flow::setPrefixedDefault;
+    using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
   }
@@ -438,9 +438,9 @@ namespace Rodin::Examples::Heart
 
     // The options without a prefix are those of the flow, whose field split
     // does not know the three species.
-    setPrefixedDefault("atrium_species_", "ksp_type", "gmres");
-    setPrefixedDefault("atrium_species_", "ksp_rtol", "1e-10");
-    setPrefixedDefault("atrium_species_", "pc_type", "bjacobi");
+    setDefaultOption("-atrium_species_ksp_type", "gmres");
+    setDefaultOption("-atrium_species_ksp_rtol", "1e-10");
+    setDefaultOption("-atrium_species_pc_type", "bjacobi");
     m_speciesKSP.setPrefix("atrium_species_");
 
     m_u.setName("velocity");
