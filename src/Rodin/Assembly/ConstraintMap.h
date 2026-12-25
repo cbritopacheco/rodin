@@ -268,6 +268,17 @@ namespace Rodin::Assembly
       }
 
       /**
+       * @brief Adds the constraints of an assembled periodic condition.
+       * @param condition Condition that identifies DOFs of one field.
+       * @param offset Index of the first DOF of the field.
+       */
+      void add(const Variational::PeriodicBCBase<Scalar>& condition, size_t offset = 0)
+      {
+        for (const auto& [slave, masters] : condition.getDOFs())
+          identify(offset + slave, masters, offset, Scalar(0));
+      }
+
+      /**
        * @brief Flattens transitive identification constraints.
        *
        * The following example illustrates this operation.

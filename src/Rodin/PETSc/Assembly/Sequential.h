@@ -489,13 +489,20 @@ namespace Rodin::Assembly
           dbc.assemble();
           constraints.add(dbc);
         }
+        for (auto& pbc : pb.getPBCs())
+        {
+          if (pbc.getOperand().getUUID() != u.getUUID())
+            continue;
+          pbc.assemble();
+          constraints.add(pbc);
+        }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
 
         if (mode != AssemblyMode::Full && !constraints.getIdentifiedRows().empty())
         {
           Alert::MemberFunctionException(*this, __func__)
-            << "Targeted assembly is not implemented for identification DirichletBCs."
+            << "Targeted assembly is not implemented for identified DOFs."
             << Alert::Raise;
         }
 
@@ -1011,6 +1018,12 @@ namespace Rodin::Assembly
           constraints.add(
             dbc, offset, master ? trialOffsets[findTrialBlock(*master)] : offset);
         }
+        for (auto& pbc : pb.getPBCs())
+        {
+          const size_t offset = trialOffsets[findTrialBlock(pbc.getOperand().getUUID())];
+          pbc.assemble();
+          constraints.add(pbc, offset);
+        }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
 
@@ -1018,7 +1031,7 @@ namespace Rodin::Assembly
         if (mode != AssemblyMode::Full && !constraints.getIdentifiedRows().empty())
         {
           Alert::MemberFunctionException(*this, __func__)
-            << "Targeted assembly is not implemented for identification DirichletBCs."
+            << "Targeted assembly is not implemented for identified DOFs."
             << Alert::Raise;
         }
 

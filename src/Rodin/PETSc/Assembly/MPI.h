@@ -555,6 +555,14 @@ namespace Rodin::Assembly
           hasIdentifications =
             hasIdentifications || std::holds_alternative<IdentifiedDOFs>(dbc.getDOFs());
         }
+        for (auto& pbc : pb.getPBCs())
+        {
+          if (pbc.getOperand().getUUID() != u.getUUID())
+            continue;
+          pbc.assemble();
+          constraints.add(pbc);
+          hasIdentifications = true;
+        }
         if (hasIdentifications || liftBoundary)
           constraints.finalize(axb.getCommunicator());
 
@@ -570,7 +578,7 @@ namespace Rodin::Assembly
           if (globalIdentifications)
           {
             Alert::MemberFunctionException(*this, __func__)
-              << "Targeted assembly is not implemented for identification DirichletBCs."
+              << "Targeted assembly is not implemented for identified DOFs."
               << Alert::Raise;
           }
         }
@@ -1204,6 +1212,13 @@ namespace Rodin::Assembly
           hasIdentifications =
             hasIdentifications || std::holds_alternative<IdentifiedDOFs>(dbc.getDOFs());
         }
+        for (auto& pbc : pb.getPBCs())
+        {
+          const size_t offset = trialOffsets[findTrialBlock(pbc.getOperand().getUUID())];
+          pbc.assemble();
+          constraints.add(pbc, offset);
+          hasIdentifications = true;
+        }
         if (hasIdentifications || liftBoundary)
           constraints.finalize(axb.getCommunicator());
 
@@ -1219,7 +1234,7 @@ namespace Rodin::Assembly
           if (globalIdentifications)
           {
             Alert::MemberFunctionException(*this, __func__)
-              << "Targeted assembly is not implemented for identification DirichletBCs."
+              << "Targeted assembly is not implemented for identified DOFs."
               << Alert::Raise;
           }
         }

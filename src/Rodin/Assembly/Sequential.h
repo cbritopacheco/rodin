@@ -1117,13 +1117,7 @@ namespace Rodin::Assembly
         {
           const size_t offset = trialOffsets[findTrialBlock(pbc.getOperand().getUUID())];
           pbc.assemble();
-          for (const auto& [slave, relation] : pbc.getDOFs())
-          {
-            std::vector<typename ConstraintMap<ScalarType>::Entry> entries;
-            for (Index k = 0; k < static_cast<Index>(relation.first.size()); ++k)
-              entries.push_back({offset + relation.first[k], relation.second[k]});
-            constraints.setIdentification(offset + slave, entries);
-          }
+          constraints.add(pbc, offset);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
@@ -1670,15 +1664,8 @@ namespace Rodin::Assembly
         {
           if (pbc.getOperand().getUUID() != u.getUUID())
             continue;
-          constexpr size_t offset = 0;
           pbc.assemble();
-          for (const auto& [slave, relation] : pbc.getDOFs())
-          {
-            std::vector<typename ConstraintMap<ScalarType>::Entry> entries;
-            for (Index k = 0; k < static_cast<Index>(relation.first.size()); ++k)
-              entries.push_back({offset + relation.first[k], relation.second[k]});
-            constraints.setIdentification(offset + slave, entries);
-          }
+          constraints.add(pbc);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
@@ -1686,7 +1673,7 @@ namespace Rodin::Assembly
         if (mode != AssemblyMode::Full && !constraints.getIdentifiedRows().empty())
         {
           Alert::MemberFunctionException(*this, __func__)
-            << "Targeted assembly is not implemented for identification DirichletBCs."
+            << "Targeted assembly is not implemented for identified DOFs."
             << Alert::Raise;
         }
 

@@ -1124,6 +1124,10 @@ namespace Rodin::Variational
   template <class Operand, class Value>
   class DirichletBC;
 
+  /// @brief Base class of the periodic boundary conditions.
+  template <class Scalar>
+  class PeriodicBCBase;
+
   /// @see @ref PeridodicBCSpecializations "PeriodicBC Template Specializations"
   template <class Operand, class... Parameters>
   class PeriodicBC;

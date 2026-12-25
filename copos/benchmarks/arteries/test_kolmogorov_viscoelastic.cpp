@@ -15,9 +15,8 @@
  * lambda0 = lambda. The box [0, 2 pi]^2 is periodic in both directions, and the
  * force is f = (F cos(y/L), 0).
  *
- * Periodicity. The PETSc assemblers of the CPU do not read a PeriodicBC, but they
- * apply identification DirichletBCs through a ConstraintMap
- * (A <- T^T A T plus reconstruction rows). PeriodicIdentification
+ * Periodicity. The assemblers apply identification DirichletBCs through a
+ * ConstraintMap (A <- T^T A T plus reconstruction rows). PeriodicIdentification
  * below is such a DirichletBCBase: it ties each DOF of a vertex on x = 2 pi or
  * y = 2 pi to the same DOF of its image on x = 0 or y = 0 (corners to the
  * origin), for u, p and psi. The OSS projections carry the same constraint.
