@@ -20,7 +20,7 @@
 #   CASES="healthy lvh" RANKS=60 copos/solvers/coronary/cpu/poroelastic/run_fsi3d_cases.sh
 #
 # Environment:
-#   RODIN         repository root        (default: three levels above this script)
+#   RODIN         repository root        (default: the repository of this script)
 #   BUILD         build directory        (default: $RODIN/build)
 #   MPIRUN        MPI launcher           (default: mpirun)
 #   RANKS         MPI ranks per case     (default: 60)

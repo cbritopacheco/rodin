@@ -98,4 +98,6 @@ run D_hypertrophy       lvh     "${PORO[@]}"
 run D_contractility_low healthy "${PORO[@]}" contractility=0.7
 run D_venous_pressure   healthy "${PORO[@]}" psv=3000
 
-echo "Time series: $OUT/<label>.csv   last-cycle metrics: $SUMMARY"
+echo "== Figures and table"
+python3 "$HERE/postprocess/plot_0d_study.py" "$OUT"
+echo "Done: $OUT (time series <label>.csv, last-cycle metrics summary.csv, figures)"
