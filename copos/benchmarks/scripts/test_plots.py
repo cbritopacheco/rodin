@@ -76,20 +76,28 @@ class PlotScripts(unittest.TestCase):
 
     def test_stored_volume_of_the_outlets(self):
         """Implicit Euler closes the volume of the outlets, and a lost drainage shows."""
-        dt = 1e-3
-        t = dt * np.arange(1, 851)
+        dt, steps = 1e-3, 850  # of a beat
+        t = dt * np.arange(1, 2 * steps + 1)
         inflow, drainage = 1e-6 * (1 + np.sin(7 * t)), np.full_like(t, 8e-7)
+        beat = np.arange(2 * steps) // steps
         table = pd.DataFrame({
-            "t": t, "CoronaryInletFlux": -inflow, "FlowBalance": 0 * t,
+            "t": t, "beat": beat, "tau": t - dt * steps * beat,
+            "CoronaryInletFlux": -inflow, "FlowBalance": 0 * t,
             "CoronaryOutletFluxTotal": inflow, "CoronaryDistalFluxTotal": drainage,
             "MicrovascularVolume": 1e-6 + dt * np.cumsum(inflow - drainage),
             **{name: inflow / 4 for name in flow.outlets("Flux")},
-            **{name: 1e3 + 0 * t for name in flow.outlets("Pressure")},
-            **{name: 1e3 + 0 * t for name in flow.outlets("CapPressure")}})
+            **{name: 1e3 + 0 * t for name in (
+                "LeftVentriclePressure", "AortaPressure", "LeftVentricleVolume",
+                *flow.outlets("Pressure"), *flow.outlets("CapPressure"))}})
         lost = table.assign(CoronaryDistalFluxTotal=0.99 * drainage)
         for data, closes in ((table, True), (lost, False)):
             flow.derive(data)
-            self.assertEqual(data["StorageError"].abs().max() < 1e-12, closes)
+            for _, rows in data.groupby("beat"):
+                error = flow.metrics(rows)["storage error"]
+                self.assertEqual(error < 1e-9, closes, error)
+        # The second beat also counts its first step.
+        self.assertAlmostEqual(
+            error, 0.01 * drainage[steps:].sum() / inflow[steps:].sum(), places=12)
 
 
 if __name__ == "__main__":
