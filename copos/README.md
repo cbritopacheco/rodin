@@ -40,6 +40,18 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 | | `LeftAtrium2D`, `LeftAtrium2D_viscous`, `…_logarithmic`, `…_logarithmic_implicit` | sección plana: newtoniano generalizado y viscoelástico. Con flujo fuerte, el `…_implicit`: `…_viscous` solo sirve con λ·max\|u\|/H pequeño y `…_logarithmic` pide Courant menor que 4 | MPI |
 | transporte | `ProteinTest` | escalares transportados con SUPG y difusión transversal | 1 |
 
+### Figuras y estudios
+
+Python con `numpy`, `pandas` y `matplotlib`. Cada script explica sus opciones al principio del archivo.
+
+| script, en `solvers/` | qué hace |
+|---|---|
+| `ventricle/cpu/PoroelasticSphere_0D_Plot.py`, `coronary/cpu/flow/Plot.py` | figuras, medidas de cada latido y errores de balance de una corrida; `--watch 5` la sigue mientras corre |
+| `coronary/cpu/flow/nonnewtonian_comparison.py` | viscosidad aparente en las salidas de `CoronaryArtery` frente a la newtoniana |
+| `coronary/cpu/poroelastic/run_*.sh` y `postprocess/` | campañas de la pared poroelástica: [README_PoroElastic.md](solvers/coronary/cpu/poroelastic/README_PoroElastic.md) |
+| `atrium/cpu/LeftAtrium2D/make_la2d_mesh.py` | malla plana de dos coordenadas para `LeftAtrium2D` |
+| `atrium/cpu/LeftAtrium2D/valve_check.py` | sangre que cruza la mitral cerrada en el CSV de `LeftAtrium2D` |
+
 ## Solvers en GPU
 
 | aplicación | programa | formulación |

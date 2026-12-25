@@ -8,9 +8,13 @@ for every case found, keeps the last complete cardiac cycle and writes
   fig_coronary_coupling.pdf  coronary inflow, outlet pressure, microcirculation
   fig_phase_loops.pdf        Phi - p~ and Q_ar - p~ loops (poroelastic hysteresis)
   fig_scenario_changes.pdf   relative change of the cycle metrics vs. healthy
+  fig_numerics.pdf           iterations of the coupling and interface leakage
   metrics_poroelastic.csv / .tex
+  diagnostics.csv / .txt     periodicity, 3D-0D balance and leakage
 
-Usage: plot_poroelastic.py RESULTS_DIR FIGURE_DIR [--period 0.85] [--metrics3d CSV]
+The table takes in FIGURE_DIR/metrics_3d.csv when render_3d.py has written it.
+
+Usage: plot_poroelastic.py RESULTS_DIR FIGURE_DIR [--period 0.85]
 """
 import argparse
 import glob
@@ -87,13 +91,14 @@ def shade_systole(ax, c):
         ax.axvspan(tau[a], tau[b - 1], color="0.92", lw=0, zorder=0)
 
 
-def mean_over(tau, y, mask=None):
-    if mask is None:
-        mask = np.ones_like(tau, bool)
-    if mask.sum() < 2:
-        return float(np.mean(y[mask])) if mask.any() else np.nan
-    integrate = getattr(np, "trapezoid", None) or np.trapz
-    return float(integrate(y[mask], tau[mask]) / (tau[mask][-1] - tau[mask][0]))
+def mean_over(t, y, mask=True):
+    """Time mean of y over the steps whose two ends are in the mask (trapezoidal rule).
+
+    The mask can have several pieces: diastole lies before and after systole.
+    """
+    inside = np.broadcast_to(mask, t.shape)
+    dt = np.diff(t) * (inside[1:] & inside[:-1])
+    return float(dt @ (y[1:] + y[:-1]) / (2 * dt.sum()))
 
 
 # ---------------------------------------------------------------------------
@@ -257,14 +262,13 @@ def cycle_rows(d, period, k_from_end):
 
 def diagnostics(d, period):
     """Checks one should look at before trusting a run."""
-    integrate = getattr(np, "trapezoid", None) or np.trapz
     t = d["t"]
     out = {}
     m1, m2 = cycle_rows(d, period, 1), cycle_rows(d, period, 2)
     m = m1 if m1 is not None else np.ones_like(t, bool)
 
     def avg(y, mask):
-        return float(integrate(y[mask], t[mask]) / (t[mask][-1] - t[mask][0]))
+        return mean_over(t, y, mask)
 
     qar = d["lv_q_ar"]
     qven = d["lv_q_ven"]
@@ -481,8 +485,6 @@ def main():
     ap.add_argument("results")
     ap.add_argument("figures")
     ap.add_argument("--period", type=float, default=0.85)
-    ap.add_argument("--metrics3d", default=None,
-                    help="metrics_3d.csv from render_3d.py, merged into the table")
     args = ap.parse_args()
     st.apply()
     os.makedirs(args.figures, exist_ok=True)
@@ -511,8 +513,9 @@ def main():
     names = [n for n, _, _ in METRICS]
     labels = {n: l for n, l, _ in METRICS}
     extra = {}
-    if args.metrics3d and os.path.exists(args.metrics3d):
-        m3 = np.genfromtxt(args.metrics3d, delimiter=",", names=True, dtype=None,
+    metrics3d = os.path.join(args.figures, "metrics_3d.csv")
+    if os.path.exists(metrics3d):
+        m3 = np.genfromtxt(metrics3d, delimiter=",", names=True, dtype=None,
                            encoding="utf-8")
         m3 = np.atleast_1d(m3)
         cols3 = [n for n in m3.dtype.names if n not in ("geometry", "scenario")]

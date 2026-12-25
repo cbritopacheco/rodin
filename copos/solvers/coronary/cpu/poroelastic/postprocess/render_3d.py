@@ -234,7 +234,6 @@ class Case:
 
     # --- fluid ------------------------------------------------------------
     def analyse_fluid(self):
-        import pyvista as pv
         fl = self.fluid
         surf = surface(fl.grid, pass_pointid=True, pass_cellid=False)
         vid = np.asarray(surf.point_data["vtkOriginalPointIds"])

@@ -176,6 +176,12 @@ en su propio código.
 | `PoroelasticWallPrograms` | caudal coronario medio de `PoroelasticWall_Layers` y `PoroelasticWall_Radial`: cáscara a 10⁻⁶, pared de 16 celdas a 2·10⁻⁵ | la cáscara frente a la pared |
 | `CCMLC2014Test`, `PoroelasticSphereTest` (`tests/unit`) | jacobianos fila a fila frente a diferencias, trayectoria de orden 2 | — |
 
+## Scripts de figuras
+
+| prueba | demuestra | control que falla |
+|---|---|---|
+| `PlotScripts` (`scripts/test_plots.py`) | media de una fase en dos trozos, viscosidad aparente de una ley de potencia, latido de cada fila de un CSV que crece, balance de sangre de una cáscara y del volumen de las salidas | trozos unidos por una recta; $\mu_{ap}=\mu$; 5 % más de espesor; 1 % menos de drenaje |
+
 ## Qué cubre cada solver
 
 Hay dos clases de prueba. Las que usan una cabecera de `include/Copos` o el propio programa comprueban **el código** del

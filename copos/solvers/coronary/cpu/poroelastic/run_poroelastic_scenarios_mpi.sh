@@ -17,7 +17,7 @@
 #     copos/solvers/coronary/cpu/poroelastic/run_poroelastic_scenarios_mpi.sh
 #
 # Environment:
-#   RODIN          repository root            (default: three levels above this script)
+#   RODIN          repository root            (default: the repository of this script)
 #   BUILD          build directory            (default: $RODIN/build)
 #   MPIRUN         MPI launcher               (default: mpirun)
 #   RANKS_PER_CASE MPI ranks per case         (default: 30)

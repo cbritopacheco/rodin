@@ -1,42 +1,37 @@
 #!/usr/bin/env python3
-"""How much blood crosses the mitral orifice of a plane atrium while the valve is shut.
+"""Inertia of the plane atrium: how much blood crosses the mitral valve while it is shut.
 
-  valve_check.py TABLE.csv
+The valve is shut when the pressures of the veins and of the valve are equal. The
+flow does not stop there, because only the inertia L and the resistance R of the blood
+hold it back. The script fits L dq/dt + R q = dp(t) to the last cycle of a run.
 
-The plane solvers have no valve: the two measured pressures are equal while it is
-shut, and the inertia of the blood keeps the flow going. The script reads the last
-cycle of the table of a solver, fits L dq/dt + R q = p_pv - p_mv, and gives the time
-L/R of the inertia and the part of the volume that crosses with equal pressures.
+Usage: valve_check.py LeftAtrium2D.csv
 """
-
-import csv
 import sys
 
 import numpy as np
 
-SHUT = 1e-3  # Pa, of the difference of pressures
-
 
 def main():
-    with open(sys.argv[1], encoding="utf-8") as table:
-        rows = list(csv.DictReader(table))
-    cycle = rows[-1]["cycle"]
-    t, drop, flow = np.array([[float(row[name]) for name in ("t", "dp", "qOut")]
-                              for row in rows if row["cycle"] == cycle]).T
+    data = np.genfromtxt(sys.argv[1], delimiter=",", names=True)
+    data = data[data["cycle"] == data["cycle"].max()]
+    t, dp, q = data["t"], data["dp"], data["qOut"]
     period = len(t) * (t[1] - t[0])
 
-    terms = np.column_stack([np.gradient(flow, t), flow])
-    (inertance, resistance), *_ = np.linalg.lstsq(terms, drop, rcond=None)
-    rest = drop - terms @ (inertance, resistance)
-    print(f"L = {inertance:.0f} Pa s^2/m^2, R = {resistance:.0f} Pa s/m^2, "
-          f"R^2 of the fit {1 - rest.var() / drop.var():.3f}")
-    print(f"L/R = {inertance / resistance:.2f} s, the cycle has {period:.2f} s")
+    terms = np.column_stack([np.gradient(q, t), q])
+    (L, R), *_ = np.linalg.lstsq(terms, dp, rcond=None)
+    r2 = 1 - np.sum((dp - terms @ (L, R)) ** 2) / np.sum((dp - dp.mean()) ** 2)
+    print(f"last cycle: {t[0]:g} to {t[-1]:g} s, {len(t)} steps")
+    print(f"L = {L:.0f} Pa s^2/m^2, R = {R:.0f} Pa s/m^2, R^2 of the fit = {r2:.3f}, "
+          f"L/R = {L / R:.2f} s = {L / R / period:.1f} cycles")
 
-    shut = np.abs(drop) <= SHUT
-    print(f"valve shut {100 * shut.mean():.0f} % of the cycle, and "
-          f"{100 * flow[shut].sum() / flow.sum():.0f} % of the volume crosses then")
-    lag = (t[flow.argmax()] - t[drop.argmax()]) % period
-    print(f"the flow follows the pressure {lag:.3f} s later")
+    for state, rows in (("shut", dp <= 1e-9), ("open", dp > 1e-9)):
+        if rows.any():
+            print(f"valve {state}: {100 * rows.mean():.0f} % of the cycle, "
+                  f"q from {q[rows].min():.5f} to {q[rows].max():.5f} m^2/s, "
+                  f"{100 * q[rows].sum() / q.sum():.0f} % of the volume")
+    lag = (t[np.argmax(q)] - t[np.argmax(dp)]) % period
+    print(f"the flow peaks {lag:.3f} s after the pressure ({360 * lag / period:.0f} degrees)")
 
 
 if __name__ == "__main__":

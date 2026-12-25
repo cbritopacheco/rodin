@@ -13,6 +13,7 @@ Usage: plot_radial_benchmark.py RESULTS [FIGURES]
 import csv
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 import matplotlib
@@ -21,23 +22,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    import cmame_style as st
-    st.apply()
-    save, panel_label, MMHG, WIDTH = st.save, st.panel_label, st.PA_PER_MMHG, st.DOUBLE
-except ImportError:  # standalone copy
-    matplotlib.rcParams.update({"font.family": "serif", "mathtext.fontset": "stix",
-                                "font.size": 8, "legend.frameon": False,
-                                "xtick.direction": "in", "ytick.direction": "in",
-                                "savefig.bbox": "tight", "pdf.fonttype": 42})
-    MMHG, WIDTH = 133.322368, 190 / 25.4
+import cmame_style as st  # noqa: E402
 
-    def save(fig, p):
-        fig.savefig(p + ".pdf")
-        fig.savefig(p + ".png", dpi=600)
-
-    def panel_label(ax, letter, x=-0.02, y=1.02):
-        ax.text(x, y, f"({letter})", transform=ax.transAxes, ha="right", va="bottom")
+st.apply()
+save, panel_label, MMHG, WIDTH = st.save, st.panel_label, st.PA_PER_MMHG, st.DOUBLE
 
 MODELS = [("radial", "Radial wall", "#000000", "-"),
           ("shell", "Shell (poroelastic)", "#0072B2", (0, (5, 1.5))),
@@ -111,7 +99,7 @@ def main():
         if ref is None:
             continue
         fr = float(ref["fwd_uL"])
-        for m, name, _, _ in MODELS:
+        for m, *_ in MODELS:
             r = summ.get(f"{m}_{case}")
             if r is None:
                 continue
@@ -151,7 +139,7 @@ def main():
         t.append(f"${s:.2f}$ & ${float(sel[cells[0]]['p_exact_kPa']):.3f}$ & "
                  + " & ".join(f"${float(sel[c]['rel_err_pct']):.5f}$" for c in cells) + " \\\\")
     t += ["\\bottomrule", "\\end{tabular}"]
-    open(os.path.join(figs, "table_passive_radial.tex"), "w").write("\n".join(t) + "\n")
+    Path(figs, "table_passive_radial.tex").write_text("\n".join(t) + "\n")
     e64 = max(float(r["rel_err_pct"]) for r in pas if int(r["cells"]) == 64)
     say(f"Passive inflation: largest relative error on 64 cells {e64:.4f} %")
 
@@ -187,8 +175,8 @@ def main():
                     f"{float(rr_['phi_min']):.4f}"
                     + (f"; shell forward error {dev:+.1f} %" if rr_["converged"] == "1" else ""))
     t += ["\\bottomrule", "\\end{tabular}"]
-    open(os.path.join(figs, "table_thickness_sweep.tex"), "w").write("\n".join(t) + "\n")
-    open(os.path.join(figs, "radial_metrics.txt"), "w").write("\n".join(lines) + "\n")
+    Path(figs, "table_thickness_sweep.tex").write_text("\n".join(t) + "\n")
+    Path(figs, "radial_metrics.txt").write_text("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

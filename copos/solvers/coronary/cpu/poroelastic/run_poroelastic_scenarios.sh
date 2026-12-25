@@ -18,7 +18,7 @@
 #     copos/solvers/coronary/cpu/poroelastic/run_poroelastic_scenarios.sh
 #
 # Environment:
-#   RODIN          repository root            (default: two levels above this script's parent)
+#   RODIN          repository root            (default: the repository of this script)
 #   BUILD          build directory            (default: $RODIN/build)
 #   CORES_PER_CASE cores per case             (default: 50)
 #   CYCLES         cardiac cycles per case    (default: 4)
