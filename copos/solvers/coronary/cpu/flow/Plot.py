@@ -262,6 +262,17 @@ def phase_split(df, col):
     return out
 
 
+def storage_imbalance(df):
+    """Largest error of the volume of the outlets, over the mean volume of a cycle.
+
+    The outlets take in the flow of the artery and drain to the veins with implicit
+    Euler, so V^(n+1) - V^n = dt (Q_a - Q_v)^(n+1).
+    """
+    stored = df["CoronaryOutletFluxTotal"] - df["CoronaryDistalFluxTotal"]
+    error = df["MicrovascularVolume"].diff() - df["t"].diff() * stored
+    return error.cumsum().abs().max() / (df["CoronaryOutletFluxTotal"].mean() * PERIOD)
+
+
 def shade_systole(ax, df):
     """Shade the systolic part of every cycle."""
     if "t" not in df:
@@ -722,7 +733,8 @@ def create_dashboard_windows():
     windows = []
 
     for title, funcs in dashboard_specs():
-        fig, axs = plt.subplots(2, 3, figsize=(17, 9))
+        rows = -(-len(funcs) // 3)
+        fig, axs = plt.subplots(rows, 3, figsize=(17, 4.5 * rows))
 
         try:
             fig.canvas.manager.set_window_title(title)
@@ -742,9 +754,9 @@ def update_dashboard_windows(windows, df):
         if not plt.fignum_exists(fig.number):
             continue
 
-        for ax in axs:
+        for i, ax in enumerate(axs):
             ax.clear()
-            ax.set_visible(True)
+            ax.set_visible(i < len(funcs))
 
         for ax, func in zip(axs, funcs):
             func(ax, df)
@@ -1137,6 +1149,10 @@ def write_tables(df, outdir):
 
     if "FlowBalance" in df:
         add_flag("max_abs_flow_balance", safe_series(df, "FlowBalance").abs().max())
+
+    if "MicrovascularVolume" in df:
+        add_flag("max_relative_storage_imbalance", storage_imbalance(df))
+        add_flag("min_stored_volume", df["MicrovascularVolume"].min())
 
     if "LeftVentriclePressure" in df:
         add_flag("min_left_ventricle_pressure", safe_series(df, "LeftVentriclePressure").min())
