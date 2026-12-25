@@ -9,6 +9,7 @@
  * @file
  * @brief Contracts of the stabilized Oseen step of the coronary examples.
  *
+ * - The parameters of the stabilization have the values computed by hand.
  * - The tabulated integrators equal the variational forms they stand for.
  * - One moving-mesh step satisfies the kinetic energy balance with the old mass
  *   integrated on the old mesh.
@@ -331,6 +332,44 @@ namespace
     EXPECT_NEAR(PetscRealPart(power), expected, 1e-11 * Density * energy / TimeStep);
   }
 
+  /**
+   * @brief Compares the parameters of every cell with values computed by hand.
+   *
+   * The cells have @f$h^2=1/18@f$. With @f$\rho=2@f$, @f$\mu=1/576@f$,
+   * @f$\Delta t=1/4@f$ and @f$|a|=3h/4@f$ the rate is
+   * @f$1/\tau_1=k^4/16+3k/2@f$, that is 25/16 for @f$k=1@f$ and 4 for
+   * @f$k=2@f$. The three multipliers are different, 2, 4 and 9.
+   *
+   * @tparam K Degree of the velocity.
+   * @param[in] convection Expected @f$\tau_s@f$.
+   * @param[in] sqrtDivergence Expected @f$\sqrt{\tau_c}@f$.
+   * @param[in] sqrtPressure Expected @f$\sqrt{\tau_p}@f$.
+   */
+  template <size_t K>
+  void checkParameters(Real convection, Real sqrtDivergence, Real sqrtPressure)
+  {
+    Fixture<2, K> f(false);
+    Heart::SplitSubscalesParameters parameters;
+    parameters.density = 2;
+    parameters.timeStep = 0.25;
+    parameters.convectionScale = 2;
+    parameters.divergenceScale = 4;
+    parameters.pressureScale = 9;
+    parameters.viscosity = [](Real) { return Real(1) / 576; };
+    typename Fixture<2, K>::Subscales subscales(parameters, f.ph, f.dh);
+    // The relative velocity is 3h/4 times (3, 4)/5.
+    const Real h = std::sqrt(Real(1) / 18);
+    f.w = VectorFunction(1.0, -2.0);
+    f.u = VectorFunction(1 + 0.45 * h, -2 + 0.6 * h);
+    subscales.setTransport(f.u, f.w);
+    for (Index cell = 0; cell < f.mesh.getCellCount(); ++cell)
+    {
+      EXPECT_NEAR(subscales.getConvectionParameter(cell), convection, 1e-14);
+      EXPECT_NEAR(subscales.getSqrtDivergenceParameter(cell), sqrtDivergence, 1e-14);
+      EXPECT_NEAR(subscales.getSqrtPressureParameter(cell), sqrtPressure, 1e-14);
+    }
+  }
+
   template <int D, size_t K>
   void checkSubscaleEvolution()
   {
@@ -381,6 +420,12 @@ namespace
       EXPECT_NEAR(
         subscales.getSubscale(0)[i], next * Density / TimeStep * before[i], 1e-8);
     }
+  }
+
+  TEST(Rodin_Manufactured_PETSc_StabilizedFlow, Parameters)
+  {
+    checkParameters<1>(16.0 / 89, 5.0 / 12, std::sqrt(72.0 / 89));
+    checkParameters<2>(1.0 / 8, 1.0 / 6, 3.0 / 4);
   }
 
   TEST(Rodin_Manufactured_PETSc_StabilizedFlow, SeparateIntegrators)

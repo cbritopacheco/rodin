@@ -142,6 +142,21 @@ namespace
       EXPECT_LT(stream.error(steps, form), Rounding) << steps << " steps";
   }
 
+  TEST(Copos_ResidenceTime, MassIsExact)
+  {
+    // The steady age cancels between the two sides whatever their rule is, so the
+    // rule is tested on the square of x, whose integral is 1/3.
+    Stream stream(Speed);
+    TrialFunction a(stream.sh);
+    TestFunction b(stream.sh);
+    BilinearForm mass(a, b);
+    mass =
+      withResidenceOrder(Integral(RealFunction([](const Point&) { return 1; }) * a, b));
+    mass.assemble();
+    const Math::Vector<Real> x = Speed * stream.steady.getData();
+    EXPECT_NEAR(x.dot(mass.getOperator() * x), 1.0 / 3, Rounding);
+  }
+
   TEST(Copos_ResidenceTime, OnePointHistoryDiffusesMoreWithSmallerSteps)
   {
     // The form of the solver before, term by term.

@@ -89,6 +89,14 @@ namespace Rodin::Tests::Unit
       EXPECT_EQ(calls, 2u);
       EXPECT_DOUBLE_EQ(law.getStrainEnergyDensity(), original * 1.5);
       EXPECT_DOUBLE_EQ(retained.getStrainEnergyDensity(), original);
+      // The stress and the tangent carry the multiplier like the energy.
+      Math::SpatialMatrix<Real> newStress, newTangent;
+      law.getFirstPiolaKirchhoffStress(newStress);
+      law.getMaterialTangent(newTangent, gradient(2, 0.01));
+      EXPECT_LT((newStress.getData() - 1.5 * stress.getData()).norm(),
+        1e-14 * stress.getData().norm());
+      EXPECT_LT((newTangent.getData() - 1.5 * tangent.getData()).norm(),
+        1e-14 * tangent.getData().norm());
       law.setConstitutivePoint(Solid::ConstitutivePoint(state));
       EXPECT_EQ(calls, 2u);
       EXPECT_DOUBLE_EQ(law.getStrainEnergyDensity(), original / 2);
