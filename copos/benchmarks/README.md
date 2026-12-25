@@ -123,6 +123,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos |
 | `InterfaceTest` | parejas de caras y de vértices entre las mallas de sangre y pared, con otra numeración; un punto conserva su posición al cambiar de malla | una malla desplazada una milésima: se rechaza |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
+| `WallStressTest` | tracción y esfuerzo cortante de la sangre en la pared, exactos para una velocidad de gradiente uniforme, también al crecer la malla | el gradiente en lugar de su parte simétrica |
 | `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo (solo si se compila con Kokkos): un flujo uniforme lo sigue siendo | volúmenes geométricos en lugar de los del paso |
 | `AtriumFSI_{membrane,wall}` | leyes de la membrana y de la pared de la aurícula, en CPU | — |
 
@@ -151,6 +152,10 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 |---|---|---|
 | `CirculationTest` | BDF2 de paso variable, orden 2 también con pasos alternados; flujo exacto en un tubo de ley de potencia y de Cross | coeficientes de paso uniforme: orden 1; exponente 1 % distinto |
 | `ThickSphereTest` | inflado de una esfera gruesa, orden 2 | radio medio, como si fuera delgada |
+| `HeartBeatTest` | tres latidos con los datos de los programas coronarios: cada paso converge, la válvula aórtica se abre y los latidos se acercan | una sola iteración de Newton |
+| `PoroelasticWall_Layers.passive-inflation` | inflado de una esfera gruesa por capas, orden 2 | — |
+| `PoroelasticWall_Layers.passive-equilibrium-shell` | el mismo inflado con doce puntos de Gauss, a redondeo | con menos puntos no llega al redondeo |
+| `PoroelasticWallPrograms` | caudal coronario medio de `PoroelasticWall_Layers` y `PoroelasticWall_Radial`: cáscara a 10⁻⁶, pared de 16 celdas a 2·10⁻⁵ | la cáscara frente a la pared |
 | `CCMLC2014Test`, `PoroelasticSphereTest` (`tests/unit`) | jacobianos fila a fila frente a diferencias, trayectoria de orden 2 | — |
 
 ## Qué cubre cada solver
@@ -162,8 +167,8 @@ leyéndolo.
 
 | solver | pruebas | sin cubrir |
 |---|---|---|
-| ventrículo 0D | `CirculationTest`, las de `tests/unit` | — |
-| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial); los dos se comparan entre sí | la pared por capas no tiene prueba automática |
+| ventrículo 0D | `CirculationTest`, `HeartBeatTest`, las de `tests/unit` | — |
+| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
 | fluido-estructura particionado y poroelástico | las de flujo y malla móvil, `CouplingEnergyTest`; su energía, a mano | la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |

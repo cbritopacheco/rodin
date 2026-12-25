@@ -38,6 +38,7 @@ copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
 copos_benchmark(TubeViscosityTest SUBJECT flow SOURCES flow/TubeViscosityTest.cpp)
 copos_benchmark(InterfaceTest SUBJECT fsi SOURCES fsi/InterfaceTest.cpp)
+copos_benchmark(WallStressTest SUBJECT fsi PETSC SOURCES fsi/WallStressTest.cpp)
 copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
 copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
   SOURCES fsi/SubscaleRecursionTest.cpp)
@@ -47,6 +48,14 @@ copos_benchmark(ResidenceTimeTest SUBJECT transport
   SOURCES transport/ResidenceTimeTest.cpp)
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
+copos_benchmark(HeartBeatTest SUBJECT ventricle SOURCES ventricle/HeartBeatTest.cpp)
+# The layered wall compares itself with the exact inflation of a thick sphere.
+foreach(check passive-inflation passive-equilibrium-shell)
+  add_test(NAME PoroelasticWall_Layers.${check}
+    COMMAND PoroelasticWall_Layers --${check})
+  set_tests_properties(PoroelasticWall_Layers.${check}
+    PROPERTIES LABELS "copos;ventricle")
+endforeach()
 
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
@@ -126,6 +135,11 @@ endif()
 # reverses. In the control the fluid that enters is not damped.
 find_package(Python3 COMPONENTS Interpreter)
 if (Python3_FOUND)
+  # The two programs of the ventricular wall against each other.
+  add_test(NAME PoroelasticWallPrograms COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/ventricle/wall_programs.py
+    $<TARGET_FILE:PoroelasticWall_Layers> $<TARGET_FILE:PoroelasticWall_Radial>)
+  set_tests_properties(PoroelasticWallPrograms PROPERTIES LABELS "copos;ventricle")
   execute_process(COMMAND ${Python3_EXECUTABLE} -c "import h5py, numpy"
     RESULT_VARIABLE COPOS_H5PY_MISSING OUTPUT_QUIET ERROR_QUIET)
 endif()
