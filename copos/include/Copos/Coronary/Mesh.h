@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <initializer_list>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -60,6 +61,27 @@ namespace Copos::Coronary
     mesh.scale(scale);
     computeConnectivity(mesh);
     return mesh;
+  }
+
+  /**
+   * @brief Stops the program when no face has one of the labels.
+   *
+   * A boundary condition on such a label does nothing and gives no message.
+   *
+   * @param[in] mesh Whole mesh.
+   * @param[in] labels Labels that the boundary conditions use.
+   */
+  inline void requireFaces(
+    const LocalMesh& mesh, std::initializer_list<Rodin::Geometry::Attribute> labels)
+  {
+    std::unordered_set<Rodin::Geometry::Attribute> found;
+    for (auto it = mesh.getFace(); it; ++it)
+      if (const auto label = it->getAttribute())
+        found.insert(*label);
+    for (const Rodin::Geometry::Attribute label : labels)
+      if (!found.contains(label))
+        throw std::runtime_error(
+          "No face of the mesh has the label " + std::to_string(label) + ".");
   }
 
   /**

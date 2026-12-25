@@ -6,92 +6,40 @@
  */
 /**
  * @file CoronaryArtery.cpp
- * @brief Driver of the coupled 0D left ventricle / 3D coronary flow example.
+ * @brief Blood in the left coronary tree with a fixed wall, coupled to a ventricle of
+ *        ordinary differential equations.
  *
- * Configures and runs CoupledLV0DCoronary3D. The mesh, the output basename
- * and every physical default are taken from CoupledLV0DCoronary3D::Config and
- * may be overridden through the PETSc option database:
+ * CoupledLV0DCoronary3D has the equations and every default value. Options:
+ *   -coronary_mesh <file>                mesh, with the labels of Config
+ *   -coronary_output_prefix <folder>     folder of CoronaryArtery.{xdmf,h5,csv}
+ *   -coronary_flow_mode <oseen|newton>   oseen solves one linear system in each step,
+ *                                        newton solves the nonlinear equations
+ *   -coronary_dt, -coronary_nsteps       step (s) and number of steps
+ *   -coronary_time_adaptivity_reduction_factor, -coronary_time_adaptivity_max_levels
+ *                                        a step whose flow does not converge is
+ *                                        repeated with the step times this factor, at
+ *                                        most this number of times
+ *   -coronary_inlet_backflow_stabilization, -coronary_outlet_backflow_stabilization
+ *                                        factor of the damping (rho/2) max(-u.n, 0) u
+ *                                        of the blood that enters. At the inlet it acts
+ *                                        on the normal flow as a resistance
+ *   -coronary_operating_pra              pressure of the right atrium (Pa); the
+ *                                        calibration of the outlets does not change
+ *   -coronary_alpha_im                   part of the pressure of the ventricle that the
+ *                                        tissue transmits to the vessels
+ *   -coronary_compliance_total           compliance of all the small vessels (m^3/Pa)
+ *   -coronary_constant_outlet            small vessels with a constant viscosity; the
+ *                                        tree keeps its law
  *
- * - `-coronary_flow_mode <newton|oseen>`
- *   3D linearization. `oseen` (default) assembles one lagged linear
- *   Oseen/Picard system per time step and solves it with PETSc KSP; `newton`
- *   assembles the full Jacobian of the convective term and of the
- *   Carreau-Yasuda viscosity and solves it with PETSc SNES.
- * - `-coronary_dt <seconds>`
- *   Nominal physical time step.
- * - `-coronary_nsteps <count>`
- *   Number of accepted coupled time steps.
- * - `-coronary_time_adaptivity_reduction_factor <value>` in (0, 1)
- *   Factor applied to the 3D time step after a failed KSP/SNES solve.
- * - `-coronary_time_adaptivity_max_levels <count>`
- *   Maximum number of reductions attempted for one accepted step.
- * - `-coronary_outlet_backflow_stabilization <value>`
- *   Multiplies the outlet damping term <0.5 rho max(-(u_old.n), 0) u, v>.
- *   0 disables it.
- * - `-coronary_inlet_backflow_stabilization <value>`
- *   Multiplies the inlet damping term <0.5 rho max(-(u_old.n), 0) u, v>. It
- *   arms on entering flow, so at the pressure inlet it acts on the intended
- *   inflow as a quadratic entrance resistance 0.5 rho |u_old.n|; 0 disables it.
- * - `-coronary_operating_pra <Pa>`
- *   Right atrial pressure seen by the running outlets, with the calibration
- *   left at the healthy baseline (venous-hypertension scenarios).
- * - `-coronary_alpha_im <value>` in [0, 1]
- *   Intramyocardial transmission fraction, p_im = alpha p_LV.
- * - `-coronary_compliance_total <m^3/Pa>`
- *   Total microvascular compliance, split across outlets by the Murray weight.
- * - `-coronary_constant_outlet <bool>`
- *   Freezes the reduced outlet closure at its high-shear plateau, giving a
- *   constant outlet resistance while the 3D field stays non-Newtonian.
- * - `-coronary_output_prefix <dir>`
- *   Writes <dir>/CoronaryArtery.{xdmf,csv}.
+ * The flow is solved with MUMPS. The fields for the output use CG with Jacobi and the
+ * prefixes coronary_visc_proj_, coronary_gradrec_proj_ and coronary_wss_proj_.
  *
- * Unless overridden on the command line, the executable installs the PETSc
- * defaults `-ksp_type preonly`, `-pc_type lu`,
- * `-pc_factor_mat_solver_type mumps`, `-mat_mumps_icntl_20 0` and
- * `-mat_mumps_icntl_21 0`.
- *
- * The time step adapts: when the PETSc KSP/SNES solve of the 3D flow fails, the
- * whole step (3D, ventricle, outlets and clock) is repeated with half of `dt`,
- * down to 8 reductions, and `dt` grows back to its nominal value once steps are
- * accepted again. Failures of the 0D Newton are not retried.
- *
- * The mesh is `LCA_volumen_v22_smooth.mesh` (left coronary tree, left main
- * ostium plus four distal outlets, coordinates in millimetres). The simulation
- * defaults inherited from `CoupledLV0DCoronary3D::Config` include
- * `dt = 1e-3 s`, `nsteps = 2550`, `rho = 1060 kg/m^3`, `eps = 1e-12`,
- * `meshScale = 1e-3`, inlet/outlet backflow stabilization `1`, wall attribute
- * `2`, inlet attribute `40`, outlet attributes `36, 37, 38, 39`, and a
- * lumped inlet resistance `R_in = 2.578e7 Pa s/m^3` assembled as the normal
- * impedance `Z = R_in A_in`.
- * Each outlet is a Starling resistor in an intramyocardial bed with a single
- * state, the microvascular transmural pressure `p_tm = p_c - p_im`; its three
- * lumped constants `(R_a, R_v, C)` are produced by the calibration from
- * `lcaTargetFlow`, `venularPressureFraction` and `coronaryComplianceTotal`.
- * The arteriolar resistance is assembled implicitly on the outlet boundary,
- * so the 3D-0D coupling is unconditionally stable in `dt`. See the `RCR`
- * documentation in `CoronaryArtery/CoupledLV0DCoronary3D.h`.
- * The default Carreau-Yasuda blood model is
- * `(mu0, muInf, lambda, n, yasuda, gammaReg) =
- * (0.346, 0.0053, 17.41, 0.22, 0.69, 1e-3)`.
- * The non-Newtonian outlet update evaluates the WRMS closure through the
- * universal apparent-viscosity table `mu_ap(tau_w) = tau_w^4 / (4 I(tau_w))`,
- * built once (`Copos/Coronary/TubeViscosity.h`); the outlet Newton tolerances
- * are stored in `Config::outletFlowLaw`. The rheological operating
- * point of each limb is set by `arteriolarShearRate` and `venularShearRate`,
- * and the modulation is normalized by `newtonianCalibrationViscosity`, never
- * by the running rheology, so a change of blood properties moves the flow.
- * The 0D LV model defaults, initial conditions, activation waveform, and
- * atrial pressure waveform are stored in `Config::lv`, `Config::activation`,
- * and `Config::atrialPressure`.
- *
- *   VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
- *   mpirun -n 8 ./copos/bin/CoronaryArtery \
- *     -snes_atol 1e-8 -snes_rtol 1e-8 -snes_stol 1e-10 \
- *     -mat_mumps_icntl_7 7 \
- *     -ksp_converged_reason -snes_monitor -snes_converged_reason -ksp_monitor
+ *   mpirun -n 8 CoronaryArtery -coronary_flow_mode newton -snes_monitor
  */
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -125,6 +73,8 @@ int main(int argc, char** argv)
     cfg.meshPath =
       "../resources/examples/Heart/CoronaryArtery/LCA_volumen_v22_smooth.mesh";
 
+    readOption("-coronary_mesh", cfg.meshPath);
+
     std::string mode = "oseen";
     readOption("-coronary_flow_mode", mode);
     std::ranges::transform(mode, mode.begin(),
@@ -150,26 +100,25 @@ int main(int argc, char** argv)
     // healthy value, so the vessels stay the same.
     readOption("-coronary_operating_pra", cfg.operatingRightAtrialPressure, Positive);
 
-    // Pressure overload or subendocardial territory: transmission fraction
-    // p_im = alpha p_LV. Baseline 0.7, subendocardium up to ~0.9.
+    // Part of the pressure of the ventricle that the tissue transmits, p_im = alpha p_LV.
     readOption("-coronary_alpha_im", cfg.intramyocardialFraction, 0.0, 1.0);
 
     // Total microvascular compliance (m^3/Pa). Moves the retrograde spike
     // and hardly the mean flow; identified range 1e-10 to 3e-9.
     readOption("-coronary_compliance_total", cfg.coronaryComplianceTotal, Positive);
 
-    // Constant-resistance outlet closure (the mu_inf comparison run): the
-    // reduced outlets lose their shear dependence while the 3D field is left
-    // untouched, so the pair of runs isolates the closure.
+    // With a constant viscosity in the small vessels alone, two runs show their effect.
     readOption("-coronary_constant_outlet", cfg.constantOutletResistance);
 
-    // Per-scenario output directory: <prefix>/CoronaryArtery.{xdmf,csv}.
     std::string prefix = "results";
     readOption("-coronary_output_prefix", prefix);
     cfg.xdmfBasename = prefix + "/CoronaryArtery";
     cfg.csvPath = prefix + "/CoronaryArtery.csv";
+    if (world.rank() == 0)
+      std::filesystem::create_directories(prefix);
+    world.barrier();
 
-    CoupledLV0DCoronary3D simulation(context, cfg);
-    return simulation.initialize().run();
+    CoupledLV0DCoronary3D(context, cfg).initialize().run();
+    return EXIT_SUCCESS;
   });
 }

@@ -30,12 +30,7 @@
 #include <petscvec.h>
 
 #include <Rodin/Alert.h>
-#include <Rodin/Configure.h>
 #include <Rodin/Solver.h>
-
-#include <Rodin/Alert/Exception.h>
-#include <Rodin/Alert/NewLine.h>
-#include <Rodin/Variational/ForwardDecls.h>
 
 #include "Copos/Coronary/DistributedMesh.h"
 #include "Copos/Flow/Backflow.h"
@@ -127,11 +122,37 @@ namespace Rodin::Examples::Heart
         projection.assemble();
       Copos::Run::solve(solver);
     }
-  } // namespace
 
-  CoupledLV0DCoronary3D::CoupledLV0DCoronary3D(const Context::MPI& context)
-    : CoupledLV0DCoronary3D(context, Config{})
-  {}
+    /**
+     * @brief Returns the shear rate of a velocity, with a floor that avoids a zero.
+     * @tparam Velocity Type of the velocity.
+     * @param[in] law Viscosity law, which has the floor.
+     * @param[in] u Velocity.
+     * @return Expression @f$ \sqrt{\dot\gamma_0^2 + 2 D(u) : D(u)} @f$ (1/s).
+     */
+    template <class Velocity>
+    auto getShearRate(const CoupledLV0DCoronary3D::CarreauYasuda& law, const Velocity& u)
+    {
+      const auto D = 0.5 * (Jacobian(u) + Transpose(Jacobian(u)));
+      return Sqrt(law.gammaRegularization * law.gammaRegularization + 2.0 * Dot(D, D));
+    }
+
+    /**
+     * @brief Returns the viscosity of Carreau and Yasuda.
+     * @tparam ShearRate Type of the shear rate.
+     * @param[in] law Parameters.
+     * @param[in] shearRate Shear rate (1/s).
+     * @return Expression of the viscosity (Pa s).
+     */
+    template <class ShearRate>
+    auto getViscosity(
+      const CoupledLV0DCoronary3D::CarreauYasuda& law, const ShearRate& shearRate)
+    {
+      return law.muInf +
+        (law.mu0 - law.muInf) *
+        Pow(1.0 + Pow(law.lambda * shearRate, law.yasuda), (law.n - 1.0) / law.yasuda);
+    }
+  } // namespace
 
   CoupledLV0DCoronary3D::CoupledLV0DCoronary3D(
     const Context::MPI& context, const Config& cfg)
@@ -149,7 +170,6 @@ namespace Rodin::Examples::Heart
       m_q(m_ph),
       m_r(m_ph),
       m_uOld(m_uh),
-      m_pOld(m_ph),
       m_one(m_ph),
       m_qFlux(m_ph),
       m_flux(m_qFlux),
@@ -194,16 +214,14 @@ namespace Rodin::Examples::Heart
     const Context::MPI& context, const Config& cfg)
   {
     const int size = context.getCommunicator().size();
-    MeshType mesh = Copos::Coronary::loadMesh(
-      context, cfg.meshPath, cfg.meshScale, [size](const Copos::Coronary::LocalMesh&) {
+    return Copos::Coronary::loadMesh(
+      context, cfg.meshPath, cfg.meshScale, [&](const Copos::Coronary::LocalMesh& mesh) {
+        Copos::Coronary::requireFaces(mesh, {cfg.wall, cfg.inlet});
+        for (const Attribute outlet : cfg.outlets)
+          Copos::Coronary::requireFaces(mesh, {outlet});
         Alert::Info() << "Partitioning coronary mesh over " << size << " MPI ranks ..."
                       << Alert::Raise;
       });
-    mesh.save(cfg.xdmfBasename + "_partitioned" +
-        std::to_string(mesh.getContext().getCommunicator().rank()) + ".mesh",
-      IO::FileFormat::MEDIT);
-
-    return mesh;
   }
 
   CoupledLV0DCoronary3D::Model::Input CoupledLV0DCoronary3D::makeInput(const Config& cfg)
@@ -528,18 +546,7 @@ namespace Rodin::Examples::Heart
     }
 
     if (!converged || !std::isfinite(ptm))
-    {
-      // A local failure must not be absorbed silently: reusing the previous
-      // state would leave the next step with an iterate inconsistent with its
-      // own flux. Count it and report it.
-      static int failures = 0;
-      ++failures;
-      if (failures <= 20)
-        std::cerr << "Warning: coronary outlet solve did not converge " << "(failure "
-                  << failures << (failures == 20 ? ", further ones suppressed" : "")
-                  << "). Keeping previous state.\n";
-      ptm = ptmOld;
-    }
+      throw std::runtime_error("An outlet of the coronary tree did not converge.");
 
     if (law.clampTransmuralPressure)
       ptm = std::max<Real>(ptm, 0.0);
@@ -634,20 +641,13 @@ namespace Rodin::Examples::Heart
     setupProjectionSolvers();
     setupDiagnostics();
     printInitialState();
-
-    m_initialized = true;
     return *this;
   }
 
   void CoupledLV0DCoronary3D::setupProjectionSolvers()
   {
-    // The output-path projections invert symmetric positive-definite mass
-    // matrices, for which Jacobi-preconditioned CG converges in a few
-    // iterations without any factorization. Each gets its own PETSc options
-    // prefix and defaults to CG + Jacobi so that these solves do not inherit
-    // the direct solver used for the coupled flow system. The defaults are
-    // applied only where the user has not set the corresponding option, so they
-    // remain overridable from the command line.
+    // Each projection has its own prefix and does not take the direct solver of the
+    // flow.
     using Copos::Flow::configureMassSolver;
     configureMassSolver(m_viscosityProjectionKSP, "coronary_visc_proj_");
     configureMassSolver(m_gradRecKSP, "coronary_gradrec_proj_");
@@ -692,7 +692,6 @@ namespace Rodin::Examples::Heart
     m_shearWall.setName("shearStress");
 
     m_uOld = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
-    m_pOld = 0.0;
     m_one = 1.0;
     m_mu.getSolution() = 0.0;
     m_shearWall = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
@@ -1031,6 +1030,7 @@ namespace Rodin::Examples::Heart
 
     if (!m_csv)
       throw std::runtime_error("Failed to open coupled CSV file: " + m_cfg.csvPath);
+    m_csv.exceptions(std::ios::failbit | std::ios::badbit);
 
     writeCSVHeader();
   }
@@ -1098,7 +1098,6 @@ namespace Rodin::Examples::Heart
 
     const auto gradDU = Jacobian(m_u);
     const auto gradU = Jacobian(uState);
-    const auto gradLag = Jacobian(uLag);
 
     const auto newtonConvection = Mult(gradDU, uState) + Mult(gradU, m_u);
 
@@ -1117,27 +1116,19 @@ namespace Rodin::Examples::Heart
 
     const auto oseenTemamJacobian = divLag * Dot(m_u, m_v);
 
-    const auto outletBeta = Copos::Flow::entering(m_uOld, normal);
-    // The incoming-kinetic-energy branch is max(-u.n, 0) on every pressure
-    // boundary, inlets included. With the outward normal, taking v = u in the
-    // convective pair leaves (rho/2) int_G (u^n.n)|u|^2 on the left, so
-    // wherever fluid enters (u.n < 0) that term is a positive, cubic and
-    // unbounded energy source. The alternative max(+u.n, 0) arms the branch
-    // that is already dissipative and vanishes identically over a whole
-    // filling phase; the inlet impedance then supplies the only bound, and
-    // with it sets the inflow rate.
-    const auto inletBeta = Copos::Flow::entering(m_uOld, normal);
+    // Speed of the blood that enters through any face with a given pressure, the inlet
+    // included. Its kinetic energy (rho/2) (u.n) |u|^2 has no bound without this damping.
+    const auto enteringLag = Copos::Flow::entering(uLag, normal);
     const auto outletBackflowDamping =
-      0.5 * m_cfg.outletBackflowStabilization * m_cfg.rho * outletBeta;
+      0.5 * m_cfg.outletBackflowStabilization * m_cfg.rho * enteringLag;
     const auto inletBackflowDamping =
-      0.5 * m_cfg.inletBackflowStabilization * m_cfg.rho * inletBeta;
+      0.5 * m_cfg.inletBackflowStabilization * m_cfg.rho * enteringLag;
+
     const auto symDU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
 
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
 
     const auto symU = 0.5 * (Jacobian(uState) + Transpose(Jacobian(uState)));
-
-    const auto symLag = 0.5 * (gradLag + Transpose(gradLag));
 
     const auto duNormal = Dot(m_u, normal) * normal;
 
@@ -1157,29 +1148,21 @@ namespace Rodin::Examples::Heart
     };
 
     const auto& cy = m_cfg.viscosity;
-    const Real gammaReg = cy.gammaRegularization;
-    const Real mu0 = cy.mu0;
-    const Real muInf = cy.muInf;
     const Real lambda = cy.lambda;
     const Real nCY = cy.n;
     const Real yasuda = cy.yasuda;
-    const Real deltaMu = mu0 - muInf;
 
-    const auto gamma = Sqrt(gammaReg * gammaReg + 2.0 * Dot(symU, symU));
-
-    const auto gammaLag = Sqrt(gammaReg * gammaReg + 2.0 * Dot(symLag, symLag));
+    const auto gamma = getShearRate(cy, uState);
 
     const auto carreauBase = 1.0 + Pow(lambda * gamma, yasuda);
 
-    const auto carreauBaseLag = 1.0 + Pow(lambda * gammaLag, yasuda);
+    const auto mu = getViscosity(cy, gamma);
 
-    const auto mu = muInf + deltaMu * Pow(carreauBase, (nCY - 1.0) / yasuda);
-
-    const auto muLag = muInf + deltaMu * Pow(carreauBaseLag, (nCY - 1.0) / yasuda);
+    const auto muLag = getViscosity(cy, getShearRate(cy, uLag));
 
     const auto dgamma = 2.0 * Dot(symU, symDU) / gamma;
 
-    const auto dmu = deltaMu * (nCY - 1.0) *
+    const auto dmu = (cy.mu0 - cy.muInf) * (nCY - 1.0) *
       Pow(carreauBase, (nCY - 1.0 - yasuda) / yasuda) * std::pow(lambda, yasuda) *
       Pow(gamma, yasuda - 1.0) * dgamma;
 
@@ -1580,12 +1563,9 @@ namespace Rodin::Examples::Heart
     VelocityGridFunctionType gradRec1(m_uh);
     VelocityGridFunctionType gradRec2(m_uh);
 
-    // Same mass matrix, three right-hand sides: the member problem + KSP keep
-    // the matrix and its preconditioner across steps and across the three
-    // solves here (see setupProjectionSolvers()). A vector of components
-    // declares no polynomial degree, so the order is given: 1 of the gradient
-    // plus 2 of the test function. The inferred one leaves errors of 60 % in
-    // the gradient (WallRecoveryTest).
+    // A vector of components declares no polynomial degree, so the order is given: 1
+    // of the gradient plus 2 of the test function. The inferred one leaves errors of
+    // 60 % in the gradient (WallRecoveryTest).
     const auto recoverRow = [&](size_t i, VelocityGridFunctionType& row) {
       const auto jac = Jacobian(uSol);
       auto load = Integral(
@@ -1620,9 +1600,7 @@ namespace Rodin::Examples::Heart
     // Local Carreau-Yasuda viscosity at that shear rate. Same law as the
     // viscosity field written to XDMF, so the WSS map and the viscosity map are
     // consistent by construction: tau_w = mu(gamma_w) gamma_w.
-    const auto carreauBase = 1.0 + Pow(cy.lambda * gammaWall, cy.yasuda);
-    const auto muLocal =
-      cy.muInf + (cy.mu0 - cy.muInf) * Pow(carreauBase, (cy.n - 1.0) / cy.yasuda);
+    const auto muLocal = getViscosity(cy, gammaWall);
 
     const auto wallStressRec = muLocal * gradUnTan;
 
@@ -1639,38 +1617,23 @@ namespace Rodin::Examples::Heart
     project(m_wssProj, m_wssKSP);
     m_shearWall.setData(m_wssTrial.getSolution().getData());
 
+    PetscReal largest = 0.0;
+    const PetscErrorCode ierr = VecNorm(m_shearWall.getData(), NORM_INFINITY, &largest);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
     if (isRoot())
-    {
-      ::Vec fvec = m_shearWall.getData();
-      PetscInt nf = 0;
-      VecGetLocalSize(fvec, &nf);
-      const PetscScalar* farr = nullptr;
-      VecGetArrayRead(fvec, &farr);
-      Real fieldMax = 0.0;
-      for (PetscInt i = 0; i < nf; ++i)
-        fieldMax = std::max(fieldMax, std::abs(farr[i]));
-      VecRestoreArrayRead(fvec, &farr);
-      Alert::Info() << "  [wss] field max = " << fieldMax << " Pa" << Alert::Raise;
-    }
+      Alert::Info() << "  [wss] largest component = " << largest << " Pa" << Alert::Raise;
   }
 
   void CoupledLV0DCoronary3D::updateHistory()
   {
     m_uOld.setData(m_u.getSolution().getData());
-    m_pOld.setData(m_p.getSolution().getData());
   }
 
   void CoupledLV0DCoronary3D::writeOutputs()
   {
     const auto& cy = m_cfg.viscosity;
-    const auto symU =
-      0.5 * (Jacobian(m_u.getSolution()) + Transpose(Jacobian(m_u.getSolution())));
-    const auto gamma =
-      Sqrt(cy.gammaRegularization * cy.gammaRegularization + 2.0 * Dot(symU, symU));
-    const auto carreauBase = 1.0 + Pow(cy.lambda * gamma, cy.yasuda);
-    const auto mu =
-      cy.muInf + (cy.mu0 - cy.muInf) * Pow(carreauBase, (cy.n - 1.0) / cy.yasuda);
-
+    const auto mu = getViscosity(cy, getShearRate(cy, m_u.getSolution()));
     m_viscosityProjection = Integral(m_mu, m_r) - Integral(mu, m_r);
     project(m_viscosityProjection, m_viscosityProjectionKSP);
 
@@ -1849,30 +1812,13 @@ namespace Rodin::Examples::Heart
     }
   }
 
-  int CoupledLV0DCoronary3D::run()
+  void CoupledLV0DCoronary3D::run()
   {
-    if (!m_initialized)
-      initialize();
-
     const Real baseDt = m_cfg.dt;
     const Real factor = m_cfg.timeAdaptivityReductionFactor;
     const int maxLevels = m_cfg.timeAdaptivityMaxLevels;
     const Real startTime = m_model.getState().t;
     const Real finalTime = startTime + static_cast<Real>(m_cfg.nsteps) * baseDt;
-
-    if (!(factor > 0.0 && factor < 1.0))
-    {
-      Alert::Exception() << "Invalid time adaptivity reduction factor: " << factor
-                         << ". Expected a value in (0, 1)." << Alert::Raise;
-      return 1;
-    }
-
-    if (maxLevels < 0)
-    {
-      Alert::Exception() << "Invalid time adaptivity maximum levels: " << maxLevels
-                         << ". Expected a non-negative value." << Alert::Raise;
-      return 1;
-    }
 
     Real nextDt = baseDt;
     int acceptedStep = 0;
@@ -1886,8 +1832,6 @@ namespace Rodin::Examples::Heart
       Real dt = std::min(nextDt, remaining);
       int level = 0;
 
-      const auto savedRCR = m_wk;
-      const StepData savedStepData = m_stepData;
       const VecSnapshot savedU(m_u.getSolution().getData());
       const VecSnapshot savedP(m_p.getSolution().getData());
       const auto savedState = m_model.getState();
@@ -1920,15 +1864,12 @@ namespace Rodin::Examples::Heart
           Alert::Exception() << "0D solver failed to converge at step "
                              << (acceptedStep + 1) << ", t = " << m_model.getState().t
                              << Alert::Raise;
-          return 1;
         }
 
         if (solve3D(level > 0))
           break;
 
         m_model.restore(savedState, savedHistory, savedUnknowns, savedReport);
-        m_wk = savedRCR;
-        m_stepData = savedStepData;
         savedU.restore(m_u.getSolution().getData());
         savedP.restore(m_p.getSolution().getData());
 
@@ -1938,7 +1879,6 @@ namespace Rodin::Examples::Heart
                              << (acceptedStep + 1) << " after " << (level + 1)
                              << " attempt(s). Minimum dt = " << dt << " s."
                              << Alert::Raise;
-          return 1;
         }
 
         dt *= factor;
@@ -1983,6 +1923,5 @@ namespace Rodin::Examples::Heart
 
     m_cfg.dt = baseDt;
     m_xdmf.close();
-    return 0;
   }
 } // namespace Rodin::Examples::Heart
