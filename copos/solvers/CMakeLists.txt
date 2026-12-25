@@ -30,6 +30,13 @@ copos_program(PoroelasticWall_Radial SOURCES
   coronary/cpu/poroelastic/PoroelasticWall_Radial.cpp)
 copos_program(PoroelasticWall_Layers SOURCES
   coronary/cpu/poroelastic/PoroelasticWall_Layers.cpp)
+# The layered wall compares itself with the exact inflation of a thick sphere.
+foreach(check passive-inflation passive-equilibrium-shell)
+  add_test(NAME PoroelasticWall_Layers.${check}
+    COMMAND PoroelasticWall_Layers --${check})
+  set_tests_properties(PoroelasticWall_Layers.${check}
+    PROPERTIES LABELS "copos;ventricle")
+endforeach()
 copos_program(CoronaryArtery_Explicit_PoroElastic PETSC SOURCES
   coronary/cpu/poroelastic/CoronaryArtery_Explicit_PoroElastic.cpp)
 foreach(variant Explicit Monolithic)
