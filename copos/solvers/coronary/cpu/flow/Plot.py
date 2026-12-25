@@ -211,7 +211,8 @@ def add_derived_columns(df):
         )
 
     if "t" in df:
-        df["cycle"] = np.floor(df["t"] / PERIOD).astype("Int64")
+        # A row is the end of its step, so t = PERIOD closes the first cycle.
+        df["cycle"] = (np.ceil(df["t"] / PERIOD - 1e-9) - 1).astype("Int64")
         df["tau"] = df["t"] - PERIOD * df["cycle"].astype(float)
 
     # ---- Venous / intramyocardial compartment ---------------------------
