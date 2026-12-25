@@ -1188,9 +1188,9 @@ int main(int argc, char** argv)
       // ---- Interface power (Robin-Robin energy consistency) -------------
       // E_Gamma = int_FSI (sigma_f n_f) . (u_f - d_dot_s), the rate of work done
       // against the kinematic mismatch. It vanishes when the coupling converges.
-      flux =
-        BoundaryIntegral(Dot(interfaceTraction, interfaceSolidVelocity - uCur), qFlux)
-          .over(BoundaryFluid::FSI);
+      // Both factors are fields of the mesh of the blood, so the quadrature is exact.
+      flux = BoundaryIntegral(Dot(interfaceTraction, meshVelocity - uCur), qFlux)
+               .over(BoundaryFluid::FSI);
       flux.assemble();
       const Real eInterface = flux(one);
 

@@ -76,11 +76,11 @@
 
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
-#include "Copos/Coronary/NodalAverage.h"
 #include "Copos/Coronary/Prestress.h"
 #include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coronary/WallLayers.h"
+#include "Copos/Coronary/WallStress.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
@@ -647,9 +647,6 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction pOld(ph);
     PETSc::Variational::GridFunction one(ph);
     PETSc::Variational::GridFunction shearWall(uh);
-    PETSc::Variational::GridFunction gradRec0(uh);
-    PETSc::Variational::GridFunction gradRec1(uh);
-    PETSc::Variational::GridFunction gradRec2(uh);
 
     // ALE problem
     PETSc::Variational::GridFunction aleDisp(dfh); // full mesh displacement (this step)
@@ -699,9 +696,6 @@ int main(int argc, char** argv)
 
     uOld = zero;
     shearWall = zero;
-    gradRec0 = zero;
-    gradRec1 = zero;
-    gradRec2 = zero;
     pOld = 0.0;
     one = 1.0;
     dState = zero;
@@ -978,49 +972,8 @@ int main(int argc, char** argv)
     uCur = zero;
     pCur = 0.0;
 
-    // Viscosity at the wall for the shear stress output.
-    const auto gradUfsi = Jacobian(uCur);
-    const auto strainRateFsi = gradUfsi + Transpose(gradUfsi);
-    const auto symUfsi = 0.5 * strainRateFsi;
-    const auto shearFsi = Sqrt(gammaReg * gammaReg + 2.0 * Dot(symUfsi, symUfsi));
-    const auto muFsi = cy.muInf +
-      deltaMu * Pow(1.0 + Pow(cy.lambda * shearFsi, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
-
-    // ------------------------------------------------------------------
-    // Volume-recovered wall shear stress (fixes the surface-gradient bug).
-    // ------------------------------------------------------------------
-
-    PETSc::Variational::TrialFunction gradRecTrial(uh);
-    PETSc::Variational::TestFunction gradRecTest(uh);
-    const auto jacRow0 = VectorFunction(Component(Jacobian(uCur), 0, 0),
-      Component(Jacobian(uCur), 0, 1), Component(Jacobian(uCur), 0, 2));
-    const auto jacRow1 = VectorFunction(Component(Jacobian(uCur), 1, 0),
-      Component(Jacobian(uCur), 1, 1), Component(Jacobian(uCur), 1, 2));
-    const auto jacRow2 = VectorFunction(Component(Jacobian(uCur), 2, 0),
-      Component(Jacobian(uCur), 2, 1), Component(Jacobian(uCur), 2, 2));
-    Problem gradRecProj0(gradRecTrial, gradRecTest);
-    gradRecProj0 = Integral(gradRecTrial, gradRecTest) - Integral(jacRow0, gradRecTest);
-    Problem gradRecProj1(gradRecTrial, gradRecTest);
-    gradRecProj1 = Integral(gradRecTrial, gradRecTest) - Integral(jacRow1, gradRecTest);
-    Problem gradRecProj2(gradRecTrial, gradRecTest);
-    gradRecProj2 = Integral(gradRecTrial, gradRecTest) - Integral(jacRow2, gradRecTest);
-
-    // Build the WSS from the recovered gradient rows using only vector ops
-    // (Component scalars don't compose under +).  (grad u . n)_i = gradRec_i . n
-    // is the wall-NORMAL directional derivative of u; at a no-slip wall the
-    // transpose part (grad u^T . n) vanishes (u_n ~ 0 -> d u_n/dn ~ 0), so this
-    // equals the full strain-rate traction in the TANGENTIAL direction.  The
-    // LOCAL Carreau-Yasuda viscosity muFsi is used (same expression as the
-    // momentum equation): a constant muInf decouples the WSS from the
-    // rheology and under-predicts tau_w exactly in the low-shear
-    // recirculation zones where mu departs from muInf (see
-    // CoupledLV0DCoronary3D::computeWallShear).
-    const auto gradUn0 = Dot(gradRec0, normalFluid);
-    const auto gradUn1 = Dot(gradRec1, normalFluid);
-    const auto gradUn2 = Dot(gradRec2, normalFluid);
-    const auto tracRec =
-      VectorFunction(muFsi * gradUn0, muFsi * gradUn1, muFsi * gradUn2);
-    const auto wallStressRec = tracRec - Dot(tracRec, normalFluid) * normalFluid;
+    WallStress wallStress(
+      uCur, pCur, cfg.viscosity, BoundaryFluid::FSI, "coronary_mass_");
 
     // Area of the wall over its area at rest, at the last displacement. It refers the
     // data of the interface, given per current area, to the reference surface.
@@ -1091,16 +1044,6 @@ int main(int argc, char** argv)
     // which cancels the boundary flux of the convective term.
     const auto interfaceCoefficient =
       robinAlpha - 0.5 * cfg.fluidDensity * Dot(transport, normalFluid);
-
-    // Mass-matrix solves are SPD and cheap with CG + Jacobi; never the global
-    // direct (MUMPS LU) solver used for the coupled flow system.  The prefixed
-    // defaults are set in main() and remain overridable on the command line.
-    auto solveMass = [](auto& problem) {
-      problem.assemble();
-      Solver::KSP ksp(problem);
-      ksp.setPrefix("coronary_mass_");
-      ksp.solve();
-    };
 
     // The Neumann traction at an outlet is
     // p_out = p_c + R_a Phi_a Q, and for a flat profile the resistive part is
@@ -1254,6 +1197,10 @@ int main(int argc, char** argv)
     const Real b = cfg.bViscCondition;
     const Real aVel = b * gammaN / (betaN * dt);
 
+    // The weight of the heart and the test function have degree one.
+    auto heartLoad = BoundaryIntegral(disp0DFn * l.getSolution(), Dot(w, normalSolid));
+    heartLoad.over(BoundarySolid::Contact[0]).setOrder(2);
+
     Problem solid(d, w);
     solid = solidMass * Integral(d, w) + solidTangent + solidMass * Integral(dState, w) -
       solidMass * Integral(dPred, w) +
@@ -1283,9 +1230,7 @@ int main(int argc, char** argv)
       heartK *
         BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0]) -
-      heartK *
-        BoundaryIntegral(disp0DFn * l.getSolution(), Dot(w, normalSolid))
-          .over(BoundarySolid::Contact[0])
+      heartK * heartLoad
       // Robin-Robin transmission (solid side), per current area (J_a):
       //   sigma_s n_s + alpha d_dot = alpha u_f^{lag} + lambda^{lag}.
       + robinVelocityCoeff * robinTangent + robinVelocityCoeff * robinResidual +
@@ -1549,44 +1494,6 @@ int main(int argc, char** argv)
         }
       }
 
-      // ------------------------------------------------------------------
-      // Wall shear stress -- an OUTPUT diagnostic, computed ONCE per step
-      // from the converged fluid state (not once per coupling iterate).
-      // The gradient recovery stays an L2 projection: a P1 gradient is
-      // elementwise-constant and multivalued at the nodes, and evaluating
-      // Jacobian(u) on a boundary face keeps only the TANGENTIAL (surface)
-      // derivatives -- exactly the bug the volume recovery fixes -- so this
-      // is NOT a candidate for pointwise evaluation (same conclusion as
-      // Atrium::computeWallShear and CoupledLV0DCoronary3D).
-      // ------------------------------------------------------------------
-      {
-        solveMass(gradRecProj0);
-        gradRec0.setData(gradRecTrial.getSolution().getData());
-        solveMass(gradRecProj1);
-        gradRec1.setData(gradRecTrial.getSolution().getData());
-        solveMass(gradRecProj2);
-        gradRec2.setData(gradRecTrial.getSolution().getData());
-
-        PETSc::Variational::TestFunction wssTest(uh);
-        const auto onesVec = VectorFunction(dim, [&](const Point&) {
-          Math::SpatialVector<Real> o(dim);
-          for (Index c = 0; c < static_cast<Index>(dim); ++c)
-            o(c) = 1.0;
-          return o;
-        });
-        LinearForm<VelocityFES, ::Vec> wssLoad(wssTest);
-        // The stress has degree one on a face, and it declares none.
-        auto stressLoad = BoundaryIntegral(wallStressRec, wssTest);
-        stressLoad.over(BoundaryFluid::FSI).setOrder(2);
-        wssLoad = stressLoad;
-        wssLoad.assemble();
-        LinearForm<VelocityFES, ::Vec> wssArea(wssTest);
-        wssArea = BoundaryIntegral(onesVec, wssTest).over(BoundaryFluid::FSI);
-        wssArea.assemble();
-
-        setNodalAverage(wssLoad, wssArea, shearWall);
-      }
-
       // Converged interface displacement and consistent kinematics.
       dState = dIter;
       solidAcceleration = dState;
@@ -1613,9 +1520,9 @@ int main(int argc, char** argv)
       // ---- Interface power (Robin-Robin energy consistency) -------------
       // E_Gamma = int_FSI (sigma_f n_f) . (u_f - d_dot_s), the rate of work done
       // against the kinematic mismatch. It vanishes when the coupling converges.
-      flux =
-        BoundaryIntegral(Dot(interfaceTraction, interfaceSolidVelocity - uCur), qFlux)
-          .over(BoundaryFluid::FSI);
+      // Both factors are fields of the mesh of the blood, so the quadrature is exact.
+      flux = BoundaryIntegral(Dot(interfaceTraction, meshVelocity - uCur), qFlux)
+               .over(BoundaryFluid::FSI);
       flux.assemble();
       const Real eInterface = flux(one);
 
@@ -1667,6 +1574,8 @@ int main(int argc, char** argv)
       if (step % cfg.outputEvery == 0)
       {
         fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
+        wallStress.update();
+        shearWall = wallStress.getShear();
         xdmf_fluid.write(s.t).flush();
         xdmf_solid.write(s.t).flush();
       }
