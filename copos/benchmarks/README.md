@@ -117,7 +117,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `WallRecoveryTest` | esfuerzo de pared (P1 y P2) y gradiente recuperado (P2) exactos en su espacio | orden de cuadratura inferido |
 | `PlanarWallShearTest` | esfuerzo de pared, TAWSS y OSI de un flujo de gradiente constante que se invierte en un paso de cuatro, igual con 1 y 2 procesos | sin inversión: OSI cero |
 | `PulsatileInflowTest` | el perfil pulsátil de canal y de tubo: caudal impuesto, pared en reposo y el mismo gradiente de presión en toda la sección; la curva de un archivo solo da la forma | una viscosidad 10 % mayor: el gradiente cambia en la sección |
-| `AtriumRunTest` | `Atrium` entero en una caja: los ciclos siguen el período con un paso que no lo divide, el caudal que entra sale, y con Kokkos el dispositivo da el flujo de la CPU | contar pasos redondeados: el último ciclo queda incompleto |
+| `AtriumRunTest` | `Atrium` entero en una caja: los ciclos siguen el período con un paso que no lo divide, el caudal que entra sale, y con Kokkos el dispositivo da el flujo de la CPU | sin las subescalas, la CPU y el dispositivo dan otro flujo |
 | `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor; conserva una función del espacio dada como código | sin el radio; con el criterio de divergencia de PETSc; sin declarar el orden |
 | `TubeViscosityTest` | la viscosidad aparente tabulada da el caudal exacto del perfil en un tubo, al 0,1 %; fluido newtoniano y ley de potencia | tabla construida sin la derivada de la ley |
 

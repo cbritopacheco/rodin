@@ -10,9 +10,10 @@
  * @brief Pressure-driven Newtonian flow in the left atrium on a fixed domain,
  *        assembled and solved on the device.
  *
- * The openings and the lumped ventricle are those of the CPU driver
- * (copos/solvers/atrium/cpu/Atrium.cpp), with a linear Oseen step per time
- * step. README.md of this folder gives the differences.
+ * The labels of the openings and the parameters of the lumped ventricle are
+ * those of copos/solvers/atrium/cpu/Atrium.cpp. The coupling is another one:
+ * the valve law is that of the ventricle, which reads the pressure of the
+ * mitral plane. README.md of this folder gives the scheme.
  *
  * Each step solves, for P1/P1 velocity and pressure and w = u^n,
  *

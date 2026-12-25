@@ -716,9 +716,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Rodin::Geometry::Point& p, const Rodin::Math::SpatialVector<Real>& u);
       void setupWallShear();
 
-      /// @brief y <- y + a x, with the ghost values refreshed.
-      static void axpy(Real a, const ::Vec& x, ::Vec& y);
-
       /// @brief z <- a x + b y, with the ghost values refreshed.
       static void combine(Real a, const ::Vec& x, Real b, const ::Vec& y, ::Vec& z);
 
@@ -803,9 +800,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       /// @brief r(t) q(t): the ramped normalised flow rate.
       Real inflowFactor(Real t) const;
-
-      /// @brief h_K, the local element size.
-      static Real cellSize(const Rodin::Geometry::Point& p);
 
       /// @brief Codina tau_1 on eta_s, as in the 2D driver.
       Real tau1At(const Rodin::Geometry::Point& p) const;

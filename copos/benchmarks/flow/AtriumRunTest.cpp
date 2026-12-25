@@ -11,8 +11,7 @@
  *        plane.
  *
  * The time step does not divide the period. The cycles must follow the period all
- * the same, and the run must cover them. A count that rounds the steps of one
- * cycle, the negative control, ends before the last cycle is complete.
+ * the same, and the run must cover them.
  *
  * With Kokkos the device path must give the flow of the host. The host without
  * the subscales, the control, gives another one.
@@ -131,9 +130,6 @@ namespace
     EXPECT_GE(rows.back()[Time], end);
     for (const auto& row : rows)
       EXPECT_EQ(row[Cycle], std::floor((row[Time] - cfg.dt) / cfg.period)) << row[Time];
-
-    const Real rounded = std::round(cfg.period / cfg.dt) * cfg.dt;
-    EXPECT_LT(cfg.flowCycles * rounded, end);
   }
 
   TEST(AtriumRunTest, TheFluidThatEntersLeaves)

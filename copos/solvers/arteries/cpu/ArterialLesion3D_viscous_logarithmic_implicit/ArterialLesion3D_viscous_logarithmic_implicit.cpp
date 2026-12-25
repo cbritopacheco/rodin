@@ -80,12 +80,14 @@
 
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Flow/SubscaleFunction.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Transport/ResidenceTime.h"
@@ -106,12 +108,12 @@ namespace Rodin::Examples::ViscoelasticFluids
   using Heart::ThreeDInfo;
   using Heart::secondsSince;
 
-  // The block below is the anonymous namespace of
-  // ArterialLesion2D_viscous_logarithmic_implicit.cpp with 2 -> 3 and psi
-  // split into its diagonal (D) and off-diagonal (O) blocks.
+  // psi is split into its diagonal (D) and off-diagonal (O) blocks. The plane
+  // counterpart of these helpers is Copos/Flow/PlanarLogConformation.h.
   namespace
   {
     using Copos::Flow::configureMassSolver;
+    using Copos::Run::axpy;
     using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
@@ -1494,13 +1496,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
   }
 
-  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::cellSize(
-    const Point& p)
-  {
-    return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
-  }
-
-  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::tau1At(const Point& p) const
+  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::tau1At(
+    const Point& p) const
   {
     const auto uc = m_uOld.getValue(p);
     const Real h = cellSize(p);
@@ -1914,17 +1911,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       return packD(sigmaAt(p)); }));
     m_sigmaO.project(field([&](const Point& p) -> Math::SpatialVector<Real> {
       return packO(sigmaAt(p)); }));
-  }
-
-  void ArterialLesion3DViscousLogImplicit::axpy(Real a, const ::Vec& x, ::Vec& y)
-  {
-    PetscErrorCode ierr = VecAXPY(y, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
   }
 
   void ArterialLesion3DViscousLogImplicit::combine(
@@ -4288,7 +4274,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto shearStart = CoronaryClock::now();
     const auto& uSol = m_u.getSolution();
 
-    // Rows of 2 eps(u), recovered onto the nodes (see the 2D driver).
+    // Rows of 2 eps(u), recovered onto the nodes as in Copos/Flow/PlanarWallShear.h.
     const auto jac = Jacobian(uSol);
     const auto e01 = Component(jac, 0, 1) + Component(jac, 1, 0);
     const auto e02 = Component(jac, 0, 2) + Component(jac, 2, 0);
@@ -4306,7 +4292,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_wssProjection.solve(m_wssKSP);
 
     // Keep only the wall: off it the regularised projection carries a
-    // sign-alternating tail (2D driver, computeWallShear).
+    // sign-alternating tail.
     // Projected over the cells with the nodal wall indicator, so that every
     // rank writes every local node consistently (never Region::Boundary).
     const size_t dim = m_mesh.getSpaceDimension();
@@ -4357,18 +4343,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       return std::clamp<Real>(0.5 * (1.0 - mag / abs), 0.0, 0.5);
     }));
 
-    const auto zeroWithGhosts = [](::Vec& v) {
-      PetscErrorCode e = VecZeroEntries(v);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      (void)e;
-    };
-
-    zeroWithGhosts(m_netShear.getData());
-    zeroWithGhosts(m_absShear.getData());
+    Copos::Run::setZero(m_netShear.getData());
+    Copos::Run::setZero(m_absShear.getData());
 
     // The same indices restricted to the lesion wall: the global maxima can
     // sit at the inlet, where the imposed profile meets the discrete flow.
@@ -4676,8 +4652,14 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (isRoot())
       m_csv.close();
 
-    // A check that the run did not reach has no verdict.
-    return m_cfg.jacobianCheck > 0 ? JacobianCheckFailed : EXIT_SUCCESS;
+    if (m_cfg.jacobianCheck <= 0)
+      return EXIT_SUCCESS;
+    if (isRoot())
+    {
+      Alert::Warning() << "[jacobian] The run ended before step " << m_cfg.jacobianCheck
+                       << ", so the check has no verdict." << Alert::Raise;
+    }
+    return JacobianCheckFailed;
   }
 }
 

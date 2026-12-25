@@ -136,6 +136,8 @@ namespace
       throw std::invalid_argument("uso: in=<malla> out=<malla> cells=<N> region=x,y,z,r "
                                   "[ratio=2.5] [band=1] [gradation=1.3]");
     }
+    if (passes < 1 || !(target > 0))
+      throw std::invalid_argument("cells y passes deben ser positivos.");
     const bool graded = !region.empty();
     const Sphere sphere = graded ? Sphere::parse(region) : Sphere();
 
