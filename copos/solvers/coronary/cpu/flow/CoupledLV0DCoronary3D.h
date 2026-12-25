@@ -56,6 +56,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Coronary/TubeViscosity.h"
+#include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 
 namespace Rodin::Examples::Heart
@@ -92,8 +93,6 @@ namespace Rodin::Examples::Heart
 
       using PressureTestFunctionType =
         Rodin::PETSc::Variational::TestFunction<PressureFESType>;
-
-      using FluxLinearFormType = Rodin::Variational::LinearForm<PressureFESType, ::Vec>;
 
       using LinearSystemType = Rodin::PETSc::Math::LinearSystem;
 
@@ -177,9 +176,6 @@ namespace Rodin::Examples::Heart
 
         /// @brief Diagnostic: stored microvascular volume, V = C p_tm.
         Real vol = 0.0;
-
-        /// @brief Diagnostic: resting stored volume.
-        Real vol0 = 0.0;
       };
 
       /**
@@ -288,72 +284,6 @@ namespace Rodin::Examples::Heart
       };
 
       /**
-       * @brief Piecewise-linear LV activation waveform parameters.
-       */
-      struct Activation
-      {
-        /// @brief Period of the prescribed cardiac cycle.
-        Real period = 0.85;
-
-        /// @brief Activation ramp start.
-        Real tRampStart = 0.15;
-
-        /// @brief Activation ramp end.
-        Real tRampEnd = 0.21;
-
-        /// @brief Activation plateau end.
-        Real tPlateauEnd = 0.36;
-
-        /// @brief Relaxation ramp end.
-        Real tRelaxEnd = 0.45;
-
-        /// @brief Negative activation plateau end.
-        Real tNegativeEnd = 0.6;
-
-        /// @brief Positive activation plateau value.
-        Real positiveValue = 35.0;
-
-        /// @brief Negative activation plateau value.
-        Real negativeValue = -20.0;
-      };
-
-      /**
-       * @brief Piecewise-linear atrial pressure waveform parameters.
-       */
-      struct AtrialPressure
-      {
-        /// @brief Period of the prescribed cardiac cycle.
-        Real period = 0.85;
-
-        /// @brief Baseline atrial pressure.
-        Real minValue = 500.0;
-
-        /// @brief First plateau atrial pressure.
-        Real maxValue = 1000.0;
-
-        /// @brief Second plateau atrial pressure.
-        Real secondThreshold = 1250.0;
-
-        /// @brief End of the first rise.
-        Real t1 = 0.02;
-
-        /// @brief End of first plateau.
-        Real t2 = 0.15;
-
-        /// @brief End of the first descent.
-        Real t3 = 0.17;
-
-        /// @brief End of second up-ramp.
-        Real t4 = 0.56;
-
-        /// @brief End of second plateau.
-        Real t5 = 0.62;
-
-        /// @brief End of cycle return ramp.
-        Real t6 = 0.85;
-      };
-
-      /**
        * @brief Parameters passed to the 0D LV model.
        */
       struct LVModel
@@ -434,18 +364,6 @@ namespace Rodin::Examples::Heart
         /// @brief Initial active stress.
         Real initActiveStress = 0.0;
 
-        /// @brief Low-fiber-deformation target for load-dependent relaxation.
-        Real relaxationM0Low = 1.6;
-
-        /// @brief High-fiber-deformation target for load-dependent relaxation.
-        Real relaxationM0High = 1.0;
-
-        /// @brief Fiber deformation at which m0 reaches relaxationM0Low.
-        Real relaxationM0LowEc = 0.0;
-
-        /// @brief Fiber deformation at which m0 reaches relaxationM0High.
-        Real relaxationM0HighEc = 2.0;
-
         /// @brief Systemic venous pressure callback value.
         Real systemicVenousPressure = 1.0e3;
 
@@ -466,36 +384,6 @@ namespace Rodin::Examples::Heart
 
         /// @brief Passive energy parameter C3.
         Real passiveC3 = 1.1e-1;
-
-        /// @brief 0D model maximum Newton iterations.
-        int maxIterations = 200;
-
-        /// @brief 0D model absolute tolerance.
-        Real absoluteTolerance = 1.0e-8;
-
-        /// @brief 0D model relative tolerance.
-        Real relativeTolerance = 1.0e-8;
-
-        /// @brief 0D model step tolerance.
-        Real stepTolerance = 1.0e-10;
-
-        /// @brief 0D model damping factor.
-        Real dampingFactor = 1.0;
-
-        /// @brief Initial LV fiber deformation state.
-        Real initialY = 0.0;
-
-        /// @brief Initial LV velocity state.
-        Real initialV = 0.0;
-
-        /// @brief Offset applied to atrial pressure to initialize pv.
-        Real initialPvOffset = -100.0;
-
-        /// @brief Initial arterial pressure.
-        Real initialPar = 11000.0;
-
-        /// @brief Initial distal pressure.
-        Real initialPd = 10000.0;
 
         /// @brief Low-shear viscosity.
         Real mu_0 = 0.071;
@@ -572,7 +460,7 @@ namespace Rodin::Examples::Heart
         ///        data and the CSV columns. Any number of outlets.
         std::vector<Attribute> outlets{{36, 37, 38, 39}};
 
-        /// @brief Mesh coordinate scale applied after partitioning. The mesh
+        /// @brief Mesh coordinate scale applied before partitioning. The mesh
         ///        is in millimetres.
         Real meshScale = 1.0e-3;
 
@@ -624,20 +512,14 @@ namespace Rodin::Examples::Heart
         /// @brief Non-Newtonian outlet flow-law parameters.
         OutletFlowLaw outletFlowLaw;
 
-        /// @brief Prescribed LV activation waveform parameters.
-        Activation activation;
-
-        /// @brief Prescribed atrial pressure waveform parameters.
-        AtrialPressure atrialPressure;
-
         /// @brief 0D LV model parameters and initial conditions.
         LVModel lv;
 
-        /// @brief Default RCR parameters copied to every outlet at startup.
-        /// @details p_c is the microvascular pressure and initializes near
-        ///          the right atrial level. The calibration overwrites these
-        ///          with the steady state of the calibrated network.
-        RCR defaultRCR{.ptm = 1400.0, .pc = 2000.0, .pout = 2000.0};
+        /// @brief State of every outlet before the calibration.
+        /// @details The run without calibration starts from this transmural
+        ///          pressure. The calibration overwrites it with the steady
+        ///          state of the network.
+        RCR defaultRCR{.ptm = 1400.0};
 
         /// @brief Enable the anatomical outlet calibration at startup.
         /// @details Outlet areas are measured on the mesh and the branch
@@ -735,7 +617,6 @@ namespace Rodin::Examples::Heart
         Real rightAtrialPressure = 700.0;
 
         /// @brief Right atrial pressure seen by the running 0D outlets (Pa).
-        ///        <= 0 means "same as rightAtrialPressure".
         Real operatingRightAtrialPressure = 700.0;
 
         /// @brief Freeze the reduced outlet closure at its high-shear
@@ -835,9 +716,6 @@ namespace Rodin::Examples::Heart
        */
       static Copos::Coronary::TubeViscosity makeTubeViscosity(const Config& cfg);
 
-      static Real periodic_activation(const Activation& cfg, Real t);
-      static Real atrial_pressure(const AtrialPressure& cfg, Real t);
-
       void setupModel();
       void setupMeshAndSpaces();
       void setupProjectionSolvers();
@@ -881,14 +759,9 @@ namespace Rodin::Examples::Heart
       PressureTestFunctionType m_r;
 
       VelocityGridFunctionType m_uOld;
-      PressureGridFunctionType m_one;
-      PressureTestFunctionType m_qFlux;
 
-      FluxLinearFormType m_flux;
-
-      /// @brief Recovered wall shear stress field (P2 velocity space),
-      ///        written to XDMF as "shearStress".
-      VelocityGridFunctionType m_shearWall;
+      /// @brief Areas of the open faces and flow rates through them.
+      Copos::Flow::BoundaryFunctional<PressureFESType> m_boundary;
 
       FlowProblemType m_flow;
       Rodin::Solver::KSP m_flowKSP;

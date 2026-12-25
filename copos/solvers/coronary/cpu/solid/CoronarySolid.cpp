@@ -95,6 +95,7 @@ int main(int argc, char** argv)
     const Real gamma = 0.5;
     const Real aMass = rho / (beta * dt * dt);
 
+    // The wall starts at rest: a new grid function is zero.
     GridFunction u(Vh);
     GridFunction vel(Vh);
     GridFunction acc(Vh);
@@ -108,9 +109,6 @@ int main(int argc, char** argv)
     p.setName("Pressure");
 
     const auto zero = VectorFunction{Zero(), Zero(), Zero()};
-    u = zero;
-    vel = zero;
-    acc = zero;
 
     IO::XDMF xdmf("CoronarySolid");
     xdmf.grid().setMesh(mesh).add(u).add(vel).add(acc).add(p);

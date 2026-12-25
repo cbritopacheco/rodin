@@ -32,6 +32,7 @@
 #include <Rodin/Solver.h>
 
 #include "Copos/Coronary/Mesh.h"
+#include "Copos/Coronary/Ventricle.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
@@ -170,10 +171,7 @@ namespace Rodin::Examples::Heart
       m_q(m_ph),
       m_r(m_ph),
       m_uOld(m_uh),
-      m_one(m_ph),
-      m_qFlux(m_ph),
-      m_flux(m_qFlux),
-      m_shearWall(m_uh),
+      m_boundary(m_ph),
       m_flow(m_u, m_p, m_v, m_q),
       m_flowKSP(m_flow),
       m_flowSolver(m_flowKSP),
@@ -272,27 +270,10 @@ namespace Rodin::Examples::Heart
     input.initActiveStress = cfg.lv.initActiveStress;
 
     input.pSv = [p = cfg.lv.systemicVenousPressure](Real) { return p; };
-    input.pAt = [p = cfg.atrialPressure](Real t) { return atrial_pressure(p, t); };
-    input.u = [a = cfg.activation](Real t) { return periodic_activation(a, t); };
-    input.m0 = [low = cfg.lv.relaxationM0Low, high = cfg.lv.relaxationM0High,
-                 lowEc = cfg.lv.relaxationM0LowEc,
-                 highEc = cfg.lv.relaxationM0HighEc](Real ec) {
-      if (highEc <= lowEc)
-        return high;
-      if (ec <= lowEc)
-        return low;
-      if (ec >= highEc)
-        return high;
-      const Real s = (ec - lowEc) / (highEc - lowEc);
-      return (1.0 - s) * low + s * high;
-    };
-    input.dm0 = [low = cfg.lv.relaxationM0Low, high = cfg.lv.relaxationM0High,
-                  lowEc = cfg.lv.relaxationM0LowEc,
-                  highEc = cfg.lv.relaxationM0HighEc](Real ec) {
-      if (highEc <= lowEc || ec <= lowEc || ec >= highEc)
-        return 0.0;
-      return (high - low) / (highEc - lowEc);
-    };
+    input.pAt = atrialPressure;
+    input.u = periodicActivation;
+    input.m0 = loadDependentRelaxationM0;
+    input.dm0 = loadDependentRelaxationDM0;
 
     {
       using PassiveEnergy = std::decay_t<decltype(input.passiveEnergy)>;
@@ -438,9 +419,7 @@ namespace Rodin::Examples::Heart
 
     // Operating (runtime) right atrial pressure. May differ from the value the
     // calibration used; see Config::operatingRightAtrialPressure.
-    const Real praOp = (cfg.operatingRightAtrialPressure > 0.0)
-      ? cfg.operatingRightAtrialPressure
-      : cfg.rightAtrialPressure;
+    const Real praOp = cfg.operatingRightAtrialPressure;
 
     const Real pim = cfg.intramyocardialFraction * s.pv;
     const Real ptmOld = bc.ptm;
@@ -508,7 +487,6 @@ namespace Rodin::Examples::Heart
     // constitutive law returns its low-shear plateau.
     Real ptm = ptmOld;
     Real qv = bc.qd;
-    Real phiV = viscosityFactorV(qv);
     bool converged = false;
 
     // The venous lumen is regularised rather than switched. A hard shut leaves
@@ -520,7 +498,7 @@ namespace Rodin::Examples::Heart
 
     for (int it = 0; it < law.outletMaxIterations; ++it)
     {
-      phiV = viscosityFactorV(qv);
+      const Real phiV = viscosityFactorV(qv);
 
       const Real drive = (ptm + pim) - pDrain;
       const Real Gv = 1.0 / (Rv * phiV);
@@ -548,14 +526,11 @@ namespace Rodin::Examples::Heart
     if (!converged || !std::isfinite(ptm))
       throw std::runtime_error("An outlet of the coronary tree did not converge.");
 
-    if (law.clampTransmuralPressure)
-      ptm = std::max<Real>(ptm, 0.0);
-
     // Final consistent evaluation at the converged state.
     const Real pc = ptm + pim;
     const Real drive = pc - pDrain;
 
-    phiV = viscosityFactorV(qv);
+    const Real phiV = viscosityFactorV(qv);
     qv = (venousLumenOpen(ptm) ? 1.0 : leak) * drive / (Rv * phiV);
 
     bc.ptm = ptm;
@@ -571,67 +546,6 @@ namespace Rodin::Examples::Heart
     const Real gammaA =
       (aQ < law.zeroFlowTolerance) ? law.zeroFlowTolerance : bc.gammaA * aQ / q0;
     bc.muA = wrms(gammaA) / muN;
-  }
-
-  CoupledLV0DCoronary3D::Real CoupledLV0DCoronary3D::periodic_activation(
-    const Activation& cfg, Real t)
-  {
-    const Real T = cfg.period;
-    const Real tau = t - T * std::floor(t / T);
-
-    auto ss = [](Real s) {
-      s = s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
-      return s * s * (3.0 - 2.0 * s);
-    };
-
-    if (tau < cfg.tRampStart)
-      return 0.0;
-    if (tau < cfg.tRampEnd)
-      return cfg.positiveValue *
-        ss((tau - cfg.tRampStart) / (cfg.tRampEnd - cfg.tRampStart));
-    if (tau < cfg.tPlateauEnd)
-      return cfg.positiveValue;
-    if (tau < cfg.tRelaxEnd)
-      return cfg.positiveValue +
-        (cfg.negativeValue - cfg.positiveValue) *
-        ss((tau - cfg.tPlateauEnd) / (cfg.tRelaxEnd - cfg.tPlateauEnd));
-    if (tau < cfg.tNegativeEnd)
-      return cfg.negativeValue;
-
-    // Smooth return from the negative plateau to the baseline over the rest of
-    // the cycle.
-    return cfg.negativeValue *
-      (1.0 - ss((tau - cfg.tNegativeEnd) / (T - cfg.tNegativeEnd)));
-  }
-
-  CoupledLV0DCoronary3D::Real CoupledLV0DCoronary3D::atrial_pressure(
-    const AtrialPressure& cfg, Real t)
-  {
-    const Real T = cfg.period;
-    const Real tau = t - T * std::floor(t / T);
-
-    // C1-continuous (smoothstep) ramps between the same plateau values, so the
-    // prescribed atrial/venous pressure has no derivative kinks.
-    auto ss = [](Real s) {
-      s = s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
-      return s * s * (3.0 - 2.0 * s);
-    };
-    auto ramp = [&](Real a, Real b, Real s) { return a + (b - a) * ss(s); };
-
-    if (tau < cfg.t1)
-      return ramp(cfg.minValue, cfg.maxValue, tau / cfg.t1);
-    if (tau < cfg.t2)
-      return cfg.maxValue;
-    if (tau < cfg.t3)
-      return ramp(cfg.maxValue, cfg.minValue, (tau - cfg.t2) / (cfg.t3 - cfg.t2));
-    if (tau < cfg.t4)
-      return ramp(cfg.minValue, cfg.secondThreshold, (tau - cfg.t3) / (cfg.t4 - cfg.t3));
-    if (tau < cfg.t5)
-      return cfg.secondThreshold;
-    if (tau < cfg.t6)
-      return ramp(cfg.secondThreshold, cfg.minValue, (tau - cfg.t5) / (cfg.t6 - cfg.t5));
-
-    return cfg.minValue;
   }
 
   CoupledLV0DCoronary3D& CoupledLV0DCoronary3D::initialize()
@@ -656,27 +570,7 @@ namespace Rodin::Examples::Heart
 
   void CoupledLV0DCoronary3D::setupModel()
   {
-    m_model.setMaxIterations(m_cfg.lv.maxIterations)
-      .setAbsoluteTolerance(m_cfg.lv.absoluteTolerance)
-      .setRelativeTolerance(m_cfg.lv.relativeTolerance)
-      .setStepTolerance(m_cfg.lv.stepTolerance)
-      .setDampingFactor(m_cfg.lv.dampingFactor);
-
-    Model::State s0;
-    s0.t = 0.0;
-    s0.y = m_cfg.lv.initialY;
-    s0.v = m_cfg.lv.initialV;
-    s0.pv = m_input.pAt(0.0) + m_cfg.lv.initialPvOffset;
-    s0.par = m_cfg.lv.initialPar;
-    s0.pd = m_cfg.lv.initialPd;
-    s0.ec = m_input.initFibDef;
-    s0.gamma = std::sqrt(std::max<Real>(m_input.initActiveStiffness, 0.0));
-    s0.beta = (s0.gamma > 0.0) ? (m_input.initActiveStress / s0.gamma) : 0.0;
-    s0.kc = s0.gamma * s0.gamma;
-    s0.tauc = s0.gamma * s0.beta;
-    s0.w = m_input.m0(s0.ec);
-
-    m_model.initialize(s0);
+    Copos::Coronary::initializeVentricle(m_model, m_input);
   }
 
   void CoupledLV0DCoronary3D::setupMeshAndSpaces()
@@ -688,18 +582,11 @@ namespace Rodin::Examples::Heart
 
     m_u.setName("u");
     m_p.setName("p");
-    m_mu.setName("viscosity");
-    m_shearWall.setName("shearStress");
-
-    m_uOld = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
-    m_one = 1.0;
-    m_mu.getSolution() = 0.0;
-    m_shearWall = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
 
     m_xdmf.add("velocity", m_u.getSolution());
     m_xdmf.add("pressure", m_p.getSolution());
     m_xdmf.add("viscosity", m_mu.getSolution());
-    m_xdmf.add("shearStress", m_shearWall);
+    m_xdmf.add("shearStress", m_wssTrial.getSolution());
 
     if (m_cfg.outlets.empty())
       throw std::runtime_error("CoupledLV0DCoronary3D: no outlet attributes configured.");
@@ -710,9 +597,7 @@ namespace Rodin::Examples::Heart
 
     // Inlet impedance from the lumped resistance: Z = R_in A_in keeps the
     // area-averaged inlet pressure drop at R_in Q for any ostium calibre.
-    m_flux = BoundaryIntegral(m_one, m_qFlux).over(m_cfg.inlet);
-    m_flux.assemble();
-    m_inletArea = m_flux(m_one);
+    m_inletArea = m_boundary.measure(m_cfg.inlet);
     if (!(m_inletArea > 0.0))
       throw std::runtime_error("CoupledLV0DCoronary3D: inlet attribute has zero area.");
     m_inletImpedance = m_cfg.inletResistance * m_inletArea;
@@ -759,9 +644,7 @@ namespace Rodin::Examples::Heart
 
       for (const Attribute tag : m_cfg.outlets)
       {
-        m_flux = BoundaryIntegral(m_one, m_qFlux).over(tag);
-        m_flux.assemble();
-        const Real area = std::max<Real>(m_flux(m_one), 1e-12);
+        const Real area = std::max<Real>(m_boundary.measure(tag), 1e-12);
         areaOf[tag] = area;
         rEq[tag] = std::sqrt(area / PI);
         sumR3 += rEq[tag] * rEq[tag] * rEq[tag];
@@ -897,16 +780,12 @@ namespace Rodin::Examples::Heart
 
         // Steady state of the calibrated network, used as initial condition.
         bc.ptm = ptmRest;
-        bc.pim = pimRest;
         bc.pc = ptmRest + pimRest;
         bc.qd = Qi * fVaso;
-        bc.vol0 = bc.C * std::max<Real>(ptmRest, 0.0);
-        bc.vol = bc.vol0;
         bc.muA = phiA0;
         bc.pout = bc.pc + bc.Ra * bc.muA * bc.q0;
-        bc.muV = phiV0;
 
-        volumeTotal += bc.vol0;
+        volumeTotal += bc.C * std::max<Real>(ptmRest, 0.0);
         flowTotal += bc.q0;
         countTotal += bc.Na;
 
@@ -996,8 +875,6 @@ namespace Rodin::Examples::Heart
         bc.Ra = 4.5e9;
         bc.Rv = 6.8e8;
         bc.C = m_cfg.coronaryComplianceTotal / static_cast<Real>(m_cfg.outlets.size());
-        bc.vol0 = bc.C * std::max<Real>(bc.ptm, 0.0);
-        bc.vol = bc.vol0;
       }
     }
 
@@ -1227,8 +1104,7 @@ namespace Rodin::Examples::Heart
          * Tangent:
          *   Z (du · n) (v · n)
          */
-        + m_inletImpedance *
-          BoundaryIntegral(Dot(Dot(m_u, normal) * normal, m_v)).over(m_cfg.inlet)
+        + m_inletImpedance * BoundaryIntegral(Dot(duNormal, m_v)).over(m_cfg.inlet)
 
         /*
          * Inlet tangential damping tangent.
@@ -1384,8 +1260,7 @@ namespace Rodin::Examples::Heart
         /*
          * Inlet normal impedance, Z = R_in A_in.
          */
-        + m_inletImpedance *
-          BoundaryIntegral(Dot(Dot(m_u, normal) * normal, m_v)).over(m_cfg.inlet)
+        + m_inletImpedance * BoundaryIntegral(Dot(duNormal, m_v)).over(m_cfg.inlet)
 
         /*
          * Inlet tangential damping.
@@ -1497,42 +1372,27 @@ namespace Rodin::Examples::Heart
       return m_flowSolver.converged();
     }
 
-    ::KSPConvergedReason reason;
-    PetscErrorCode ierr = KSPGetConvergedReason(m_flowKSP.getHandle(), &reason);
-    assert(ierr == PETSC_SUCCESS);
-
-    PetscInt iterations = 0;
-    ierr = KSPGetIterationNumber(m_flowKSP.getHandle(), &iterations);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-
+    const bool converged = Copos::Run::hasConverged(m_flowKSP.getHandle());
     if (isRoot())
     {
-      KSPInfo() << (reason > 0 ? "Converged" : "Did NOT converge")
-                << "  iterations = " << iterations << Alert::Raise;
+      KSPInfo() << (converged ? "Converged" : "Did NOT converge")
+                << "  iterations = " << m_flowKSP.getIterationNumber() << Alert::Raise;
     }
-    return reason > 0;
+    return converged;
   }
 
   void CoupledLV0DCoronary3D::computeFluxes()
   {
     const auto normal = BoundaryNormal(m_mesh);
 
-    m_flux = BoundaryIntegral(Dot(m_u.getSolution(), normal), m_qFlux).over(m_cfg.inlet);
-
-    m_flux.assemble();
-    m_stepData.qIn = m_flux(m_one);
+    m_stepData.qIn = m_boundary.integrate(Dot(m_u.getSolution(), normal), m_cfg.inlet);
 
     m_stepData.qOut.clear();
     m_stepData.qOutSum = 0.0;
 
     for (const Attribute tag : m_cfg.outlets)
     {
-      m_flux = BoundaryIntegral(Dot(m_u.getSolution(), normal), m_qFlux).over(tag);
-
-      m_flux.assemble();
-
-      const Real qOut = m_flux(m_one);
+      const Real qOut = m_boundary.integrate(Dot(m_u.getSolution(), normal), tag);
 
       m_stepData.qOut[tag] = qOut;
       m_stepData.qOutSum += qOut;
@@ -1603,10 +1463,10 @@ namespace Rodin::Examples::Heart
     m_wssProj = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
       wssReg * Integral(Dot(m_wssTrial, m_wssTest)) - traction;
     project(m_wssProj, m_wssKSP);
-    m_shearWall.setData(m_wssTrial.getSolution().getData());
 
     PetscReal largest = 0.0;
-    const PetscErrorCode ierr = VecNorm(m_shearWall.getData(), NORM_INFINITY, &largest);
+    const PetscErrorCode ierr =
+      VecNorm(m_wssTrial.getSolution().getData(), NORM_INFINITY, &largest);
     assert(ierr == PETSC_SUCCESS);
     (void)ierr;
     if (isRoot())
@@ -1770,7 +1630,7 @@ namespace Rodin::Examples::Heart
   {
     const auto& comm = m_mesh.getContext().getCommunicator();
     auto maxTime = [&](Real local) {
-      return boost::mpi::all_reduce(comm, local, MaxReal{});
+      return boost::mpi::all_reduce(comm, local, boost::mpi::maximum<Real>());
     };
 
     const Real total = maxTime(m_stepTiming.total);
