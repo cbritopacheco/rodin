@@ -12,9 +12,7 @@
 #define COPOS_FLOW_DAMPEDNEWTON_H
 
 #include <algorithm>
-#include <cassert>
 #include <cmath>
-#include <limits>
 #include <utility>
 #include <vector>
 
@@ -46,34 +44,25 @@ namespace Copos::Flow
    * @param[in,out] psi Solution and iterate of each part of psi.
    * @param[in,out] velocity Solution and iterate of the velocity.
    * @param[in] maxStep Largest increment of psi.
-   * @return Sizes of the increment. If psi is not finite, they are not a number and the
+   * @return Sizes of the increment. If psi is not finite, neither are they, and the
    *         iterates stay where they are.
    */
   inline NewtonStep moveIterates(
     const std::vector<Iterate>& psi, const Iterate& velocity, Rodin::Real maxStep)
   {
-    using Rodin::Real;
-    const auto normOf = [](const ::Vec& x, ::NormType type = NORM_INFINITY) {
-      Real norm = 0.0;
-      const PetscErrorCode ierr = VecNorm(x, type, &norm);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
-      return norm;
-    };
-
     NewtonStep result;
-    Real size = 1.0;
+    Rodin::Real size = 1.0;
     for (const auto& [solution, iterate] : psi)
     {
       Run::axpy(-1.0, *iterate, *solution);
-      // A maximum may lose a value that is not a number, a sum does not.
-      if (!std::isfinite(normOf(*solution, NORM_2)))
+      const Rodin::Real step = Run::getLargestEntry(*solution);
+      if (!std::isfinite(step))
       {
-        result.step = result.increment = std::numeric_limits<Real>::quiet_NaN();
+        result.step = result.increment = step;
         return result;
       }
-      result.step = std::max(result.step, normOf(*solution));
-      size = std::max(size, normOf(*iterate));
+      result.step = std::max(result.step, step);
+      size = std::max(size, Run::getLargestEntry(*iterate));
     }
     result.increment = result.step / size;
     if (result.step > maxStep)

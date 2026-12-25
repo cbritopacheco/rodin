@@ -24,8 +24,8 @@
  * The pressure is fixed at the vertex (pi, pi). With several MPI ranks the
  * master of a slave vertex usually lives on another rank, so every rank
  * gathers (all_gather) the global DOFs of the boundary vertices, indexed by
- * their grid position, and registers all slave -> master pairs: the
- * assembler needs them for ghost slaves too. The pairs are O(n) per field.
+ * their grid position, and registers all slave -> master pairs.
+ * The pairs are O(n) per field.
  *
  * Paper -> Rodin. Their conformation sigma relaxes as -2(sigma - 1)/tau and
  * the polymer stress is (2 eta nu/tau)(sigma - 1), i.e. Oldroyd-B with
@@ -113,11 +113,13 @@
 
 #include "../Box.h"
 #include "../Maximum.h"
+#include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
 #include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -825,8 +827,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_psi.getSolution().setData(m_psiIt.getData());
         ++m_psiRevision;
 
-        const Real speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-        return speed < 100.0 * m_cfg.U0;
+        return Copos::Run::getLargestEntry(m_uOld.getData()) < 100.0 * m_cfg.U0;
       }
 
       // ---- Diagnostics -----------------------------------------------------------

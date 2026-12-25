@@ -3896,12 +3896,11 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (!m_failure.empty())
       return false;
 
-    // The divergence guard, on u^{n+1} before anything is advanced. The extrema ignore a
-    // value that is not a number, and the norm does not.
-    m_speed = std::max(std::abs(m_uIt.max()), std::abs(m_uIt.min()));
+    // The divergence guard, on u^{n+1} before anything is advanced.
+    m_speed = Copos::Run::getLargestEntry(m_uIt.getData());
     const Real guard =
       m_cfg.maxVelocityFactor * m_meanVelocity * std::max<Real>(1.0, m_inflow.getPeak());
-    if (!std::isfinite(m_uIt.norm()) || m_speed > guard)
+    if (!(m_speed <= guard))
     {
       m_failure = "divergence guard: max|u| = " + std::to_string(m_speed) + " m/s = " +
         std::to_string(m_speed / m_meanVelocity) + " Ubar";

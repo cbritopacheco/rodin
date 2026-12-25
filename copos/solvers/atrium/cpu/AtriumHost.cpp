@@ -834,7 +834,7 @@ namespace Rodin::Examples::Heart
     m_uOld.setData(m_u.getSolution().getData());
 
     // A direct solve always "succeeds": check the physics, not the solver.
-    m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
+    m_speed = Copos::Run::getLargestEntry(m_uOld.getData());
 
     if (!converged && isRoot())
     {
@@ -843,8 +843,7 @@ namespace Rodin::Examples::Heart
                        << " passes (update = " << m_update << ")" << Alert::Raise;
     }
 
-    return converged && reason > 0 && std::isfinite(m_speed) &&
-      m_speed <= m_cfg.maxVelocity;
+    return converged && reason > 0 && m_speed <= m_cfg.maxVelocity;
   }
 
   template <size_t K>

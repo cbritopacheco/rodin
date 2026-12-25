@@ -16,6 +16,7 @@
 #include "PlaneAtrium.h"
 #include "Copos/Flow/CellSize.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -431,11 +432,13 @@ namespace Rodin::Examples::Heart
       m_pIn = m_inletWave(m_t);
       m_pOut = m_outletWave(m_t);
 
-      // A direct solver never fails, so the velocity is checked too. Its extrema ignore
-      // a value that is not a number, and its norm does not.
-      const bool converged = solveFlow();
-      m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-      if (!converged || !std::isfinite(m_uOld.norm()) || !(m_speed <= m_cfg.maxVelocity))
+      if (!solveFlow())
+        Alert::Exception() << "[flow] stopped at step " << (m_step + 1)
+                           << ": the linear solver did not converge or psi is not finite."
+                           << Alert::Raise;
+      // A direct solver never fails, so the velocity is checked too.
+      m_speed = Copos::Run::getLargestEntry(m_uOld.getData());
+      if (!(m_speed <= m_cfg.maxVelocity))
         Alert::Exception() << "[flow] diverged at step " << (m_step + 1)
                            << ": max|u| = " << m_speed
                            << " m/s = " << (m_speed / m_velocityScale)

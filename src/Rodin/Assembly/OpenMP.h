@@ -2072,7 +2072,7 @@ namespace Rodin::Assembly
         }();
 
         // ------------------------------------------------------------------
-        // Dirichlet: NaN sentinel + identification (global indices!)
+        // Prescribed values and identified degrees of freedom, in the indices of the system
         // ------------------------------------------------------------------
         ConstraintMap<ScalarType> constraints(std::max(nrows, ncols));
         for (auto& dbc : pb.getDBCs())

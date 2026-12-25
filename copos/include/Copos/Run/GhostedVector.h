@@ -13,6 +13,7 @@
 #define COPOS_RUN_GHOSTEDVECTOR_H
 
 #include <cassert>
+#include <cmath>
 
 #include <petscvec.h>
 
@@ -54,6 +55,29 @@ namespace Copos::Run
     assert(ierr == PETSC_SUCCESS);
     (void)ierr;
     axpy(a, x, z);
+  }
+
+  /**
+   * @brief Largest absolute value of the entries of a vector.
+   *
+   * A maximum over the entries or over the processes may lose an entry that is not a
+   * number. The 2-norm does not, so it says whether all of them are finite.
+   *
+   * @param[in] v Vector.
+   * @return Largest absolute value, which is not finite if an entry is not.
+   */
+  inline Rodin::Real getLargestEntry(const ::Vec& v)
+  {
+    PetscReal norm = 0.0;
+    PetscErrorCode ierr = VecNorm(v, NORM_2, &norm);
+    assert(ierr == PETSC_SUCCESS);
+    if (std::isfinite(norm))
+    {
+      ierr = VecNorm(v, NORM_INFINITY, &norm);
+      assert(ierr == PETSC_SUCCESS);
+    }
+    (void)ierr;
+    return norm;
   }
 
   /**

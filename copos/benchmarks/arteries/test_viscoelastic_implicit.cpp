@@ -121,12 +121,14 @@
 #include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
 #include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -574,7 +576,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           {
             if (isRoot())
               Alert::Warning() << "[test] the flow solve failed at t = " << m_t
-                               << " (max|u| = " << m_speed << ")" << Alert::Raise;
+                               << Alert::Raise;
             return false;
           }
           observe();
@@ -1079,8 +1081,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_psi.getSolution().setData(m_psiIt.getData());
         ++m_psiRevision;
 
-        m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-        return m_speed < 1.0e3;
+        return Copos::Run::getLargestEntry(m_uOld.getData()) < 1.0e3;
       }
 
       Config m_cfg;
@@ -1126,7 +1127,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       Real m_t = 0.0;
       Real m_dt = 0.0;
-      Real m_speed = 0.0;
       bool m_flowFieldSplitsSet = false;
   };
 

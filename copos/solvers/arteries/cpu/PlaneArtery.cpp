@@ -11,6 +11,7 @@
 #include <functional>
 #include <iostream>
 #include <stdexcept>
+#include <type_traits>
 
 #include <boost/mpi/collectives.hpp>
 #include <boost/mpi/operations.hpp>
@@ -21,6 +22,7 @@
 #include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 #include "Copos/Run/Options.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -297,12 +299,14 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto start = CoronaryClock::now();
     m_flowRate = getRamp() * getInflow().flowRate(m_t);
     m_iterations = 0;
-    // A direct solver never fails, so the velocity is checked too. Its extrema ignore
-    // a value that is not a number, and its norm does not.
-    const bool converged = solveFlow();
+    if (!solveFlow())
+      Alert::Exception() << "[flow] stopped at step " << (m_step + 1)
+                         << ": the linear solver did not converge or psi is not finite."
+                         << Alert::Raise;
     m_u.getSolution().setData(m_uOld.getData());
-    m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-    if (!converged || !std::isfinite(m_uOld.norm()) || !(m_speed <= m_maxSpeed))
+    // A direct solver never fails, so the velocity is checked too.
+    m_speed = Copos::Run::getLargestEntry(m_uOld.getData());
+    if (!(m_speed <= m_maxSpeed))
       Alert::Exception() << "[flow] diverged at step " << (m_step + 1)
                          << ": max|u| = " << m_speed
                          << " m/s = " << (m_speed / m_meanVelocity) << " Ubar"

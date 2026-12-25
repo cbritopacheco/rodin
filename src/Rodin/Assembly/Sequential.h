@@ -1878,7 +1878,7 @@ namespace Rodin::Assembly
               }
             }
           }
-        } // doMatrix
+        }
 
         // ------------------------------------------------------------
         // Linear forms (unchanged)
