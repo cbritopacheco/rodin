@@ -50,10 +50,9 @@
 #define EXAMPLES_VISCOELASTICFLUIDS_ARTERIALLESION2D_VISCOUS_LOGARITHMIC_IMPLICIT_H
 
 #include <array>
-#include <cstdint>
+#include <cstddef>
 #include <fstream>
 #include <string>
-#include <vector>
 
 #include <Rodin/Geometry.h>
 #include <Rodin/IO/XDMF.h>
@@ -63,8 +62,10 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
+#include "Copos/Flow/PlanarWallShear.h"
 #include "Copos/Flow/PulsatileInflow.h"
 #include "Copos/Flow/SubscaleFunction.h"
 
@@ -105,11 +106,6 @@ namespace Rodin::Examples::ViscoelasticFluids
           ScalarTrialFunctionType, VectorTrialFunctionType, VectorTestFunctionType,
           ScalarTestFunctionType, VectorTestFunctionType>;
 
-      using VectorProblemType = Rodin::Variational::Problem<LinearSystemType,
-        VectorTrialFunctionType, VectorTestFunctionType>;
-
-      using FluxFormType = Rodin::Variational::LinearForm<ScalarFESType, ::Vec>;
-
       /// @brief Cellwise (P0) stabilisation parameters.
       using CellFESType = Rodin::Variational::P0<Real, MeshType>;
       using CellGridFunctionType = Rodin::PETSc::Variational::GridFunction<CellFESType>;
@@ -148,7 +144,8 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       struct Config
       {
-          /// @brief Planar MEDIT "Dimension 2" mesh in units of D.
+        /// @brief Planar MEDIT "Dimension 2" mesh in units of D, written by
+        ///        make_lesion_mesh.py.
           std::string meshPath =
             "../resources/examples/viscoelastic_fluids/S75_planar_coarse.mesh";
 
@@ -174,7 +171,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           /// @brief Optional flow-rate shape (t, Q); replaces the sinusoid.
           std::string flowWaveformPath;
           /// @brief Fourier modes kept from the file.
-          int harmonics = 10;
+        std::size_t harmonics = 10;
 
           /// @brief Wi = lambda Ubar/D. If > 0, it sets lambda.
           Real weissenberg = 0.0;
@@ -229,28 +226,16 @@ namespace Rodin::Examples::ViscoelasticFluids
           Real total = 0.0;
       };
 
-      ArterialLesion2DViscousLogImplicit(const Rodin::Context::MPI& context, const Config& cfg);
-      ~ArterialLesion2DViscousLogImplicit();
+      ArterialLesion2DViscousLogImplicit(
+        const Rodin::Context::MPI& context, const Config& cfg);
 
       ArterialLesion2DViscousLogImplicit(const ArterialLesion2DViscousLogImplicit&) = delete;
       ArterialLesion2DViscousLogImplicit& operator=(const ArterialLesion2DViscousLogImplicit&) = delete;
 
-      ArterialLesion2DViscousLogImplicit& initialize();
-      int run();
-
-      Config& getConfig() noexcept
-      {
-        return m_cfg;
-      }
-      const Config& getConfig() const noexcept
-      {
-        return m_cfg;
-      }
+      /// @brief Solves all the cycles. It throws if the flow diverges.
+      void run();
 
     private:
-      static MeshType makeMesh(const Rodin::Context::MPI& context, const Config& cfg);
-      static AttributeSet makeWallSet(const Config& cfg);
-
       bool isRoot() const;
 
       /// @brief Ubar, T and lambda from (Re, Wo, Wi or De); dt = T/steps.
@@ -258,35 +243,15 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       void setupSpaces();
       void setupFlow();
-      void setupWallShear();
-
-      /// @brief L2 projection of a vector expression, reusing one mass matrix.
-      template <class Expression>
-      void projectVector(const Expression& expr, VectorGridFunctionType& out)
-      {
-        m_vectorProjection = Rodin::Variational::Integral(m_wTrial, m_wTest) -
-          Rodin::Variational::Integral(expr, m_wTest);
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        out.setData(m_wTrial.getSolution().getData());
-      }
-
-      /// @brief y <- y + a x, with the ghost values refreshed.
-      static void axpy(Real a, const ::Vec& x, ::Vec& y);
 
       bool solveFlow();
-      void computeWallShear();
-      void closeCycle(Real elapsed);
       void computeFluxes();
-      Real boundaryMeasure(const AttributeSet& tags);
 
       /// @brief r(t) = (1 - cos(pi t/T_r))/2 for t < T_r, then 1.
       Real ramp(Real t) const;
 
       /// @brief r(t) q(t): the ramped normalised flow rate.
       Real inflowFactor(Real t) const;
-
-      /// @brief h_K, the local element size.
-      static Real cellSize(const Rodin::Geometry::Point& p);
 
       /// @brief Codina tau_1 on eta_s, as in the parent example.
       Real tau1At(const Rodin::Geometry::Point& p) const;
@@ -332,6 +297,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Config m_cfg;
 
       Copos::Flow::PulsatileChannelInflow m_inflow;
+
       /// @brief Mean inlet velocity Ubar (m/s) and period T (s).
       Real m_meanVelocity = 0.0;
       Real m_period = 0.0;
@@ -368,10 +334,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief sigma = (eta_p/lambda0)(exp(psi) - I) at the nodes (Voigt).
       VectorGridFunctionType m_sigma;
 
-      // ---- Reusable mass projection (wall-shear recovery) -------------------
-      VectorTrialFunctionType m_wTrial;
-      VectorTestFunctionType m_wTest;
-
       // ---- VMS, split OSS (updateParameters, advanceSubscales) -------------
       CellGridFunctionType m_tauK;    ///< dynamic convective tau_K
       CellGridFunctionType m_alphaP; ///< Of grad p, 1/(rho/dt + rho/tau_1)
@@ -389,31 +351,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       Heart::OrthogonalProjection<VectorFESType>
         m_piAdvPsi; ///< (u^{n-1}.grad) psi^n, Voigt
 
-      // ---- Wall shear indices ----------------------------------------------
-      /// @brief The two rows of 2 eps(u), recovered onto the nodes.
-      VectorGridFunctionType m_wss;
-      VectorGridFunctionType m_symRec0;
-      VectorGridFunctionType m_symRec1;
-      VectorGridFunctionType m_netShear;
-      ScalarGridFunctionType m_absShear;
-      ScalarGridFunctionType m_shearMagnitude;
-      ScalarGridFunctionType m_tawss;
-      ScalarGridFunctionType m_osi;
-
-      // ---- Fluxes ----------------------------------------------------------
-      ScalarTestFunctionType m_qFlux;
-      ScalarGridFunctionType m_one;
-      FluxFormType m_flux;
+      Copos::Flow::PlanarWallShear m_wallShear;
+      Copos::Flow::BoundaryFunctional<ScalarFESType> m_boundary;
 
       // ---- Problems and solvers --------------------------------------------
       FlowProblemType m_flow;
       Rodin::Solver::KSP m_flowKSP;
-      VectorProblemType m_vectorProjection;
-      Rodin::Solver::KSP m_vectorProjectionKSP;
-      VectorTrialFunctionType m_wssTrial;
-      VectorTestFunctionType m_wssTest;
-      VectorProblemType m_wssProjection;
-      Rodin::Solver::KSP m_wssKSP;
 
       // ---- Time-dependent coefficients read by the frozen forms ------------
       Real m_t = 0.0;
@@ -432,7 +375,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       int m_conformationIts = 0;
       Real m_psiIncrement = 0.0;
       bool m_flowFieldSplitsSet = false;
-      bool m_initialized = false;
 
       int m_step = 0;
       Timing m_timing;

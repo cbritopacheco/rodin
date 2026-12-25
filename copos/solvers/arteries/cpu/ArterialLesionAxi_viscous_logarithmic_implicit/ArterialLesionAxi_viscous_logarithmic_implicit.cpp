@@ -10,22 +10,29 @@
  *        stenosis or aneurysm of a pipe, axisymmetric, fully-implicit
  *        log-conformation; see the header.
  *
- * Run (from the build directory):
+ * Run (from the build directory). The mesh of the pipe without lesion is in the
+ * repository; the others are made with make_lesion_mesh.py:
+ *   python3 ../copos/solvers/arteries/cpu/make_lesion_mesh.py S75 0.5 S75_axi.mesh --axi
  *   mpirun -n 5 ./copos/bin/ArterialLesionAxi_viscous_logarithmic_implicit \
- *     -al_mesh ../resources/examples/viscoelastic_fluids/S75_axi_medium.mesh \
- *     -al_re 300 -al_wo 4 -al_amplitude 0.5 -al_wi 1
+ *     -al_mesh S75_axi.mesh -al_re 300 -al_wo 4 -al_amplitude 0.5 -al_wi 1
  *
- * Options (all prefixed -al_): those of ArterialLesion2D, plus axis_penalty,
- * fluid (sptt | cy | gsptt), eta_ref, cy_eta_zero, cy_eta_inf, cy_lambda,
- * cy_n, cy_a, inlet_developed_conformation, trace_newton (see the header).
+ * Options (all prefixed -al_): those of ArterialLesion2D, plus (see Config)
+ *   fluid                                 sptt | cy | gsptt
+ *   eta_ref                               viscosity of Re and Wo (Pa s)
+ *   cy_eta_zero, cy_eta_inf, cy_lambda, cy_n, cy_a     Carreau-Yasuda law
+ *   time_order                            1 (BDF1) or 2 (BDF2)
+ *   bdf2_extrapolate                      projections that BDF2 extrapolates, the sum
+ *                                         of 1 (div u), 2 (grad p), 4 (div sigma),
+ *                                         8 (eps(u)), 16 and 32 (advection of psi)
+ *   axis_penalty                          weight of u_r = 0 on the axis
+ *   inlet_developed_conformation, trace_newton         booleans
  */
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <fstream>
+#include <functional>
 #include <iostream>
-#include <sstream>
 #include <stdexcept>
 
 #include <boost/mpi/communicator.hpp>
@@ -39,16 +46,15 @@
 #include <Rodin/Alert.h>
 #include <Rodin/Configure.h>
 
-#ifdef RODIN_USE_SCOTCH
-#include <Rodin/Scotch/MeshPartitioner.h>
-#endif
-
 #include "ArterialLesionAxi_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
-#include "Copos/Flow/MassSolver.h"
+#include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/PlanarLogConformation.h"
-#include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -64,16 +70,11 @@ namespace Rodin::Examples::ViscoelasticFluids
   using namespace Copos::Flow::Planar;
 
   using Heart::CoronaryClock;
-  using Heart::KSPInfo;
-  using Heart::ThreeDInfo;
   using Heart::secondsSince;
+  using Copos::Run::axpy;
 
   namespace
   {
-    using Copos::Flow::configureMassSolver;
-
-    constexpr int RootRank = 0;
-
     /// @brief Order of the projections: the radius times two linear functions.
     constexpr size_t MassOrder = 3;
 
@@ -93,21 +94,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
   }
 
-  // ==========================================================================
-  // ArterialLesionAxiViscousLogImplicit
-  // ==========================================================================
-  ArterialLesionAxiViscousLogImplicit::AttributeSet
-  ArterialLesionAxiViscousLogImplicit::makeWallSet(const Config& cfg)
-  {
-    return AttributeSet(cfg.labels.wall.begin(), cfg.labels.wall.end());
-  }
-
   ArterialLesionAxiViscousLogImplicit::ArterialLesionAxiViscousLogImplicit(
     const Context::MPI& context, const Config& cfg)
     : m_cfg(cfg),
-      m_mesh(makeMesh(context, m_cfg)),
+      m_mesh(Copos::Run::readDistributedMesh(context, m_cfg.meshPath, m_cfg.diameter, 2)),
       m_xdmf(context.getCommunicator(), m_cfg.xdmfBasename),
-      m_wallSet(makeWallSet(m_cfg)),
+      m_wallSet(m_cfg.labels.wall.begin(), m_cfg.labels.wall.end()),
       m_vh(std::integral_constant<size_t, 1>{}, m_mesh, m_mesh.getSpaceDimension()),
       m_sh(std::integral_constant<size_t, 1>{}, m_mesh),
       m_tauh(std::integral_constant<size_t, 1>{}, m_mesh, size_t(3)),
@@ -139,8 +131,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_psiTHist(m_sh),
       m_sigma(m_tauh),
       m_sigmaT(m_sh),
-      m_wTrial(m_vh),
-      m_wTest(m_vh),
       m_tauK(m_ch),
       m_alphaP(m_ch),
       m_alpha1(m_ch),
@@ -155,29 +145,14 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_piEps(m_tauh, "al_proj_"),
       m_piAdvPsi(m_tauh, "al_proj_"),
       m_piAdvPsiT(m_sh, "al_proj_"),
-      m_wss(m_vh),
-      m_symRec0(m_vh),
-      m_symRec1(m_vh),
-      m_netShear(m_vh),
-      m_absShear(m_sh),
-      m_shearMagnitude(m_sh),
-      m_tawss(m_sh),
-      m_osi(m_sh),
+      m_wallShear(m_vh, m_sh, m_wallSet, "al_"),
       m_tawssLesion(m_sh),
       m_osiLesion(m_sh),
-      m_qFlux(m_sh),
-      m_one(m_sh),
-      m_flux(m_qFlux),
+      m_boundary(m_sh),
       m_flow(m_u, m_p, m_psi, m_psiT, m_v, m_q, m_chi, m_chiT),
       m_flowKSP(m_flow),
       m_flowGN(m_u, m_p, m_v, m_q),
-      m_flowGNKSP(m_flowGN),
-      m_vectorProjection(m_wTrial, m_wTest),
-      m_vectorProjectionKSP(m_vectorProjection),
-      m_wssTrial(m_vh),
-      m_wssTest(m_vh),
-      m_wssProjection(m_wssTrial, m_wssTest),
-      m_wssKSP(m_wssProjection)
+      m_flowGNKSP(m_flowGN)
   {
     deriveParameters();
 
@@ -222,11 +197,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
   }
 
-  ArterialLesionAxiViscousLogImplicit::~ArterialLesionAxiViscousLogImplicit() = default;
-
   bool ArterialLesionAxiViscousLogImplicit::isRoot() const
   {
-    return m_mesh.getContext().getCommunicator().rank() == RootRank;
+    return m_mesh.getContext().getCommunicator().rank() == 0;
   }
 
   void ArterialLesionAxiViscousLogImplicit::deriveParameters()
@@ -245,19 +218,20 @@ namespace Rodin::Examples::ViscoelasticFluids
       ob.etaP = 0.0;   // no polymer: the (u, p) problem is solved
     const Real eta0 = referenceViscosity();
 
+    if (!(D > 0.0 && rho > 0.0))
+      throw std::runtime_error("The diameter and the density must be positive.");
+    if (!isGeneralizedNewtonian() && !(ob.etaS > 0.0 && ob.etaP > 0.0))
+      throw std::runtime_error("eta_s and eta_p must be positive. With a small eta_p the "
+                               "fluid is Newtonian, with the viscosity eta_s.");
     if (!(m_cfg.reynolds > 0.0))
       throw std::runtime_error("Re must be positive.");
     if (!(m_cfg.womersley > 0.0))
       throw std::runtime_error("Wo must be positive; steady inflow is amplitude 0.");
-    if (!(m_cfg.stepsPerCycle > 0))
-      throw std::runtime_error("stepsPerCycle must be positive.");
 
     m_meanVelocity = m_cfg.reynolds * eta0 / (rho * D);
     const Real omega = 4.0 * m_cfg.womersley * m_cfg.womersley * eta0 / (rho * D * D);
     m_period = 2.0 * M_PI / omega;
     m_dt = m_period / static_cast<Real>(m_cfg.stepsPerCycle);
-    if (m_cfg.timeOrder != 1 && m_cfg.timeOrder != 2)
-      throw std::runtime_error("timeOrder must be 1 (BDF1) or 2 (BDF2).");
 
     if (m_cfg.deborah > 0.0)
       ob.lambda = m_cfg.deborah * m_period;
@@ -269,7 +243,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (m_cfg.flowWaveformPath.empty())
       m_inflow.setSinusoidal(m_cfg.amplitude);
     else
-      m_inflow.load(m_cfg.flowWaveformPath, static_cast<size_t>(std::max(1, m_cfg.harmonics)));
+      m_inflow.load(m_cfg.flowWaveformPath, m_cfg.harmonics);
     // Developed pulsatile profile of the inlet: the Maxwell/Oldroyd-B modes
     // of the solvent at its high-shear viscosity and the polymer. For "cy" and
     // "gsptt" the exact developed profile is not available in closed form;
@@ -325,59 +299,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         Alert::Warning() << "[inflow] |A| > 1: the inlet reverses, and psi = 0 is then "
                             "imposed on an outflow boundary." << Alert::Raise;
     }
-  }
-
-  ArterialLesionAxiViscousLogImplicit::MeshType ArterialLesionAxiViscousLogImplicit::makeMesh(
-    const Context::MPI& context, const Config& cfg)
-  {
-    const auto& comm = context.getCommunicator();
-
-    Rodin::MPI::Sharder sharder(context);
-    if (comm.rank() == RootRank)
-    {
-      Geometry::Mesh<Context::Local> mesh;
-      mesh.load(cfg.meshPath, IO::FileFormat::MEDIT);
-
-      if (mesh.getSpaceDimension() != 2 || mesh.getDimension() != 2)
-        throw std::runtime_error(
-          "ArterialLesionAxi expects a triangular MEDIT mesh written as "
-          "\"Dimension 2\"; generate it with "
-          "copos/solvers/arteries/cpu/make_lesion_mesh.py --axi.");
-
-      const size_t D = mesh.getDimension();
-      mesh.getConnectivity().compute(D, D);
-      mesh.getConnectivity().compute(D, 0);
-      mesh.getConnectivity().compute(D, D - 1);
-      mesh.getConnectivity().compute(D - 1, D);
-      mesh.getConnectivity().compute(D - 1, 0);
-
-#ifdef RODIN_USE_SCOTCH
-      Scotch::Partitioner partitioner(mesh);
-#else
-      Geometry::BalancedCompactPartitioner partitioner(mesh);
-#endif
-      partitioner.partition(static_cast<size_t>(comm.size()));
-      sharder.shard(partitioner);
-      sharder.scatter(RootRank);
-    }
-
-    MeshType mesh = sharder.gather(RootRank);
-    mesh.scale(cfg.diameter);
-
-    const size_t D = mesh.getDimension();
-    mesh.getConnectivity().compute(D, D);
-    mesh.getConnectivity().compute(D, 0);
-    mesh.getConnectivity().compute(D, D - 1);
-    mesh.getConnectivity().compute(D - 1, D);
-    mesh.getConnectivity().compute(D - 1, 0);
-    mesh.reconcile(1);
-
-    return mesh;
-  }
-
-  ArterialLesionAxiViscousLogImplicit::Real ArterialLesionAxiViscousLogImplicit::cellSize(const Point& p)
-  {
-    return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
   }
 
   bool ArterialLesionAxiViscousLogImplicit::isGeneralizedNewtonian() const noexcept
@@ -605,17 +526,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     }));
   }
 
-  void ArterialLesionAxiViscousLogImplicit::axpy(Real a, const ::Vec& x, ::Vec& y)
-  {
-    PetscErrorCode ierr = VecAXPY(y, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-  }
-
   void ArterialLesionAxiViscousLogImplicit::combine(
     Real a, const ::Vec& x, Real b, const ::Vec& y, ::Vec& z)
   {
@@ -624,13 +534,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     assert(ierr == PETSC_SUCCESS);
     ierr = VecScale(z, b);
     assert(ierr == PETSC_SUCCESS);
-    ierr = VecAXPY(z, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(z, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(z, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
     (void)ierr;
+    axpy(a, x, z);
   }
 
   ArterialLesionAxiViscousLogImplicit::Real ArterialLesionAxiViscousLogImplicit::massStep() const
@@ -676,94 +581,34 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
   }
 
-  ArterialLesionAxiViscousLogImplicit& ArterialLesionAxiViscousLogImplicit::initialize()
-  {
-    setupSpaces();
-    if (isGeneralizedNewtonian())
-      setupFlowGN();
-    else
-      setupFlow();
-    setupWallShear();
-
-    if (isRoot())
-    {
-      m_csv.open(m_cfg.csvPath);
-      if (!m_csv)
-        throw std::runtime_error("Failed to open " + m_cfg.csvPath);
-      writeCSVHeader();
-    }
-
-    m_initialized = true;
-    return *this;
-  }
-
   void ArterialLesionAxiViscousLogImplicit::setupSpaces()
   {
-    const auto zeroVector = Math::SpatialVector<Real>{{0.0, 0.0}};
-    const auto zeroTensor = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
-
     m_radius.project(RealFunction([](const Point& p) -> Real {
       return std::max<Real>(p.getPhysicalCoordinates()(1), 0.0); }));
-
-    m_uOld = zeroVector;
-    m_uIt = zeroVector;
-    m_uNm1 = zeroVector;
-    m_uHist = zeroVector;
-    m_uAdv = zeroVector;
-    m_pN = Real(0);
-    m_pNm1 = Real(0);
-    m_pIt = Real(0);
-    // The fluid starts at rest: the subscales and the projections stay at zero.
-    m_psiOld = zeroTensor;
-    m_psiIt = zeroTensor;
-    m_psiNm1 = zeroTensor;
-    m_psiHist = zeroTensor;
-    m_psiTOld = Real(0);
-    m_psiTIt = Real(0);
-    m_psiTNm1 = Real(0);
-    m_psiTHist = Real(0);
-    ++m_psiRevision;
-    m_wss = zeroVector;
-    m_netShear = zeroVector;
-    m_symRec0 = zeroVector;
-    m_symRec1 = zeroVector;
-
-    m_absShear = Real(0);
-    m_shearMagnitude = Real(0);
-    m_tawss = Real(0);
-    m_osi = Real(0);
-    m_one = Real(1);
-
-    configureMassSolver(m_vectorProjectionKSP, "al_vproj_");
-    configureMassSolver(m_wssKSP, "al_wss_");
-
-    updateConformation();  // psi = 0: tau = I, sigma = 0
 
     m_u.setName("velocity");
     m_p.setName("pressure");
     m_psi.setName("logConformation");
     m_psiT.setName("logConformationTheta");
-    m_sigma.setName("elasticStress");
-    m_sigmaT.setName("elasticStressTheta");
-    m_tawss.setName("TAWSS");
-    m_osi.setName("OSI");
-    m_wss.setName("shearStress");
 
     m_xdmf.setMesh(m_mesh);
     m_xdmf.add("velocity", m_u.getSolution());
     m_xdmf.add("pressure", m_p.getSolution());
-    m_xdmf.add("logConformation", m_psi.getSolution());
-    m_xdmf.add("logConformationTheta", m_psiT.getSolution());
-    m_xdmf.add("elasticStress", m_sigma);
-    m_xdmf.add("elasticStressTheta", m_sigmaT);
-    m_xdmf.add("TAWSS", m_tawss);
-    m_xdmf.add("OSI", m_osi);
-    m_xdmf.add("shearStress", m_wss);
+    if (!isGeneralizedNewtonian())
+    {
+      m_xdmf.add("logConformation", m_psi.getSolution());
+      m_xdmf.add("logConformationTheta", m_psiT.getSolution());
+      m_xdmf.add("elasticStress", m_sigma);
+      m_xdmf.add("elasticStressTheta", m_sigmaT);
+    }
+    m_xdmf.add("TAWSS", m_wallShear.getTAWSS());
+    m_xdmf.add("OSI", m_wallShear.getOSI());
+    m_xdmf.add("shearStress", m_wallShear.getStress());
 
     // int r ds over the inlet is R^2/2 = D^2/8 for the meridian half-plane;
     // the planar channel gives 0 (y in [-R, R]), any other scale is wrong.
-    m_inletMeasure = boundaryMeasure(AttributeSet{m_cfg.labels.inlet});
-    m_outletMeasure = boundaryMeasure(AttributeSet{m_cfg.labels.outlet});
+    m_inletMeasure = m_boundary.integrate(m_radius, m_cfg.labels.inlet);
+    m_outletMeasure = m_boundary.integrate(m_radius, m_cfg.labels.outlet);
     const Real expected = m_cfg.diameter * m_cfg.diameter / 8.0;
 
     if (isRoot())
@@ -774,14 +619,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       throw std::runtime_error(
         "The inlet does not satisfy int r ds = D^2/8: the mesh is not the "
         "axisymmetric half-plane in units of D (make_lesion_mesh.py --axi).");
-  }
-
-  ArterialLesionAxiViscousLogImplicit::Real
-  ArterialLesionAxiViscousLogImplicit::boundaryMeasure(const AttributeSet& tags)
-  {
-    m_flux = BoundaryIntegral(m_radius, m_qFlux).over(tags);
-    m_flux.assemble();
-    return std::max<Real>(m_flux(m_one), 1e-300);
   }
 
   void ArterialLesionAxiViscousLogImplicit::setupFlow()
@@ -796,9 +633,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real eta0 = referenceViscosity();
     const Real l0 = lambda0();
     const Real s = ob.etaP / l0;                  // sigma = s (exp(psi) - I)
-    // eta_s at the advecting velocity; constant (order 0) for "sptt".
-    const auto etaS = PointwiseScalar([this](const Point& p) -> Real {
-      return solventViscosityAt(m_uAdv, p); }, m_cfg.fluid == "sptt" ? size_t(0) : size_t(2));
+    // eta_s at the advecting velocity: u^n (BDF1) or u* (BDF2).
+    const auto etaS = solventViscosityOf(m_uAdv);
     const Real chiScale = 2.0;
     const LogModel model{ ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda) };
     const auto& r = m_radius;
@@ -962,7 +798,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   {
     // The momentum, continuity, S1 (convection, pressure), S2, outlet, axis
     // and Dirichlet terms of setupFlow, with sigma = 0 and the Carreau-Yasuda
-    // viscosity at u^n. No psi, no S3.
+    // viscosity at u^n (BDF1) or u* (BDF2). No psi, no S3.
     const size_t dim = m_mesh.getSpaceDimension();
     const auto normal = BoundaryNormal(m_mesh);
     const Real rho = m_cfg.rho;
@@ -971,8 +807,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real eta0 = referenceViscosity();
     const auto& r = m_radius;
     const auto invR = inverseRadius();
-    const auto etaS = PointwiseScalar([this](const Point& p) -> Real {
-      return solventViscosityAt(m_uAdv, p); });
+    const auto etaS = solventViscosityOf(m_uAdv);
 
     const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
@@ -1024,33 +859,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       + DirichletBC(m_u, inletVelocity).on(m_cfg.labels.inlet)
       + DirichletBC(m_u, Zero(dim)).on(m_wallSet);
-  }
-
-  void ArterialLesionAxiViscousLogImplicit::setupWallShear()
-  {
-    // The wall normal lies in the meridian plane (n_theta = 0), so the wall
-    // traction is the in-plane one of the planar driver.
-    const auto normal = BoundaryNormal(m_mesh);
-    // The viscosity of the solution u^{n+1}, which m_uOld holds after the step.
-    // m_uAdv is then the extrapolation for the next one.
-    const auto etaS = PointwiseScalar([this](const Point& p) -> Real {
-      return solventViscosityAt(m_uOld, p); }, m_cfg.fluid == "sptt" ? size_t(0) : size_t(2));
-    const auto& sigma = m_sigma;
-    const auto nx = Component(normal, 0);
-    const auto ny = Component(normal, 1);
-
-    const auto traction = VectorFunction(
-      etaS * Dot(m_symRec0, normal) + Component(sigma, 0) * nx + Component(sigma, 1) * ny,
-      etaS * Dot(m_symRec1, normal) + Component(sigma, 1) * nx + Component(sigma, 2) * ny);
-    const auto wallStress = traction - Dot(traction, normal) * normal;
-
-    // Twice the degree of the recovery. The traction, a VectorFunction of
-    // expressions, declares none, and the load would take one point.
-    auto load = BoundaryIntegral(Dot(wallStress, m_wssTest));
-    load.over(m_wallSet).setOrder(2);
-    const Real reg = 1.0e-3;
-    m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_wallSet) +
-      reg * Integral(Dot(m_wssTrial, m_wssTest)) - load;
   }
 
   void ArterialLesionAxiViscousLogImplicit::updateParameters()
@@ -1132,79 +940,31 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_piAdvPsiT.project(r, Sqrt(m_alphaPsi) * Dot(m_uOld, Grad(m_psiTIt)), MassOrder);
   }
 
-  bool ArterialLesionAxiViscousLogImplicit::solveFlow()
+  bool ArterialLesionAxiViscousLogImplicit::solvePicard()
   {
-    const bool trace = isRoot() && (m_step < 3 || m_cfg.traceNewton);
-    const auto phase = [trace](const char* what) {
-      if (trace)
-      {
-        ThreeDInfo() << what << " ..." << Alert::Raise;
-        std::cout.flush();
-      }
-    };
+    const auto assemblyStart = CoronaryClock::now();
+    m_flowGN.assemble();
+    m_timing.assembly = secondsSince(assemblyStart);
+    if (m_step == 0)
+      m_flowGN.setFieldSplits();
 
-    const auto vmsStart = CoronaryClock::now();
-    phase("VMS: updating the parameters of the stabilisation");
-    updateParameters();
-    m_timing.vms = secondsSince(vmsStart);
+    const auto solveStart = CoronaryClock::now();
+    m_flowGN.solve(m_flowGNKSP);
+    m_timing.solve = secondsSince(solveStart);
+    m_uIt.setData(m_u.getSolution().getData());
+    m_conformationIts = 1;
 
     ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
-    if (isGeneralizedNewtonian())
-    {
-      // One linear solve per step: convection and viscosity at u^n (Picard),
-      // as the momentum equation of the viscoelastic problem.
-      if (trace)
-      {
-        ThreeDInfo() << "Assembling the (u, p) system ("
-                     << (m_vh.getSize() + m_sh.getSize()) << " unknowns) ..." << Alert::Raise;
-        std::cout.flush();
-      }
-      // BDF2: the split terms at the extrapolation (u*, p*).
-      if (m_cfg.timeOrder == 2)
-      {
-        m_uIt.setData(m_uAdv.getData());
-        combine(2.0, m_pN.getData(), -1.0, m_pNm1.getData(), m_pIt.getData());
-        projectSplitTerms(m_pIt, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
-      }
-      const auto assemblyStart = CoronaryClock::now();
-      m_flowGN.assemble();
-      m_timing.assembly = secondsSince(assemblyStart);
-      if (!m_flowGNFieldSplitsSet)
-      {
-        if (isRoot())
-          ThreeDInfo() << "Creating field splits ..." << Alert::Raise;
-        m_flowGN.setFieldSplits();
-        m_flowGNFieldSplitsSet = true;
-      }
-      const auto solveStart = CoronaryClock::now();
-      m_flowGN.solve(m_flowGNKSP);
-      m_timing.solve = secondsSince(solveStart);
-      PetscErrorCode ierr = KSPGetConvergedReason(m_flowGNKSP.getHandle(), &reason);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
-      m_conformationIts = 1;
-      m_psiIncrement = 0.0;
+    const PetscErrorCode ierr = KSPGetConvergedReason(m_flowGNKSP.getHandle(), &reason);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+    return reason > 0;
+  }
 
-      m_uIt.setData(m_u.getSolution().getData());
-      const auto subscaleStart = CoronaryClock::now();
-      advanceSubscales();
-      m_timing.vms += secondsSince(subscaleStart);
-      advanceHistory();
-      m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-      m_stress = 0.0;
-      const Real guard =
-        m_cfg.maxVelocityFactor * m_meanVelocity * std::max<Real>(1.0, m_inflow.getPeak());
-      return reason > 0 && std::isfinite(m_speed) && m_speed <= guard;
-    }
-
-    if (trace)
-    {
-      ThreeDInfo() << "Assembling the flow system ("
-                   << (m_vh.getSize() + 2 * m_sh.getSize() + m_tauh.getSize())
-                   << " unknowns) ..." << Alert::Raise;
-      std::cout.flush();
-    }
-
+  bool ArterialLesionAxiViscousLogImplicit::solveNewton()
+  {
+    const bool trace = isRoot() && (m_step < 3 || m_cfg.traceNewton);
+    ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
     PetscErrorCode ierr = PETSC_SUCCESS;
     ::Vec increment = PETSC_NULLPTR;
     ierr = VecDuplicate(m_psiIt.getData(), &increment);
@@ -1215,42 +975,15 @@ namespace Rodin::Examples::ViscoelasticFluids
     ::Vec uIncrement = PETSC_NULLPTR;
     ierr = VecDuplicate(m_uIt.getData(), &uIncrement);
     assert(ierr == PETSC_SUCCESS);
-    m_timing.assembly = 0.0;
-    m_timing.solve = 0.0;
     m_conformationIts = 0;
-    // Newton starts from x^n (BDF1) or from 2 x^n - x^{n-1} (BDF2). The
-    // extrapolation of psi is skipped on the second step: the start from rest
-    // with a non-zero inlet conformation makes psi^1 - psi^0 a jump, and 2 psi^1
-    // a poor guess (Newton diverged for the "gsptt" fluid).
-    m_uIt.setData(m_uAdv.getData());
-    if (m_cfg.timeOrder == 2)
-      combine(2.0, m_pN.getData(), -1.0, m_pNm1.getData(), m_pIt.getData());
-    if (m_cfg.timeOrder == 2 && m_step >= 2)
+    for (int k = 0; k < m_cfg.conformationIterations; ++k)
     {
-      combine(2.0, m_psiOld.getData(), -1.0, m_psiNm1.getData(), m_psiIt.getData());
-      combine(2.0, m_psiTOld.getData(), -1.0, m_psiTNm1.getData(), m_psiTIt.getData());
-      ++m_psiRevision;
-    }
-    for (int k = 0; k < std::max(1, m_cfg.conformationIterations); ++k)
-    {
-      if (m_cfg.timeOrder == 2 && k == 0)
-      {
-        // The split terms at the extrapolation (u*, p*, psi*).
-        const auto projStart = CoronaryClock::now();
-        projectSplitTerms(m_pIt, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
-        m_timing.vms += secondsSince(projStart);
-      }
       const auto assemblyStart = CoronaryClock::now();
       m_flow.assemble();
       m_timing.assembly += secondsSince(assemblyStart);
 
-      if (!m_flowFieldSplitsSet)
-      {
-        if (isRoot())
-          ThreeDInfo() << "Creating field splits ..." << Alert::Raise;
+      if (m_step == 0 && k == 0)
         m_flow.setFieldSplits();
-        m_flowFieldSplitsSet = true;
-      }
 
       const auto solveStart = CoronaryClock::now();
       m_flow.solve(m_flowKSP);
@@ -1289,7 +1022,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       ++m_conformationIts;
 
       if (trace)
-        KSPInfo() << "Newton " << m_conformationIts << ": max|dpsi| = " << stepSize
+        Alert::Info() << "[newton] " << m_conformationIts << ": max|dpsi| = " << stepSize
                   << " (hoop " << stepT << ")" << (omega < 1.0 ? " (damped)" : "")
                   << Alert::Raise;
       if (!std::isfinite(m_psiIncrement) ||
@@ -1308,145 +1041,69 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_psiIncrement >= 100.0 * m_cfg.conformationTolerance)
       Alert::Warning() << "[log] Newton stopped after " << m_conformationIts
                        << " iterations with max|dpsi| = " << m_psiIncrement << Alert::Raise;
+    return reason > 0;
+  }
+
+  bool ArterialLesionAxiViscousLogImplicit::solveFlow()
+  {
+    const auto vmsStart = CoronaryClock::now();
+    updateParameters();
+    // The step starts from x^n (BDF1) or from 2 x^n - x^{n-1} (BDF2). The
+    // extrapolation of psi is skipped on the second step: the start from rest
+    // with a non-zero inlet conformation makes psi^1 - psi^0 a jump, and 2 psi^1
+    // a poor guess (Newton diverged for the "gsptt" fluid).
+    m_uIt.setData(m_uAdv.getData());
+    if (m_cfg.timeOrder == 2)
+    {
+      combine(2.0, m_pN.getData(), -1.0, m_pNm1.getData(), m_pIt.getData());
+      if (!isGeneralizedNewtonian() && m_step >= 2)
+      {
+        combine(2.0, m_psiOld.getData(), -1.0, m_psiNm1.getData(), m_psiIt.getData());
+        combine(2.0, m_psiTOld.getData(), -1.0, m_psiTNm1.getData(), m_psiTIt.getData());
+      }
+      ++m_psiRevision;
+      projectSplitTerms(m_pIt, static_cast<unsigned>(m_cfg.bdf2Extrapolate));
+    }
+    m_timing.vms = secondsSince(vmsStart);
+
+    const bool converged = isGeneralizedNewtonian() ? solvePicard() : solveNewton();
 
     const auto subscaleStart = CoronaryClock::now();
     advanceSubscales();
     m_timing.vms += secondsSince(subscaleStart);
     advanceHistory();
-    m_u.getSolution().setData(m_uIt.getData());
-    m_psi.getSolution().setData(m_psiIt.getData());
-    m_psiT.getSolution().setData(m_psiTIt.getData());
-    ++m_psiRevision;
-    updateConformation();
-
     m_speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-    m_stress = std::max({ std::abs(m_sigma.max()), std::abs(m_sigma.min()),
-      std::abs(m_sigmaT.max()), std::abs(m_sigmaT.min()) });
+    if (!isGeneralizedNewtonian())
+    {
+      m_u.getSolution().setData(m_uIt.getData());
+      m_psi.getSolution().setData(m_psiIt.getData());
+      m_psiT.getSolution().setData(m_psiTIt.getData());
+      ++m_psiRevision;
+      updateConformation();
+      m_stress = std::max({std::abs(m_sigma.max()), std::abs(m_sigma.min()),
+        std::abs(m_sigmaT.max()), std::abs(m_sigmaT.min())});
+    }
 
     const Real guard =
       m_cfg.maxVelocityFactor * m_meanVelocity * std::max<Real>(1.0, m_inflow.getPeak());
-    return reason > 0 && std::isfinite(m_speed) && m_speed <= guard;
-  }
-
-  void ArterialLesionAxiViscousLogImplicit::computeWallShear()
-  {
-    const auto shearStart = CoronaryClock::now();
-    const auto& uSol = m_u.getSolution();
-
-    const auto jac = Jacobian(uSol);
-    const auto offDiagonal = Component(jac, 0, 1) + Component(jac, 1, 0);
-    projectVector(VectorFunction(2.0 * Component(jac, 0, 0), offDiagonal), m_symRec0);
-    projectVector(VectorFunction(offDiagonal, 2.0 * Component(jac, 1, 1)), m_symRec1);
-
-    m_wssProjection.assemble();
-    m_wssProjection.solve(m_wssKSP);
-
-    const size_t dim = m_mesh.getSpaceDimension();
-    const size_t faceDim = m_mesh.getDimension() - 1;
-    const auto onWall = [this, faceDim](const Polytope& facet) {
-      const auto a = m_mesh.getAttribute(faceDim, facet.getIndex());
-      return a && m_wallSet.count(*a);
-    };
-
-    const auto& wssSol = m_wssTrial.getSolution();
-    m_wss = Math::SpatialVector<Real>{{0.0, 0.0}};
-    m_wss.project(Region::Boundary,
-      VectorFunction(dim,
-        [&wssSol, dim](const Point& p) -> Math::SpatialVector<Real> {
-          const auto w = wssSol.getValue(p);
-          Math::SpatialVector<Real> out(dim);
-          for (Index c = 0; c < static_cast<Index>(dim); ++c)
-            out(c) = w(c);
-          return out;
-        }),
-      onWall);
-
-    axpy(m_dt, m_wss.getData(), m_netShear.getData());
-    m_shearMagnitude.project(Sqrt(Dot(m_wss, m_wss)));
-    axpy(m_dt, m_shearMagnitude.getData(), m_absShear.getData());
-
-    m_timing.shear = secondsSince(shearStart);
-  }
-
-  void ArterialLesionAxiViscousLogImplicit::closeCycle(Real elapsed)
-  {
-    if (elapsed <= 0.0)
-      return;
-
-    const size_t faceDim = m_mesh.getDimension() - 1;
-    const auto onWall = [this, faceDim](const Polytope& facet) {
-      const auto a = m_mesh.getAttribute(faceDim, facet.getIndex());
-      return a && m_wallSet.count(*a);
-    };
-
-    m_tawss = Real(0);
-    m_osi = Real(0);
-
-    m_tawss.project(Region::Boundary,
-      RealFunction([this, elapsed](const Point& p) -> Real {
-        return m_absShear.getValue(p) / elapsed;
-      }),
-      onWall);
-
-    m_osi.project(Region::Boundary, RealFunction([this](const Point& p) -> Real {
-      const Real abs = m_absShear.getValue(p);
-      if (abs <= 0.0)
-        return 0.0;
-      const auto net = m_netShear.getValue(p);
-      const Real mag = std::sqrt(Math::dot(net, net));
-      return std::clamp<Real>(0.5 * (1.0 - mag / abs), 0.0, 0.5);
-    }),
-      onWall);
-
-    const auto zeroWithGhosts = [](::Vec& v) {
-      PetscErrorCode e = VecZeroEntries(v);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      e = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
-      assert(e == PETSC_SUCCESS);
-      (void)e;
-    };
-
-    // The same indices on the lesion wall only.
-    const auto onLesion = [this, faceDim](const Polytope& facet) {
-      const auto a = m_mesh.getAttribute(faceDim, facet.getIndex());
-      return a && *a == m_cfg.labels.lesion;
-    };
-    m_tawssLesion = Real(0);
-    m_osiLesion = Real(0);
-    m_tawssLesion.project(Region::Boundary,
-      RealFunction([this](const Point& p) -> Real { return m_tawss.getValue(p); }), onLesion);
-    m_osiLesion.project(Region::Boundary,
-      RealFunction([this](const Point& p) -> Real { return m_osi.getValue(p); }), onLesion);
-
-    zeroWithGhosts(m_netShear.getData());
-    zeroWithGhosts(m_absShear.getData());
+    return converged && std::isfinite(m_speed) && m_speed <= guard;
   }
 
   void ArterialLesionAxiViscousLogImplicit::computeFluxes()
   {
     const auto normal = BoundaryNormal(m_mesh);
-    const auto& uSol = m_u.getSolution();
+    const auto& u = m_u.getSolution();
+    const auto& p = m_p.getSolution();
     const auto& r = m_radius;
+    const auto inlet = m_cfg.labels.inlet;
+    const auto outlet = m_cfg.labels.outlet;
 
     // Q = 2 pi int u . n r ds (m^3/s); n is outward, so the inlet is negated.
-    m_flux = BoundaryIntegral(r * Dot(uSol, normal), m_qFlux).over(m_cfg.labels.inlet);
-    m_flux.assemble();
-    m_qIn = -2.0 * M_PI * m_flux(m_one);
-
-    m_flux = BoundaryIntegral(r * Dot(uSol, normal), m_qFlux).over(m_cfg.labels.outlet);
-    m_flux.assemble();
-    m_qOut = 2.0 * M_PI * m_flux(m_one);
-
-    // Area-averaged pressures: int p r ds / int r ds.
-    m_flux = BoundaryIntegral(r * m_p.getSolution(), m_qFlux).over(m_cfg.labels.inlet);
-    m_flux.assemble();
-    m_inletPressure = m_flux(m_one) / m_inletMeasure;
-
-    m_flux = BoundaryIntegral(r * m_p.getSolution(), m_qFlux).over(m_cfg.labels.outlet);
-    m_flux.assemble();
-    m_outletMeanPressure = m_flux(m_one) / m_outletMeasure;
+    m_qIn = -2.0 * M_PI * m_boundary.integrate(r * Dot(u, normal), inlet);
+    m_qOut = 2.0 * M_PI * m_boundary.integrate(r * Dot(u, normal), outlet);
+    // Mean pressures of the sections: int p r ds / int r ds.
+    m_inletPressure = m_boundary.integrate(r * p, inlet) / m_inletMeasure;
+    m_outletMeanPressure = m_boundary.integrate(r * p, outlet) / m_outletMeasure;
   }
 
   void ArterialLesionAxiViscousLogImplicit::writeCSVHeader()
@@ -1457,8 +1114,8 @@ namespace Rodin::Examples::ViscoelasticFluids
 
   void ArterialLesionAxiViscousLogImplicit::writeCSVRow(int cycle)
   {
-    const Real tawss = m_tawss.max();
-    const Real osi = m_osi.max();
+    const Real tawss = m_wallShear.getTAWSS().max();
+    const Real osi = m_wallShear.getOSI().max();
     const Real tawssLesion = m_tawssLesion.max();
     const Real osiLesion = m_osiLesion.max();
 
@@ -1475,10 +1132,24 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_csv.flush();
   }
 
-  int ArterialLesionAxiViscousLogImplicit::run()
+  void ArterialLesionAxiViscousLogImplicit::run()
   {
-    if (!m_initialized)
-      initialize();
+    setupSpaces();
+    if (isGeneralizedNewtonian())
+      setupFlowGN();
+    else
+      setupFlow();
+    // The viscosity of the solution u^{n+1}, which m_uOld holds after the step.
+    // m_uAdv is then the extrapolation for the next one.
+    m_wallShear.setStress(solventViscosityOf(m_uOld), m_sigma);
+
+    if (isRoot())
+    {
+      m_csv.open(m_cfg.csvPath);
+      if (!m_csv)
+        throw std::runtime_error("Failed to open " + m_cfg.csvPath);
+      writeCSVHeader();
+    }
 
     const int stepsPerCycle = m_cfg.stepsPerCycle;
     const int totalSteps = m_cfg.cycles * stepsPerCycle;
@@ -1489,7 +1160,6 @@ namespace Rodin::Examples::ViscoelasticFluids
                     << m_cfg.rampCycles << " cycle(s); XDMF every " << m_cfg.outputEvery
                     << " steps and at every cycle boundary" << Alert::Raise;
 
-    Real cycleElapsed = 0.0;
     const auto runStart = CoronaryClock::now();
 
     for (int step = 0; step < totalSteps; ++step)
@@ -1506,13 +1176,14 @@ namespace Rodin::Examples::ViscoelasticFluids
       if (!solveFlow())
       {
         Alert::Exception() << "[flow] diverged at step " << (step + 1)
-                           << ": max|u| = " << m_speed << " m/s = "
-                           << (m_speed / m_meanVelocity) << " Ubar" << Alert::Raise;
-        return 1;
+                           << ": max|u| = " << m_speed
+                           << " m/s = " << (m_speed / m_meanVelocity) << " Ubar"
+                           << Alert::Raise;
       }
 
-      computeWallShear();
-      cycleElapsed += m_dt;
+      const auto shearStart = CoronaryClock::now();
+      m_wallShear.advance(m_u.getSolution(), m_dt);
+      m_timing.shear = secondsSince(shearStart);
 
       const auto fluxStart = CoronaryClock::now();
       computeFluxes();
@@ -1520,11 +1191,14 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       if (endOfCycle)
       {
-        closeCycle(cycleElapsed);
-        cycleElapsed = 0.0;
+        m_wallShear.closeCycle();
+        m_tawssLesion.project(
+          Region::Boundary, m_wallShear.getTAWSS(), AttributeSet{m_cfg.labels.lesion});
+        m_osiLesion.project(
+          Region::Boundary, m_wallShear.getOSI(), AttributeSet{m_cfg.labels.lesion});
 
-        const Real maxTawss = m_tawss.max();
-        const Real maxOsi = m_osi.max();
+        const Real maxTawss = m_wallShear.getTAWSS().max();
+        const Real maxOsi = m_wallShear.getOSI().max();
         const Real lesionTawss = m_tawssLesion.max();
         const Real lesionOsi = m_osiLesion.max();
         if (isRoot())
@@ -1570,134 +1244,70 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
 
     m_xdmf.close();
-    if (isRoot())
-      m_csv.close();
-
-    return 0;
   }
 }
 
 int main(int argc, char** argv)
 {
-  PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
+  return Copos::Run::program(argc, argv, [&] {
+    using Simulation =
+      Rodin::Examples::ViscoelasticFluids::ArterialLesionAxiViscousLogImplicit;
+    using Copos::Run::readOption;
 
-  const auto setPETScDefault = [](const char* name, const char* value) {
-    PetscBool set = PETSC_FALSE;
-    PetscErrorCode ierr = PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name, &set);
-    if (ierr == PETSC_SUCCESS && !set)
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, name, value);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-  };
+    Copos::Run::setDirectSolver();
+    boost::mpi::environment environment(argc, argv);
+    const boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
+    const Rodin::Context::MPI context(environment, world);
 
-  setPETScDefault("-ksp_type", "preonly");
-  setPETScDefault("-pc_type", "lu");
-  setPETScDefault("-pc_factor_mat_solver_type", "mumps");
-  setPETScDefault("-mat_mumps_icntl_20", "0");
-  setPETScDefault("-mat_mumps_icntl_21", "0");
+    Simulation::Config cfg;
+    readOption("-al_mesh", cfg.meshPath);
+    readOption("-al_xdmf", cfg.xdmfBasename);
+    readOption("-al_csv", cfg.csvPath);
+    readOption("-al_waveform", cfg.flowWaveformPath);
+    readOption("-al_diameter", cfg.diameter);
+    readOption("-al_rho", cfg.rho);
+    readOption("-al_eta_s", cfg.oldroydB.etaS);
+    readOption("-al_eta_p", cfg.oldroydB.etaP);
+    readOption("-al_lambda", cfg.oldroydB.lambda);
+    readOption("-al_lambda0_factor", cfg.oldroydB.lambda0Factor);
+    readOption("-al_lambda0_min", cfg.oldroydB.lambda0Min);
+    readOption("-al_ptt_epsilon", cfg.oldroydB.pttEpsilon, 0);
+    readOption("-al_re", cfg.reynolds);
+    readOption("-al_wo", cfg.womersley);
+    readOption("-al_amplitude", cfg.amplitude);
+    readOption("-al_wi", cfg.weissenberg);
+    readOption("-al_de", cfg.deborah);
+    readOption("-al_ramp_cycles", cfg.rampCycles, 0);
+    readOption("-al_harmonics", cfg.harmonics, 1);
+    readOption("-al_steps_per_cycle", cfg.stepsPerCycle, 1);
+    readOption("-al_cycles", cfg.cycles, 1);
+    readOption("-al_time_order", cfg.timeOrder, 1, 2);
+    readOption("-al_bdf2_extrapolate", cfg.bdf2Extrapolate);
+    readOption("-al_output_every", cfg.outputEvery, 0);
+    readOption("-al_outlet_pressure", cfg.outletPressure);
+    readOption("-al_axis_penalty", cfg.axisPenalty);
+    readOption("-al_vms_scale", cfg.vmsScale);
+    readOption("-al_graddiv_scale", cfg.gradDivScale);
+    readOption("-al_pressure_scale", cfg.pressureScale);
+    readOption("-al_stress_div_scale", cfg.stressDivScale);
+    readOption("-al_stress_scale", cfg.stressScale);
+    readOption("-al_conformation_its", cfg.conformationIterations, 1);
+    readOption("-al_conformation_tol", cfg.conformationTolerance);
+    readOption("-al_newton_max_step", cfg.newtonMaxStep);
+    readOption("-al_max_velocity_factor", cfg.maxVelocityFactor);
+    readOption("-al_fluid", cfg.fluid);
+    readOption("-al_eta_ref", cfg.etaRef);
+    readOption("-al_cy_eta_zero", cfg.carreauYasuda.etaZero);
+    readOption("-al_cy_eta_inf", cfg.carreauYasuda.etaInf);
+    readOption("-al_cy_lambda", cfg.carreauYasuda.lambda);
+    readOption("-al_cy_n", cfg.carreauYasuda.n);
+    readOption("-al_cy_a", cfg.carreauYasuda.a);
+    readOption("-al_vms", cfg.useVMS);
+    readOption("-al_inlet_conformation", cfg.inletConformation);
+    readOption("-al_inlet_developed_conformation", cfg.inletDevelopedConformation);
+    readOption("-al_trace_newton", cfg.traceNewton);
 
-  boost::mpi::environment env(argc, argv);
-  boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
-  Rodin::Context::MPI context(env, world);
-
-  try
-  {
-    int status = 0;
-
-    {
-      using Simulation = Rodin::Examples::ViscoelasticFluids::ArterialLesionAxiViscousLogImplicit;
-      Simulation::Config cfg;
-
-      const auto getString = [](const char* name, std::string& out) {
-        char buffer[1024];
-        PetscBool set = PETSC_FALSE;
-        PetscOptionsGetString(PETSC_NULLPTR, PETSC_NULLPTR, name, buffer, sizeof(buffer), &set);
-        if (set)
-          out = buffer;
-      };
-      const auto getReal = [](const char* name, Rodin::Real& out) {
-        PetscBool set = PETSC_FALSE;
-        PetscReal value = 0.0;
-        PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-        if (set)
-          out = value;
-      };
-      const auto getInt = [](const char* name, int& out) {
-        PetscBool set = PETSC_FALSE;
-        PetscInt value = 0;
-        PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-        if (set)
-          out = static_cast<int>(value);
-      };
-      const auto getBool = [](const char* name, bool& out) {
-        PetscBool set = PETSC_FALSE;
-        PetscBool value = PETSC_FALSE;
-        PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, name, &value, &set);
-        if (set)
-          out = (value == PETSC_TRUE);
-      };
-
-      getString("-al_mesh", cfg.meshPath);
-      getString("-al_xdmf", cfg.xdmfBasename);
-      getString("-al_csv", cfg.csvPath);
-      getString("-al_waveform", cfg.flowWaveformPath);
-
-      getReal("-al_diameter", cfg.diameter);
-      getReal("-al_rho", cfg.rho);
-      getReal("-al_eta_s", cfg.oldroydB.etaS);
-      getReal("-al_eta_p", cfg.oldroydB.etaP);
-      getReal("-al_lambda", cfg.oldroydB.lambda);
-      getReal("-al_lambda0_factor", cfg.oldroydB.lambda0Factor);
-      getReal("-al_lambda0_min", cfg.oldroydB.lambda0Min);
-      getReal("-al_ptt_epsilon", cfg.oldroydB.pttEpsilon);
-
-      getReal("-al_re", cfg.reynolds);
-      getReal("-al_wo", cfg.womersley);
-      getReal("-al_amplitude", cfg.amplitude);
-      getReal("-al_wi", cfg.weissenberg);
-      getReal("-al_de", cfg.deborah);
-      getReal("-al_ramp_cycles", cfg.rampCycles);
-      getInt("-al_harmonics", cfg.harmonics);
-      getInt("-al_steps_per_cycle", cfg.stepsPerCycle);
-      getInt("-al_cycles", cfg.cycles);
-      getInt("-al_time_order", cfg.timeOrder);
-      getInt("-al_bdf2_extrapolate", cfg.bdf2Extrapolate);
-      getInt("-al_output_every", cfg.outputEvery);
-
-      getReal("-al_outlet_pressure", cfg.outletPressure);
-      getReal("-al_axis_penalty", cfg.axisPenalty);
-      getReal("-al_vms_scale", cfg.vmsScale);
-      getReal("-al_graddiv_scale", cfg.gradDivScale);
-      getReal("-al_pressure_scale", cfg.pressureScale);
-      getReal("-al_stress_div_scale", cfg.stressDivScale);
-      getReal("-al_stress_scale", cfg.stressScale);
-      getInt("-al_conformation_its", cfg.conformationIterations);
-      getReal("-al_conformation_tol", cfg.conformationTolerance);
-      getReal("-al_newton_max_step", cfg.newtonMaxStep);
-      getReal("-al_max_velocity_factor", cfg.maxVelocityFactor);
-      getString("-al_fluid", cfg.fluid);
-      getReal("-al_eta_ref", cfg.etaRef);
-      getReal("-al_cy_eta_zero", cfg.carreauYasuda.etaZero);
-      getReal("-al_cy_eta_inf", cfg.carreauYasuda.etaInf);
-      getReal("-al_cy_lambda", cfg.carreauYasuda.lambda);
-      getReal("-al_cy_n", cfg.carreauYasuda.n);
-      getReal("-al_cy_a", cfg.carreauYasuda.a);
-      getBool("-al_vms", cfg.useVMS);
-      getBool("-al_inlet_conformation", cfg.inletConformation);
-      getBool("-al_inlet_developed_conformation", cfg.inletDevelopedConformation);
-      getBool("-al_trace_newton", cfg.traceNewton);
-
-      Simulation simulation(context, cfg);
-      status = simulation.initialize().run();
-    }
-
-    PetscFinalize();
-    return status;
-  }
-  catch (const std::exception& e)
-  {
-    std::cerr << "Fatal error: " << e.what() << "\n";
-    PetscFinalize();
-    return 1;
-  }
+    Simulation(context, cfg).run();
+    return EXIT_SUCCESS;
+  });
 }
