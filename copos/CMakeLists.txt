@@ -38,9 +38,12 @@ function(copos_link target)
   endif()
 endfunction()
 
+# The banner is an object that every program contains, and it shows itself.
+add_library(CoposBanner OBJECT run/Banner.cpp)
+
 # copos_program(<name> [PETSC] [MPI] SOURCES <source>...)
 #
-# Adds a program, or nothing when the build lacks a backend it asks for.
+# Adds a program with the banner, or nothing when the build lacks a backend it asks for.
 function(copos_program name)
   cmake_parse_arguments(ARG "PETSC;MPI" "" "SOURCES" ${ARGN})
   if ((ARG_PETSC AND NOT RODIN_USE_PETSC) OR (ARG_MPI AND NOT RODIN_USE_MPI))
@@ -52,7 +55,7 @@ function(copos_program name)
       list(APPEND backends ${backend})
     endif()
   endforeach()
-  add_executable(${name} ${ARG_SOURCES})
+  add_executable(${name} ${ARG_SOURCES} $<TARGET_OBJECTS:CoposBanner>)
   copos_link(${name} ${backends})
 endfunction()
 

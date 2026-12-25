@@ -12,21 +12,21 @@ if (RODIN_BUILD_COPOS_TESTS)
   # (ptagx/*.inc) with Kokkos stubbed out by a serial loop, so they need
   # neither a device nor Rodin and run in about a second.
   foreach(check formulation chem film mesh residence distal e1 v24 indices)
-    add_executable(TestPTAGX_${check} test_${check}.cpp)
+    add_executable(TestPTAGX_${check} test_${check}.cpp $<TARGET_OBJECTS:CoposBanner>)
     target_include_directories(TestPTAGX_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     copos_device_test(PTAGX_${check} transport TestPTAGX_${check})
   endforeach()
 
   # Material functions and local updates of the viscoelastic blood
   # (rheology/owens.inc), on the CPU as those above.
-  add_executable(TestAtriumRheology_owens test_owens.cpp)
+  add_executable(TestAtriumRheology_owens test_owens.cpp $<TARGET_OBJECTS:CoposBanner>)
   target_include_directories(TestAtriumRheology_owens PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   copos_device_test(AtriumRheology_owens flow TestAtriumRheology_owens)
 
   # Checks of the wall of the atrial FSI (fsi/*.inc), on the CPU as those above:
   # the membrane law, and the fibres and the prestress, which need Eigen.
   foreach(check membrane wall)
-    add_executable(TestAtriumFSI_${check} test_${check}.cpp)
+    add_executable(TestAtriumFSI_${check} test_${check}.cpp $<TARGET_OBJECTS:CoposBanner>)
     target_include_directories(TestAtriumFSI_${check} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     copos_device_test(AtriumFSI_${check} fsi TestAtriumFSI_${check})
   endforeach()
@@ -46,7 +46,7 @@ endif()
 
 # copos_device_program(<name> <source> [<library>...])
 function(copos_device_program name source)
-  add_executable(${name} ${source})
+  add_executable(${name} ${source} $<TARGET_OBJECTS:CoposBanner>)
   copos_link(${name})
   target_link_libraries(${name} PUBLIC Rodin::Kokkos::Kernels ${ARGN})
 endfunction()
