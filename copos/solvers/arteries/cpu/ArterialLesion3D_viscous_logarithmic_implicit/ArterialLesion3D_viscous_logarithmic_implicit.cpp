@@ -4220,8 +4220,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     // Keep only the wall: off it the regularised projection carries a
     // sign-alternating tail.
-    // Projected over the cells with the nodal wall indicator, so that every
-    // rank writes every local node consistently (never Region::Boundary).
+    // Projected over the cells with the nodal wall indicator.
     const size_t dim = m_mesh.getSpaceDimension();
     m_wssRec.setData(m_wssTrial.getSolution().getData());
     m_wss.project(VectorFunction(dim,
@@ -4251,7 +4250,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       return;
 
     // TAWSS and OSI on the wall only, projected over the cells with the nodal
-    // wall indicator (see m_wallArea; never Region::Boundary).
+    // wall indicator (see m_wallArea).
     const auto onWallNode = [this](const Point& p) {
       return m_wallArea.getValue(p) > m_wallAreaThreshold;
     };
