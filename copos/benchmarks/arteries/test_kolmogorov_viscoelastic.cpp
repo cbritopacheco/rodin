@@ -79,7 +79,6 @@
  * conformation_its, conformation_tol, newton_max_step, vms, vms_scale,
  * graddiv_scale, pressure_scale, stress_div_scale, stress_scale.
  */
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <fstream>
@@ -101,8 +100,6 @@
 
 #include <petscvec.h>
 
-#include <Rodin/Alert.h>
-#include <Rodin/Configure.h>
 #include <Rodin/Geometry.h>
 #include <Rodin/IO/XDMF.h>
 #include <Rodin/MPI.h>
@@ -863,7 +860,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         updateParameters();
 
         m_conformationIts = 0;
-        m_uIt.setData(m_uOld.getData());
         for (int k = 0; k < m_cfg.conformationIterations; ++k)
         {
           m_flow.assemble();
@@ -893,7 +889,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_u.getSolution().setData(m_uIt.getData());
         m_psiOld.setData(m_psiIt.getData());
         m_psi.getSolution().setData(m_psiIt.getData());
-        ++m_psiRevision;
 
         return Copos::Run::getLargestEntry(m_uOld.getData()) < 100.0 * m_cfg.U0;
       }
@@ -1057,7 +1052,7 @@ int main(int argc, char** argv)
     setDefaultOption("-mat_mumps_icntl_14", "100");
     // Periodic projections: mass matrices plus identification rows, which are
     // not symmetric but well conditioned. GMRES + Jacobi converges in < 20
-    // iterations and avoids keeping seven LU factors in memory.
+    // iterations and avoids keeping six LU factors in memory.
     setDefaultOption("-kf_proj_ksp_type", "gmres");
     setDefaultOption("-kf_proj_pc_type", "jacobi");
     setDefaultOption("-kf_proj_ksp_rtol", "1e-10");

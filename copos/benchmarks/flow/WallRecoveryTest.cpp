@@ -32,7 +32,6 @@
  * should reproduce to rounding.
  */
 
-#include <cmath>
 #include <utility>
 
 #include <gtest/gtest.h>

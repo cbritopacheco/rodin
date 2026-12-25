@@ -89,7 +89,6 @@
  * gradient of the pressure. Its projection is that of the previous step, and with
  * that parameter the error of the pressure does not decay.
  */
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -110,7 +109,6 @@
 #include <boost/mpi/environment.hpp>
 
 #include <Rodin/Alert.h>
-#include <Rodin/Configure.h>
 #include <Rodin/Geometry.h>
 #include <Rodin/MPI.h>
 #include <Rodin/PETSc.h>
@@ -1085,7 +1083,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         updateParameters();
 
-        m_uIt.setData(m_uOld.getData());
         for (int k = 0; k < m_cfg.conformationIterations; ++k)
         {
           m_flow.assemble();

@@ -65,22 +65,6 @@ namespace
         PETSc::Variational::GridFunction<ScalarFES>,
         PETSc::Variational::GridFunction<VectorFES>>;
 
-    static MeshType makeMesh()
-    {
-      MeshType mesh;
-      if constexpr (D == 2)
-        mesh = mesh.UniformGrid(Polytope::Type::Triangle, {4, 4});
-      else
-        mesh = mesh.UniformGrid(Polytope::Type::Tetrahedron, {3, 3, 3});
-      mesh.scale(1.0 / (D == 2 ? 3.0 : 2.0));
-      for (size_t d = 0; d <= mesh.getDimension(); ++d)
-      {
-        for (size_t dp = 0; dp <= mesh.getDimension(); ++dp)
-          mesh.getConnectivity().compute(d, dp);
-      }
-      return mesh;
-    }
-
     static auto wave(Real a, Real b, Real scale, bool closed)
     {
       return VectorFunction(size_t(D), [=](const Point& x) {
@@ -97,7 +81,7 @@ namespace
       });
     }
 
-    MeshType mesh = makeMesh();
+    MeshType mesh = Copos::Benchmarks::makeUnitBox<D>(D == 2 ? 3 : 2);
     VelocityFES uh{std::integral_constant<size_t, K>{}, mesh, D};
     VectorFES dh{std::integral_constant<size_t, 1>{}, mesh, D};
     ScalarFES ph{std::integral_constant<size_t, 1>{}, mesh};

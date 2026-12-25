@@ -21,7 +21,6 @@
  * grow like 1/dt.
  */
 
-#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -32,6 +31,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Transport/ResidenceTime.h"
@@ -51,9 +51,8 @@ namespace
   /// @brief Rounding, after a few dozen linear solves.
   constexpr Real Rounding = 1e-11;
 
-  constexpr Attribute Inlet = 1;
-  constexpr Attribute Outlet = 2;
-  constexpr Attribute Wall = 3;
+  constexpr Attribute Inlet = Copos::Benchmarks::getFace(0, false);
+  constexpr Attribute Outlet = Copos::Benchmarks::getFace(0, true);
 
   using MeshType = Mesh<Context::Local>;
   using VectorFES = H1<1, Math::SpatialVector<Real>, MeshType>;
@@ -63,32 +62,9 @@ namespace
   {
     static constexpr size_t Cells = 8;
 
-    static MeshType makeMesh()
-    {
-      MeshType mesh;
-      mesh = mesh.UniformGrid(Polytope::Type::Triangle, {Cells + 1, Cells + 1});
-      mesh.scale(1.0 / Cells);
-      mesh.getConnectivity().compute(1, 0);
-      mesh.getConnectivity().compute(1, 2);
-      for (auto it = mesh.getBoundary(); it; ++it)
-      {
-        Real lowest = 1, highest = 0;
-        for (auto v = it->getVertex(); v; ++v)
-        {
-          lowest = std::min(lowest, v->x());
-          highest = std::max(highest, v->x());
-        }
-        mesh.setAttribute({1, it->getIndex()},
-          highest < Rounding        ? Inlet
-            : lowest > 1 - Rounding ? Outlet
-                                    : Wall);
-      }
-      return mesh;
-    }
-
     static constexpr std::integral_constant<size_t, 1> P1{};
 
-    MeshType mesh = makeMesh();
+    MeshType mesh = Copos::Benchmarks::makeUnitBox<2>(Cells);
     VectorFES vh{P1, mesh, 2};
     ScalarFES sh{P1, mesh};
     GridFunction<VectorFES, Math::Vector<Real>> u{vh};
@@ -98,7 +74,6 @@ namespace
     {
       u = VectorFunction{speed, 0.0};
       steady = [](const Point& p) { return p.x() / Speed; };
-      history = steady;
     }
 
     /// @brief SUPG time of the 3D artery solver.

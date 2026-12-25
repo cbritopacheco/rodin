@@ -37,7 +37,6 @@
 #include <Rodin/Assembly.h>
 #include <Rodin/Geometry.h>
 #include <Rodin/PETSc.h>
-#include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/OrthogonalProjection.h"

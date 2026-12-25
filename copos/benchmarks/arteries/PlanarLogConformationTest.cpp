@@ -34,6 +34,7 @@
 #include <Rodin/Geometry.h>
 #include <Rodin/Variational.h>
 
+#include "../Box.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 
 using namespace Rodin;
@@ -67,19 +68,9 @@ namespace
 
   struct Flow
   {
-    static MeshType makeMesh()
-    {
-      constexpr size_t Nodes = 5;
-      MeshType mesh;
-      mesh = mesh.UniformGrid(Polytope::Type::Triangle, {Nodes, Nodes});
-      mesh.scale(1.0 / (Nodes - 1));
-      mesh.getConnectivity().compute(1, 0);
-      return mesh;
-    }
-
     static constexpr std::integral_constant<size_t, 1> P1{};
 
-    MeshType mesh = makeMesh();
+    MeshType mesh = Copos::Benchmarks::makeUnitBox<2>(4);
     ScalarFES th{P1, mesh};
     VectorFES vh{P1, mesh, 2}, sh{P1, mesh, 3};
     VectorField psi{sh}, dPsi{sh}, u{vh}, dU{vh};
