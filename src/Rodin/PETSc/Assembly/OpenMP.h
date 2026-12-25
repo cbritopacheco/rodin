@@ -31,6 +31,7 @@
 #include "Rodin/PETSc/Assembly/ImposeConstraints.h"
 #include "Rodin/PETSc/Assembly/MatrixEntries.h"
 #include "Rodin/PETSc/Assembly/MatrixSetup.h"
+#include "Rodin/PETSc/Assembly/VectorEntries.h"
 #include "Rodin/PETSc/Assembly/VectorSetup.h"
 
 namespace Rodin::Assembly
@@ -252,8 +253,6 @@ namespace Rodin::Assembly
         const auto& mesh = input.getFES().getMesh();
         const int tc = static_cast<int>(getThreadCount());
 
-        using VectorEntry = std::pair<PetscInt, PetscScalar>;
-
         for (auto& lfi : input.getLFIs())
         {
           const auto& attrs = lfi.getAttributes();
@@ -261,7 +260,7 @@ namespace Rodin::Assembly
           const PetscInt dim = PetscInt(seq.getDimension());
           const PetscInt cnt = PetscInt(seq.getCount());
 
-          std::vector<std::vector<VectorEntry>> chunks(static_cast<size_t>(tc));
+          std::vector<PETSc::Assembly::VectorEntries> chunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
           {
@@ -270,8 +269,7 @@ namespace Rodin::Assembly
               std::unique_ptr<Variational::LinearFormIntegratorBase<ScalarType>>(
                 lfi.copy());
 
-            std::vector<VectorEntry> local;
-            local.reserve(static_cast<size_t>(cnt));
+            PETSc::Assembly::VectorEntries local;
 
 #pragma omp for
             for (PetscInt i = 0; i < cnt; ++i)
@@ -295,7 +293,7 @@ namespace Rodin::Assembly
               {
                 const PetscScalar value = PetscScalar(integrator->integrate(k));
                 if (value != PetscScalar(0))
-                  local.emplace_back(static_cast<PetscInt>(dofs[k]), value);
+                  local.add(static_cast<PetscInt>(dofs[k]), value);
               }
             }
 
@@ -304,24 +302,7 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
             {
-              for (auto& chunk : chunks)
-              {
-                if (chunk.empty())
-                  continue;
-                std::vector<PetscInt> rows;
-                std::vector<PetscScalar> vals;
-                rows.reserve(chunk.size());
-                vals.reserve(chunk.size());
-                for (const auto& [row, value] : chunk)
-                {
-                  rows.push_back(row);
-                  vals.push_back(value);
-                }
-                PetscErrorCode e = VecSetValues(res, static_cast<PetscInt>(rows.size()),
-                  rows.data(), vals.data(), ADD_VALUES);
-                assert(e == PETSC_SUCCESS);
-                (void)e;
-              }
+              PETSc::Assembly::VectorEntries::insert(res, chunks);
             }
           } // end parallel
         }
@@ -833,50 +814,6 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        using VectorEntry = std::pair<PetscInt, PetscScalar>;
-
-        const auto insert = [&](const PETSc::Assembly::ElementMatrix& element,
-                              PETSc::Assembly::MatrixEntries& local,
-                              std::vector<VectorEntry>& localRhs) {
-          if (doMatrix)
-            local.add(element);
-          element.visitLoad(
-            [&](PetscInt row, PetscScalar value) { localRhs.emplace_back(row, value); });
-        };
-
-        auto add_vector_entries = [&](std::vector<VectorEntry>& local, Index row,
-                                    PetscScalar val) {
-          if (val == PetscScalar(0))
-            return;
-          for (const auto& r : constraints.expand(row))
-          {
-            local.emplace_back(
-              static_cast<PetscInt>(r.index), Math::conj(r.coefficient) * val);
-          }
-        };
-
-        auto flush_vector_entries = [&](std::vector<std::vector<VectorEntry>>& chunks) {
-          for (auto& chunk : chunks)
-          {
-            if (chunk.empty())
-              continue;
-            std::vector<PetscInt> rows;
-            std::vector<PetscScalar> vals;
-            rows.reserve(chunk.size());
-            vals.reserve(chunk.size());
-            for (const auto& [row, val] : chunk)
-            {
-              rows.push_back(row);
-              vals.push_back(val);
-            }
-            PetscErrorCode e = VecSetValues(b, static_cast<PetscInt>(rows.size()),
-              rows.data(), vals.data(), ADD_VALUES);
-            assert(e == PETSC_SUCCESS);
-            (void)e;
-            chunk.clear();
-          }
-        };
-
         const int tc = static_cast<int>(getThreadCount());
 
         // ------------------------
@@ -894,7 +831,8 @@ namespace Rodin::Assembly
 
             std::vector<PETSc::Assembly::MatrixEntries> chunks(
               static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
-            std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
+              static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
             {
@@ -905,7 +843,7 @@ namespace Rodin::Assembly
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
               PETSc::Assembly::MatrixEntries local(ncols);
-              std::vector<VectorEntry> localRhs;
+              PETSc::Assembly::VectorEntries localRhs;
 
 #pragma omp for
               for (PetscInt k = 0; k < cnt; ++k)
@@ -935,7 +873,9 @@ namespace Rodin::Assembly
                     : trialFES.getDOFs(dim, k));
                 element.evaluate(
                   [&](size_t i, size_t j) { return integrator->integrate(j, i); });
-                insert(element, local, localRhs);
+                if (doMatrix)
+                  local.add(element);
+                localRhs.add(element);
               }
 
               chunks[static_cast<size_t>(tid)] = std::move(local);
@@ -946,8 +886,7 @@ namespace Rodin::Assembly
               {
                 if (doMatrix)
                   PETSc::Assembly::MatrixEntries::insert(A, chunks);
-                if (doVector)
-                  flush_vector_entries(rhsChunks);
+                PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
           }
@@ -971,7 +910,8 @@ namespace Rodin::Assembly
 
             std::vector<PETSc::Assembly::MatrixEntries> chunks(
               static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
-            std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
+              static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
             {
@@ -982,7 +922,7 @@ namespace Rodin::Assembly
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
               PETSc::Assembly::MatrixEntries local(ncols);
-              std::vector<VectorEntry> localRhs;
+              PETSc::Assembly::VectorEntries localRhs;
 
 #pragma omp for
               for (PetscInt te = 0; te < tcnt; ++te)
@@ -1015,7 +955,9 @@ namespace Rodin::Assembly
                   integrator->setPolytope(trialPolytope, testPolytope);
                   element.evaluate(
                     [&](size_t i, size_t j) { return integrator->integrate(j, i); });
-                  insert(element, local, localRhs);
+                  if (doMatrix)
+                    local.add(element);
+                  localRhs.add(element);
                 }
               }
 
@@ -1027,8 +969,7 @@ namespace Rodin::Assembly
               {
                 if (doMatrix)
                   PETSc::Assembly::MatrixEntries::insert(A, chunks);
-                if (doVector)
-                  flush_vector_entries(rhsChunks);
+                PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
           }
@@ -1066,7 +1007,7 @@ namespace Rodin::Assembly
             const PetscInt dim = static_cast<PetscInt>(seq.getDimension());
             const PetscInt cnt = static_cast<PetscInt>(seq.getCount());
 
-            std::vector<std::vector<VectorEntry>> chunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::VectorEntries> chunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
             {
@@ -1075,7 +1016,7 @@ namespace Rodin::Assembly
               auto integrator = std::unique_ptr<LinearIntegratorBase>(
                 static_cast<LinearIntegratorBase*>(lfi.copy()));
 
-              std::vector<VectorEntry> local;
+              PETSc::Assembly::VectorEntries local;
 
 #pragma omp for
               for (PetscInt k = 0; k < cnt; ++k)
@@ -1099,7 +1040,7 @@ namespace Rodin::Assembly
                 {
                   const PetscScalar val =
                     static_cast<PetscScalar>(integrator->integrate(l));
-                  add_vector_entries(local, dofs[l], -val);
+                  local.add(constraints, dofs[l], -val);
                 }
               }
 
@@ -1108,7 +1049,7 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
               {
-                flush_vector_entries(chunks);
+                PETSc::Assembly::VectorEntries::insert(b, chunks);
               }
             } // omp parallel
           }
@@ -1125,12 +1066,12 @@ namespace Rodin::Assembly
             ierr = VecGetArrayRead(vec, &arr);
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
-            std::vector<std::vector<VectorEntry>> chunks(1);
+            std::vector<PETSc::Assembly::VectorEntries> chunks(1);
             for (PetscInt i = 0; i < vecSize; ++i)
             {
-              add_vector_entries(chunks[0], static_cast<Index>(i), arr[i]);
+              chunks[0].add(constraints, static_cast<Index>(i), arr[i]);
             }
-            flush_vector_entries(chunks);
+            PETSc::Assembly::VectorEntries::insert(b, chunks);
             ierr = VecRestoreArrayRead(vec, &arr);
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
@@ -1449,50 +1390,6 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        using VectorEntry = std::pair<PetscInt, PetscScalar>;
-
-        const auto insert = [&](const PETSc::Assembly::ElementMatrix& element,
-                              PETSc::Assembly::MatrixEntries& local,
-                              std::vector<VectorEntry>& localRhs) {
-          if (doMatrix)
-            local.add(element);
-          element.visitLoad(
-            [&](PetscInt row, PetscScalar value) { localRhs.emplace_back(row, value); });
-        };
-
-        auto add_vector_entries = [&](std::vector<VectorEntry>& local, Index row,
-                                    PetscScalar val) {
-          if (val == PetscScalar(0))
-            return;
-          for (const auto& r : constraints.expand(row))
-          {
-            local.emplace_back(
-              static_cast<PetscInt>(r.index), Math::conj(r.coefficient) * val);
-          }
-        };
-
-        auto flush_vector_entries = [&](std::vector<std::vector<VectorEntry>>& chunks) {
-          for (auto& chunk : chunks)
-          {
-            if (chunk.empty())
-              continue;
-            std::vector<PetscInt> rows;
-            std::vector<PetscScalar> vals;
-            rows.reserve(chunk.size());
-            vals.reserve(chunk.size());
-            for (const auto& [row, val] : chunk)
-            {
-              rows.push_back(row);
-              vals.push_back(val);
-            }
-            PetscErrorCode e = VecSetValues(b, static_cast<PetscInt>(rows.size()),
-              rows.data(), vals.data(), ADD_VALUES);
-            assert(e == PETSC_SUCCESS);
-            (void)e;
-            chunk.clear();
-          }
-        };
-
         const int tc = static_cast<int>(getThreadCount());
 
         // ------------------------
@@ -1519,7 +1416,8 @@ namespace Rodin::Assembly
 
             std::vector<PETSc::Assembly::MatrixEntries> chunks(
               static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
-            std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
+              static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
             {
@@ -1530,7 +1428,7 @@ namespace Rodin::Assembly
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
               PETSc::Assembly::MatrixEntries local(ncols);
-              std::vector<VectorEntry> localRhs;
+              PETSc::Assembly::VectorEntries localRhs;
 
 #pragma omp for
               for (PetscInt k = 0; k < cnt; ++k)
@@ -1563,7 +1461,9 @@ namespace Rodin::Assembly
                       uOff);
                     element.evaluate(
                       [&](size_t i, size_t j) { return integrator->integrate(j, i); });
-                    insert(element, local, localRhs);
+                    if (doMatrix)
+                      local.add(element);
+                    localRhs.add(element);
                   });
                 });
               }
@@ -1576,7 +1476,7 @@ namespace Rodin::Assembly
               {
                 if (doMatrix)
                   PETSc::Assembly::MatrixEntries::insert(A, chunks);
-                flush_vector_entries(rhsChunks);
+                PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
           }
@@ -1606,7 +1506,8 @@ namespace Rodin::Assembly
 
             std::vector<PETSc::Assembly::MatrixEntries> chunks(
               static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
-            std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
+              static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
             {
@@ -1617,7 +1518,7 @@ namespace Rodin::Assembly
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
               PETSc::Assembly::MatrixEntries local(ncols);
-              std::vector<VectorEntry> localRhs;
+              PETSc::Assembly::VectorEntries localRhs;
 
 #pragma omp for
               for (PetscInt te = 0; te < tcnt; ++te)
@@ -1652,7 +1553,9 @@ namespace Rodin::Assembly
                       integrator->setPolytope(trialPolytope, testPolytope);
                       element.evaluate(
                         [&](size_t i, size_t j) { return integrator->integrate(j, i); });
-                      insert(element, local, localRhs);
+                      if (doMatrix)
+                        local.add(element);
+                      localRhs.add(element);
                     }
                   });
                 });
@@ -1666,7 +1569,7 @@ namespace Rodin::Assembly
               {
                 if (doMatrix)
                   PETSc::Assembly::MatrixEntries::insert(A, chunks);
-                flush_vector_entries(rhsChunks);
+                PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
           }
@@ -1717,7 +1620,7 @@ namespace Rodin::Assembly
             const PetscInt dim = static_cast<PetscInt>(seq.getDimension());
             const PetscInt cnt = static_cast<PetscInt>(seq.getCount());
 
-            std::vector<std::vector<VectorEntry>> chunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::VectorEntries> chunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
             {
@@ -1726,7 +1629,7 @@ namespace Rodin::Assembly
               auto integrator = std::unique_ptr<LinearIntegratorBase>(
                 static_cast<LinearIntegratorBase*>(lfi.copy()));
 
-              std::vector<VectorEntry> local;
+              PETSc::Assembly::VectorEntries local;
 
 #pragma omp for
               for (PetscInt k = 0; k < cnt; ++k)
@@ -1752,7 +1655,7 @@ namespace Rodin::Assembly
                       static_cast<PetscInt>(vOff + static_cast<size_t>(dofs[l]));
                     const PetscScalar val =
                       static_cast<PetscScalar>(integrator->integrate(l));
-                    add_vector_entries(local, I, -val);
+                    local.add(constraints, I, -val);
                   }
                 });
               }
@@ -1762,7 +1665,7 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
               {
-                flush_vector_entries(chunks);
+                PETSc::Assembly::VectorEntries::insert(b, chunks);
               }
             } // omp parallel
           }
@@ -1784,16 +1687,12 @@ namespace Rodin::Assembly
             ierr = VecGetArrayRead(vec, &arr);
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
-            std::vector<std::vector<VectorEntry>> chunks(1);
+            std::vector<PETSc::Assembly::VectorEntries> chunks(1);
             for (PetscInt i = 0; i < vecSize; ++i)
             {
-              if (arr[i] != PetscScalar(0))
-              {
-                add_vector_entries(
-                  chunks[0], static_cast<Index>(vOff) + static_cast<Index>(i), arr[i]);
-              }
+              chunks[0].add(constraints, vOff + static_cast<Index>(i), arr[i]);
             }
-            flush_vector_entries(chunks);
+            PETSc::Assembly::VectorEntries::insert(b, chunks);
             ierr = VecRestoreArrayRead(vec, &arr);
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;

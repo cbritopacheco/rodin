@@ -25,6 +25,7 @@ set(RodinPETSc_HEADERS
   Assembly/MatrixSetup.h
   Assembly/MPI.h
   Assembly/Sequential.h
+  Assembly/VectorEntries.h
   Assembly/VectorSetup.h
   Variational/GridFunction.h
 )
