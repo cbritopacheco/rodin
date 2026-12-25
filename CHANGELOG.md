@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The PETSc assemblers of the CPU (sequential, OpenMP and MPI) apply a
+  `PeriodicBC`. They ignored it without a message.
 - `NewtonSolver` reports the norm of the last correction when the residual
   converges, instead of zero.
 - The Quemada flow in the vessels of the 0D ventricle `CCMLC2014` integrates its

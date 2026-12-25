@@ -1275,68 +1275,19 @@ namespace Rodin::Assembly
 
         // ---- Dirichlet fixed values + identification ----
         ConstraintMap<ScalarType> constraints(std::max(rows, cols));
-
-        using DBCBaseType = Variational::DirichletBCBase<ScalarType>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
         for (auto& dbc : pb.getDBCs())
         {
           if (dbc.getOperand().getUUID() != u.getUUID())
             continue;
-
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  constraints.setFixed(
-                    static_cast<Index>(local), static_cast<ScalarType>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                // Single-FES path: master = same FES as slave, no offset.
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  const Index n = static_cast<Index>(masters.size());
-                  std::vector<typename ConstraintMap<ScalarType>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(n));
-                  for (Index k = 0; k < n; k++)
-                  {
-                    entries.push_back({static_cast<Index>(masters[k]),
-                      static_cast<ScalarType>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const ScalarType value = valueIt == affineValues.end()
-                    ? ScalarType(0)
-                    : static_cast<ScalarType>(valueIt->second);
-                  constraints.setIdentification(
-                    static_cast<Index>(slave), entries, value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(dbc);
         }
         for (auto& pbc : pb.getPBCs())
         {
           if (pbc.getOperand().getUUID() != u.getUUID())
             continue;
-          constexpr size_t offset = 0;
           pbc.assemble();
-          for (const auto& [slave, relation] : pbc.getDOFs())
-          {
-            std::vector<typename ConstraintMap<ScalarType>::Entry> entries;
-            for (Index k = 0; k < static_cast<Index>(relation.first.size()); ++k)
-              entries.push_back({offset + relation.first[k], relation.second[k]});
-            constraints.setIdentification(offset + slave, entries);
-          }
+          constraints.add(pbc);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
@@ -2124,71 +2075,19 @@ namespace Rodin::Assembly
         // Dirichlet: NaN sentinel + identification (global indices!)
         // ------------------------------------------------------------------
         ConstraintMap<ScalarType> constraints(std::max(nrows, ncols));
-
-        using DBCBaseType = Variational::DirichletBCBase<ScalarType>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
         for (auto& dbc : pb.getDBCs())
         {
-          const auto uUUID = dbc.getOperand().getUUID();
-          const size_t uBlock = findTrialBlock(uUUID);
-          const size_t uOff = trialOffsets[uBlock];
-
+          const size_t offset = trialOffsets[findTrialBlock(dbc.getOperand().getUUID())];
+          const auto master = dbc.getValueUUID();
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  const Index I = static_cast<Index>(uOff + static_cast<size_t>(local));
-                  constraints.setFixed(I, static_cast<ScalarType>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                const auto vUUIDOpt = dbc.getValueUUID();
-                assert(vUUIDOpt && "Identification DBC missing value UUID");
-                const size_t vBlock = findTrialBlock(*vUUIDOpt);
-                const size_t vOff = trialOffsets[vBlock];
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  const Index gs = static_cast<Index>(uOff + static_cast<size_t>(slave));
-                  const Index n = static_cast<Index>(masters.size());
-                  std::vector<typename ConstraintMap<ScalarType>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(n));
-                  for (Index k = 0; k < n; k++)
-                  {
-                    const Index gm =
-                      static_cast<Index>(vOff + static_cast<size_t>(masters[k]));
-                    entries.push_back({gm, static_cast<ScalarType>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const ScalarType value = valueIt == affineValues.end()
-                    ? ScalarType(0)
-                    : static_cast<ScalarType>(valueIt->second);
-                  constraints.setIdentification(gs, entries, value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(
+            dbc, offset, master ? trialOffsets[findTrialBlock(*master)] : offset);
         }
         for (auto& pbc : pb.getPBCs())
         {
           const size_t offset = trialOffsets[findTrialBlock(pbc.getOperand().getUUID())];
           pbc.assemble();
-          for (const auto& [slave, relation] : pbc.getDOFs())
-          {
-            std::vector<typename ConstraintMap<ScalarType>::Entry> entries;
-            for (Index k = 0; k < static_cast<Index>(relation.first.size()); ++k)
-              entries.push_back({offset + relation.first[k], relation.second[k]});
-            constraints.setIdentification(offset + slave, entries);
-          }
+          constraints.add(pbc, offset);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();

@@ -14,8 +14,6 @@
 
 #include "Rodin/Types.h"
 #include <algorithm>
-#include <array>
-#include <span>
 #include <petsc.h>
 #include <petscsys.h>
 #include <petscsystypes.h>
@@ -30,6 +28,7 @@
 #include "Rodin/Variational/BilinearForm.h"
 
 #include "Rodin/PETSc/Assembly/ElementMatrix.h"
+#include "Rodin/PETSc/Assembly/ImposeConstraints.h"
 #include "Rodin/PETSc/Assembly/MatrixSetup.h"
 #include "Rodin/PETSc/Assembly/VectorSetup.h"
 
@@ -482,50 +481,19 @@ namespace Rodin::Assembly
         PetscErrorCode ierr;
 
         ConstraintMap<PetscScalar> constraints(std::max(rows, cols));
-        using DBCBaseType = Variational::DirichletBCBase<PetscScalar>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
         for (auto& dbc : pb.getDBCs())
         {
           if (dbc.getOperand().getUUID() != u.getUUID())
             continue;
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  constraints.setFixed(
-                    static_cast<Index>(local), static_cast<PetscScalar>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  std::vector<typename ConstraintMap<PetscScalar>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(masters.size()));
-                  for (Index k = 0; k < static_cast<Index>(masters.size()); k++)
-                  {
-                    entries.push_back({static_cast<Index>(masters[k]),
-                      static_cast<PetscScalar>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const PetscScalar value = valueIt == affineValues.end()
-                    ? PetscScalar(0)
-                    : static_cast<PetscScalar>(valueIt->second);
-                  constraints.setIdentification(
-                    static_cast<Index>(slave), entries, value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(dbc);
+        }
+        for (auto& pbc : pb.getPBCs())
+        {
+          if (pbc.getOperand().getUUID() != u.getUUID())
+            continue;
+          pbc.assemble();
+          constraints.add(pbc);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
@@ -533,7 +501,7 @@ namespace Rodin::Assembly
         if (mode != AssemblyMode::Full && !constraints.getIdentifiedRows().empty())
         {
           Alert::MemberFunctionException(*this, __func__)
-            << "Targeted assembly is not implemented for identification DirichletBCs."
+            << "Targeted assembly is not implemented for identified DOFs."
             << Alert::Raise;
         }
 
@@ -735,126 +703,7 @@ namespace Rodin::Assembly
           (void)ierr;
         }
 
-        // Identification reconstruction rows
-        if (!constraints.getIdentifiedRows().empty())
-        {
-          std::vector<PetscInt> rowsToZero;
-          rowsToZero.reserve(constraints.getIdentifiedRows().size());
-          for (const Index gs : constraints.getIdentifiedRows())
-          {
-            if (static_cast<size_t>(gs) < rows)
-              rowsToZero.push_back(static_cast<PetscInt>(gs));
-          }
-
-          if (!rowsToZero.empty())
-          {
-            ierr = MatZeroRows(A, static_cast<PetscInt>(rowsToZero.size()),
-              rowsToZero.data(), 0.0, nullptr, nullptr);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            for (const Index gs : constraints.getIdentifiedRows())
-            {
-              if (static_cast<size_t>(gs) >= rows)
-                continue;
-              const PetscInt I = static_cast<PetscInt>(gs);
-              const PetscScalar one = 1.0;
-              ierr = MatSetValue(A, I, I, one, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              for (const auto& e : constraints.expand(gs))
-              {
-                const PetscInt J = static_cast<PetscInt>(e.index);
-                const PetscScalar v = -e.coefficient;
-                ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-              const PetscScalar rhs = constraints.getIdentificationValue(gs);
-              ierr = VecSetValue(b, I, rhs, INSERT_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-
-            ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = MatAssemblyEnd(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyBegin(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-        }
-
-        // Value Dirichlet BCs
-        std::vector<PetscInt> bcIdx;
-        std::vector<PetscScalar> bcVals;
-        for (Index i = 0; i < static_cast<Index>(rows); i++)
-        {
-          if (constraints.isFixed(i))
-          {
-            bcIdx.push_back(static_cast<PetscInt>(i));
-            bcVals.push_back(constraints.getFixedValue(i));
-          }
-        }
-
-        if (!bcIdx.empty())
-        {
-          if (mode == AssemblyMode::Full)
-          {
-            Vec bcVec;
-            ierr = VecDuplicate(b, &bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecZeroEntries(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecSetValues(bcVec, static_cast<PetscInt>(bcIdx.size()), bcIdx.data(),
-              bcVals.data(), INSERT_VALUES);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyBegin(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            ierr = MatZeroRowsColumns(
-              A, static_cast<PetscInt>(bcIdx.size()), bcIdx.data(), 1.0, bcVec, b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            ierr = VecDestroy(&bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-          else if (mode == AssemblyMode::LHS)
-          {
-            ierr = MatZeroRowsColumns(A, static_cast<PetscInt>(bcIdx.size()),
-              bcIdx.data(), 1.0, nullptr, nullptr);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-          else
-          {
-            ierr = VecSetValues(b, static_cast<PetscInt>(bcIdx.size()), bcIdx.data(),
-              bcVals.data(), INSERT_VALUES);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyBegin(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-        }
+        PETSc::Assembly::imposeConstraints(constraints, A, b, doMatrix, doVector);
       }
 
     public:
@@ -1041,59 +890,19 @@ namespace Rodin::Assembly
         const MeshType0& mesh = meshRef->get();
 
         ConstraintMap<PetscScalar> constraints(std::max(nrows, ncols));
-        using DBCBaseType = Variational::DirichletBCBase<PetscScalar>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
         for (auto& dbc : pb.getDBCs())
         {
-          const auto uUUID = dbc.getOperand().getUUID();
-          const size_t uBlock = findTrialBlock(uUUID);
-          const size_t uOff = trialOffsets[uBlock];
-
+          const size_t offset = trialOffsets[findTrialBlock(dbc.getOperand().getUUID())];
+          const auto master = dbc.getValueUUID();
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  constraints.setFixed(
-                    static_cast<Index>(uOff + static_cast<size_t>(local)),
-                    static_cast<PetscScalar>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                const auto vUUIDOpt = dbc.getValueUUID();
-                assert(vUUIDOpt);
-                const size_t vBlock = findTrialBlock(*vUUIDOpt);
-                const size_t vOff = trialOffsets[vBlock];
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  std::vector<typename ConstraintMap<PetscScalar>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(masters.size()));
-                  for (Index k = 0; k < static_cast<Index>(masters.size()); k++)
-                  {
-                    entries.push_back(
-                      {static_cast<Index>(vOff + static_cast<size_t>(masters[k])),
-                        static_cast<PetscScalar>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const PetscScalar value = valueIt == affineValues.end()
-                    ? PetscScalar(0)
-                    : static_cast<PetscScalar>(valueIt->second);
-                  constraints.setIdentification(
-                    static_cast<Index>(uOff + static_cast<size_t>(slave)), entries,
-                    value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(
+            dbc, offset, master ? trialOffsets[findTrialBlock(*master)] : offset);
+        }
+        for (auto& pbc : pb.getPBCs())
+        {
+          const size_t offset = trialOffsets[findTrialBlock(pbc.getOperand().getUUID())];
+          pbc.assemble();
+          constraints.add(pbc, offset);
         }
         if (!constraints.getIdentifiedRows().empty())
           constraints.finalize();
@@ -1102,7 +911,7 @@ namespace Rodin::Assembly
         if (mode != AssemblyMode::Full && !constraints.getIdentifiedRows().empty())
         {
           Alert::MemberFunctionException(*this, __func__)
-            << "Targeted assembly is not implemented for identification DirichletBCs."
+            << "Targeted assembly is not implemented for identified DOFs."
             << Alert::Raise;
         }
 
@@ -1287,7 +1096,7 @@ namespace Rodin::Assembly
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
           }
-        } // doMatrix
+        }
 
         // ------------------------
         // Assemble linear terms into b
@@ -1365,127 +1174,7 @@ namespace Rodin::Assembly
           (void)ierr;
         } // doVector
 
-        if (!constraints.getIdentifiedRows().empty())
-        {
-          std::vector<PetscInt> zeroRowsIdx;
-          zeroRowsIdx.reserve(constraints.getIdentifiedRows().size());
-          for (const Index gs : constraints.getIdentifiedRows())
-          {
-            if (static_cast<size_t>(gs) < nrows)
-              zeroRowsIdx.push_back(static_cast<PetscInt>(gs));
-          }
-
-          if (!zeroRowsIdx.empty())
-          {
-            ierr = MatZeroRows(A, static_cast<PetscInt>(zeroRowsIdx.size()),
-              zeroRowsIdx.data(), 0.0, nullptr, nullptr);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            for (const Index gs : constraints.getIdentifiedRows())
-            {
-              if (static_cast<size_t>(gs) >= nrows)
-                continue;
-              const PetscInt I = static_cast<PetscInt>(gs);
-              const PetscScalar one = 1.0;
-              ierr = MatSetValue(A, I, I, one, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              for (const auto& e : constraints.expand(gs))
-              {
-                const PetscInt J = static_cast<PetscInt>(e.index);
-                const PetscScalar v = -e.coefficient;
-                ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-              const PetscScalar rhs = constraints.getIdentificationValue(gs);
-              ierr = VecSetValue(b, I, rhs, INSERT_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-
-            ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = MatAssemblyEnd(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyBegin(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-        }
-
-        std::vector<PetscInt> bcIdx;
-        std::vector<PetscScalar> bcVals;
-        for (Index i = 0; i < static_cast<Index>(nrows); i++)
-        {
-          if (constraints.isFixed(i))
-          {
-            bcIdx.push_back(static_cast<PetscInt>(i));
-            bcVals.push_back(constraints.getFixedValue(i));
-          }
-        }
-
-        if (!bcIdx.empty())
-        {
-          if (mode == AssemblyMode::Full)
-          {
-            Vec bcVec;
-            ierr = VecDuplicate(b, &bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            ierr = VecZeroEntries(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            ierr = VecSetValues(bcVec, static_cast<PetscInt>(bcIdx.size()), bcIdx.data(),
-              bcVals.data(), INSERT_VALUES);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            ierr = VecAssemblyBegin(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            ierr = MatZeroRowsColumns(
-              A, static_cast<PetscInt>(bcIdx.size()), bcIdx.data(), 1.0, bcVec, b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            ierr = VecDestroy(&bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-          else if (mode == AssemblyMode::LHS)
-          {
-            ierr = MatZeroRowsColumns(A, static_cast<PetscInt>(bcIdx.size()),
-              bcIdx.data(), 1.0, nullptr, nullptr);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-          else
-          {
-            ierr = VecSetValues(b, static_cast<PetscInt>(bcIdx.size()), bcIdx.data(),
-              bcVals.data(), INSERT_VALUES);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyBegin(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-        }
+        PETSc::Assembly::imposeConstraints(constraints, A, b, doMatrix, doVector);
       }
 
     public:

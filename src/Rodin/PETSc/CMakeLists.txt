@@ -20,10 +20,12 @@ set(RodinPETSc_HEADERS
   Assembly/ConstraintMap.h
   Assembly/ElementMatrix.h
   Assembly/FieldLayout.h
+  Assembly/ImposeConstraints.h
   Assembly/MatrixEntries.h
   Assembly/MatrixSetup.h
   Assembly/MPI.h
   Assembly/Sequential.h
+  Assembly/VectorEntries.h
   Assembly/VectorSetup.h
   Variational/GridFunction.h
 )
