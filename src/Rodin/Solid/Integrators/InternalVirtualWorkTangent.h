@@ -353,6 +353,10 @@ namespace Rodin::Solid
 
           m_law.setConstitutivePoint(cp);
 
+          m_testGradients.clear();
+          for (size_t te = 0; te < testDofs; ++te)
+            m_testGradients.push_back(testGradient.getBasis(te));
+
           for (size_t tr = 0; tr < trialDofs; ++tr)
           {
             const auto dF = trialGradient.getBasis(tr);
@@ -363,7 +367,7 @@ namespace Rodin::Solid
             // K_{te,tr} += w (A : grad du_tr) : grad v_te
             for (size_t te = 0; te < testDofs; ++te)
             {
-              const auto gradTest = testGradient.getBasis(te);
+              const auto& gradTest = m_testGradients[te];
               ScalarType val = 0;
               for (size_t c = 0; c < vdim; ++c)
               {
@@ -407,6 +411,9 @@ namespace Rodin::Solid
 
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
       Math::Matrix<ScalarType> m_matrix;
+
+      // Gradients of the test functions at the current quadrature point.
+      std::vector<Math::SpatialMatrix<ScalarType>> m_testGradients;
   };
 
   /**
@@ -639,6 +646,10 @@ namespace Rodin::Solid
           const ScalarType J = state.getJacobian();
           const auto& FinvT = state.getDeformationGradientInverseTranspose();
 
+          m_testGradients.clear();
+          for (size_t te = 0; te < testDofs; ++te)
+            m_testGradients.push_back(testGradient.getBasis(te));
+
           for (size_t tr = 0; tr < trialDofs; ++tr)
           {
             const auto dF = trialGradient.getBasis(tr);
@@ -662,7 +673,7 @@ namespace Rodin::Solid
             //           - (F^{-T} (grad du)^T F^{-T}) : grad v ) ]
             for (size_t te = 0; te < testDofs; ++te)
             {
-              const auto gradTest = testGradient.getBasis(te);
+              const auto& gradTest = m_testGradients[te];
               ScalarType val = 0;
               ScalarType FinvTG = 0;
               ScalarType MG = 0;
@@ -769,6 +780,9 @@ namespace Rodin::Solid
 
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
       Math::Matrix<ScalarType> m_matrix;
+
+      // Gradients of the test functions at the current quadrature point.
+      std::vector<Math::SpatialMatrix<ScalarType>> m_testGradients;
   };
 
   /**
