@@ -198,6 +198,11 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
       /**
        * @brief Constructs a stepper from model input parameters.
+       *
+       * The setters below change the Newton solver. Until they are called it
+       * keeps its own defaults: an absolute tolerance of 1e-12, a relative one
+       * of 1e-8, no step test, 100 iterations and no damping.
+       *
        * @param input Model input parameters (copied).
        */
       explicit StepperT(const Input& input)
@@ -222,7 +227,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setAbsoluteTolerance(const Scalar atol)
       {
-        m_atol = atol;
         m_newton.setAbsoluteTolerance(atol);
         return *this;
       }
@@ -234,7 +238,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setRelativeTolerance(const Scalar rtol)
       {
-        m_rtol = rtol;
         m_newton.setRelativeTolerance(rtol);
         return *this;
       }
@@ -246,7 +249,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setStepTolerance(const Scalar stol)
       {
-        m_stol = stol;
         m_newton.setStepTolerance(stol);
         return *this;
       }
@@ -258,7 +260,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setMaxIterations(const size_t maxIt)
       {
-        m_maxIt = maxIt;
         m_newton.setMaxIterations(maxIt);
         return *this;
       }
@@ -270,7 +271,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setDampingFactor(const Scalar alpha)
       {
-        m_damping = alpha;
         m_newton.setDampingFactor(alpha);
         return *this;
       }
@@ -464,24 +464,10 @@ namespace Rodin::Heart::CCMLC2014::Solver
     private:
       /// @brief Absolute tolerance in active-stiffness units for clipping small negative values; heuristic.
       static constexpr Scalar NegativeStiffnessRoundoffTolerance = Scalar(1e-14);
-      /// @brief Absolute Newton residual-norm tolerance; depends on the model residual scaling.
-      static constexpr Scalar DefaultAbsoluteTolerance = Scalar(1e-10);
-      /// @brief Dimensionless Newton residual tolerance relative to the initial residual.
-      static constexpr Scalar DefaultRelativeTolerance = Scalar(1e-10);
-      /// @brief Newton correction-norm stopping tolerance in the unknown-vector scaling.
-      static constexpr Scalar DefaultStepTolerance = Scalar(1e-12);
-      /// @brief Newton work budget per time step; not a convergence guarantee.
-      static constexpr size_t DefaultMaxIterations = 50;
 
       Input m_input;
       State m_state;
       History m_history;
-
-      Scalar m_atol = DefaultAbsoluteTolerance;
-      Scalar m_rtol = DefaultRelativeTolerance;
-      Scalar m_stol = DefaultStepTolerance;
-      size_t m_maxIt = DefaultMaxIterations;
-      Scalar m_damping = Scalar(1.0);
 
       Report m_report;
       DenseVector m_x;

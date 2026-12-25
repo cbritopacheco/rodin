@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The PETSc backends insert an element matrix with one call, and the OpenMP one
+  sorts the entries by one integer; the operators keep their bits.
+- An H1 grid function looks up its reference table once per point, and several
+  functions of one space keep their degrees of freedom between points.
 - Kokkos `BiCGSTAB` fuses its vector updates, preconditioning and reductions:
   each step launches seven kernels instead of eleven and waits for four
   reductions instead of six, with the same arithmetic.
@@ -55,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `NewtonSolver` reports the norm of the last correction when the residual
+  converges, instead of zero.
 - The Phan-Thien-Tanner factor of the viscoelastic atrial solvers follows the
   trace of the conformation within a time step (`ptt` greater than zero).
 - The developed inflow of the viscoelastic atrial solvers accounts for the
