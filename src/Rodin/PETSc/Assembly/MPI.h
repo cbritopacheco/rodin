@@ -24,8 +24,6 @@
  */
 
 #include <algorithm>
-#include <array>
-#include <span>
 #include <petsc.h>
 #include <petscmacros.h>
 #include <petscmat.h>

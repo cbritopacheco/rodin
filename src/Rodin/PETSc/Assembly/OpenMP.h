@@ -17,10 +17,8 @@
 #include <petsc.h>
 #include <petscerror.h>
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <optional>
-#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1600,7 +1598,7 @@ namespace Rodin::Assembly
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
           }
-        } // doMatrix
+        }
 
         // ------------------------
         // Assemble linear terms into b (parallel)

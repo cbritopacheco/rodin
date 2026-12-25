@@ -14,8 +14,6 @@
 
 #include "Rodin/Types.h"
 #include <algorithm>
-#include <array>
-#include <span>
 #include <petsc.h>
 #include <petscsys.h>
 #include <petscsystypes.h>
@@ -1098,7 +1096,7 @@ namespace Rodin::Assembly
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
           }
-        } // doMatrix
+        }
 
         // ------------------------
         // Assemble linear terms into b
