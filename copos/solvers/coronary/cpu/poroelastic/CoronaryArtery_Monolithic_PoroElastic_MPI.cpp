@@ -6,88 +6,35 @@
  */
 /**
  * @file CoronaryArtery_Monolithic_PoroElastic_MPI.cpp
- * @brief Monolithic (Newton-GMRES) coronary FSI coupled to the 0D poroelastic LV.
+ * @brief Coronary artery with an elastic wall and the poroelastic ventricle, with a
+ *        monolithic coupling, on several processes.
  *
- * Built on CoronaryArtery_Explicit_PoroElastic_MPI.cpp (same model, meshes,
- * 0D closed loop, options and outputs). The Robin-Robin partitioned coupling
- * is replaced by the Dirichlet-Neumann Newton method of Fernandez &
- * Moubachir (INRIA RR-5085): per time step the interface equation
- *   R(d) = d - S(F(d)) = 0
- * is solved by Newton with a Jacobian-free GMRES. F is the Oseen fluid
- * (linear: semi-implicit convection) with the kinematic Dirichlet condition
- * u = (d - d^n)/dt on Gamma; S the nonlinear solid (SNES) loaded by the
- * variational fluid reaction (A_N x - b_N on Gamma). The geometry is
- * EXPLICIT (first-order predictor d^n + dt v^n by default, see
- * -coronary_geometry_predictor), so the shape derivatives of eq. (18) vanish
- * and the fluid tangent problem is eq. (15) with du|_Gamma = z/dt only; the
- * solid tangent reuses the factorization of the last solid Newton step.
- * Explicit as well: geometry, mesh velocity, VMS projections, viscosity
- * lag, 0D boundary data and outlet compartments.
- * Prefixes: coronary_newton_ (outer GMRES), coronary_fluid_ (fluid KSP on
- * the Dirichlet operator), coronary_solid_, coronary_ale_, coronary_aux_,
- * coronary_mass_. Options: -coronary_newton_max_iterations,
- * -coronary_newton_rtol (|R|/|d - d^n|), -coronary_newton_atol [m],
- * -coronary_geometry_predictor 0|1|2 (geometry from d^n | d^n + dt v^n |
- * full Newmark predictor; the order-2 one injects energy over cycles),
- * -coronary_geometry_iterations K (default 3), -coronary_geometry_rtol:
- * SEMI-IMPLICIT geometry. Within a step, Newton-GMRES is solved on the
- * frozen domain Omega(d_geo); then d_geo <- d and the step is re-solved,
- * until |d - d_geo| / |d - d^n| <= rtol or K passes. Each pass keeps the
- * shape derivatives out of the Jacobian (fixed point on the geometry only);
- * K = 1 recovers the explicit-geometry scheme.
+ * The model, the meshes, the options and the output are those of
+ * CoronaryArtery_Explicit_PoroElastic_MPI.cpp, whose header gives the equations. Here
+ * the fluid and the wall solve the same step together. The displacement d of the wall
+ * satisfies (Fernandez and Moubachir, INRIA RR-5085)
+ *   R(d) = d - S(F(d)) = 0,
+ * where F solves the Oseen problem with the velocity (d - d^n) / dt on the wall and
+ * gives its reaction, and S solves the wall under this load. Newton iterates with
+ *   J z = z - dS dF z,
+ * applied in GMRES without a matrix. The fluid is linear in the step, and dS uses the
+ * factors of the last Newton iteration of the wall.
  *
- * --- Explicit (Robin-Robin) original: ------------------------------------
+ * The mesh of the fluid is fixed during these iterations, so J has no shape
+ * derivatives. It starts at a prediction, -coronary_geometry_predictor, and then takes
+ * the displacement of the solution, until |d - d_mesh| / |d - d^n| is below
+ * -coronary_geometry_rtol or after -coronary_geometry_iterations passes. With one pass
+ * the geometry is explicit.
  *
- * Same model, coupling and options as the sequential example; the fluid and
- * solid meshes are partitioned independently over the ranks (Sharder), every
- * form is assembled in parallel, and the interface fields travel through a
- * PETSc VecScatter built once from the reference coordinates of the
- * conforming interface nodes (solid -> fluid forward, fluid -> solid reverse).
- * Each problem has its own options prefix:
- *   coronary_fluid_  Oseen/VMS saddle point   (default GMRES + block Jacobi/ILU)
- *   coronary_solid_  Newton of the wall (SNES) (default LU / MUMPS)
- *   coronary_ale_    harmonic ALE lift          (default CG + GAMG)
- *   coronary_aux_    contact / transmural fields (default CG + GAMG)
- *   coronary_mass_   gradient and wall load    (default CG + Jacobi)
+ * Each linear problem has a prefix for its options:
+ *   coronary_newton_  iterations between fluid and wall   GMRES(100)
+ *   coronary_fluid_   blood                               LU of MUMPS
+ *   coronary_solid_   Newton of the wall                  LU of MUMPS
+ *   coronary_ale_     motion of the fluid mesh            CG with GAMG
+ *   coronary_aux_     two harmonic fields                 CG with GAMG
+ *   coronary_mass_    gradient and load of the wall       CG with Jacobi
  *
- *   mpirun -n 50 ./CoronaryArtery_Explicit_PoroElastic_MPI -coronary_scenario healthy
- *
- * Explicit (staggered) PETSc coronary ALE FSI, P1/P1 fluid and P1 solid,
- * coupled in a CLOSED LOOP to the 0D poroelastic left ventricle
- * (Rodin/Heart/PoroelasticSphere).
- *
- * Closed loop (all exchanges lagged one step, staggered), Sec. 5.3:
- *   0D -> 3D : inlet pressure p_in = p_ar; effective pore pressure p~ as the
- *              reference of every outlet compartment; mid-surface
- *              displacement y as the target -l y of the myocardial attachment.
- *   3D -> 0D : the inlet flux q_in is drawn from the proximal Windkessel node;
- *              the compartment discharge sum_i q_v,i is the myocardial supply
- *              Q_ar of V_w0 dPhi/dt = Q_ar - Q_ven (and sets the pore shear).
- *   Outlet i : p_out = p_c + R_a chi_a Q (resistive part implicit),
- *              C dp_tm/dt = Q - q_v, q_v = max(p_tm, 0) / (R_v chi_v),
- *              p_tm = p_c - p~.
- *
- * One Carreau-Yasuda blood law (Table 1) feeds the 3D flow, the outlet
- * compartments, the pore drainage and the Windkessel; -coronary_scenario
- * {healthy, aortic_stenosis, hyperviscosity, lvh} modifies it or the cardiac
- * parameters consistently at all scales (CoronaryArtery/PoroelasticLV.h).
- *
- * Fluid: BDF1 on the moving mesh with the exact geometric conservation law
- * (OseenStep), IMEX (lagged transport, viscosity and projections), orthogonal
- * subscales (SplitSubscales: dynamic convective subscale kept per cell,
- * grad-div and projected pressure gradient).  Solid: graded Yeoh, total
- * Lagrangian, Newmark.  Coupling: Robin-Robin (Burman, Durst, Fernandez,
- * Guzman & Ruz 2025) on the conforming interface, transferred node by node:
- *   solid : P n_s + alpha v_G = alpha u_f + T,
- *   fluid : J_G sigma n_f + alpha u_f = alpha v_G - T,
- *   T <- T + alpha (u_f - v_G)        (variational fluid reaction),
- * with v_G = (d^{n+1} - d^n)/dt the BDF1 interface rate shared by both sides
- * (= ALE mesh velocity on Gamma), T the traction per reference area and
- * J_G = dS/dS_0.  The fixed point has u_f = v_G and P n_s = -J_G sigma n_f.
- * The recovered velocity gradient only serves WSS diagnostics.
- *
- * Attributes: fluid FSI 2, inlet 4, outlets 7,8,9,10,14,15; solid FSI 1,
- * inlet 150, outlets 151..156; 99 = clamped ring band; 101 = heart contact.
+ *   mpirun -n 50 CoronaryArtery_Monolithic_PoroElastic_MPI -coronary_scenario healthy
  */
 
 #include <algorithm>

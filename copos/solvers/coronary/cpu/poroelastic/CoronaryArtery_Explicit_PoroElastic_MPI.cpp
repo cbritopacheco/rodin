@@ -6,58 +6,43 @@
  */
 /**
  * @file CoronaryArtery_Explicit_PoroElastic_MPI.cpp
- * @brief MPI version of CoronaryArtery_Explicit_PoroElastic.cpp.
+ * @brief Coronary artery with an elastic wall and the poroelastic ventricle, with a
+ *        staggered coupling, on several processes.
  *
- * Same model, coupling and options as the sequential example; the fluid and
- * solid meshes are partitioned independently over the ranks (Sharder), every
- * form is assembled in parallel, and the interface fields travel through a
- * PETSc VecScatter built once from the reference coordinates of the
- * conforming interface nodes (solid -> fluid forward, fluid -> solid reverse).
- * Each problem has its own options prefix:
- *   coronary_fluid_  Oseen/VMS saddle point   (default GMRES + block Jacobi/ILU)
- *   coronary_solid_  Newton of the wall (SNES) (default LU / MUMPS)
- *   coronary_ale_    harmonic ALE lift          (default CG + GAMG)
- *   coronary_aux_    contact / transmural fields (default CG + GAMG)
- *   coronary_mass_   L2 projections            (default CG + Jacobi)
+ * The blood (P1/P1) moves in the lumen and the wall (P1) is a layered Yeoh solid. The
+ * artery and the reduced ventricle of Rodin/Heart/PoroelasticSphere form a closed loop
+ * with the values of the step before:
+ *   ventricle -> artery : the arterial pressure enters the lumen, the pressure of the
+ *                         tissue is the reference of the outlets, and the displacement
+ *                         of the wall of the ventricle moves the patch in contact;
+ *   artery -> ventricle : the flow through the inlet leaves the aorta, and the flow
+ *                         q_v of the outlets feeds the tissue.
+ * Outlet i has a resistance R_a, taken in the new step, and a compartment:
+ *   p_out = p_c + R_a chi_a Q,   C dp_tm/dt = Q - q_v,   p_tm = p_c - p_tissue,
+ *   q_v = max(p_tm, 0) / (R_v chi_v).
+ * -coronary_scenario {healthy, aortic_stenosis, hyperviscosity, lvh} changes the blood
+ * and the ventricle; see Copos/Ventricle/PoroelasticLV.h.
  *
- *   mpirun -n 50 ./CoronaryArtery_Explicit_PoroElastic_MPI -coronary_scenario healthy
+ * The step of the fluid is OseenStep with orthogonal subscales: BDF1, transport and
+ * viscosity of the step before, and the exact change of volume of the moving mesh. The
+ * wall follows Newmark. A Robin condition on each side couples them (Burman, Durst,
+ * Fernandez, Guzman and Ruz 2025):
+ *   wall  : P n_s + alpha v = alpha u_f + T,
+ *   fluid : J sigma n_f + alpha u_f = alpha v - T,
+ *   T <- T + alpha (u_f - v),
+ * with v = (d^{n+1} - d^n) / dt the velocity of the interface, T the traction per
+ * reference area and J = dS / dS_0. When the iterations converge, u_f = v and
+ * P n_s = -J sigma n_f for any alpha. IQN-ILS accelerates them.
  *
- * Explicit (staggered) PETSc coronary ALE FSI, P1/P1 fluid and P1 solid,
- * coupled in a CLOSED LOOP to the 0D poroelastic left ventricle
- * (Rodin/Heart/PoroelasticSphere).
+ * The meshes of the fluid and of the wall are divided on their own, and their nodes on
+ * the interface coincide. Each linear problem has a prefix for its options:
+ *   coronary_fluid_   blood                      GMRES(200), ASM(1) with ILU(1)
+ *   coronary_solid_   Newton of the wall         LU of MUMPS
+ *   coronary_ale_     motion of the fluid mesh   CG with GAMG
+ *   coronary_aux_     two harmonic fields        CG with GAMG
+ *   coronary_mass_    gradient of the velocity   CG with Jacobi
  *
- * Closed loop (all exchanges lagged one step, staggered), Sec. 5.3:
- *   0D -> 3D : inlet pressure p_in = p_ar; effective pore pressure p~ as the
- *              reference of every outlet compartment; mid-surface
- *              displacement y as the target -l y of the myocardial attachment.
- *   3D -> 0D : the inlet flux q_in is drawn from the proximal Windkessel node;
- *              the compartment discharge sum_i q_v,i is the myocardial supply
- *              Q_ar of V_w0 dPhi/dt = Q_ar - Q_ven (and sets the pore shear).
- *   Outlet i : p_out = p_c + R_a chi_a Q (resistive part implicit),
- *              C dp_tm/dt = Q - q_v, q_v = max(p_tm, 0) / (R_v chi_v),
- *              p_tm = p_c - p~.
- *
- * One Carreau-Yasuda blood law (Table 1) feeds the 3D flow, the outlet
- * compartments, the pore drainage and the Windkessel; -coronary_scenario
- * {healthy, aortic_stenosis, hyperviscosity, lvh} modifies it or the cardiac
- * parameters consistently at all scales (CoronaryArtery/PoroelasticLV.h).
- *
- * Fluid: BDF1 on the moving mesh with the exact geometric conservation law
- * (OseenStep), IMEX (lagged transport, viscosity and projections), orthogonal
- * subscales (SplitSubscales: dynamic convective subscale kept per cell,
- * grad-div and projected pressure gradient).  Solid: graded Yeoh, total
- * Lagrangian, Newmark.  Coupling: Robin-Robin (Burman, Durst, Fernandez,
- * Guzman & Ruz 2025) on the conforming interface, transferred node by node:
- *   solid : P n_s + alpha v_G = alpha u_f + T,
- *   fluid : J_G sigma n_f + alpha u_f = alpha v_G - T,
- *   T <- T + alpha (u_f - v_G)        (variational fluid reaction),
- * with v_G = (d^{n+1} - d^n)/dt the BDF1 interface rate shared by both sides
- * (= ALE mesh velocity on Gamma), T the traction per reference area and
- * J_G = dS/dS_0.  The fixed point has u_f = v_G and P n_s = -J_G sigma n_f.
- * The recovered velocity gradient only serves WSS diagnostics.
- *
- * Attributes: fluid FSI 2, inlet 4, outlets 7,8,9,10,14,15; solid FSI 1,
- * inlet 150, outlets 151..156; 99 = clamped ring band; 101 = heart contact.
+ *   mpirun -n 50 CoronaryArtery_Explicit_PoroElastic_MPI -coronary_scenario healthy
  */
 
 #include <algorithm>
