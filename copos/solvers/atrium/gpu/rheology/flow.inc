@@ -190,6 +190,56 @@
     return f.getData().getView();
   }
 
+  /// @param J Matrix. @return Its determinant.
+  KOKKOS_INLINE_FUNCTION Real determinant(const Real (&J)[3][3])
+  {
+    return J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
+      J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
+      J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+  }
+
+  /**
+   * @brief Adjugate of a matrix, its inverse times its determinant.
+   * @param J Matrix.
+   * @param[out] A Adjugate.
+   */
+  KOKKOS_INLINE_FUNCTION void adjugate(const Real (&J)[3][3], Real (&A)[3][3])
+  {
+    A[0][0] = J[1][1] * J[2][2] - J[1][2] * J[2][1];
+    A[0][1] = J[0][2] * J[2][1] - J[0][1] * J[2][2];
+    A[0][2] = J[0][1] * J[1][2] - J[0][2] * J[1][1];
+    A[1][0] = J[1][2] * J[2][0] - J[1][0] * J[2][2];
+    A[1][1] = J[0][0] * J[2][2] - J[0][2] * J[2][0];
+    A[1][2] = J[0][2] * J[1][0] - J[0][0] * J[1][2];
+    A[2][0] = J[1][0] * J[2][1] - J[1][1] * J[2][0];
+    A[2][1] = J[0][1] * J[2][0] - J[0][0] * J[2][1];
+    A[2][2] = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+  }
+
+  /**
+   * @brief Gradients of the barycentric coordinates of a tetrahedron.
+   *
+   * The rows of the inverse of J are those of the coordinates 1, 2 and 3.
+   *
+   * @param J Its edges from vertex 0, by columns.
+   * @param[out] G Gradient of each coordinate, by rows.
+   * @return Determinant of J.
+   */
+  KOKKOS_INLINE_FUNCTION Real barycentricGradients(
+    const Real (&J)[3][3], Real (&G)[4][3])
+  {
+    const Real det = determinant(J);
+    Real A[3][3];
+    adjugate(J, A);
+    for (int k = 0; k < 3; ++k)
+    {
+      for (int a = 0; a < 3; ++a)
+        G[a + 1][k] = A[a][k] / det;
+      G[0][k] = -(G[1][k] + G[2][k] + G[3][k]);
+    }
+    return det;
+  }
+
   /**
    * @brief Step 1: velocity gradient at the vertices, from FlowData::velocity.
    *
@@ -218,29 +268,14 @@
             U[a][k] = u(i + k * nodes);
           }
         }
-        // Columns of J are the edges from vertex 0; rows of its inverse are
-        // the gradients of the barycentric coordinates 1, 2, 3.
         Real J[3][3];
         for (int k = 0; k < 3; ++k)
         {
           for (int a = 1; a < 4; ++a)
             J[k][a - 1] = X[a][k] - X[0][k];
         }
-        const Real det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-          J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-          J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
         Real g[4][3];
-        g[1][0] = (J[1][1] * J[2][2] - J[1][2] * J[2][1]) / det;
-        g[1][1] = (J[0][2] * J[2][1] - J[0][1] * J[2][2]) / det;
-        g[1][2] = (J[0][1] * J[1][2] - J[0][2] * J[1][1]) / det;
-        g[2][0] = (J[1][2] * J[2][0] - J[1][0] * J[2][2]) / det;
-        g[2][1] = (J[0][0] * J[2][2] - J[0][2] * J[2][0]) / det;
-        g[2][2] = (J[0][2] * J[1][0] - J[0][0] * J[1][2]) / det;
-        g[3][0] = (J[1][0] * J[2][1] - J[1][1] * J[2][0]) / det;
-        g[3][1] = (J[0][1] * J[2][0] - J[0][0] * J[2][1]) / det;
-        g[3][2] = (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / det;
-        for (int k = 0; k < 3; ++k)
-          g[0][k] = -(g[1][k] + g[2][k] + g[3][k]);
+        const Real det = barycentricGradients(J, g);
         for (int i = 0; i < 3; ++i)
         {
           for (int j = 0; j < 3; ++j)
@@ -1038,9 +1073,7 @@
         for (int k = 0; k < 3; ++k)
           e[a - 1][k] = x[cv[4 * c + a] + k * nodes] - x[cv[4 * c] + k * nodes];
       }
-      const Real det = e[0][0] * (e[1][1] * e[2][2] - e[1][2] * e[2][1]) -
-        e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0]) +
-        e[0][2] * (e[1][0] * e[2][1] - e[1][1] * e[2][0]);
+      const Real det = determinant(e);
       for (int a = 0; a < 4; ++a)
       {
         incident[next[cv[4 * c + a]]++] = static_cast<int>(c);

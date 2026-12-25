@@ -348,9 +348,7 @@
           for (int a = 0; a < 3; ++a)
             J[k][a] = x(cv(4 * c + a + 1) + k * N) - x(cv(4 * c) + k * N);
         }
-        out(c) = ::Kokkos::abs(J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-          J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-          J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0])) / 6;
+        out(c) = ::Kokkos::abs(determinant(J)) / 6;
       });
   }
 
@@ -404,9 +402,7 @@
               J[k][a] = s == 0 ? reference(i) - reference(o) : x(i) - x(o);
             }
           }
-          det[s] = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-            J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-            J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+          det[s] = determinant(J);
         }
         sum += ::Kokkos::abs(det[1]) / 6;
         low = ::Kokkos::min(low, det[1] / det[0]);
@@ -500,17 +496,9 @@
               j[k][a] = x(v) - x(o);
             }
           }
-          Real A[3][3]; // adjugate of J
-          A[0][0] = J[1][1] * J[2][2] - J[1][2] * J[2][1];
-          A[0][1] = J[0][2] * J[2][1] - J[0][1] * J[2][2];
-          A[0][2] = J[0][1] * J[1][2] - J[0][2] * J[1][1];
-          A[1][0] = J[1][2] * J[2][0] - J[1][0] * J[2][2];
-          A[1][1] = J[0][0] * J[2][2] - J[0][2] * J[2][0];
-          A[1][2] = J[0][2] * J[1][0] - J[0][0] * J[1][2];
-          A[2][0] = J[1][0] * J[2][1] - J[1][1] * J[2][0];
-          A[2][1] = J[0][1] * J[2][0] - J[0][0] * J[2][1];
-          A[2][2] = J[0][0] * J[1][1] - J[0][1] * J[1][0];
-          const Real det = J[0][0] * A[0][0] + J[0][1] * A[1][0] + J[0][2] * A[2][0];
+          Real A[3][3];
+          adjugate(J, A);
+          const Real det = determinant(J);
           const Real sign = det < 0 ? -1 : 1;
           weight += sign * det;
           for (int r = 0; r < 3; ++r)
@@ -522,16 +510,8 @@
         // F is known up to the sum of the weights, which its inverse undoes:
         // out = adj(F) (u - w) * weight / det F, weight = sum |det J|.
         Real B[3][3];
-        B[0][0] = F[1][1] * F[2][2] - F[1][2] * F[2][1];
-        B[0][1] = F[0][2] * F[2][1] - F[0][1] * F[2][2];
-        B[0][2] = F[0][1] * F[1][2] - F[0][2] * F[1][1];
-        B[1][0] = F[1][2] * F[2][0] - F[1][0] * F[2][2];
-        B[1][1] = F[0][0] * F[2][2] - F[0][2] * F[2][0];
-        B[1][2] = F[0][2] * F[1][0] - F[0][0] * F[1][2];
-        B[2][0] = F[1][0] * F[2][1] - F[1][1] * F[2][0];
-        B[2][1] = F[0][1] * F[2][0] - F[0][0] * F[2][1];
-        B[2][2] = F[0][0] * F[1][1] - F[0][1] * F[1][0];
-        const Real det = F[0][0] * B[0][0] + F[0][1] * B[1][0] + F[0][2] * B[2][0];
+        adjugate(F, B);
+        const Real det = determinant(F);
         const Real v[3] = {u(i) - w(i), u(i + N) - w(i + N), u(i + 2 * N) - w(i + 2 * N)};
         for (int r = 0; r < 3; ++r)
           out(i + r * N) = weight * (B[r][0] * v[0] + B[r][1] * v[1] + B[r][2] * v[2]) / det;
