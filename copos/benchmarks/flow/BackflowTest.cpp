@@ -316,9 +316,3 @@ namespace
     EXPECT_LT(total, 0.8 * leaving);
   }
 }
-
-int main(int argc, char** argv)
-{
-  ::testing::InitGoogleTest(&argc, argv);
-  return RUN_ALL_TESTS();
-}

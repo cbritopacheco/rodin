@@ -73,9 +73,3 @@ TEST(TimeSeries, RefusesABadFile)
   EXPECT_THROW(read("0 1\n"), std::runtime_error);
   EXPECT_THROW(Copos::Run::readTimeSeries("no such file"), std::runtime_error);
 }
-
-int main(int argc, char** argv)
-{
-  testing::InitGoogleTest(&argc, argv);
-  return RUN_ALL_TESTS();
-}

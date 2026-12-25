@@ -78,9 +78,3 @@ namespace
     EXPECT_NEAR(bed.qv, bed.Q, Tolerance);
   }
 }
-
-int main(int argc, char** argv)
-{
-  ::testing::InitGoogleTest(&argc, argv);
-  return RUN_ALL_TESTS();
-}

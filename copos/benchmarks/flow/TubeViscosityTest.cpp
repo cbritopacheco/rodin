@@ -117,9 +117,3 @@ namespace
     EXPECT_GT(getError(blood, wrong), 10 * Tolerance);
   }
 }
-
-int main(int argc, char** argv)
-{
-  ::testing::InitGoogleTest(&argc, argv);
-  return RUN_ALL_TESTS();
-}

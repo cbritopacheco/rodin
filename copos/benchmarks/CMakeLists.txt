@@ -6,12 +6,13 @@
 # copos_benchmark(<name> SUBJECT <subject> [PETSC] [MPI] [PROCESSES <n>...]
 #   SOURCES <source>...)
 #
-# PROCESSES adds one more run for each given number of processes.
+# PROCESSES adds one more run for each given number of processes. A test that starts
+# PETSc or MPI has its own main; the others take that of GoogleTest.
 function(copos_benchmark name)
   cmake_parse_arguments(ARG "PETSC;MPI" "SUBJECT" "PROCESSES;SOURCES" ${ARGN})
   copos_program(${name} ${ARGN})
   if (TARGET ${name})
-    target_link_libraries(${name} PUBLIC GTest::gtest)
+    target_link_libraries(${name} PUBLIC GTest::gtest_main)
     add_test(NAME ${name} COMMAND ${name})
     set(tests ${name})
     foreach(np ${ARG_PROCESSES})

@@ -494,9 +494,3 @@ namespace
       EXPECT_GT(getPeak(run({.timeStep = dt, .coupling = Coupling::DirichletNeumann})), 1e6);
   }
 }
-
-int main(int argc, char** argv)
-{
-  ::testing::InitGoogleTest(&argc, argv);
-  return RUN_ALL_TESTS();
-}
