@@ -103,15 +103,22 @@ namespace Copos::Coronary
     return twins;
   }
 
+  /// @brief Triangle of the other mesh that coincides with a triangle.
+  struct FaceTwin
+  {
+    Rodin::Index face; ///< Index of the twin.
+    std::array<std::size_t, 3> vertices; ///< Place in the twin of each vertex.
+  };
+
   /// @brief Twin of each face of the interface, from one mesh to the other.
   struct FaceTwins
   {
-    std::unordered_map<Rodin::Index, Rodin::Index> fluidToSolid;
-    std::unordered_map<Rodin::Index, Rodin::Index> solidToFluid;
+    std::unordered_map<Rodin::Index, FaceTwin> fluidToSolid;
+    std::unordered_map<Rodin::Index, FaceTwin> solidToFluid;
   };
 
   /**
-   * @brief Pairs the faces of the interface by their centres.
+   * @brief Pairs the triangles of the interface by their centres and their vertices.
    * @tparam MeshType Type of the meshes. This process must hold the whole interface.
    * @param[in] fluid Mesh of the fluid, in the reference position.
    * @param[in] fluidLabel Label of the interface in the mesh of the fluid.
@@ -123,9 +130,12 @@ namespace Copos::Coronary
   FaceTwins matchFaces(const MeshType& fluid, Rodin::Geometry::Attribute fluidLabel,
     const MeshType& solid, Rodin::Geometry::Attribute solidLabel)
   {
+    using Rodin::Index;
+    using Triangle = std::array<Rodin::Math::SpatialPoint, 3>;
     struct Surface
     {
-      std::vector<Rodin::Index> faces;
+      std::vector<Index> faces;
+      std::vector<Triangle> triangles;
       std::vector<Rodin::Math::SpatialPoint> centers;
     };
     const auto surfaceOf = [](const MeshType& mesh, Rodin::Geometry::Attribute label) {
@@ -134,13 +144,15 @@ namespace Copos::Coronary
       {
         if (it->getAttribute() != label)
           continue;
-        Rodin::Math::SpatialPoint center(mesh.getSpaceDimension());
-        center.setZero();
-        for (const auto& vertex : it->getVertices())
-          center += mesh.getVertexCoordinates(vertex);
-        center /= static_cast<Rodin::Real>(it->getVertices().size());
+        const auto& vertices = it->getVertices();
+        if (vertices.size() != 3)
+          throw std::runtime_error("The interface has a face that is not a triangle.");
+        Triangle x;
+        for (std::size_t i = 0; i < 3; ++i)
+          x[i] = mesh.getVertexCoordinates(vertices[i]);
         surface.faces.push_back(it->getIndex());
-        surface.centers.push_back(center);
+        surface.centers.push_back((x[0] + x[1] + x[2]) / Rodin::Real(3));
+        surface.triangles.push_back(std::move(x));
       }
       return surface;
     };
@@ -162,8 +174,20 @@ namespace Copos::Coronary
     FaceTwins twins;
     for (std::size_t k = 0; k < match.size(); ++k)
     {
-      twins.fluidToSolid.emplace(wet.faces[k], wall.faces[*match[k]]);
-      twins.solidToFluid.emplace(wall.faces[*match[k]], wet.faces[k]);
+      FaceTwin toSolid{wall.faces[*match[k]], {}}, toFluid{wet.faces[k], {}};
+      for (std::size_t i = 0; i < 3; ++i)
+      {
+        const auto distance = [&](const Rodin::Math::SpatialPoint& x) {
+          return (x - wet.triangles[k][i]).norm();
+        };
+        const auto& candidates = wall.triangles[*match[k]];
+        const std::size_t j =
+          std::ranges::min_element(candidates, {}, distance) - candidates.begin();
+        toSolid.vertices[i] = j;
+        toFluid.vertices[j] = i;
+      }
+      twins.fluidToSolid.emplace(wet.faces[k], toSolid);
+      twins.solidToFluid.emplace(toSolid.face, toFluid);
     }
     return twins;
   }
@@ -171,27 +195,31 @@ namespace Copos::Coronary
   /**
    * @brief Finds a point of the interface on the twin face of the other mesh.
    *
-   * The twin faces may number their vertices in another order, so the reference
-   * coordinates are computed again from the position in space.
+   * The two points are the same particle of the interface: they have the same
+   * barycentric coordinates with respect to the pairs of vertices. The positions in
+   * space do not matter, so each mesh can have its own displacement.
    *
    * @tparam MeshType Type of the mesh.
    * @param[in] p Point on a face of the interface.
    * @param[in] mesh The other mesh.
    * @param[in] twins Twins of the faces, from the mesh of the point to the other one.
-   * @return Point on the twin face, with the same position in space.
+   * @return Point on the twin face.
    */
   template <class MeshType>
   Rodin::Geometry::Point movePointToTwin(const Rodin::Geometry::Point& p,
-    const MeshType& mesh, const std::unordered_map<Rodin::Index, Rodin::Index>& twins)
+    const MeshType& mesh, const std::unordered_map<Rodin::Index, FaceTwin>& twins)
   {
     const auto found = twins.find(p.getPolytope().getIndex());
     if (found == twins.end())
       throw std::runtime_error("The point is not on a face of the interface.");
-    const auto face = mesh.getFace(found->second);
-    const Rodin::Math::SpatialPoint x = p.getPhysicalCoordinates();
-    Rodin::Math::SpatialPoint reference;
-    face->getTransformation().inverse(reference, x);
-    return Rodin::Geometry::Point(*face, reference, x);
+    const auto& [face, vertices] = found->second;
+    const auto& x = p.getReferenceCoordinates();
+    std::array<Rodin::Real, 3> barycentric;
+    barycentric[vertices[0]] = 1 - x(0) - x(1);
+    barycentric[vertices[1]] = x(0);
+    barycentric[vertices[2]] = x(1);
+    return Rodin::Geometry::Point(
+      *mesh.getFace(face), Rodin::Math::SpatialPoint{{barycentric[1], barycentric[2]}});
   }
 
   /**

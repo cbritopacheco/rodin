@@ -121,7 +121,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | prueba | demuestra | control que falla |
 |---|---|---|
 | `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos |
-| `InterfaceTest` | parejas de caras y de vértices entre las mallas de sangre y pared, con otra numeración; un punto conserva su posición al cambiar de malla | una malla desplazada una milésima: se rechaza |
+| `InterfaceTest` | parejas de caras y de vértices entre las mallas de sangre y pared, con otra numeración; un punto conserva su posición al cambiar de malla, y su partícula cuando los vértices de una se deslizan (1e-12) | una malla desplazada una milésima: se rechaza; el punto más cercano en el espacio se aleja 0,1 |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
 | `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo (solo si se compila con Kokkos): un flujo uniforme lo sigue siendo | volúmenes geométricos en lugar de los del paso |
 | `AtriumFSI_{membrane,wall}` | leyes de la membrana y de la pared de la aurícula, en CPU | — |

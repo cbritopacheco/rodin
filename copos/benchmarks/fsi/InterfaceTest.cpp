@@ -11,9 +11,13 @@
  * Two cubes share the face x = 2. The second one is the first one turned about the
  * centre of that face, so the faces and the vertices of the two meshes coincide with
  * other numbers. The control moves the second cube a little.
+ *
+ * Then the vertices of one interface slide along it, as those of the fluid do when the
+ * wall moves. A point must keep its particle. The control searches the nearest point
+ * in space instead.
  */
+#include <algorithm>
 #include <cmath>
-#include <iostream>
 
 #include <gtest/gtest.h>
 
@@ -75,8 +79,8 @@ namespace
     int renumbered = 0;
     for (const auto& [wet, dry] : twins.fluidToSolid)
     {
-      EXPECT_EQ(twins.solidToFluid.at(dry), wet);
-      renumbered += (wet != dry);
+      EXPECT_EQ(twins.solidToFluid.at(dry.face).face, wet);
+      renumbered += (wet != dry.face);
       const auto face = fluid.getFace(wet);
       const Point p(*face, Math::SpatialPoint{{0.2, 0.3}});
       const Point q = movePointToTwin(p, solid, twins.fluidToSolid);
@@ -85,6 +89,35 @@ namespace
       EXPECT_LT((x - p.getPhysicalCoordinates()).norm(), 1e-12);
     }
     EXPECT_GT(renumbered, 0);
+  }
+
+  TEST(Interface, KeepsTheParticleWhenAMeshMoves)
+  {
+    const LocalMesh solid = makeCube(true), fluidAtRest = makeCube(false);
+    LocalMesh fluid = makeCube(false);
+    const FaceTwins twins = matchFaces(fluid, Wall, solid, Wall);
+    auto vertices = getVertices(fluid);
+    for (auto& x : vertices)
+      x(1) += 0.2 * std::sin(x(1)) * x(2);
+    setVertices(fluid, vertices);
+
+    Real error = 0, control = 0;
+    for (const auto& [dry, wet] : twins.solidToFluid)
+    {
+      const Point p(*solid.getFace(dry), Math::SpatialPoint{{0.2, 0.3}});
+      const auto shiftOf = [&](const Math::SpatialPoint& reference) {
+        const Point q(*fluidAtRest.getFace(wet.face), reference);
+        return (q.getPhysicalCoordinates() - p.getPhysicalCoordinates()).norm();
+      };
+      error = std::max(error,
+        shiftOf(movePointToTwin(p, fluid, twins.solidToFluid).getReferenceCoordinates()));
+      Math::SpatialPoint nearest;
+      fluid.getFace(wet.face)->getTransformation().inverse(
+        nearest, p.getPhysicalCoordinates());
+      control = std::max(control, shiftOf(nearest));
+    }
+    EXPECT_LT(error, 1e-12);
+    EXPECT_GT(control, 0.1);
   }
 
   TEST(Interface, PairsTheVertices)
