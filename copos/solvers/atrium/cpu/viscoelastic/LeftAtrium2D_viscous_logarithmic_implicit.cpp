@@ -47,6 +47,7 @@
  *                        value of psi there is left free
  */
 #include "LogarithmicPlaneAtrium.h"
+#include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/DistributedProgram.h"
 
 namespace Rodin::Examples::Heart
@@ -62,8 +63,8 @@ namespace Rodin::Examples::Heart
       explicit LeftAtrium2DViscousLogImplicit(const Context::MPI& context)
         : LogarithmicPlaneAtrium(
             context, "LeftAtrium2D_viscous_logarithmic_implicit", 6, 1.0e-6),
-          m_advectionWeight(
-            0.5 * m_fluid.lambda * m_fluid.lambda / (m_fluid.etaP * m_model.lambda0)),
+          m_advectionWeight(Copos::Flow::getAdvectionWeight(
+            m_fluid.etaP, m_fluid.lambda, m_model.lambda0)),
           m_piAdvection(m_tauh, "la2d_proj_")
       {
         m_maxStep = 2.0;

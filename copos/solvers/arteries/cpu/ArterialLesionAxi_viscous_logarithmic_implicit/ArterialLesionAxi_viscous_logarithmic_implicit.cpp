@@ -84,6 +84,7 @@
 #include "../PlaneArtery.h"
 
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/DistributedProgram.h"
 #include "Copos/Run/GhostedVector.h"
 
@@ -730,7 +731,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
     m_flow += Integral(r * (m_alpha3 * symU), symV);
     m_flow -= Integral(r * (Sqrt(m_alpha3) * tensor(m_piEps.get())), symV);
-    const Real weight = getAdvectionWeight();
+    const Real weight =
+      getAdvectionWeight(m_cfg.oldroydB.etaP, m_model.lambda, m_model.lambda0);
     m_flow += weight * Integral(r * (m_alpha3 * advection(m_psi, m_uOld)), advectionX);
     m_flow -=
       weight * Integral(r * (Sqrt(m_alpha3) * tensor(m_piAdvPsi.get())), advectionX);

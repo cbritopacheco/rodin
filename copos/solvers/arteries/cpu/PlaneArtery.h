@@ -271,12 +271,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @return 1 for Oldroyd-B.
       virtual Real getPTTFactor(const Rodin::Geometry::Point& p) const = 0;
 
-      /**
-       * @brief Factor of the equation of psi in the subscales of the stress.
-       * @return @f$2 k^2 \eta_p/\lambda_0@f$, with @f$k = \lambda/(2 \eta_p)@f$.
-       */
-      Real getAdvectionWeight() const;
-
       /// @return Whether this is the process that writes the messages.
       bool isRoot() const;
 

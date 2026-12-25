@@ -217,12 +217,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       }));
   }
 
-  Real PlaneArtery::getAdvectionWeight() const
-  {
-    const Real k = m_model.lambda / (2.0 * m_cfg.oldroydB.etaP);
-    return 2.0 * k * k * m_modulus;
-  }
-
   bool PlaneArtery::endIteration(const std::vector<Iterate>& psi)
   {
     const auto [step, increment, part] = moveIterates(

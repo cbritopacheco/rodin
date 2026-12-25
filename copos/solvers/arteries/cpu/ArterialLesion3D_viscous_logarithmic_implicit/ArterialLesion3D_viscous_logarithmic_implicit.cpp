@@ -3283,9 +3283,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real s = ob.etaP / l0;                  // sigma = s (exp(psi) - I)
     /// The psi equation is 2x the sigma equation of the exp form (2D header).
     const Real chiScale = 2.0;
-    // The advection of psi in the subscale of the stress has the factor 2 k^2 s, with
-    // k = lambda/(2 eta_p).
-    const Real weight = 0.5 * ob.lambda * ob.lambda * s / (ob.etaP * ob.etaP);
+    const Real weight = getAdvectionWeight(ob.etaP, ob.lambda, l0);
     const LogModel model = logModel();
     constexpr Block D = Block::D;
     constexpr Block O = Block::O;
