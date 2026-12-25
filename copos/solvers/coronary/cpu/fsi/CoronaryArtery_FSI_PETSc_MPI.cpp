@@ -43,7 +43,6 @@
 #include <map>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include <boost/mpi/collectives.hpp>
 #include <boost/mpi/communicator.hpp>
@@ -279,12 +278,6 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction dOld(dh);
 
     PETSc::Variational::GridFunction meshVelocity(dh);
-
-    uState.setName("Velocity");
-    pState.setName("FluidPressure");
-    etaState.setName("DisplacementIncrement");
-    dState.setName("Displacement");
-    meshVelocity.setName("ALEMeshVelocity");
 
     size_t nv = mesh.getVertexCount();
     size_t nc = mesh.getCellCount();

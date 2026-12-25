@@ -36,8 +36,6 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include <Rodin/Alert.h>
 #include <Rodin/Assembly.h>
@@ -283,7 +281,6 @@ namespace
   struct MuscleOutlet
   {
     Real ptm = 0.0; ///< Transmural pressure, the unknown (Pa).
-    Real pim = 0.0; ///< Pressure of the muscle (Pa).
     Real pc = 0.0; ///< Pressure of the compartment, the datum of the outlet (Pa).
     Real qv = 0.0; ///< Flow of the venules (m^3/s).
     Real Ra = 0.0; ///< Resistance of the arterioles (Pa s/m^3).
@@ -319,7 +316,7 @@ namespace
         return viscosity(shear) / cfg.newtonianCalibrationViscosity;
       };
 
-      pim = cfg.intramyocardialFraction * ventricle;
+      const Real pim = cfg.intramyocardialFraction * ventricle;
       const Real drain = std::max(pim, cfg.rightAtrialPressure);
       const auto isOpen = [&] { return pim <= cfg.rightAtrialPressure || ptm > 0.0; };
 
@@ -423,7 +420,6 @@ namespace
       const Real share = cubedRadius(area) / sum;
       const Real flow = cfg.lcaTargetFlow * share;
       outlets[outlet] = {.ptm = ptm,
-        .pim = pim,
         .pc = ptm + pim,
         .qv = flow,
         .Ra = dropA / flow,
@@ -432,8 +428,7 @@ namespace
         .q0 = flow,
         .gammaA = gammaA,
         .gammaV = gammaV,
-        .phiA = phiA,
-        .phiV = phiV};
+        .phiA = phiA};
       Alert::Info() << "Outlet " << outlet << ": area " << area << " m^2, flow " << flow
                     << " m^3/s, resistances " << outlets[outlet].Ra << " and "
                     << outlets[outlet].Rv << " Pa s/m^3, compliance " << outlets[outlet].C

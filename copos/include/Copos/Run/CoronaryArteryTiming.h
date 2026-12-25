@@ -11,7 +11,6 @@
 #ifndef EXAMPLES_HEART_CORONARYARTERY_CORONARYARTERYTIMING_H
 #define EXAMPLES_HEART_CORONARYARTERY_CORONARYARTERYTIMING_H
 
-#include <algorithm>
 #include <chrono>
 
 #include <Rodin/Types.h>
@@ -33,14 +32,6 @@ namespace Rodin::Examples::Heart
     Real csv = 0.0;
     Real history = 0.0;
     Real output = 0.0;
-  };
-
-  struct MaxReal
-  {
-    Real operator()(Real lhs, Real rhs) const
-    {
-      return std::max(lhs, rhs);
-    }
   };
 
   inline Real secondsSince(CoronaryClock::time_point start)

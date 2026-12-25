@@ -119,6 +119,7 @@ int main(int argc, char** argv)
     const Real b = 5e4;
     const Real aVel = b * gamma / (beta * dt);
 
+    // The wall starts at rest: a new grid function is zero.
     PETSc::Variational::GridFunction u(Vh);
     PETSc::Variational::GridFunction vel(Vh);
     PETSc::Variational::GridFunction acc(Vh);
@@ -126,11 +127,6 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction vPred(Vh);
     PETSc::Variational::GridFunction tmp(Vh);
     const auto zero = VectorFunction{Zero(), Zero(), Zero()};
-    u = zero;
-    vel = zero;
-    acc = zero;
-    uPred = zero;
-    vPred = zero;
 
     IO::XDMF xdmf(world, "CoronarySolid", RootRank);
     xdmf.setMesh(mesh);
