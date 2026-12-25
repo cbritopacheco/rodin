@@ -28,7 +28,7 @@ Entries state what was measured and what was not.
   start of the coupling.
 - `Copos/Coronary/Mesh.h` and `DistributedMesh.h`: loading, clamped ring and motion of
   the meshes.
-- `Copos/Coronary/Prestress.h`, `Newmark.h` and `MeshLift.h`: equilibrium of the wall
+- `Copos/Coronary/StartLoad.h`, `Newmark.h` and `MeshLift.h`: equilibrium of the wall
   before the first step, its scheme in time, and the motion of the mesh of the blood.
 - `Copos/Coronary/Interface.h` and `InterfaceScatter.h`: twins of the faces and vertices
   of the interface, and the transfer of nodal values between processes.

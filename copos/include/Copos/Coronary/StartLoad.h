@@ -5,11 +5,11 @@
  *          https://www.boost.org/LICENSE_1_0.txt)
  */
 /**
- * @file Prestress.h
+ * @file StartLoad.h
  * @brief Start of a run: static load of the wall and ramp of the pressures.
  */
-#ifndef COPOS_CORONARY_PRESTRESS_H
-#define COPOS_CORONARY_PRESTRESS_H
+#ifndef COPOS_CORONARY_STARTLOAD_H
+#define COPOS_CORONARY_STARTLOAD_H
 
 #include <cstddef>
 #include <stdexcept>
