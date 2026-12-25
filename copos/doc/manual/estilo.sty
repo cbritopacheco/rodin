@@ -44,6 +44,9 @@
 \titleformat{\subsubsection}[runin]{\sffamily\bfseries\color{tinta}}{}{0pt}{}[.]
 \setcounter{secnumdepth}{2}
 \setcounter{tocdepth}{1}
+\makeatletter
+\renewcommand*{\l@section}{\@dottedtocline{1}{1.5em}{2.9em}} % Room for 15.10.
+\makeatother
 
 \pagestyle{fancy}
 \fancyhf{}

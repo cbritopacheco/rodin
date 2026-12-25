@@ -53,12 +53,13 @@ def escape(text):
 
 
 def code(text):
-    """Typesets a name. A long one in camelCase may break before a capital letter."""
+    """Typesets a name. A long one may break before a capital letter or after a hyphen."""
     text = "".join(SPECIAL.get(c, r"\dots{}" if c == "…" else c) for c in text)
     text = text.replace("--", "-{}-").replace("'", r"\textquotesingle{}")
     text = re.sub(
-        r"[A-Za-z0-9.]{19,}",
-        lambda m: re.sub(r"(?<=[a-z0-9])(?=[A-Z])", r"\\allowbreak{}", m.group()), text)
+        r"[A-Za-z0-9.-]{19,}",
+        lambda m: re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[a-z]-)(?=[a-z])", r"\\allowbreak{}",
+                         m.group()), text)
     text = "".join(SYMBOLS.get(c, c) if ord(c) > 255 else c for c in text)
     return f"\\code{{{text}}}"
 
