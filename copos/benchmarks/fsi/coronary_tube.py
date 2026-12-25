@@ -2,7 +2,7 @@
 """Runs an explicit coronary FSI program on a tube and checks blood against wall.
 
   coronary_tube.py PROGRAM DIRECTORY {p2p1,p1p1} [--steps N] [--volume LIMIT]
-                   [option of the program ...]
+                   [--gap LIMIT] [--no-heart] [option of the program ...]
 
 The tube is the one of dev/fsi/coronary_tube.py. After some time steps
 
@@ -13,7 +13,8 @@ The tube is the one of dev/fsi/coronary_tube.py. After some time steps
 - the pressure of the outlets must not jump up and down from one step to the next. The
   flow of the outlets is small, so their resistance is large;
 - the heart touches the outer face at x > 0, y = 0. It must push the wall away while it
-  fills with blood.
+  fills with blood. --no-heart leaves this check out: where the ends of the tube are
+  free, the flow moves the wall more than the heart does.
 
 A program that stops fails as well.
 """
@@ -33,7 +34,6 @@ TUBE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                     "../../../dev/fsi/coronary_tube.py")
 MESHES = {"p2p1": ("FSIFluid.mesh", "FSISolid.mesh"),
           "p1p1": ("Stenosis80.mesh", "Prismatic80.mesh")}
-GAP = 1e-9     # largest distance between the meshes over the displacement
 JUMP = 0.5     # largest part of the changes of pressure that the next step undoes
 APPROACH = 0   # largest motion of the wall towards the heart over that of the heart
 
@@ -63,7 +63,7 @@ def get_volume(vertices, cells):
     return np.abs(np.einsum("ij,ij->i", b - a, np.cross(c - a, d - a))).sum() / 6
 
 
-def check(directory, steps, volume_limit):
+def check(directory, steps, volume_limit, gap_limit, has_heart):
     """Prints the checks and returns the number of them that fail. The error of the volume
     is over the blood that enters and leaves, in norms."""
     table_name, = glob.glob(os.path.join(directory, "*.csv"))
@@ -99,11 +99,12 @@ def check(directory, steps, volume_limit):
     contact = np.linalg.norm(solid - touched, axis=1).argmin()
     approach = (wall[-1] - wall[0])[contact, 0] / (column["lv_y"][-1] - column["lv_y"][0])
 
-    checks = (("distance between the meshes over the displacement", gap, GAP),
+    checks = [("distance between the meshes over the displacement", gap, gap_limit),
               ("error of the volume over the flow", error, volume_limit),
-              ("part of the pressure changes that the next step undoes", back.max(), JUMP),
-              ("approach of the wall to the heart over the motion of the heart", approach,
-               APPROACH))
+              ("part of the pressure changes that the next step undoes", back.max(), JUMP)]
+    if has_heart:
+        checks.append(("approach of the wall to the heart over the motion of the heart",
+                       approach, APPROACH))
     failures = 0
     for name, value, limit in checks:
         passes = value <= limit  # not a number fails
@@ -121,6 +122,10 @@ def main():
     parser.add_argument("--steps", type=int, default=6)
     parser.add_argument("--volume", type=float, default=0.2,
                         help="largest error of the volume over the flow")
+    parser.add_argument("--gap", type=float, default=1e-9,
+                        help="largest distance between the meshes over the displacement")
+    parser.add_argument("--no-heart", action="store_true",
+                        help="does not check the contact with the heart")
     args, options = parser.parse_known_args()
     directory = os.path.join(os.path.abspath(args.directory), "run")
     shutil.rmtree(directory, ignore_errors=True)
@@ -139,8 +144,10 @@ def main():
             cwd=directory, stdin=subprocess.DEVNULL, stdout=output,
             stderr=subprocess.STDOUT, check=False).returncode
     if code != 0:
+        with open(log, encoding="utf-8") as output:
+            print(*[line for line in output if "error" in line.lower()], sep="")
         sys.exit(f"the program stopped with code {code}: see {log}")
-    return check(directory, args.steps, args.volume)
+    return check(directory, args.steps, args.volume, args.gap, not args.no_heart)
 
 
 if __name__ == "__main__":

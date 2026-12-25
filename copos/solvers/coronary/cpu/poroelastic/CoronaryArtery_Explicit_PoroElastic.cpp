@@ -394,6 +394,13 @@ int main(int argc, char** argv)
     const FlatSet<Attribute> solidOutletFaces(
       BoundarySolid::Outlets.begin(), BoundarySolid::Outlets.end());
 
+    // The arterioles resist the blood that crosses the outlet, which moves with the wall.
+    auto outletReaction = BoundaryIntegral(byLabel(faceResistance) * Dot(duNormal, v));
+    auto outletLoad = BoundaryIntegral(
+      byLabel(faceResistance) * Dot(meshVelocity, normalFluid) * normalFluid, v);
+    outletReaction.over(outletFaces).setOrder(2);
+    outletLoad.over(outletFaces).setOrder(2);
+
     // Inertia, convection, viscosity and velocity stabilization live in one pair
     // of cell integrators; see OseenStep.
     Problem flow(u, p, v, q);
@@ -401,7 +408,7 @@ int main(int argc, char** argv)
       Integral(p, Div(v)) + Integral(Div(u), q) +
       BoundaryIntegral(damping * Dot(u, v)).over(openFaces) +
       BoundaryIntegral(byLabel(facePressure) * Dot(v, normalFluid)).over(openFaces) +
-      BoundaryIntegral(byLabel(faceResistance) * Dot(duNormal, v)).over(outletFaces) +
+      outletReaction - outletLoad +
       cfg.inletImpedance * BoundaryIntegral(Dot(duNormal, v)).over(BoundaryFluid::Inlet) +
       cfg.inletTangentialDamping *
         BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet) +
@@ -552,7 +559,7 @@ int main(int argc, char** argv)
       {
         facePressure[label] = ramped(outlet.ptm + s.pf);
         faceResistance[label] =
-          cfg.outletResistanceScale * outlet.Ra * outlet.phiA * outlet.area;
+          cfg.outletResistanceScale * outlet.Ra * outlet.phiA * boundary.measure(label);
       }
 
       newmark.predict(dOld);
@@ -614,11 +621,13 @@ int main(int argc, char** argv)
       }
 
       const Real qIn = boundary.integrate(Dot(uCur, normalFluid), BoundaryFluid::Inlet);
+      // The outlets move with the wall, and the inlet does not.
+      const auto crossing = Dot(uCur - meshVelocity, normalFluid);
       Real qOutSum = 0.0;
       std::map<Attribute, Real> qOut;
       for (const Attribute outlet : BoundaryFluid::Outlets)
       {
-        qOut[outlet] = boundary.integrate(Dot(uCur, normalFluid), outlet);
+        qOut[outlet] = boundary.integrate(crossing, outlet);
         qOutSum += qOut[outlet];
       }
 

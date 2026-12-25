@@ -544,8 +544,8 @@ int main(int argc, char** argv)
     // Position through the thickness, from 0 on the lumen to 1 on the outer face.
     PETSc::Variational::GridFunction depth(sh);
     setHarmonic(depth,
-      {{BoundarySolid::FSI, 0.0}, {BoundarySolid::Outer[0], 1.0},
-        {BoundarySolid::Outer[1], 1.0}},
+      {{BoundarySolid::FSI, 0.0}, {BoundarySolid::FSIRing, 0.0},
+        {BoundarySolid::Outer[0], 1.0}, {BoundarySolid::Outer[1], 1.0}},
       "");
     // Part of the motion of the heart that each point of the contact takes.
     PETSc::Variational::GridFunction heartWeight(sh);
@@ -614,16 +614,20 @@ int main(int argc, char** argv)
     // the wall receives the force that the blood loses.
     const auto newTraction = interfaceTraction + robinAlpha * (uCur - meshVelocity);
 
+    // The arterioles resist the blood that crosses the outlet, which moves with the wall.
     auto outletReaction = BoundaryIntegral(
       byLabel(faceResistance) * Dot(Dot(u, normalFluid) * normalFluid, v));
+    auto outletLoad = BoundaryIntegral(
+      byLabel(faceResistance) * Dot(meshVelocity, normalFluid) * normalFluid, v);
     outletReaction.over(outletFaces).setOrder(2);
+    outletLoad.over(outletFaces).setOrder(2);
 
     Problem flow(u, p, v, q);
     flow = FlowBilinearIntegrator(oseenStep, u, v) - FlowLinearIntegrator(oseenStep, v) -
       Integral(p, Div(v)) + Integral(Div(u), q) +
       BoundaryIntegral(backflow * Dot(u, v)).over(openFaces) +
       BoundaryIntegral(byLabel(facePressure) * Dot(v, normalFluid)).over(openFaces) +
-      outletReaction +
+      outletReaction - outletLoad +
       cfg.inletImpedance *
         BoundaryIntegral(Dot(normalVelocity, v)).over(BoundaryFluid::Inlet) +
       cfg.inletTangentialDamping *
@@ -760,8 +764,8 @@ int main(int argc, char** argv)
         facePressure[outlet] = load *
           (heart.par - cfg.pressureDropScale * (heart.par - vessels.pc) -
             cfg.epicardialDrop);
-        faceResistance[outlet] =
-          cfg.outletResistanceScale * vessels.Ra * vessels.phiA * outletArea[outlet];
+        faceResistance[outlet] = cfg.outletResistanceScale * vessels.Ra * vessels.phiA *
+          boundary.measure(outlet);
       }
 
       newmark.predict(dOld);
@@ -793,7 +797,7 @@ int main(int argc, char** argv)
         interfaceTraction = traction;
       }
 
-      const auto flux = Dot(uCur, normalFluid);
+      const auto flux = Dot(uCur - meshVelocity, normalFluid);
       const Real inflow = boundary.integrate(flux, BoundaryFluid::Inlet);
       Real outflow = 0.0;
       std::map<Attribute, Real> outletFlow;

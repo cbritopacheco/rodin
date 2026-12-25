@@ -79,6 +79,7 @@ namespace Copos::Coronary
   /// @brief Coordinate across the wall: zero on the inner face and one on the outer one.
   inline const std::map<Rodin::Geometry::Attribute, Rodin::Real> TransmuralCoordinates{
     {BoundarySolid::FSI, 0.0},
+    {BoundarySolid::FSIRing, 0.0},
     {BoundarySolid::Outer[0], 1.0},
     {BoundarySolid::Outer[1], 1.0},
   };

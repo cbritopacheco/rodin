@@ -331,6 +331,20 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   copos_coronary_tube(CoronaryTubeP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq p1p1)
   copos_coronary_tube(CoronaryTubeP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1)
   copos_coronary_tube(CoronaryTubeAitken CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1)
+  # With the two sides in agreement, the error of the volume is small.
+  copos_coronary_tube(CoronaryTubeVolume CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq p1p1
+    --steps 3 --volume 1e-2 -coronary_coupling_iterations 40 -coronary_coupling_tolerance 0)
+  # Every node of the wall of this tube has a prescribed transmural coordinate, and the
+  # multigrid needs at least one that is free.
+  set(COPOS_POROELASTIC_TUBE p1p1 --steps 3 --volume 1e-2 --no-heart
+    -coronary_prestress_ramp_steps 1 -coronary_aux_pc_type jacobi)
+  copos_coronary_tube(CoronaryTubePoroelasticSerial CoronaryArtery_Explicit_PoroElastic
+    ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40)
+  copos_coronary_tube(CoronaryTubePoroelastic CoronaryArtery_Explicit_PoroElastic_MPI
+    ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40)
+  copos_coronary_tube(CoronaryTubeMonolithic CoronaryArtery_Monolithic_PoroElastic_MPI
+    ${COPOS_POROELASTIC_TUBE} --gap 1e-3 -coronary_geometry_iterations 8
+    -coronary_geometry_rtol 1e-6)
   # Controls: one exchange of data per step, a heart that pulls, outlets without implicit
   # resistance and a Newton iteration that is not enough.
   copos_coronary_tube(CoronaryTubeVolumeControl CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
@@ -349,7 +363,7 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(CoronaryTubeOutletControl
       PROPERTIES PASS_REGULAR_EXPRESSION "FAIL part of the pressure changes")
     set_tests_properties(CoronaryTubeNewtonControl
-      PROPERTIES PASS_REGULAR_EXPRESSION "the program stopped with code")
+      PROPERTIES PASS_REGULAR_EXPRESSION "prestress of the wall stopped")
   endif()
 else()
   message(STATUS "COPOS: no h5py, so the whole solvers are not tested")
