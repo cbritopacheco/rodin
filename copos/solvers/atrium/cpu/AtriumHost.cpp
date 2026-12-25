@@ -566,6 +566,19 @@ namespace Rodin::Examples::Heart
   template <size_t K>
   void Atrium<K>::setupWallShear()
   {
+    // One at the nodes of the wall and zero elsewhere. Off the wall the
+    // recovery only solves reg M x = 0, whose solution alternates in sign from
+    // node to node, so the stress and the cycle indices are kept on the wall.
+    m_wallNodes = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
+    m_wallNodes.project(Region::Boundary, VectorFunction{Real(1), Real(1), Real(1)},
+      [this](const Polytope& facet) { return isWall(facet); });
+    if (m_cfg.device)
+    {
+      // The device has its own recovery.
+      deviceSetWallNodes();
+      return;
+    }
+
     const auto normal = BoundaryNormal(m_mesh);
     const auto& cy = m_cfg.viscosity;
     const auto& uSol = m_u.getSolution();
@@ -602,15 +615,6 @@ namespace Rodin::Examples::Heart
     m_vectorProjection = Integral(m_wTrial, m_wTest);
     m_vectorProjection.assemble();
     m_wssProjection.assemble();
-
-    // One at the nodes of the wall and zero elsewhere. Off the wall the
-    // recovery only solves reg M x = 0, whose solution alternates in sign from
-    // node to node, so the stress and the cycle indices are kept on the wall.
-    m_wallNodes = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
-    m_wallNodes.project(Region::Boundary, VectorFunction{Real(1), Real(1), Real(1)},
-      [this](const Polytope& facet) { return isWall(facet); });
-    if (m_cfg.device)
-      deviceSetWallNodes();
   }
 
   template <size_t K>
