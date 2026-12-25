@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include <Rodin/Heart/CCMLC2014/Physics/ActiveRates.h>
+
 #include "Copos/Ventricle/PoroelasticLV0D.h"
 
 using Rodin::Real;
@@ -441,16 +443,8 @@ namespace
         const Real down = std::max(0., -material.u(time));
         const Real rate =
           up + w * down + material.alpha * std::hypot(ecRate, material.absRegularization);
-        constexpr std::array<Real, 6> strain = {-.4, .3, .73, 1., 1.3, 2.4};
-        constexpr std::array<Real, 6> recruitment = {0., .38, .74, 1., 1., 0.};
-        Real recruited = 0.;
-        const auto upper = std::upper_bound(strain.begin(), strain.end(), ec);
-        if (upper != strain.begin() && upper != strain.end())
-        {
-          const auto k = std::distance(strain.begin(), upper) - 1;
-          recruited = std::lerp(recruitment[k], recruitment[k + 1],
-            (ec - strain[k]) / (strain[k + 1] - strain[k]));
-        }
+        const Real recruited =
+          Rodin::Heart::CCMLC2014::Physics::computeRecruitment(ec).value;
         residual[i] = ((tauc + material.mu * ecRate) * cube(1 + 2 * ec) -
                         material.Es * (hoopStrain - ec) * (1 + 2 * hoopStrain)) /
           material.Es;
