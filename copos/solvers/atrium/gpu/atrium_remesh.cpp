@@ -54,7 +54,7 @@
 #include <Rodin/MMG.h>
 #include <Rodin/Variational.h>
 
-#include "Copos/Run/KeyValues.h"
+#include "Copos/Run/Settings.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -119,18 +119,18 @@ namespace
     Real target = 1500000, ratio = 2.5, band = 1, gradation = 1.3, hausdorff = 0;
     Real tolerance = 0.03;
     int passes = 4;
-    Copos::Run::KeyValues keys(argc, argv);
-    keys.read("in", in);
-    keys.read("out", out);
-    keys.read("cells", target);
-    keys.read("region", region);
-    keys.read("ratio", ratio);
-    keys.read("band", band);
-    keys.read("gradation", gradation);
-    keys.read("hausdorff", hausdorff);
-    keys.read("passes", passes);
-    keys.read("tolerance", tolerance);
-    keys.finish();
+    const Copos::Run::Settings settings(argc, argv);
+    in = settings.get("in", in);
+    out = settings.get("out", out);
+    target = settings.get("cells", target);
+    region = settings.get("region", region);
+    ratio = settings.get("ratio", ratio);
+    band = settings.get("band", band);
+    gradation = settings.get("gradation", gradation);
+    hausdorff = settings.get("hausdorff", hausdorff);
+    passes = settings.get("passes", passes);
+    tolerance = settings.get("tolerance", tolerance);
+    settings.requireAllRead();
     if (in.empty() || out.empty())
     {
       throw std::invalid_argument("uso: in=<malla> out=<malla> cells=<N> region=x,y,z,r "

@@ -75,7 +75,7 @@ endforeach()
 copos_benchmark(TimeSeriesTest SUBJECT run SOURCES run/TimeSeriesTest.cpp)
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
-copos_benchmark(KeyValuesTest SUBJECT run SOURCES run/KeyValuesTest.cpp)
+copos_benchmark(SettingsTest SUBJECT run SOURCES run/SettingsTest.cpp)
 copos_benchmark(OptionsTest SUBJECT run PETSC SOURCES run/OptionsTest.cpp)
 if (TARGET OptionsTest)
   add_test(NAME ProgramErrorEndsAll

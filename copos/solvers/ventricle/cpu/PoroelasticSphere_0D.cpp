@@ -230,31 +230,31 @@ namespace
   /// One simulation. Returns the last-cycle metrics; writes the CSV if asked.
   Metrics simulate(const Options& opt, Real rscale, bool write)
   {
-    const Real dt = opt.settings.num("dt", 1e-3);
-    const std::string supply = opt.settings.str("supply", "lumped");
+    const Real dt = opt.settings.get("dt", 1e-3);
+    const std::string supply = opt.settings.get("supply", "lumped");
     const bool wave = supply == "wave";
     const bool comp = supply == "compartment";
     if (!wave && !comp && supply != "lumped")
       throw std::runtime_error("supply must be lumped, wave or compartment.");
-    const bool prop = opt.settings.str("load", "poro") == "prop";
-    const Real alpha = opt.settings.num("alpha", 0.508);
-    const std::string storage = opt.settings.str("storage", "evolving");
+    const bool prop = opt.settings.get("load", "poro") == "prop";
+    const Real alpha = opt.settings.get("alpha", 0.508);
+    const std::string storage = opt.settings.get("storage", "evolving");
     if (storage != "evolving" && storage != "fixed")
       throw std::runtime_error("storage must be evolving or fixed.");
     const bool frozen = storage == "fixed";
     if (frozen && (prop || !opt.settings.has("pPfix")))
       throw std::runtime_error("storage=fixed needs load=poro and pPfix=<mmHg>.");
-    const Real pPfix = opt.settings.num("pPfix", 0.0) * mmHg;
+    const Real pPfix = opt.settings.get("pPfix", 0.0) * mmHg;
 
     // Baseline factors times the factors of this case.
-    const Factors base = calibration(opt.settings.str("calibration", "paper"));
+    const Factors base = calibration(opt.settings.get("calibration", "paper"));
     Factors factors = base;
     for (const char* key : {"Kar", "viscosity", "h0", "stiffness", "C0", "K",
            "contractility", "Rd", "Rp", "Cp", "Cd", "Gven", "preload"})
     {
       if (opt.settings.has(key))
         factors[key] =
-          (factors.count(key) ? factors[key] : Real(1)) * opt.settings.num(key, 1.0);
+          (factors.count(key) ? factors[key] : Real(1)) * opt.settings.get(key, 1.0);
     }
     Scenario scenario = Scenario::make(opt.scenario);
     scenario.bloodViscosity *=
@@ -264,10 +264,10 @@ namespace
     // node and supply delivered to the wall, both lagged one step.
     Real qInLag = 0.0, qTissueLag = 0.0;
     Model::Input in = makeInput(Scenario::make(opt.scenario),
-      (wave || comp) ? 0.0 : opt.settings.num("gammaAr", 2.0e-10), factors);
+      (wave || comp) ? 0.0 : opt.settings.get("gammaAr", 2.0e-10), factors);
     in.qArterialExternal = [&qInLag](Real) { return qInLag; };
     in.qPerfusionExternal = [&qTissueLag](Real) { return qTissueLag; };
-    const Real psv = opt.settings.num("psv", 1.0e3);
+    const Real psv = opt.settings.get("psv", 1.0e3);
     in.pSv = [psv](Real) { return psv; };
 
     Model model(in);
@@ -275,9 +275,9 @@ namespace
     model.initialize(makePoroelasticLVInitialState(in));
 
     Wave shape;
-    const Real qMean = opt.settings.num("qmean", 90.0) / mLmin;
+    const Real qMean = opt.settings.get("qmean", 90.0) / mLmin;
     if (wave)
-      shape = opt.settings.has("wave") ? Wave::fromFile(opt.settings.str("wave", ""))
+      shape = opt.settings.has("wave") ? Wave::fromFile(opt.settings.get("wave", ""))
                                        : Wave::restingLCA();
 
     Rodin::Optional<TubeViscosity> viscosity; // Used by the compartment only.
@@ -286,7 +286,7 @@ namespace
     {
       viscosity.emplace(scenario.blood());
       // Bed calibrated once on the healthy budget, whatever the scenario.
-      const Real q0 = opt.settings.num("qtarget", 90.0) / mLmin;
+      const Real q0 = opt.settings.get("qtarget", 90.0) / mLmin;
       const auto [parCal, pfCal] = healthyBudget(q0, dt, base);
       const TubeViscosity ref{BloodRheology()};
       const Real dP = std::max<Real>(parCal - pfCal, 1.0), fv = 0.13;
@@ -495,12 +495,12 @@ int main(int argc, char** argv)
 {
   try
   {
-    const Copos::Run::Settings settings(argc, argv,
-      {"calibration", "Kar", "viscosity", "h0", "stiffness", "C0", "K", "contractility",
-        "Rd", "Rp", "Cp", "Cd", "Gven", "preload", "psv", "gammaAr", "dt", "supply",
-        "qmean", "wave", "load", "alpha", "rscale", "qtarget", "fit", "storage", "pPfix",
-        "target_grad", "target_map", "summary", "label"});
-    const auto& arguments = settings.getPositional();
+    const Copos::Run::Settings settings(argc, argv);
+    settings.requireKnown({"calibration", "Kar", "viscosity", "h0", "stiffness", "C0",
+      "K", "contractility", "Rd", "Rp", "Cp", "Cd", "Gven", "preload", "psv", "gammaAr",
+      "dt", "supply", "qmean", "wave", "load", "alpha", "rscale", "qtarget", "fit",
+      "storage", "pPfix", "target_grad", "target_map", "summary", "label"});
+    const auto& arguments = settings.getOthers();
     if (arguments.size() > 3)
       throw std::runtime_error("Unknown setting '" + arguments[3] + "'.");
     const std::string name = !arguments.empty() ? arguments[0] : "healthy";
@@ -509,16 +509,16 @@ int main(int argc, char** argv)
       settings};
     if (opt.cycles < 2)
       throw std::runtime_error("The metrics need two cycles at least.");
-    const std::string label = opt.settings.str("label", opt.scenario);
+    const std::string label = opt.settings.get("label", opt.scenario);
 
     // Optional fit of the bed resistance scale to a target mean inflow
     // (secant on log rscale; the run itself is the function evaluation).
-    Real rscale = opt.settings.num("rscale", 1.0);
+    Real rscale = opt.settings.get("rscale", 1.0);
     if (opt.settings.has("fit"))
     {
-      if (opt.settings.str("supply", "lumped") != "compartment")
+      if (opt.settings.get("supply", "lumped") != "compartment")
         throw std::runtime_error("fit= requires supply=compartment.");
-      const Real target = opt.settings.num("fit", 0.0);
+      const Real target = opt.settings.get("fit", 0.0);
       auto f = [&](Real r) {
         return std::log(simulate(opt, r, false).v.at("Qcor_mean_mLmin") / target);
       };
@@ -545,19 +545,19 @@ int main(int argc, char** argv)
     if (opt.settings.has("target_grad"))
     {
       knobs.push_back({"Kar", "valve_grad_mmHg"});
-      targets.push_back(opt.settings.num("target_grad", 0.0));
+      targets.push_back(opt.settings.get("target_grad", 0.0));
     }
     if (opt.settings.has("target_map"))
     {
       knobs.push_back({"Rd", "par_mean_mmHg"});
-      targets.push_back(opt.settings.num("target_map", 0.0));
+      targets.push_back(opt.settings.get("target_map", 0.0));
     }
     if (!knobs.empty())
     {
       const size_t nk = knobs.size();
       std::vector<Real> given(nk);
       for (size_t i = 0; i < nk; ++i)
-        given[i] = opt.settings.num(knobs[i].first, 1.0);
+        given[i] = opt.settings.get(knobs[i].first, 1.0);
       auto eval = [&](const std::vector<Real>& lx) {
         Options o = opt;
         for (size_t i = 0; i < nk; ++i)
@@ -610,17 +610,17 @@ int main(int argc, char** argv)
     Metrics m = simulate(opt, rscale, true);
     // Factors on the calibration baseline (fitted or given), always reported
     // so that summaries of fitted and plain runs share one header.
-    m.set("Kar_factor", opt.settings.num("Kar", 1.0));
-    m.set("Rd_factor", opt.settings.num("Rd", 1.0));
+    m.set("Kar_factor", opt.settings.get("Kar", 1.0));
+    m.set("Rd_factor", opt.settings.get("Rd", 1.0));
     std::cout << std::setprecision(8) << "[" << label
-              << "]  calibration=" << opt.settings.str("calibration", "paper");
+              << "]  calibration=" << opt.settings.get("calibration", "paper");
     for (const auto& k : m.order)
       std::cout << "  " << k << "=" << m.v.at(k);
     std::cout << '\n';
 
     if (opt.settings.has("summary"))
     {
-      const std::string path = opt.settings.str("summary", "");
+      const std::string path = opt.settings.get("summary", "");
       const bool fresh = !std::ifstream(path).good();
       std::ofstream s(path, std::ios::app);
       if (fresh)

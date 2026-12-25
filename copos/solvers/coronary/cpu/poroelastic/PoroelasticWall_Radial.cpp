@@ -574,10 +574,10 @@ namespace
   // ---------------------------------------------------------------------------
   int inflation(const Settings& a)
   {
-    const Real mu = a.num("mu", 1e4);
-    const int N = static_cast<int>(a.num("cells", 64));
-    const Real si = a.num("stretch", 1.05);
-    const Real R0 = 2.4e-2, h0 = a.num("h0", 1.0) * 1.45e-2;
+    const Real mu = a.get("mu", 1e4);
+    const int N = a.get("cells", 64);
+    const Real si = a.get("stretch", 1.05);
+    const Real R0 = 2.4e-2, h0 = a.get("h0", 1.0) * 1.45e-2;
     const Real Rin = R0 - 0.5 * h0, Rout = R0 + 0.5 * h0;
     const Copos::Ventricle::SphericalWall cells(Rin, Rout, N);
     const Real p = cells.inflationPressure(si * Rin, [mu](Real lr, Real lt) {
@@ -592,7 +592,7 @@ namespace
               << " rel_err_pct=" << 100.0 * std::abs(p - exact) / exact << '\n';
     if (a.has("summary"))
     {
-      const std::string path = a.str("summary", "");
+      const std::string path = a.get("summary", "");
       const bool fresh = !std::ifstream(path).good();
       std::ofstream s(path, std::ios::app);
       if (fresh)
@@ -608,38 +608,38 @@ namespace
   // ---------------------------------------------------------------------------
   int run(const Settings& a)
   {
-    const std::string mode = a.str("mode", "radial");
-    const History hist(a.str("history", ""));
-    Factors f = calibration(a.str("calibration", "paper"));
+    const std::string mode = a.get("mode", "radial");
+    const History hist(a.get("history", ""));
+    Factors f = calibration(a.get("calibration", "paper"));
     for (const char* key :
       {"h0", "stiffness", "C0", "K", "viscosity", "contractility", "Gven"})
     {
       if (a.has(key))
-        f[key] = (f.count(key) ? f[key] : Real(1)) * a.num(key, 1.0);
+        f[key] = (f.count(key) ? f[key] : Real(1)) * a.get(key, 1.0);
     }
-    Model::Input in = makeInput(Scenario::make(a.str("scenario", "healthy")), 0.0, f);
-    Scenario sc = Scenario::make(a.str("scenario", "healthy"));
+    Model::Input in = makeInput(Scenario::make(a.get("scenario", "healthy")), 0.0, f);
+    Scenario sc = Scenario::make(a.get("scenario", "healthy"));
     sc.bloodViscosity *= f.count("viscosity") ? f["viscosity"] : Real(1);
     const TubeViscosity viscosity(sc.blood());
 
-    const Real dt = a.num("dt", 2.5e-4);
+    const Real dt = a.get("dt", 2.5e-4);
     const int spc = static_cast<int>(std::lround(T / dt));
-    const int maxCycles = static_cast<int>(a.num("max_cycles", 80));
-    const Real tol = a.num("tol", 1e-6);
-    const Real psv = a.num("psv", 1.0e3);
-    const Real alpha = a.num("alpha", 0.508);
-    const Real rel = a.num("rscale_rel", 1.0);
+    const int maxCycles = a.get("max_cycles", 80);
+    const Real tol = a.get("tol", 1e-6);
+    const Real psv = a.get("psv", 1.0e3);
+    const Real alpha = a.get("alpha", 0.508);
+    const Real rel = a.get("rscale_rel", 1.0);
 
     Compartment bed;
-    bed.q0 = a.num("qtarget", 90.0) / mLmin;
-    bed.Ra = rel * a.num("bed_Ra", 0.0);
-    bed.Rv = rel * a.num("bed_Rv", 0.0);
+    bed.q0 = a.get("qtarget", 90.0) / mLmin;
+    bed.Ra = rel * a.get("bed_Ra", 0.0);
+    bed.Rv = rel * a.get("bed_Rv", 0.0);
     if (!(bed.Ra > 0.0 && bed.Rv > 0.0))
     {
       throw std::runtime_error(
         "bed_Ra and bed_Rv are required (printed by PoroelasticSphere_0D).");
     }
-    bed.C = a.num("bed_C", 4.0e-10);
+    bed.C = a.get("bed_C", 4.0e-10);
     bed.gammaA = 4.0 * 5.0e-3 / 25.0e-6;
     bed.gammaV = 4.0 * 3.0e-3 / 30.0e-6;
     bed.ptm = 0.5 * bed.Rv * bed.q0;
@@ -720,7 +720,7 @@ namespace
 
     if (mode == "radial")
     {
-      RadialWall wall(in, static_cast<int>(a.num("cells", 64)));
+      RadialWall wall(in, a.get("cells", 64));
       auto pextOf = [&](const Vec& x) {
         Real pfm, qv, pmin, pmean;
         wall.diagnostics(x, pfm, qv, pmin, pmean);
@@ -814,7 +814,7 @@ namespace
         fwdEj += r.Q * dt;
       phiMinCycle = std::min(phiMinCycle, r.phiMin);
     }
-    const std::string label = a.str("label", mode);
+    const std::string label = a.get("label", mode);
     std::cout << std::setprecision(6) << "[" << label << "] mode=" << mode
               << " converged=" << (!failed && mismatch < tol) << " cycles=" << cycle
               << " mismatch=" << mismatch << " fwd_uL=" << fwd * 1e9
@@ -826,7 +826,7 @@ namespace
 
     if (a.has("out") && !last.empty())
     {
-      std::ofstream o(a.str("out", ""));
+      std::ofstream o(a.get("out", ""));
       o << std::setprecision(12)
         << "t,pv,par,pext,Qcor,qv,Qven,phi_min,phi_mean,r_in,r_out\n";
       for (const auto& r : last)
@@ -838,7 +838,7 @@ namespace
     }
     if (a.has("summary"))
     {
-      const std::string path = a.str("summary", "");
+      const std::string path = a.get("summary", "");
       const bool fresh = !std::ifstream(path).good();
       std::ofstream s(path, std::ios::app);
       if (fresh)
@@ -860,14 +860,14 @@ int main(int argc, char** argv)
 {
   try
   {
-    const Settings a(argc, argv,
-      {"mode", "history", "bed_Ra", "bed_Rv", "bed_C", "qtarget", "scenario",
+    const Settings a(argc, argv);
+    a.requireKnown({"mode", "history", "bed_Ra", "bed_Rv", "bed_C", "qtarget", "scenario",
         "calibration", "h0", "stiffness", "C0", "K", "viscosity", "contractility", "Gven",
         "psv", "alpha", "rscale_rel", "cells", "dt", "max_cycles", "tol", "out",
         "summary", "label", "mu", "stretch"});
-    if (!a.getPositional().empty())
-      throw std::runtime_error("Unknown setting '" + a.getPositional().front() + "'.");
-    if (a.str("mode", "radial") == "inflation")
+    if (!a.getOthers().empty())
+      throw std::runtime_error("Unknown setting '" + a.getOthers().front() + "'.");
+    if (a.get("mode", "radial") == "inflation")
       return inflation(a);
     return run(a);
   }

@@ -91,7 +91,7 @@
 #define DEVICE_SOLVER
 #endif
 
-#include "Copos/Run/KeyValues.h"
+#include "Copos/Run/Settings.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
@@ -144,29 +144,29 @@ namespace
   Parameters parse(int argc, char** argv)
   {
     Parameters P;
-    Copos::Run::KeyValues keys(argc - 1, argv + 1);
-    keys.read("scale", P.scale);
-    keys.read("period", P.period);
-    keys.read("cycles", P.cycles);
-    keys.read("steps", P.steps);
-    keys.read("rho", P.rho);
-    keys.read("mu", P.mu);
-    keys.read("p_in", P.inletPressureMean);
-    keys.read("p_in_amplitude", P.inletPressureAmplitude);
-    keys.read("ramp", P.rampCycles);
-    keys.read("z_in", P.inletImpedance);
-    keys.read("lv", P.ventricle);
-    keys.read("p_out", P.outletPressure);
-    keys.read("output", P.output);
-    keys.read("output_every", P.outputEvery);
+    const Copos::Run::Settings settings(argc - 1, argv + 1);
+    P.scale = settings.get("scale", P.scale);
+    P.period = settings.get("period", P.period);
+    P.cycles = settings.get("cycles", P.cycles);
+    P.steps = settings.get("steps", P.steps);
+    P.rho = settings.get("rho", P.rho);
+    P.mu = settings.get("mu", P.mu);
+    P.inletPressureMean = settings.get("p_in", P.inletPressureMean);
+    P.inletPressureAmplitude = settings.get("p_in_amplitude", P.inletPressureAmplitude);
+    P.rampCycles = settings.get("ramp", P.rampCycles);
+    P.inletImpedance = settings.get("z_in", P.inletImpedance);
+    P.ventricle = settings.get("lv", P.ventricle);
+    P.outletPressure = settings.get("p_out", P.outletPressure);
+    P.output = settings.get("output", P.output);
+    P.outputEvery = settings.get("output_every", P.outputEvery);
 #ifndef DEVICE_SOLVER
-    keys.read("tolerance", P.tolerance);
-    keys.read("max_iterations", P.maxIterations);
+    P.tolerance = settings.get("tolerance", P.tolerance);
+    P.maxIterations = settings.get("max_iterations", P.maxIterations);
 #ifndef RODIN_ATRIUM_PETSC
-    keys.read("restart", P.restart);
+    P.restart = settings.get("restart", P.restart);
 #endif
 #endif
-    keys.finish();
+    settings.requireAllRead();
     if (P.steps == 0 || P.outputEvery == 0)
       throw std::invalid_argument("steps and output_every must be positive.");
     return P;

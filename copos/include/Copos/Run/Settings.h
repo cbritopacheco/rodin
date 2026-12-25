@@ -6,14 +6,15 @@
  */
 /**
  * @file Settings.h
- * @brief Command line of the programs that do not use PETSc.
+ * @brief Command line of the form name=value.
  */
 #ifndef COPOS_RUN_SETTINGS_H
 #define COPOS_RUN_SETTINGS_H
 
-#include <cstddef>
+#include <concepts>
 #include <map>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -21,43 +22,44 @@
 namespace Copos::Run
 {
   /**
-   * @brief Settings `name=value` of the command line, and the other arguments.
+   * @brief Settings `name=value` of a program.
+   *
+   * A mistyped name must stop the program. Those that read all their settings at the
+   * start call `requireAllRead`; the others give the names they know to `requireKnown`.
    */
   class Settings
   {
     public:
       /**
-       * @brief Reads the command line.
+       * @brief Keeps the arguments of the command line.
+       *
+       * Those that start with a dash, or have no equal sign, are not settings: they are
+       * positional, or options of Kokkos and PETSc.
+       *
        * @param[in] argc Number of arguments of `main`.
        * @param[in] argv Arguments of `main`.
-       * @param[in] names Names that the program knows. Another name is an error.
        */
-      Settings(int argc, char** argv, const std::set<std::string>& names)
+      Settings(int argc, char** argv)
       {
         for (int i = 1; i < argc; ++i)
         {
           const std::string argument = argv[i];
-          const std::size_t equal = argument.find('=');
-          if (equal == std::string::npos)
-            m_positional.push_back(argument);
-          else if (names.contains(argument.substr(0, equal)))
-            m_values[argument.substr(0, equal)] = argument.substr(equal + 1);
+          const auto equal = argument.find('=');
+          if (argument.starts_with('-') || equal == std::string::npos)
+            m_others.push_back(argument);
           else
-            throw std::runtime_error("Unknown setting '" + argument + "'.");
+            m_values[argument.substr(0, equal)] = argument.substr(equal + 1);
         }
       }
 
-      /**
-       * @brief Arguments without an equal sign.
-       * @return Arguments in the order of the command line.
-       */
-      const std::vector<std::string>& getPositional() const
+      /// @brief Returns the arguments that are not settings, in their order.
+      const std::vector<std::string>& getOthers() const
       {
-        return m_positional;
+        return m_others;
       }
 
       /**
-       * @brief Whether the setting was given.
+       * @brief Whether a setting was given.
        * @param[in] name Name of the setting.
        * @return True when it has a value.
        */
@@ -67,42 +69,79 @@ namespace Copos::Run
       }
 
       /**
-       * @brief Value of a setting as text.
+       * @brief Returns a setting.
+       * @tparam T Type of the value.
        * @param[in] name Name of the setting.
-       * @param[in] fallback Value when it was not given.
-       * @return Value.
+       * @param[in] fallback Value when the setting was not given.
+       * @return Value. A text that is not of its type stops the program.
        */
-      std::string str(const std::string& name, const std::string& fallback) const
+      template <class T>
+      T get(const std::string& name, const T& fallback) const
       {
+        m_read.insert(name);
         const auto it = m_values.find(name);
-        return it == m_values.end() ? fallback : it->second;
+        if (it == m_values.end())
+          return fallback;
+        if constexpr (std::same_as<T, std::string>)
+        {
+          return it->second;
+        }
+        else
+        {
+          std::istringstream text(it->second);
+          // A negative number would wrap in a type without sign.
+          const bool wraps = std::unsigned_integral<T> && text.peek() == '-';
+          T value{};
+          if (wraps || !(text >> value) ||
+            text.peek() != std::istringstream::traits_type::eof())
+            throw std::invalid_argument(
+              name + "=" + it->second + " is not a valid value.");
+          return value;
+        }
       }
 
       /**
-       * @brief Value of a setting as a number.
+       * @brief Returns a setting that is a text.
        * @param[in] name Name of the setting.
-       * @param[in] fallback Value when it was not given.
+       * @param[in] fallback Value when the setting was not given.
        * @return Value.
        */
-      double num(const std::string& name, double fallback) const
+      std::string get(const std::string& name, const char* fallback) const
       {
-        const auto it = m_values.find(name);
-        return it == m_values.end() ? fallback : std::stod(it->second);
+        return get(name, std::string(fallback));
       }
 
       /**
        * @brief Changes a setting.
        * @param[in] name Name of the setting.
-       * @param[in] value New value.
+       * @param[in] value New value, as in the command line.
        */
       void set(const std::string& name, const std::string& value)
       {
         m_values[name] = value;
       }
 
+      /**
+       * @brief Stops the program when it was given an unknown setting.
+       * @param[in] names Names that the program knows.
+       */
+      void requireKnown(const std::set<std::string>& names) const
+      {
+        for (const auto& [name, value] : m_values)
+          if (!names.contains(name))
+            throw std::invalid_argument("Unknown setting " + name + "=" + value + ".");
+      }
+
+      /// @brief Stops the program when a setting was given and not read.
+      void requireAllRead() const
+      {
+        requireKnown(m_read);
+      }
+
     private:
       std::map<std::string, std::string> m_values;
-      std::vector<std::string> m_positional;
+      std::vector<std::string> m_others;
+      mutable std::set<std::string> m_read; ///< Names read so far.
   };
 }
 
