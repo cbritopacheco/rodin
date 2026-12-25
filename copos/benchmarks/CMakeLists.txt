@@ -132,7 +132,7 @@ if (TARGET test_kolmogorov_viscoelastic)
   add_test(NAME ViscoelasticKolmogorovTest COMMAND ${KOLMOGOROV_STUDY})
   add_test(NAME ViscoelasticKolmogorovControl COMMAND ${KOLMOGOROV_STUDY} -kf_T 1)
   set_tests_properties(ViscoelasticKolmogorovTest ViscoelasticKolmogorovControl
-    PROPERTIES LABELS "copos;arteries" PROCESSORS 2 ENVIRONMENT OMP_NUM_THREADS=1)
+    PROPERTIES LABELS "copos;arteries" PROCESSORS 2)
   set_tests_properties(ViscoelasticKolmogorovControl
     PROPERTIES PASS_REGULAR_EXPRESSION "the distance is above")
 endif()
@@ -172,7 +172,8 @@ endif()
 # These programs are small too.
 foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelControl
     ViscoelasticPressureTest ViscoelasticPressureControl ViscoelasticEnergyTest
-    ViscoelasticEnergyControl ViscoelasticEnergyVelocityControl)
+    ViscoelasticEnergyControl ViscoelasticEnergyVelocityControl
+    ViscoelasticKolmogorovTest ViscoelasticKolmogorovControl)
   if (TEST ${name})
     set_tests_properties(${name} PROPERTIES
       ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
