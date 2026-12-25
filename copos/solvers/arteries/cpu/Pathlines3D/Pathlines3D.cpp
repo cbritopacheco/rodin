@@ -483,7 +483,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         for (size_t s = 0; s < m_times.size(); ++s)
         {
           auto& u = m_u.emplace_back(*m_fes);
-          u.getData().setZero();
           for (size_t r = 0; r < m_pieces[s].size(); ++r)
           {
             const auto& [file, path] = m_pieces[s][r].velocity.front();

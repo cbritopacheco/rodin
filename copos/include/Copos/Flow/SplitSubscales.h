@@ -178,11 +178,6 @@ namespace Rodin::Examples::Heart
           for (size_t c = 0; c < dim; ++c)
             m_components[c][row - begin] = vector.getGlobalIndex({0, index}, c);
         }
-        m_convection = Variational::VectorFunction(dim, [dim](const Geometry::Point&) {
-          return Math::SpatialVector<Real>(Math::SpatialVector<Real>::Zero(dim));
-        });
-        m_divergence = 0.0;
-        m_pressureGradient.setData(m_convection.getData());
         // The polytope count of a distributed mesh is the global one.
         size_t cells = 0;
         for (auto cell = mesh.getCell(); cell; ++cell)

@@ -20,7 +20,6 @@
 #include <stdexcept>
 
 #include <boost/mpi/communicator.hpp>
-#include <boost/mpi/environment.hpp>
 
 #include <petscsys.h>
 #include <petscvec.h>
@@ -47,9 +46,7 @@
 
 namespace Rodin::Examples::Heart
 {
-  using namespace Rodin;
   using namespace Rodin::Math;
-  using namespace Rodin::Solver;
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
 
@@ -85,8 +82,6 @@ namespace Rodin::Examples::Heart
       m_uLin(m_vh),
       m_meshVelocity(m_wh),
       m_subscales(makeSubscalesParameters(m_cfg), m_sh, m_wh),
-      m_wTrial(m_vh),
-      m_wTest(m_vh),
       m_th(m_sh),
       m_fg(m_sh),
       m_fn(m_sh),
@@ -116,8 +111,7 @@ namespace Rodin::Examples::Heart
       m_flowKSP(m_flow),
       m_species(m_th, m_fg, m_fn, m_vth, m_vfg, m_vfn),
       m_speciesKSP(m_species),
-      m_vectorProjection(m_wTrial, m_wTest),
-      m_vectorProjectionKSP(m_vectorProjection),
+      m_gradientProjection(m_vh, "atrium_vproj_"),
       m_wssTrial(m_vh),
       m_wssTest(m_vh),
       m_wssProjection(m_wssTrial, m_wssTest),
@@ -190,20 +184,8 @@ namespace Rodin::Examples::Heart
   {
     startVentricle(m_model, m_input);
 
-    const auto zeroVector = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
+    // The flow fields start at zero, the blood at rest (GridFunction).
 
-    m_uOld = zeroVector;
-    m_uLin = zeroVector;
-    m_meshVelocity = zeroVector;
-    m_wss = zeroVector;
-    m_netShear = zeroVector;
-    for (auto& row : m_gradientRows)
-      row = zeroVector;
-
-    m_absShear = Real(0);
-    m_shearMagnitude = Real(0);
-    m_tawss = Real(0);
-    m_osi = Real(0);
     m_activation = Real(0);
     m_one = Real(1);
 
@@ -216,7 +198,6 @@ namespace Rodin::Examples::Heart
     m_fgCur = fg0;
     m_fgPrev = fg0;
 
-    configureMassSolver(m_vectorProjectionKSP, "atrium_vproj_");
     configureMassSolver(m_wssKSP, "atrium_wss_");
 
     // The options without a prefix are those of the flow, whose field split
@@ -248,10 +229,8 @@ namespace Rodin::Examples::Heart
     m_xdmf.add("shearStress", m_wss);
 
     m_outletArea = boundaryArea(m_cfg.outlet);
-    m_pIn = m_cfg.inletPressureMean;
     m_pOut = m_model.getState().pv;
-    m_outletPressure = m_pIn;
-    m_mitralZ = m_cfg.mitralResistanceOpen * m_outletArea;
+    m_outletPressure = m_cfg.inletPressureMean;
 
     if (isRoot())
     {
@@ -500,7 +479,6 @@ namespace Rodin::Examples::Heart
     // One at the nodes of the wall and zero elsewhere. Off the wall the
     // recovery only solves reg M x = 0, whose solution alternates in sign from
     // node to node, so the stress and the cycle indices are kept on the wall.
-    m_wallNodes = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
     m_wallNodes.project(Region::Boundary, VectorFunction{Real(1), Real(1), Real(1)},
       [this](const Polytope& facet) { return isWall(facet); });
     if (m_cfg.device)
@@ -541,10 +519,8 @@ namespace Rodin::Examples::Heart
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
       reg * Integral(Dot(m_wssTrial, m_wssTest)) - traction;
 
-    // The mesh does not move, so the matrices of the recovery are assembled
-    // here and each step assembles the loads only.
-    m_vectorProjection = Integral(m_wTrial, m_wTest);
-    m_vectorProjection.assemble();
+    // The mesh does not move, so the matrix is assembled here and each step assembles
+    // the load only.
     m_wssProjection.assemble();
   }
 
@@ -872,14 +848,13 @@ namespace Rodin::Examples::Heart
     const auto gradient = Jacobian(m_u.getSolution());
     for (size_t i = 0; i < 3; ++i)
     {
-      auto load = Integral(VectorFunction(Component(gradient, i, 0),
-                             Component(gradient, i, 1), Component(gradient, i, 2)),
-        m_wTest);
-      load.setOrder(2 * K - 1);
-      m_vectorProjection = Integral(m_wTrial, m_wTest) - load;
-      m_vectorProjection.assemble(AssemblyTarget::RHS);
-      m_vectorProjection.solve(m_vectorProjectionKSP);
-      m_gradientRows[i].setData(m_wTrial.getSolution().getData());
+      m_gradientRows[i].setData(
+        m_gradientProjection
+          .project(VectorFunction(Component(gradient, i, 0), Component(gradient, i, 1),
+                     Component(gradient, i, 2)),
+            2 * K - 1)
+          .get()
+          .getData());
     }
 
     m_wssProjection.assemble(AssemblyTarget::RHS);
@@ -916,7 +891,6 @@ namespace Rodin::Examples::Heart
     // The three indices live on the wall only: the accumulators vanish at the
     // other nodes, where TAWSS = 0 saturates the activation and OSI is 0/0.
     const auto onWall = [this](const Polytope& facet) { return isWall(facet); };
-    m_osi = Real(0);
     m_activation = Real(0);
 
     // TAWSS = (1/T) int |tau_w| dt. An exact scaling of the accumulator: no

@@ -11,9 +11,9 @@
  * @file VMSConvectionIntegrator.h
  * @brief Dynamic projected-VMS convective stabilization integrators.
  *
- * This file defines two custom cell integrators for the convection of the
- * Navier--Stokes equations. SplitSubscales.h holds this term together with the
- * others of the step; StabilizedFlowTest compares the two.
+ * This file defines custom cell integrators for the convection and the grad-div term
+ * of the Navier--Stokes equations. SplitSubscales.h holds these terms together with
+ * the others of the step; StabilizedFlowTest compares the two.
  *
  * The stabilized weak contribution implemented here is:
  *
@@ -67,13 +67,13 @@
  *   @f$d@f$, computed outside this header as part of @f$\tau_K@f$.
  *
  * The integrators below do not implement a full residual-based VMS
- * Navier--Stokes method. They implement only the convective, projected,
- * term-by-term stabilization. The advection velocity, projected convective
- * acceleration, projected tau, and dynamic subscale are treated as already known
- * fields. Consequently this contribution is suitable as a lagged Oseen/Picard
- * stabilization term. If it is used inside a Newton solve, it should be understood
- * as a frozen stabilization contribution unless the caller also differentiates
- * these external projected fields.
+ * Navier--Stokes method. They implement only two projected terms, one by one:
+ * the convective one and the grad-div one (VMSGradDiv*). The advection velocity,
+ * projected convective acceleration, projected tau, and dynamic subscale are treated
+ * as already known fields. Consequently this contribution is suitable as a lagged
+ * Oseen/Picard stabilization term. If it is used inside a Newton solve, it should be
+ * understood as a frozen stabilization contribution unless the caller also
+ * differentiates these external projected fields.
  */
 
 #include <algorithm>
@@ -87,7 +87,6 @@
 #include <Rodin/Math/SpatialVector.h>
 #include <Rodin/QF/QuadratureFormula.h>
 #include <Rodin/Variational.h>
-#include <Rodin/Variational/H1/H1Element.h>
 
 #include "PETSc/PDEs/TabulatedBasis.h"
 

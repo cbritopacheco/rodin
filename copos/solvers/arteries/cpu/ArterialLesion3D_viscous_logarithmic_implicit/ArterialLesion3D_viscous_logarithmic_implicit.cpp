@@ -84,6 +84,7 @@
 #include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/MassSolver.h"
+#include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
 #include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
@@ -96,9 +97,7 @@
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
-  using namespace Rodin;
   using namespace Rodin::Math;
-  using namespace Rodin::Solver;
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
 
@@ -114,7 +113,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   // counterpart of these helpers is Copos/Flow/PlanarLogConformation.h.
   namespace
   {
-    using Copos::Flow::configureMassSolver;
+    using Copos::Flow::Planar::PointwiseScalar;
     using Copos::Run::axpy;
     using Copos::Run::combine;
     using Copos::Run::setDefaultOption;
@@ -334,7 +333,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       ///        of R that is not linear in (psi, u) at (psi^k, u^k), R_u the
       ///        exact (linear) velocity dependence; R itself.
       std::array<Eigen::Matrix3d, 3> G;
-      std::array<Eigen::Matrix3d, 6> W;
       std::array<Eigen::Matrix3d, 6> M;
       Eigen::Matrix3d K;
       Eigen::Matrix3d R;
@@ -354,7 +352,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       LogDexp = 1,
       LogNewton = 2,
       LogD2 = 4, ///< V_m, Vk (second derivative of exp along d_j psi^k)
-      LogExpForm = 8, ///< G, W, M, K, R of the exp form
+      LogExpForm = 8, ///< G, M, K, R of the exp form
       LogSubscale = 16, ///< U_m, Uk (second derivative of exp along psi~^k)
       LogStress = 32 ///< DJ and G (needs LogNewton)
     };
@@ -370,8 +368,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     /// @brief N, A, P and r.
     void logPointNewton(LogPoint& out, const LogEig& e, const Eigen::Matrix3d& psi,
-      const Eigen::Matrix3d& Lraw, const LogModel& m, Real w = 0.0,
-      const Eigen::Vector3d& n = Eigen::Vector3d::Zero())
+      const Eigen::Matrix3d& Lraw, const LogModel& m, Real w, const Eigen::Vector3d& n)
     {
       // Config::wallKinematics: N is evaluated at L' = wallGradient(L), linear
       // in L, so its velocity derivative Q'_ab = dN/dL_ab follows by the chain
@@ -425,49 +422,6 @@ namespace Rodin::Examples::ViscoelasticFluids
               out.P[C][b](k, a) = Q[a][b].cwiseProduct(Ek).sum();
         }
     }
-
-    /// @brief A scalar field given by a callable, evaluated pointwise.
-    template <class F>
-    class PointwiseScalar final : public RealFunctionBase<PointwiseScalar<F>>
-    {
-      public:
-        using Parent = RealFunctionBase<PointwiseScalar<F>>;
-
-        explicit PointwiseScalar(F f, size_t order = 2)
-          : m_f(std::move(f)),
-            m_order(order)
-        {}
-        PointwiseScalar(const PointwiseScalar& other)
-          : Parent(other),
-            m_f(other.m_f),
-            m_order(other.m_order)
-        {}
-        PointwiseScalar(PointwiseScalar&& other)
-          : Parent(std::move(other)),
-            m_f(std::move(other.m_f)),
-            m_order(other.m_order)
-        {}
-
-        Real getValue(const Point& p) const
-        {
-          return m_f(p);
-        }
-
-        /// Not a polynomial; quadratic is enough against P1 x P1. Order 0 is
-        /// for a function known to be constant.
-        Optional<size_t> getOrder(const Geometry::Polytope&) const noexcept
-        {
-          return m_order;
-        }
-        PointwiseScalar* copy() const noexcept override
-        {
-          return new PointwiseScalar(*this);
-        }
-
-      private:
-        F m_f;
-        size_t m_order;
-    };
 
     /// @brief A 3x3 tensor field given by a callable, evaluated pointwise.
     template <class F>
@@ -772,6 +726,7 @@ namespace Rodin::Examples::ViscoelasticFluids
             const Eigen::Matrix3d gur = d2.rotate(gu);
             if (wantD2)
               e.value.Vk.setZero();
+            std::array<Eigen::Matrix3d, 6> W;
             for (size_t m = 0; m < 6; ++m)
             {
               const Eigen::Matrix3d Br = d2.rotate(B[m]);
@@ -783,7 +738,7 @@ namespace Rodin::Examples::ViscoelasticFluids
                 e.value.Vk += pk[m] * e.value.V[m];
               }
               if (wantExp)
-                e.value.W[m] = d2(gur, Br);
+                W[m] = d2(gur, Br);
             }
             if (wantD2)
               e.have |= LogD2;
@@ -814,7 +769,7 @@ namespace Rodin::Examples::ViscoelasticFluids
                 // df/dpsi_m = ptt tr(Dexp[E_m]) (= ptt tr(E E_m)).
                 e.value.M[m] =
                   (fk * Dm + ptt * Dm.trace() * (E - Id)) / (2.0 * md.lambda0) +
-                  ka * (Dm / md.dtM + e.value.W[m] - (L * Dm + Dm * L.transpose()));
+                  ka * (Dm / md.dtM + W[m] - (L * Dm + Dm * L.transpose()));
                 sumPsiM += pk[m] * e.value.M[m];
               }
               const Eigen::Matrix3d relax = fk * (E - Id) / (2.0 * md.lambda0);
@@ -1290,7 +1245,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_wallN0(m_sh),
       m_wallN1(m_sh),
       m_wallN2(m_sh),
-      m_wssRec(m_vh),
       m_qFlux(m_sh),
       m_one(m_sh),
       m_flux(m_qFlux),
@@ -2043,12 +1997,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   void ArterialLesion3DViscousLogImplicit::updateConformation()
   {
     if (twoField())
-    {
-      const auto zero = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
-      m_sigmaD = zero;
-      m_sigmaO = zero;
-      return;
-    }
+      return; // sigma stays zero
     const Real s = m_cfg.oldroydB.etaP / lambda0();
     const auto field = [](auto f) { return VectorFunction(size_t(3), f); };
     const auto sigmaAt = [this, s](const Point& p) -> Eigen::Matrix3d {
@@ -2135,44 +2084,32 @@ namespace Rodin::Examples::ViscoelasticFluids
     ++m_stepRevision; // the step data (psi^n, u^n) change
     if (m_cfg.timeOrder == 2)
     {
-      // x^{n-1} <- x^n, x^n <- x^{n+1}; the history of the next step is
-      // prepareStep's, once its dt is known.
+      // The history of the next step is prepareStep's, once its dt is known.
       m_uNm1.setData(m_uOld.getData());
-      m_uOld.setData(m_uIt.getData());
       m_pNm1.setData(m_pN.getData());
-      m_pN.setData(m_p.getSolution().getData());
       m_psiNm1D.setData(m_psiOldD.getData());
       m_psiNm1O.setData(m_psiOldO.getData());
-      m_psiOldD.setData(m_psiItD.getData());
-      m_psiOldO.setData(m_psiItO.getData());
     }
-    else
-    {
-      m_uOld.setData(m_uIt.getData());
-      m_pN.setData(m_p.getSolution().getData());
-      m_psiOldD.setData(m_psiItD.getData());
-      m_psiOldO.setData(m_psiItO.getData());
-    }
+    m_uOld.setData(m_uIt.getData());
+    m_pN.setData(m_p.getSolution().getData());
+    m_psiOldD.setData(m_psiItD.getData());
+    m_psiOldO.setData(m_psiItO.getData());
   }
 
   void ArterialLesion3DViscousLogImplicit::rejectStep()
   {
     // x^n, x^{n-1} and the history are untouched by a failed attempt; the
-    // trial solutions (read as p^n by the BDF1 projections, and as the Krylov
-    // initial guess) and the iterates go back to x^n.
+    // trial solutions (read as p^n by the BDF1 projections, and written if the run
+    // stops here) go back to x^n. solveFlow sets the iterates.
     m_u.getSolution().setData(m_uOld.getData());
     m_p.getSolution().setData(m_pN.getData());
     m_psiD.getSolution().setData(m_psiOldD.getData());
     m_psiO.getSolution().setData(m_psiOldO.getData());
-    m_uIt.setData(m_uOld.getData());
-    m_psiItD.setData(m_psiOldD.getData());
-    m_psiItO.setData(m_psiOldO.getData());
-    ++m_psiRevision;
     // The matrix of the retry differs (dt): rebuild the preconditioner.
     m_pcStale = true;
   }
 
-  ArterialLesion3DViscousLogImplicit& ArterialLesion3DViscousLogImplicit::initialize()
+  void ArterialLesion3DViscousLogImplicit::initialize()
   {
     setupSpaces();
     setupFlow();
@@ -2189,27 +2126,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         throw std::runtime_error("Failed to open " + m_cfg.csvPath);
       writeCSVHeader();
     }
-
-    m_initialized = true;
-    return *this;
   }
 
   void ArterialLesion3DViscousLogImplicit::setupSpaces()
   {
-    const auto zero = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
-
-    m_uOld = zero;
-    m_uIt = zero;
-    m_uNm1 = zero;
-    m_uHist = zero;
-    m_uAdv = zero;
-    m_pN = Real(0);
-    m_pNm1 = Real(0);
-    m_pIt = Real(0);
-    m_piRD.get() = zero;
-    m_piRO.get() = zero;
-    m_pttN = Real(1);
-    m_alpha3Dyn = Real(0);
+    // Every field starts at zero, the fluid at rest with psi = 0 (GridFunction).
     if (isOwens())
     {
       const auto& ow = m_cfg.owens;
@@ -2231,31 +2152,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_lambdaCell = Real(m_cfg.oldroydB.lambda);
       m_lambdaMax = m_cfg.oldroydB.lambda;
     }
-    m_ageOld = Real(0);
-    m_ageNm1 = Real(0);
-    m_ageHist = Real(0);
-    m_age.getSolution() = Real(0);
-    m_psiOldD = zero;
-    m_psiOldO = zero;
-    m_psiNm1D = zero;
-    m_psiNm1O = zero;
-    m_psiHistD = zero;
-    m_psiHistO = zero;
-    m_psiItD = zero;
-    m_psiItO = zero;
-    ++m_psiRevision;
-    m_wss = zero;
-    m_netShear = zero;
-    m_symRec0 = zero;
-    m_symRec1 = zero;
-    m_symRec2 = zero;
-
-    m_absShear = Real(0);
-    m_shearMagnitude = Real(0);
-    m_tawss = Real(0);
-    m_osi = Real(0);
-    m_tawssLesion = Real(0);
-    m_osiLesion = Real(0);
     m_one = Real(1);
 
     configureMassSolver(m_wssKSP, "al_wss_");
@@ -2264,8 +2160,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     setDefaultOption("-al_struct_pc_type", "bjacobi");
     setDefaultOption("-al_struct_ksp_rtol", "1e-10");
     m_structureKSP.setPrefix("al_struct_");
-
-    updateConformation(); // psi = 0: tau = I, sigma = 0
 
     m_u.setName("velocity");
     m_p.setName("pressure");
@@ -2459,8 +2353,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
-    const auto outletBackflow = 0.5 * rho * m_cfg.outletBackflowStabilization *
-      Copos::Flow::entering(m_uAdv, normal);
+    const auto outletBackflow = 0.5 * rho * Copos::Flow::entering(m_uAdv, normal);
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
     VectorFunction inlet(dim, [this](const Point& p) { return inletVelocity(p); });
 
@@ -2693,8 +2586,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
-    const auto outletBackflow = 0.5 * rho * m_cfg.outletBackflowStabilization *
-      Copos::Flow::entering(m_uAdv, normal);
+    const auto outletBackflow = 0.5 * rho * Copos::Flow::entering(m_uAdv, normal);
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
     VectorFunction inlet(dim, [this](const Point& p) { return inletVelocity(p); });
 
@@ -2844,7 +2736,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         for (size_t m = 0; m < 6; ++m)
           out += xm[m] * q.D[m];
         out *= kB * m_alpha3Dyn.getValue(p);
-        // - D2exp[psi^k, psi~^k], the known part of dexpSubscale.
+        // - D2exp[psi^k, psi~^k], the known part of the U_m of stressTrial.
         if (at.subscale)
           out -= logPointAt(at, p, LogSubscale).Uk;
         return s * out;
@@ -3090,7 +2982,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       return dynamic ? 1.0 / (rho / dt + 1.0 / a1) : a1;
     }));
     // The pressure gradient keeps the inertia with quasi-static subscales too, see
-    // updateStabilization.
+    // projectParameters (SubscaleParameters.h).
     m_alphaP.project(RealFunction([this, rho, dt](const Point& p) {
       return 1.0 / (rho / dt + 1.0 / m_alpha1.getValue(p));
     }));
@@ -3099,6 +2991,15 @@ namespace Rodin::Examples::ViscoelasticFluids
       const Real h1 = cellSize(p);
       return gradDiv * h1 * h1 / (m_cfg.c1 * m_alpha1.getValue(p));
     }));
+
+    // Pi[(grad u^n) u^n], Pi[grad p^n] and Pi[s div E^n], whose subscales are
+    // stored: no parameter in the projection. That of div u^n, an algebraic
+    // subscale, and Pi[R^n] are from the end of the last step.
+    m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
+    m_piGradP.project(Grad(m_p.getSolution()));
+    if (twoField())
+      return; // sigma = 0: no alpha3, and Pi[div sigma] stays 0
+
     // alpha3 = [c3 f/(2 eta_p) + c4 (lambda |u|/(2 eta_p h2) + lambda |grad u|/eta_p)]^-1
     // and alpha3' = (lambda/(2 eta_p dt) + 1/alpha3)^-1 (dynamic) or alpha3.
     m_alpha3.project(RealFunction([this, ob](const Point& p) {
@@ -3117,13 +3018,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       return dynamic ? 1.0 / (ob.lambda / (2.0 * ob.etaP * dt) + 1.0 / a3) : a3;
     }));
 
-    // Pi[(grad u^n) u^n], Pi[grad p^n] and Pi[s div E^n], whose subscales are
-    // stored: no parameter in the projection. That of div u^n, an algebraic
-    // subscale, and Pi[R^n] are from the end of the last step.
-    m_piConv.project(Mult(Jacobian(m_uOld), m_uOld));
-    m_piGradP.project(Grad(m_p.getSolution()));
-    if (twoField())
-      return; // sigma = 0: Pi[div sigma] stays 0
     const Real l0 = lambda0();
     const Real s = ob.etaP / l0;
     LogFields<VectorGridFunctionType> atN{
@@ -3334,8 +3228,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
-    const auto outletBackflow = 0.5 * rho * m_cfg.outletBackflowStabilization *
-      Copos::Flow::entering(m_uAdv, normal);
+    const auto outletBackflow = 0.5 * rho * Copos::Flow::entering(m_uAdv, normal);
     RealFunction pOutFn = [this](const Point&) { return m_cfg.outletPressure; };
     VectorFunction inlet(dim, [this](const Point& p) { return inletVelocity(p); });
     const auto streamV = Mult(Jacobian(m_v), m_uOld);
@@ -3473,7 +3366,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real l0 = lambda0();
     const Real s = ob.etaP / l0; // sigma = s (exp(psi) - I)
 
-    /// The psi equation is 2x the sigma equation of the exp form (2D header).
+    // The psi equation is 2x the sigma equation of the exp form.
     const Real chiScale = 2.0;
     const Real weight = getAdvectionWeight(ob.etaP, ob.lambda, l0);
     const LogModel model = logModel();
@@ -3487,8 +3380,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto convU = Mult(Jacobian(m_u), m_uAdv);
     const auto temam = Dot(Div(m_uAdv) * m_u, m_v);
 
-    const auto outletBackflow = 0.5 * rho * m_cfg.outletBackflowStabilization *
-      Copos::Flow::entering(m_uAdv, normal);
+    const auto outletBackflow = 0.5 * rho * Copos::Flow::entering(m_uAdv, normal);
 
     // Time-dependent data enter through these, so the form is assigned once
     // and only reassembled.
@@ -4441,7 +4333,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     // sign-alternating tail.
     // Projected over the cells with the nodal wall indicator.
     const size_t dim = m_mesh.getSpaceDimension();
-    m_wssRec.setData(m_wssTrial.getSolution().getData());
     m_wss.project(
       VectorFunction(dim, [this, dim](const Point& p) -> Math::SpatialVector<Real> {
         Math::SpatialVector<Real> out(dim);
@@ -4450,7 +4341,7 @@ namespace Rodin::Examples::ViscoelasticFluids
           out.setZero();
           return out;
         }
-        const auto w = m_wssRec.getValue(p);
+        const auto w = m_wssTrial.getSolution().getValue(p);
         for (Index c = 0; c < static_cast<Index>(dim); ++c)
           out(c) = w(c);
         return out;
@@ -4465,9 +4356,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
   void ArterialLesion3DViscousLogImplicit::closeCycle(Real elapsed)
   {
-    if (elapsed <= 0.0)
-      return;
-
     // TAWSS and OSI on the wall only, projected over the cells with the nodal
     // wall indicator (see m_wallArea).
     const auto onWallNode = [this](const Point& p) {
@@ -4572,8 +4460,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
   int ArterialLesion3DViscousLogImplicit::run()
   {
-    if (!m_initialized)
-      initialize();
+    initialize();
 
     const int stepsPerCycle = m_cfg.stepsPerCycle;
     const int nominalSteps = m_cfg.cycles * stepsPerCycle;
@@ -4936,6 +4823,6 @@ int main(int argc, char** argv)
     }
     world.barrier();
 
-    return Simulation(context, cfg).initialize().run();
+    return Simulation(context, cfg).run();
   });
 }
