@@ -75,6 +75,47 @@ copos_program(MiSolver PETSC MPI SOURCES atrium/cpu/MiSolver.cpp)
 Dos ideas que ya dieron resultado: guardar para toda la malla un coeficiente caro, porque Rodin la recorre una vez por
 integral; y reensamblar solo lo que cambió.
 
+La tabla \ref{tab:tiempos} es la medida de diciembre de 2026: segundos de CPU de un proceso, mediana de tres corridas, con el
+código de antes y de después de la revisión de ese mes, alternados. Las corridas del mismo caso se separan de un 5 a un
+30\,\%, y por eso se da la mediana. Una diferencia de menos del 10\,\% no dice nada.
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}L{62mm}L{48mm}rrr@{}}
+\caption{Tiempo de casos pequeños.}\label{tab:tiempos}\\
+\toprule
+\cabecera{Programa} & \cabecera{Caso} & \cabecera{Antes} & \cabecera{Ahora} & \cabecera{Cambio} \\
+\midrule
+\endfirsthead
+\toprule
+\cabecera{Programa} & \cabecera{Caso} & \cabecera{Antes} & \cabecera{Ahora} & \cabecera{Cambio} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\code{LeftAtrium2D} & 768 triángulos, 80 pasos & 1{,}8 & 1{,}4 & $-$23\,\% \\
+\code{LeftAtrium2D\_\allowbreak{}viscous} & la misma malla, 40 pasos & 6{,}7 & 4{,}4 & $-$35\,\% \\
+\code{LeftAtrium2D\_\allowbreak{}viscous\_\allowbreak{}logarithmic} & la misma malla, 80 pasos & 17{,}6 & 15{,}4 & $-$12\,\% \\
+\code{LeftAtrium2D\_\allowbreak{}viscous\_\allowbreak{}logarithmic\_\allowbreak{}implicit} & la misma malla, 16 pasos & 13{,}3 & 10{,}8 & $-$19\,\% \\
+\code{Atrium} & P1, 10\,368 tetraedros, 12 pasos & 8{,}7 & 5{,}7 & $-$35\,\% \\
+\code{Atrium} & P2, 1296 tetraedros, 8 pasos & 8{,}5 & 5{,}0 & $-$42\,\% \\
+\code{ArterialLesion2D\_\allowbreak{}viscous\_\allowbreak{}logarithmic\_\allowbreak{}implicit} & 3072 triángulos, 20 pasos & 59 & 46 & $-$22\,\% \\
+\code{ArterialLesionAxi\_\allowbreak{}viscous\_\allowbreak{}logarithmic\_\allowbreak{}implicit} & \code{cy}, 3456 triángulos, 200 pasos & 53 & 47 & $-$11\,\% \\
+\code{ArterialLesionAxi\_\allowbreak{}viscous\_\allowbreak{}logarithmic\_\allowbreak{}implicit} & polímero, 864 triángulos, 20 pasos & 22{,}2 & 22{,}5 & igual \\
+\code{ArterialLesion3D\_\allowbreak{}viscous\_\allowbreak{}logarithmic\_\allowbreak{}implicit} & \code{cy}, 4608 tetraedros, 20 pasos & 23{,}8 & 15{,}0 & $-$37\,\% \\
+\code{CoronaryArtery} & 432 tetraedros, 20 pasos & 6{,}9 & 5{,}3 & $-$24\,\% \\
+\code{CoronaryArtery\_\allowbreak{}FSI\_\allowbreak{}Explicit\_\allowbreak{}P1P1\_\allowbreak{}PETSc\_\allowbreak{}Seq} & 432 y 288 tetraedros, 40 pasos & 3{,}9 & 2{,}6 & $-$34\,\% \\
+\code{CoronaryArtery\_\allowbreak{}FSI\_\allowbreak{}Explicit\_\allowbreak{}PETSc\_\allowbreak{}Seq} & las mismas mallas, 40 pasos & 8{,}5 & 8{,}0 & $-$5\,\% \\
+\code{CoronaryArtery\_\allowbreak{}Explicit\_\allowbreak{}PoroElastic} & las mismas mallas, 20 pasos & 3{,}3 & 2{,}7 & $-$18\,\% \\
+\code{CoronaryArtery\_\allowbreak{}Explicit\_\allowbreak{}PoroElastic\_\allowbreak{}MPI} & las mismas mallas, 20 pasos & 2{,}7 & 2{,}2 & $-$21\,\% \\
+\code{CoronaryArtery\_\allowbreak{}Monolithic\_\allowbreak{}PoroElastic\_\allowbreak{}MPI} & las mismas mallas, 10 pasos & 3{,}1 & 2{,}4 & $-$22\,\% \\
+\code{PoroelasticSphere\_\allowbreak{}0D} & 10 latidos, 8500 pasos & 0{,}33 & 0{,}28 & $-$17\,\% \\
+\end{longtable}
+\end{center}
+
+Estos casos son pequeños. En una malla real pesa más el solver lineal: allí se midió un 10\,\% menos en la lesión 3D y un
+20\,\% menos por paso en la coronaria poroelástica explícita. Para una comparación rápida, \code{ctest -L copos} da el tiempo
+de cada prueba, y varias corren un programa entero.
+
 \section{Commits y ramas}
 
 \begin{itemize}
