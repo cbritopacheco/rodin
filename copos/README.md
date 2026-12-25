@@ -37,7 +37,7 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 | arterias, viscoelástico | `ArterialLesion{2D,3D,Axi}_viscous_logarithmic_implicit` | log-conformación, Newton, subescalas ortogonales | MPI |
 | | `Pathlines3D` | posproceso: trayectorias en un campo de velocidad guardado | 1 |
 | aurícula | `Atrium` | P1 o P2/P1, paso de Oseen o Newton; con `-atrium_device` el paso de flujo va al dispositivo | MPI |
-| | `LeftAtrium2D`, `LeftAtrium2D_viscous`, `…_logarithmic`, `…_logarithmic_implicit` | sección plana: newtoniano generalizado y viscoelástico. El `…_logarithmic` es semi-implícito y pide pasos cortos | MPI |
+| | `LeftAtrium2D`, `LeftAtrium2D_viscous`, `…_logarithmic`, `…_logarithmic_implicit` | sección plana: newtoniano generalizado y viscoelástico. Con flujo fuerte, el `…_implicit`: `…_viscous` solo sirve con λ·max\|u\|/H pequeño y `…_logarithmic` pide Courant menor que 4 | MPI |
 | transporte | `ProteinTest` | escalares transportados con SUPG y difusión transversal | 1 |
 
 ## Solvers en GPU

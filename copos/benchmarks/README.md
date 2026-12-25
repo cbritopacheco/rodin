@@ -59,15 +59,31 @@ de la aurícula en cada `ctest`, si Python tiene `h5py`.
 
 | solver, desde el reposo | energía usada, como máximo |
 |---|---|
-| los cuatro `LeftAtrium2D*`; presión de ±600 Pa que se invierte, Δt 0,02 s | 89 a 92 % del trabajo |
-| control: `LeftAtrium2D` sin amortiguar lo que entra (`PlaneAtriumEnergyControl`) | 127 %, y explota en el paso 18 |
+| los cuatro `LeftAtrium2D*`; presión de ±600 Pa que se invierte, Δt 0,02 s, 48 × 8 celdas | 89 a 90 % del trabajo |
+| control: `LeftAtrium2D` sin amortiguar lo que entra (`PlaneAtriumEnergyControl`) | 127 %, y se detiene en el paso 18 al pasar de 1 m/s |
 | `LeftAtrium2D` con la viscosidad dividida por 100, ±600 y ±2000 Pa (copia instrumentada) | 98 %; el esquema anterior, hasta 165 % |
 | `Atrium` P1, un ciclo con Δt 0,01 s | 13 %; el resto lo gastan las impedancias |
 | `Atrium` P1, sumando cada disipación | 97 %; el balance cierra a 10⁻⁶ |
 
-`LeftAtrium2D_viscous_logarithmic` es semi-implícito y no tiene ley de energía. Con Δt 0,02 s resiste ±600 Pa y explota
-entre ±625 y ±700 Pa según la malla; con 0,01 s resiste ±700 Pa. Con ±1000 Pa los cuatro solvers planos se detienen por su
-límite de velocidad de 1 m/s (`maxVelocity`), no porque exploten.
+**Al refinar la malla, dos de los cuatro solvers planos explotan.** Mismo caso, medido a mano con
+`plane_atrium_energy.py PROGRAMA CARPETA --refine 2 --time-step 0.01`:
+
+| solver, ±600 Pa | 48 × 8 | 96 × 16 | 192 × 32 |
+|---|---|---|---|
+| `LeftAtrium2D` | 89 % | 88 % (Δt 0,02), 91 % (0,01) | 88 % (0,02) |
+| `…_viscous_logarithmic_implicit` | 90 % | 89 % (0,02), 92 % (0,01) | 89 % (0,02) |
+| `…_viscous_logarithmic` | 90 % | **explota** (0,02), 92 % (0,01) | **explota** (0,01) |
+| `…_viscous` | 90 %, conformación perdida | **explota** (0,02, 0,01 y 0,005) | no se corrió |
+
+- `…_viscous_logarithmic` es semi-implícito. Su límite es el número de Courant max|u|·Δt/h: de 15 corridas, las siete que
+  explotaron tenían 4,9 o más antes de explotar, y ninguna de las que terminaron pasó de 5,3. Se usa con menos de 4.
+- `…_viscous` resuelve σ sin logaritmo. El tensor de conformación $I+\frac{\lambda}{\eta_p}\sigma$ deja de ser positivo
+  cuando λ·max|u|/H pasa de 0,4 (48 × 8) o de 0,2 (96 × 16), con H el semiancho del canal, y reducir Δt no lo evita. Con
+  48 × 8 y ±600 Pa la energía no explota, pero el tensor es imposible hasta en el 44 % de los nodos. El solver escribe el
+  menor autovalor (`minConformation`) y avisa la primera vez.
+
+Un programa que se detiene falla la prueba aunque la energía escrita hasta ahí sea buena. Los cuatro se detienen al pasar de
+1 m/s (`maxVelocity`): con 48 × 8 celdas y ±1000 Pa lo hacen por la velocidad del propio flujo, no porque exploten.
 
 Los drivers de coronarias no escriben lo necesario. Su balance se midió a mano, con copias instrumentadas, sobre un tubo
 sintético y 40 a 200 pasos de 1 ms. Cubre el fluido, no la energía que pueda crear el acoplamiento explícito.

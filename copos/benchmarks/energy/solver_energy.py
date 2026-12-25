@@ -154,7 +154,9 @@ def main(arguments=None):
         u_old = u
         scale = max(scale, abs(work))
         excess = kinetic + left - work
-        if excess == 0:  # also a fluid at rest that has received no work
+        if np.isnan(excess):
+            ratios.append(excess)
+        elif excess == 0:  # also a fluid at rest that has received no work
             ratios.append(1.0)
         else:
             ratios.append(1 + excess / scale if scale > 0 else np.inf)

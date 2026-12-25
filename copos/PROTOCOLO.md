@@ -99,6 +99,10 @@ escondían una del 5 % del trabajo. Cuando importa, se suma también cada disipa
 redondeo. Dos regímenes separan un esquema bueno de uno malo donde el caso normal no lo hace: viscosidad cien veces menor
 (el esquema anterior usaba hasta 1,6 veces el trabajo; el actual, 0,98) y $\Delta t\gg\tau$.
 
+**Dos mallas, no una.** Un esquema que pasa en una malla puede explotar en la siguiente: de los cuatro solvers planos de la
+aurícula, todos estables con 48 × 8 celdas, dos explotan con 96 × 16. Antes de dar un solver por estable se repite la
+prueba con la mitad de h, y el límite se da en números adimensionales (Courant, Weissenberg), no en pascales.
+
 **Lo que la energía no ve.** Medido: usar la subescala de un paso antes o tomar la divergencia de la malla nueva no hace
 explotar la energía. Se detectan con la recursión de la subescala y el flujo uniforme sobre malla móvil. La
 estabilización de divergencia tapa la falta del término antisimétrico: ese control se hace sin ella. En un canal recto
@@ -155,9 +159,12 @@ acompañado de V3.
 - Derivadas de la exponencial en forma cerrada (`LogConformation.h`), incluida la segunda en la tangente de
   $\nabla\cdot e^\psi$. Las diferencias finitas de autovalores fallan con $\psi$ grande.
 - Límites obligatorios: ε = 0 da Oldroyd-B; λ → 0 da un fluido newtoniano de viscosidad η_s + η_p.
-- El acoplamiento semi-implícito (una iteración) no tiene ley de energía. Con Δt = 0,02 s resiste ±600 Pa y explota entre
-  ±625 y ±700 Pa según la malla; con 0,01 s resiste ±700 Pa. Para flujo fuerte se usa el solver implícito, que resiste
-  ±700 Pa con 0,02 s.
+- El tensor de conformación $I+\frac{\lambda}{\eta_p}\sigma$ es definido positivo en todo fluido. Con $\psi$ lo es por
+  construcción. La formulación en σ (`LeftAtrium2D_viscous`) lo pierde, con cualquier Δt, cuando λ·max|u|/H pasa de 0,4 (8
+  celdas a lo ancho de un canal de semiancho H) o de 0,2 (16 celdas): desde ahí el resultado no es el de un fluido, aunque
+  la energía no explote. Todo solver que use σ mide su menor autovalor y avisa.
+- El acoplamiento semi-implícito (una iteración) no tiene ley de energía y pide un número de Courant max|u|·Δt/h menor
+  que 4: explotó desde 4,9 en las tres mallas probadas. Para flujo fuerte se usa el solver implícito.
 
 **Sistemas 0D**
 
@@ -242,6 +249,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Una prueba pasaba con un resultado que no era un número | inyectar un NaN | los máximos se toman con `benchmarks/Maximum.h` o `np.max`; `std::max(a, NaN)` devuelve `a` |
 | Cinco pruebas de energía recién escritas no se ejecutaban, sin aviso | leer la lista de `ctest -N`, no solo «100 % passed» | contar las pruebas: una que se omite en silencio no protege |
 | Una corrección llegó a cinco programas y no a los otros ocho, que tenían su propia copia de la función | revisión del código ya unido | antes de corregir una copia, reunirlas en `include/Copos` (`MassSolver.h`) |
+| Un solver pasaba la prueba de energía con un tensor imposible en el 44 % de los nodos | repetir la prueba con la mitad de h: explotaba, y el autovalor menor era negativo desde el cuarto paso | probar en dos mallas; medir también lo que debe tener signo |
 | Un límite de velocidad fijo parecía una explosión del esquema | repetir el caso con los cuatro solvers: paraban todos en el mismo paso | leer por qué se detuvo un programa antes de decir que explotó |
 | Un control dejó de fallar al mejorar el esquema o al declarar un orden | la suite completa tras el merge | un control fija sus órdenes de forma explícita; si deja de fallar se busca un caso más duro, no se quita |
 | Un solver directo resolvía cada paso con los factores del primero y decía haber convergido | comparar LU con el iterativo | mirar la solución, no el mensaje |

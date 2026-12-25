@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Runs a plane atrium solver for one cycle and checks its energy.
 
-  plane_atrium_energy.py PROGRAM DIRECTORY [option of the program ...]
+  plane_atrium_energy.py PROGRAM DIRECTORY [--refine N] [--amplitude PA]
+                         [--time-step S] [option of the program ...]
 
 The domain is a straight channel with the labels of the plane atrium. The inlet
 pressure is a sine and the outlet one is zero, so the flow starts from rest and
 crosses both boundaries in both directions: the case in which a fluid that enters
-without damping brings in energy. The verdict is that of solver_energy.py.
+without damping brings in energy. The verdict is that of solver_energy.py; a
+program that stops, for a speed above its limit, fails as well.
 """
 
+import argparse
+import csv
 import math
 import os
 import shutil
@@ -17,13 +21,11 @@ import sys
 
 import solver_energy
 
-PERIOD = 0.8       # s, that of the solvers
-AMPLITUDE = 600.0  # Pa, about 0.7 m/s, below the speed at which the solvers stop
-TIME_STEP = 0.02   # s
+PERIOD = 0.8  # s, that of the solvers
 WALL, APPENDAGE, INLET, OUTLET = 1, 2, 6, 14
 
 
-def write_mesh(name, nx=48, ny=8):
+def write_mesh(name, nx, ny):
     """A channel of 8 x 1 from x = -2, with the appendage on the walls of (0, 2)."""
     def node(i, j):
         return j * (nx + 1) + i + 1
@@ -59,30 +61,38 @@ def write_wave(name, amplitude, samples=40):
             wave.write(f"{PERIOD * i / samples:.10g} {pressure:.10g}\n")
 
 
-def count_steps(directory):
-    """Rows of the csv that the solver wrote."""
+def get_last_time(directory):
+    """Time of the last step that the solver wrote."""
     name = next(name for name in os.listdir(directory) if name.endswith(".csv"))
     with open(os.path.join(directory, name), encoding="utf-8") as table:
-        return sum(1 for _ in table) - 1
+        return float(list(csv.DictReader(table))[-1]["t"])
 
 
 def main():
-    if len(sys.argv) < 3:
-        sys.exit(__doc__)
-    program, directory, options = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3:]
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("program")
+    parser.add_argument("directory")
+    parser.add_argument("--refine", type=int, default=1,
+                        help="the channel has 48 N x 8 N cells")
+    parser.add_argument("--amplitude", type=float, default=600.0,
+                        help="Pa; 600 gives about 0.7 m/s, and the solvers stop at 1 m/s")
+    parser.add_argument("--time-step", type=float, default=0.02)
+    args, options = parser.parse_known_args()
+    program = os.path.abspath(args.program)
     # The fields of an earlier run would enter the balance.
-    shutil.rmtree(os.path.join(directory, "run"), ignore_errors=True)
-    directory = os.path.join(directory, "run")
+    directory = os.path.join(args.directory, "run")
+    shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
-    write_mesh(os.path.join(directory, "channel.mesh"))
-    write_wave(os.path.join(directory, "inlet.dat"), AMPLITUDE)
+    write_mesh(os.path.join(directory, "channel.mesh"), 48 * args.refine, 8 * args.refine)
+    write_wave(os.path.join(directory, "inlet.dat"), args.amplitude)
     write_wave(os.path.join(directory, "outlet.dat"), 0.0)
     log = os.path.join(directory, "run.log")
     with open(log, "w", encoding="utf-8") as output:
         code = subprocess.run(
             [program, "-la2d_mesh", "channel.mesh", "-la2d_mesh_scale", "0.02",
              "-la2d_pv", "inlet.dat", "-la2d_mv", "outlet.dat",
-             "-la2d_dt", str(TIME_STEP), "-la2d_flow_cycles", "1",
+             "-la2d_dt", str(args.time_step), "-la2d_flow_cycles", "1",
              "-la2d_species_cycles", "0", "-la2d_output_every", "1", *options],
             cwd=directory, stdin=subprocess.DEVNULL, stdout=output,
             stderr=subprocess.STDOUT, check=False).returncode
@@ -90,7 +100,7 @@ def main():
     verdict = solver_energy.main([directory, "--pressures", "pPV", "pMV"])
     if code != 0:
         print(f"the solver stopped with code {code}: see {log}")
-    elif count_steps(directory) != round(PERIOD / TIME_STEP):
+    elif get_last_time(directory) < PERIOD * (1 - 1e-6):
         sys.exit(f"the solver ended before one cycle: see {log}")
     return code or verdict
 
