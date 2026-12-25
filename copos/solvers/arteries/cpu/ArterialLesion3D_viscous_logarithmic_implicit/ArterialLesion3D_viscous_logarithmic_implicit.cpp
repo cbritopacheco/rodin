@@ -2621,12 +2621,14 @@ namespace Rodin::Examples::ViscoelasticFluids
     // <s~, A(chi) + eps(v)>, s~ = alpha3' (memS s~^n - P[R]), P[R] = R - Pi[R^n].
     const auto AD = adjointTest<D>(m_chiD, m_pttN, kA, kB, m_uOld, Ln);
     const auto AO = adjointTest<O>(m_chiO, m_pttN, kA, kB, m_uOld, Ln);
-    const auto stressKnown = PointwiseTensor([this, at, memS](const Point& p) -> Eigen::Matrix3d {
-      const Eigen::Matrix3d K = logPointAt(at, p, LogExpForm).K;
-      const Eigen::Matrix3d piR = unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p));
-      const Real a3 = m_alpha3Dyn.getValue(p);
+    const auto stressKnown =
+      PointwiseTensor([this, at, memS](const Point& p) -> Eigen::Matrix3d {
+        const Eigen::Matrix3d K = logPointAt(at, p, LogExpForm).K;
+        const Eigen::Matrix3d piR =
+          unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p));
+        const Real a3 = m_alpha3Dyn.getValue(p);
         return -a3 * (K - piR) + a3 * memS * m_subscales->at(p).sig;
-    });
+      });
     const Real ma3 = -1.0;
     // Galerkin and OSS test functions of the constitutive equation, merged so
     // that each (trial, test) pair is assembled once: chi_B - alpha3' A(chi_B).
@@ -2719,16 +2721,18 @@ namespace Rodin::Examples::ViscoelasticFluids
     // term k_a |u*.n|_- (E - E^n) : chi, E linearised as above.
     const auto inflowOut = Copos::Flow::entering(m_uAdv, normal);
     const auto outlet = m_cfg.labels.outlet;
-    const auto outletKnown = PointwiseTensor([this, at](const Point& p) -> Eigen::Matrix3d {
-      const LogPoint& q = logPointAt(at, p, LogDexp);
-      const auto d = m_psiItD.getValue(p);
-      const auto o = m_psiItO.getValue(p);
-      const Real pk[6] = { d(0), d(1), d(2), o(0), o(1), o(2) };
-      Eigen::Matrix3d out = q.exp - logEig(unpack(m_psiOldD.getValue(p), m_psiOldO.getValue(p))).exp();
-      for (size_t m = 0; m < 6; ++m)
-        out -= pk[m] * q.D[m];
-      return out;
-    });
+    const auto outletKnown =
+      PointwiseTensor([this, at](const Point& p) -> Eigen::Matrix3d {
+        const LogPoint& q = logPointAt(at, p, LogDexp);
+        const auto d = m_psiItD.getValue(p);
+        const auto o = m_psiItO.getValue(p);
+        const Real pk[6] = {d(0), d(1), d(2), o(0), o(1), o(2)};
+        Eigen::Matrix3d out =
+          q.exp - logEig(unpack(m_psiOldD.getValue(p), m_psiOldO.getValue(p))).exp();
+        for (size_t m = 0; m < 6; ++m)
+          out -= pk[m] * q.D[m];
+        return out;
+      });
     const auto withOutlet = [&](const auto& form) {
       if (m_cfg.outletConformationInflow)
         withoutTimeResidual(form +
@@ -2818,6 +2822,11 @@ namespace Rodin::Examples::ViscoelasticFluids
     LogFields<VectorGridFunctionType> at{ &m_psiItD, &m_psiItO, &m_uIt, model, &m_psiRevision };
     at.lambda = lambdaField();
     const Real hT = m_cfg.subscaleTimeResidual ? 1.0 : 0.0; // d_t psi_h in R_psi
+    // (u^k . grad) psi^k.
+    const auto advection = [advD = Mult(Jacobian(m_psiItD), m_uIt),
+                             advO = Mult(Jacobian(m_psiItO), m_uIt)](const Point& p) {
+      return unpack(advD.getValue(p), advO.getValue(p));
+    };
     if (m_cfg.newtonD2)
     {
       // psi~^k = tau' (memP psi~^n + Pi[R^n] - R^k), whose D2exp completes the
@@ -2825,22 +2834,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       // converges linearly, at a rate of the size of psi~.
       at.subscale = std::make_shared<
         const std::function<Eigen::Matrix3d(const Point&, const LogPoint&)>>(
-        [this, kB, memP, dtM, hT](const Point& p, const LogPoint& q) -> Eigen::Matrix3d {
-          Eigen::Matrix3d R = q.N +
+        [this, kB, memP, dtM, hT, advection](
+          const Point& p, const LogPoint& q) -> Eigen::Matrix3d {
+          const Eigen::Matrix3d R = q.N +
             (hT / dtM) *
               (unpack(m_psiItD.getValue(p), m_psiItO.getValue(p)) -
-                unpack(m_psiHistD.getValue(p), m_psiHistO.getValue(p)));
-          const auto GD = Jacobian(m_psiItD).getValue(p);
-          const auto GO = Jacobian(m_psiItO).getValue(p);
-          const auto uk = m_uIt.getValue(p);
-          Eigen::Vector3d advD = Eigen::Vector3d::Zero(), advO = Eigen::Vector3d::Zero();
-          for (int c = 0; c < 3; ++c)
-            for (int j = 0; j < 3; ++j)
-            {
-              advD(c) += GD(c, j) * uk(j);
-              advO(c) += GO(c, j) * uk(j);
-            }
-          R += unpack(advD, advO);
+                unpack(m_psiHistD.getValue(p), m_psiHistO.getValue(p))) +
+            advection(p);
           return kB * m_alpha3Dyn.getValue(p) *
             (memP * m_subscales->at(p).sig +
               unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) - R);
@@ -2908,58 +2908,51 @@ namespace Rodin::Examples::ViscoelasticFluids
       (-1.0) * tauP * Mult(adjointJN(1, 0, wD), m_chiO); // residual D, chi_O
     // tau' pair<C>(JN[memP psi~^n + Pi[R^n]]) = tau' sum_B A[C][B] y_B.
     const auto knownJN = [this, atN, memP](size_t c) {
-      return VectorFunction(size_t(3), [this, atN, memP, c](const Point& p) -> Math::SpatialVector<Real> {
-        const LogPoint& q = logPointAt(atN, p, LogNewton);
-        const Eigen::Matrix3d y = unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) +
+      return VectorFunction(
+        size_t(3), [this, atN, memP, c](const Point& p) -> Math::SpatialVector<Real> {
+          const LogPoint& q = logPointAt(atN, p, LogNewton);
+          const Eigen::Matrix3d y =
+            unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) +
             memP * m_subscales->at(p).sig;
-        const Eigen::Vector3d yD(y(0, 0), y(1, 1), y(2, 2)), yO(y(0, 1), y(0, 2), y(1, 2));
-        const Eigen::Vector3d v = q.A[c][0] * yD + q.A[c][1] * yO;
-        return Math::SpatialVector<Real>{{ v(0), v(1), v(2) }};
-      });
+          const Eigen::Vector3d yD(y(0, 0), y(1, 1), y(2, 2)),
+            yO(y(0, 1), y(0, 2), y(1, 2));
+          const Eigen::Vector3d v = q.A[c][0] * yD + q.A[c][1] * yO;
+          return Math::SpatialVector<Real>{{v(0), v(1), v(2)}};
+        });
     };
     // The known part of -psi~ paired against block C: w_C (Pi[R^n] + memP psi~^n)_C.
     const auto knownSub = [this, memP](bool off) {
-      return VectorFunction(size_t(3), [this, memP, off](const Point& p) -> Math::SpatialVector<Real> {
-        const Eigen::Matrix3d m = unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) +
+      return VectorFunction(
+        size_t(3), [this, memP, off](const Point& p) -> Math::SpatialVector<Real> {
+          const Eigen::Matrix3d m =
+            unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) +
             memP * m_subscales->at(p).sig;
-        return off ? Math::SpatialVector<Real>{{ 2.0 * m(0, 1), 2.0 * m(0, 2), 2.0 * m(1, 2) }}
-                   : packD(m);
-      });
+          return off
+            ? Math::SpatialVector<Real>{{2.0 * m(0, 1), 2.0 * m(0, 2), 2.0 * m(1, 2)}}
+            : packD(m);
+        });
     };
     // s tau' Dexp[memP psi~^n + Pi[R^n] - R_known] against eps(v).
-    const auto stressKnown = PointwiseTensor([this, at, kB, s, memP, dtM, hT](
-                                               const Point& p) -> Eigen::Matrix3d {
-      const LogPoint& q = logPointAt(at, p, LogNewton);
-      // R_known = R_rest - hT psi_hist/dtM - (u^k . grad) psi^k, as a tensor.
-      Eigen::Matrix3d rk;
-      rk << q.r[0](0), 0.5 * q.r[1](0), 0.5 * q.r[1](1),
-            0.5 * q.r[1](0), q.r[0](1), 0.5 * q.r[1](2),
-            0.5 * q.r[1](1), 0.5 * q.r[1](2), q.r[0](2);
-      rk -= (hT / dtM) * unpack(m_psiHistD.getValue(p), m_psiHistO.getValue(p));
-      const auto GD = Jacobian(m_psiItD).getValue(p);
-      const auto GO = Jacobian(m_psiItO).getValue(p);
-      const auto uk = m_uIt.getValue(p);
-      Eigen::Vector3d advD = Eigen::Vector3d::Zero(), advO = Eigen::Vector3d::Zero();
-      for (int c = 0; c < 3; ++c)
-        for (int j = 0; j < 3; ++j)
-        {
-          advD(c) += GD(c, j) * uk(j);
-          advO(c) += GO(c, j) * uk(j);
-        }
-      rk -= unpack(advD, advO);
+    const auto stressKnown = PointwiseTensor(
+      [this, at, kB, s, memP, dtM, hT, advection](const Point& p) -> Eigen::Matrix3d {
+        const LogPoint& q = logPointAt(at, p, LogNewton);
+        // R_known = R_rest - hT psi_hist/dtM - (u^k . grad) psi^k, as a tensor.
+        const Eigen::Matrix3d known = unpack(q.r[0], 0.5 * q.r[1]) -
+          (hT / dtM) * unpack(m_psiHistD.getValue(p), m_psiHistO.getValue(p)) -
+          advection(p);
         const Eigen::Matrix3d X = memP * m_subscales->at(p).sig +
-        unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) - rk;
-      // Dexp[X] = sum_m X_m D_m, X = sum_m X_m E_m.
-      const Real xm[6] = { X(0, 0), X(1, 1), X(2, 2), X(0, 1), X(0, 2), X(1, 2) };
-      Eigen::Matrix3d out = Eigen::Matrix3d::Zero();
-      for (size_t m = 0; m < 6; ++m)
-        out += xm[m] * q.D[m];
-      out *= kB * m_alpha3Dyn.getValue(p);
-      // - D2exp[psi^k, psi~^k], the known part of dexpSubscale.
-      if (at.subscale)
-        out -= logPointAt(at, p, LogSubscale).Uk;
-      return s * out;
-    });
+          unpack(m_piRD.get().getValue(p), m_piRO.get().getValue(p)) - known;
+        // Dexp[X] = sum_m X_m D_m, X = sum_m X_m E_m.
+        const Real xm[6] = {X(0, 0), X(1, 1), X(2, 2), X(0, 1), X(0, 2), X(1, 2)};
+        Eigen::Matrix3d out = Eigen::Matrix3d::Zero();
+        for (size_t m = 0; m < 6; ++m)
+          out += xm[m] * q.D[m];
+        out *= kB * m_alpha3Dyn.getValue(p);
+        // - D2exp[psi^k, psi~^k], the known part of dexpSubscale.
+        if (at.subscale)
+          out -= logPointAt(at, p, LogSubscale).Uk;
+        return s * out;
+      });
     // s Dexp[psi - tau' R_trial] (+ s D2exp[psi, psi~^k]) against eps(v), with
     // everything that multiplies one unknown folded into one matrix per point:
     //   block B of psi: sum_c H_c psi_c - s tau' sum_c D_c (u^k . grad) psi_c,
@@ -4734,7 +4727,8 @@ namespace Rodin::Examples::ViscoelasticFluids
                     << " subscales" << residual << "; "
                     << (twoField() ? "one linear solve of (u, p) per step"
                                    : "Newton on (u, p, psi)")
-                    << ", convection at u* (BDF extrapolation)" << Alert::Raise;
+                    << ", convection at " << (m_cfg.timeOrder == 2 ? "u*" : "u^n")
+                    << Alert::Raise;
       if (m_cfg.adaptiveTimeStep)
         Alert::Info() << "[run] step control: retry with dt x " << m_cfg.dtShrink << " (at most "
                       << m_cfg.maxStepRetries << " times, dt >= " << dtMin << " s), growth x "
@@ -5041,17 +5035,17 @@ int main(int argc, char** argv)
     readOption("-al_owens_epsilon", cfg.owens.epsilon);
     readOption("-al_owens_n0", cfg.owens.nInitial);
 
-      // The XDMF and CSV writers do not create directories.
-      if (world.rank() == 0)
+    // The XDMF and CSV writers do not create directories.
+    if (world.rank() == 0)
+    {
+      for (const std::string& path : {cfg.xdmfBasename, cfg.csvPath})
       {
-        for (const std::string& path : { cfg.xdmfBasename, cfg.csvPath })
-        {
-          const auto dir = std::filesystem::path(path).parent_path();
-          if (!dir.empty())
-            std::filesystem::create_directories(dir);
-        }
+        const auto dir = std::filesystem::path(path).parent_path();
+        if (!dir.empty())
+          std::filesystem::create_directories(dir);
       }
-      world.barrier();
+    }
+    world.barrier();
 
     return Simulation(context, cfg).initialize().run();
   });
