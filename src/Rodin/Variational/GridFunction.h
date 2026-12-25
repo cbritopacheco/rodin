@@ -50,6 +50,7 @@
 #ifndef RODIN_VARIATIONAL_GRIDFUNCTION_H
 #define RODIN_VARIATIONAL_GRIDFUNCTION_H
 
+#include <array>
 #include <atomic>
 #include <algorithm>
 #include <concepts>
@@ -868,11 +869,11 @@ namespace Rodin::Variational
           const size_t d = polytope.getDimension();
           const Index i = polytope.getIndex();
 
-          const auto& dofs = getCachedDOFs(d, i);
+          const auto& cache = getEvaluationCache(d, i);
           const auto coefficient = [&](size_t local) -> decltype(auto) {
-            return this->operator[](dofs[local]);
+            return this->operator[](cache.dofs[local]);
           };
-          const auto& element = fes.getFiniteElement(d, i);
+          const auto& element = *cache.element;
           const auto expansion = [&](const Math::SpatialPoint& coordinates) {
             RangeType value;
             element.evaluate(value, coefficient, coordinates);
@@ -908,11 +909,11 @@ namespace Rodin::Variational
           const size_t d = polytope.getDimension();
           const Index i = polytope.getIndex();
 
-          const auto& dofs = getCachedDOFs(d, i);
+          const auto& cache = getEvaluationCache(d, i);
           const auto& fes = this->getFiniteElementSpace();
-          const auto& element = fes.getFiniteElement(d, i);
+          const auto& element = *cache.element;
           const auto coefficient = [&](size_t local) -> decltype(auto) {
-            return this->operator[](dofs[local]);
+            return this->operator[](cache.dofs[local]);
           };
           const auto expansion = [&](const auto& sample) {
             RangeType value;
@@ -1480,26 +1481,20 @@ namespace Rodin::Variational
       };
 
       /**
-       * @brief Gets the thread-local evaluation cache.
-       * @returns Reference to the reusable evaluation cache.
-       */
-
-      static EvaluationCache& getEvaluationCache()
-      {
-        thread_local EvaluationCache cache;
-        return cache;
-      }
-
-      /**
-       * @brief Gets cached entity degree-of-freedom indices.
+       * @brief Gets the element and the degrees of freedom of a polytope.
+       *
+       * An integrand often evaluates several functions of one space at each
+       * point. The identity of the function selects one of a few caches of the
+       * thread, so that these functions keep their entries between points.
+       *
        * @param d Topological dimension of the evaluation entity.
        * @param i Index of the evaluation entity.
-       * @returns Reference to the cached degree-of-freedom index list.
+       * @returns Reference to the entry of this grid function.
        */
-
-      const std::vector<Index>& getCachedDOFs(size_t d, Index i) const
+      const EvaluationCache& getEvaluationCache(size_t d, Index i) const
       {
-        auto& cache = getEvaluationCache();
+        thread_local std::array<EvaluationCache, 8> caches;
+        auto& cache = caches[m_identity % caches.size()];
         const auto* fes = &this->getFiniteElementSpace();
         const auto* mesh = &fes->getMesh();
         const auto* element = &fes->getFiniteElement(d, i);
@@ -1522,7 +1517,7 @@ namespace Rodin::Variational
           for (size_t local = 0; local < count; ++local)
             cache.dofs[local] = dofs[local];
         }
-        return cache.dofs;
+        return cache;
       }
 
       Optional<std::string> m_name;
