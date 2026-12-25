@@ -951,17 +951,10 @@ namespace Rodin::Assembly
                 }
 
                 const auto polytope = seq.getPolytope(k);
-                if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells)
+                if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
+                  !constraints.hasPrescribedValue(trialFES.getDOFs(dim, k)))
                 {
-                  const auto& boundaryDOFs = trialFES.getDOFs(dim, k);
-                  const bool affected = std::any_of(
-                    boundaryDOFs.begin(), boundaryDOFs.end(), [&](Index local) {
-                      const Index column = local;
-                      return constraints.isFixed(column) &&
-                        constraints.getFixedValue(column) != PetscScalar(0);
-                    });
-                  if (!affected)
-                    continue;
+                  continue;
                 }
                 integrator->setPolytope(polytope);
 
@@ -1075,29 +1068,7 @@ namespace Rodin::Assembly
           PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
           for (auto& bf : pb.getBFs())
           {
-            const auto& op = bf.getOperator();
-            PetscInt rStart, rEnd;
-            ierr = MatGetOwnershipRange(op, &rStart, &rEnd);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            for (PetscInt i = rStart; i < rEnd; ++i)
-            {
-              PetscInt nc;
-              const PetscInt* cols;
-              const PetscScalar* vals;
-              ierr = MatGetRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              element.setRows(std::array{i});
-              element.setColumns(std::span(cols, static_cast<size_t>(nc)));
-              element.evaluate([&](size_t, size_t j) { return vals[j]; });
-              if (doMatrix)
-                element.addTo(A);
-              element.addTo(b);
-              ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
+            element.addOperator(bf.getOperator(), 0, 0, A, b);
           }
         }
 
@@ -1114,7 +1085,7 @@ namespace Rodin::Assembly
 
         // ------------------------
         // Linear forms (parallel)
-        // Note: matches your sequential single-variable sign convention: b += -LF
+        // Convention: b -= LF
         // ------------------------
         if (doVector)
         {
@@ -1521,7 +1492,7 @@ namespace Rodin::Assembly
         PetscErrorCode ierr;
 
         // ------------------------
-        // Helpers (same as your sequential)
+        // Helpers
         // ------------------------
         const auto findTrialBlock = [&](const auto& uuid) -> size_t {
           auto it = trialUUIDMap.left.find(uuid);
@@ -1773,17 +1744,10 @@ namespace Rodin::Assembly
                 const auto polytope = seq.getPolytope(k);
                 withTrialFES(uUUID, [&](const auto& uFES) {
                   withTestFES(vUUID, [&](const auto& vFES) {
-                    if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells)
+                    if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
+                      !constraints.hasPrescribedValue(uFES.getDOFs(dim, k), uOff))
                     {
-                      const auto& boundaryDOFs = uFES.getDOFs(dim, k);
-                      const bool affected = std::any_of(
-                        boundaryDOFs.begin(), boundaryDOFs.end(), [&](Index local) {
-                          const Index column = static_cast<Index>(uOff) + local;
-                          return constraints.isFixed(column) &&
-                            constraints.getFixedValue(column) != PetscScalar(0);
-                        });
-                      if (!affected)
-                        return;
+                      return;
                     }
                     integrator->setPolytope(polytope);
                     element.setRows(integrator->getTestDOFIndices()
@@ -1917,30 +1881,7 @@ namespace Rodin::Assembly
             const size_t uOff = trialOffsets[uBlock];
             const size_t vOff = testOffsets[vBlock];
 
-            const auto& op = bf.getOperator();
-            PetscInt opRows, opCols;
-            ierr = MatGetSize(op, &opRows, &opCols);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            for (PetscInt i = 0; i < opRows; ++i)
-            {
-              PetscInt nc;
-              const PetscInt* cols;
-              const PetscScalar* vals;
-              ierr = MatGetRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              element.setRows(std::array{i}, vOff);
-              element.setColumns(std::span(cols, static_cast<size_t>(nc)), uOff);
-              element.evaluate([&](size_t, size_t j) { return vals[j]; });
-              if (doMatrix)
-                element.addTo(A);
-              element.addTo(b);
-              ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
+            element.addOperator(bf.getOperator(), vOff, uOff, A, b);
           }
 
           // Assemble A

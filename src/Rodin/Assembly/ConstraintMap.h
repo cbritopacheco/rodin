@@ -124,6 +124,21 @@ namespace Rodin::Assembly
       }
 
       /**
+       * @brief Tests whether some DOF of an element is fixed to a value other than zero.
+       * @param dofs Indices in the space of the field.
+       * @param offset Index of the first DOF of the field.
+       * @returns Whether the element adds a prescribed value to the right-hand side.
+       */
+      template <class DOFs>
+      bool hasPrescribedValue(const DOFs& dofs, size_t offset = 0) const
+      {
+        return std::any_of(dofs.begin(), dofs.end(), [&](Index local) {
+          const Index i = static_cast<Index>(offset) + local;
+          return isFixed(i) && getFixedValue(i) != Scalar(0);
+        });
+      }
+
+      /**
        * @brief Expands a DOF into its master DOF row.
        * @param i DOF index.
        * @return Expansion row for @p i.

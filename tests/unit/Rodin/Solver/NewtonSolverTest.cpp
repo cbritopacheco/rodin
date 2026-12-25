@@ -376,7 +376,10 @@ TEST(NewtonSolverTest, NonfiniteResidualAndCorrection)
     if (residualFailure)
       EXPECT_TRUE(std::isinf(state[0]));
     else
+    {
       EXPECT_EQ(state[0], 1);
+      EXPECT_FALSE(std::isfinite(newton.getReport().finalStepNorm));
+    }
   }
 }
 
@@ -425,6 +428,7 @@ TEST(NewtonSolverTest, CustomStepPolicyOutcomes)
         mode == 0     ? Reason::StepRejected
           : mode == 1 ? Reason::UserCriterion
                       : Reason::StepNormIsNotFinite);
+      EXPECT_EQ(std::isfinite(newton.getReport().finalStepNorm), mode != 2);
     }
     newton.setStepPolicy(std::nullopt);
     EXPECT_FALSE(newton.getStepPolicy());
