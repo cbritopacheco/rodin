@@ -77,6 +77,7 @@
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/NodalAverage.h"
+#include "Copos/Coronary/Prestress.h"
 #include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coronary/WallLayers.h"
@@ -84,6 +85,7 @@
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Solid/GradedYeoh.h"
@@ -186,12 +188,12 @@ namespace
 
   struct Config
   {
-    // All outputs go under resultsDir so the P2/P1 and P1/P1 runs can execute
-    // concurrently (different cores) without clobbering each other's files.
+    std::string fluidMeshPath =
+      "../resources/examples/Heart/CoronaryArtery/Stenosis80.mesh";
+    std::string solidMeshPath =
+      "../resources/examples/Heart/CoronaryArtery/Prismatic80.mesh";
     std::string resultsDir = "results_p1p1_laplacian";
-    std::string xdmfBasename =
-      "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1";
-    std::string csvPath = "results_p1p1_laplacian/CoronaryArtery_FSI_Explicit_P1P1.csv";
+    std::size_t outputEvery = 10; ///< Time steps between two outputs of the fields.
     Real meshScale = 1.0e-3;
 
     Real dt = 1.0e-3;
@@ -252,15 +254,9 @@ namespace
 
     Real outletResistanceScale = 1.0;
 
-    // Static follower-pressure prestress: ramp 0 -> par(0) in this many
-    // increments (0 = disabled)
-    size_t prestressSteps = 50;
-
-    // Prestress STATICALLY to prestressFraction*par, then ramp the remaining
-    // (1 - prestressFraction) of the loads smoothly from prestressFraction -> 1
-
-    Real prestressFraction = 0.975;
-    size_t prestressRampSteps = 10;
+    // The wall takes 97.5 % of the pressure before the first step.
+    StartLoad start{
+      .prestressSteps = 50, .prestressFraction = 0.975, .prestressRampSteps = 10};
 
     // Projected-VMS convective stabilization scale (lagged Oseen, ported from
     // the working CoupledLV0DCoronary3D fluid).  0 disables the VMS terms and
@@ -393,13 +389,15 @@ namespace
    */
   static void readOptions(Config& cfg)
   {
-    readOption("-coronary_dt", cfg.dt);
+    readOption("-coronary_fluid_mesh", cfg.fluidMeshPath);
+    readOption("-coronary_solid_mesh", cfg.solidMeshPath);
+    readOption("-coronary_results_dir", cfg.resultsDir);
+    readOption("-coronary_output_every", cfg.outputEvery, 1);
+    cfg.start.readOptions();
+    readOption("-coronary_dt", cfg.dt, 1.0e-9);
     readOption("-coronary_nsteps", cfg.nsteps);
     readOption("-coronary_coupling_iterations", cfg.couplingIterations, 1);
     readOption("-coronary_coupling_tolerance", cfg.couplingTolerance);
-    readOption("-coronary_prestress_steps", cfg.prestressSteps);
-    readOption("-coronary_prestress_fraction", cfg.prestressFraction, 0.0, 1.0);
-    readOption("-coronary_prestress_ramp_steps", cfg.prestressRampSteps);
     readOption("-coronary_vms_scale", cfg.vmsScale, 0.0);
     readOption("-coronary_graddiv_scale", cfg.gradDivScale, 0.0);
     readOption("-coronary_pgp_scale", cfg.pgpScale, 0.0);
@@ -516,12 +514,8 @@ namespace
       }
     }
 
-    if (!converged || !std::isfinite(ptm))
-    {
-      std::cerr << "Warning: coronary outlet solve did not converge. "
-                << "Keeping previous state.\n";
-      ptm = ptmOld;
-    }
+    if (!converged)
+      throw std::runtime_error("The pressure of an outlet did not converge.");
 
     // Final consistent evaluation at the converged state.
     const Real pc = ptm + pim;
@@ -554,6 +548,8 @@ namespace
 int main(int argc, char** argv)
 {
   return Copos::Run::program(argc, argv, [&] {
+    Copos::Run::requireOneProcess();
+
     // A direct solver for every linear system that has no options of its own.
     Copos::Run::setDirectSolver();
 
@@ -567,32 +563,17 @@ int main(int argc, char** argv)
 
     Config cfg;
     readOptions(cfg);
-
-    // Create the per-case results directory (idempotent) so XDMF/CSV writes
-    // land in their own folder.
-    if (!cfg.resultsDir.empty())
-    {
-      std::error_code ec;
-      std::filesystem::create_directories(cfg.resultsDir, ec);
-      if (ec)
-      {
-        std::cerr << "Warning: could not create results directory '" << cfg.resultsDir
-                  << "': " << ec.message() << '\n';
-      }
-    }
+    std::filesystem::create_directories(cfg.resultsDir);
+    const std::string output = cfg.resultsDir + "/CoronaryArtery_FSI_Explicit_P1P1";
 
     const Ventricle::Input modelInput = makeModelInput();
     Ventricle model(modelInput);
     initializeVentricle(model, modelInput);
 
-    const std::string fluidMesh =
-      "../resources/examples/Heart/CoronaryArtery/Stenosis80.mesh";
-    MeshType meshFluid = loadMesh(fluidMesh, cfg.meshScale);
+    MeshType meshFluid = loadMesh(cfg.fluidMeshPath, cfg.meshScale);
     const size_t dimFluid = meshFluid.getSpaceDimension();
 
-    const std::string solidMesh =
-      "../resources/examples/Heart/CoronaryArtery/Prismatic80.mesh";
-    MeshType meshSolid = loadMesh(solidMesh, cfg.meshScale);
+    MeshType meshSolid = loadMesh(cfg.solidMeshPath, cfg.meshScale);
     const size_t dimSolid = meshSolid.getSpaceDimension();
 
     // Spatial dimension shared by both blocks (used by the coupling fields).
@@ -619,6 +600,14 @@ int main(int argc, char** argv)
       BoundaryFluid::Outlets.begin(), BoundaryFluid::Outlets.end());
     const FlatSet<Attribute> solidOutletFaces(
       BoundarySolid::Outlets.begin(), BoundarySolid::Outlets.end());
+    const FlatSet<Attribute> clampedFaces{BoundarySolid::Inlet, BoundarySolid::FSIRing};
+    warnAboutEmptyConditions(meshFluid,
+      {{"interface", {BoundaryFluid::FSI}}, {"inlet", {BoundaryFluid::Inlet}},
+        {"outlets", outletFaces}});
+    warnAboutEmptyConditions(meshSolid,
+      {{"interface", {BoundarySolid::FSI}}, {"inlet of the wall", {BoundarySolid::Inlet}},
+        {"outlets of the wall", solidOutletFaces},
+        {"contact with the heart", {BoundarySolid::Contact[0]}}});
 
     // Fluid problem
     using VelocityFES = H1<1, Math::SpatialVector<Real>, MeshType>;
@@ -672,6 +661,7 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction dState(dh); // total solid displacement (current)
     PETSc::Variational::GridFunction dOld(dh); // total solid displacement (previous step)
     PETSc::Variational::GridFunction dIter(dh); // coupling iterate (= dState)
+    PETSc::Variational::GridFunction dHandoff(dh); // displacement of the prestress
     PETSc::Variational::GridFunction etaState(
       dh); // solid displacement increment (SNES state)
     PETSc::Variational::GridFunction dPred(dh); // Newmark displacement predictor
@@ -717,6 +707,7 @@ int main(int argc, char** argv)
     dState = zero;
     dOld = zero;
     dIter = zero;
+    dHandoff = zero;
     etaState = zero;
     dPred = zero;
     vPred = zero;
@@ -740,7 +731,7 @@ int main(int argc, char** argv)
     fluidTraction.setName("FluidTraction");
     aleDisp.setName("ALEDisp");
 
-    IO::XDMF xdmf_fluid(cfg.xdmfBasename + "fluid");
+    IO::XDMF xdmf_fluid(output + "fluid");
     xdmf_fluid.setMesh(meshFluid);
     xdmf_fluid.add("FluidVelocity", uOld);
     xdmf_fluid.add("FluidPressure", pOld);
@@ -750,18 +741,17 @@ int main(int argc, char** argv)
     xdmf_fluid.add("shearStress", shearWall);
     xdmf_fluid.write(0.0).flush();
 
-    IO::XDMF xdmf_solid(cfg.xdmfBasename + "solid");
+    IO::XDMF xdmf_solid(output + "solid");
     xdmf_solid.setMesh(meshSolid);
     xdmf_solid.add("Displacement", dState);
     xdmf_solid.add("SolidVelocity", solidVelocity);
     xdmf_solid.write(0.0).flush();
 
-    IO::XDMF xdmf_laplacian(cfg.xdmfBasename + "laplacian");
+    IO::XDMF xdmf_laplacian(output + "laplacian");
     xdmf_laplacian.setMesh(meshSolid);
     xdmf_laplacian.add("laplacian", l.getSolution());
 
-    std::ofstream csv;
-    csv.open(cfg.csvPath);
+    std::ofstream csv(output + ".csv");
     csv << "t,lv_y,lv_v,lv_pv,lv_par,lv_pd,q_in,q_out_total";
     for (const Attribute outlet : BoundaryFluid::Outlets)
       csv << ",q_out_" << outlet << ",p_out_" << outlet;
@@ -1063,19 +1053,6 @@ int main(int argc, char** argv)
           value(i) = us(i);
       }
 
-      if (!isFinite(value))
-      {
-        static bool reported = false;
-        if (!reported)
-        {
-          reported = true;
-          Alert::Warning()
-            << "interfaceSolidVelocity: non-finite interface velocity sample; "
-            << "using zero there (warned once)." << Alert::Raise;
-        }
-        value.setZero();
-      }
-
       return value;
     });
 
@@ -1189,29 +1166,15 @@ int main(int argc, char** argv)
     auto interfaceSolidDisplacement = VectorFunction(dim, [&](const Point& xf) {
       const Point xs = movePointToTwin(xf, meshSolid, twins.fluidToSolid);
 
-      Math::SpatialVector<Real> value(dim);
-      value.setZero();
-
       const auto ds = dIter(xs);
+      Math::SpatialVector<Real> value(dim);
       for (Index i = 0; i < static_cast<Index>(dim); ++i)
         value(i) = ds(i);
-
-      if (!isFinite(value))
-      {
-        static bool reported = false;
-        if (!reported)
-        {
-          reported = true;
-          Alert::Warning() << "interfaceSolidDisplacement: non-finite cross-mesh sample; "
-                           << "using zero there (warned once)." << Alert::Raise;
-        }
-        value.setZero();
-      }
-
       return value;
     });
 
-    // Harmonic ALE lift (reference config).
+    // Harmonic extension of the displacement of the wall to the reference mesh of the
+    // fluid. The outlets follow the wall, whose ends move on springs.
     PETSc::Variational::TrialFunction dMove(dfh);
     PETSc::Variational::TestFunction vMove(dfh);
 
@@ -1227,10 +1190,7 @@ int main(int argc, char** argv)
     Problem ale(dMove, vMove);
     ale = Integral(aleStiffFn * Jacobian(dMove), Jacobian(vMove)) +
       DirichletBC(dMove, interfaceSolidDisplacement).on(BoundaryFluid::FSI) +
-      DirichletBC(dMove, zero)
-        .on(BoundaryFluid::Inlet, BoundaryFluid::Outlets[0], BoundaryFluid::Outlets[1],
-          BoundaryFluid::Outlets[2], BoundaryFluid::Outlets[3], BoundaryFluid::Outlets[4],
-          BoundaryFluid::Outlets[5], BoundaryFluid::FSIRing);
+      DirichletBC(dMove, zero).on(BoundaryFluid::Inlet, BoundaryFluid::FSIRing);
 
     // Lagged solid Robin data, per reference area:
     //   J_a [ alpha (d_dot - c d^{n+1}) - alpha u_f^{k-1} - lambda^{k-1} ],
@@ -1321,6 +1281,9 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(dState, normalSolid), Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0]) -
       heartK *
+        BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
+          .over(BoundarySolid::Contact[0]) -
+      heartK *
         BoundaryIntegral(disp0DFn * l.getSolution(), Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0])
       // Robin-Robin transmission (solid side), per current area (J_a):
@@ -1368,7 +1331,7 @@ int main(int argc, char** argv)
     }
 
     laplacian.assemble();
-    Solver::KSP(laplacian).solve();
+    Copos::Run::solve(laplacian, "");
 
     // Transmural coordinate: Delta xi = 0, xi = 0 on the luminal (FSI)
     // surface, xi = 1 on the adventitial surface (Outer).  Natural BC on the
@@ -1380,7 +1343,7 @@ int main(int argc, char** argv)
       DirichletBC(xiT, RealFunction(1.0))
         .on(BoundarySolid::Outer[0], BoundarySolid::Outer[1]);
     thickness.assemble();
-    Solver::KSP(thickness).solve();
+    Copos::Run::solve(thickness, "");
     xi.setData(xiT.getSolution().getData());
     Alert::Info() << "  [grade] transmural xi solved; multipliers"
                   << "  intima=" << cfg.layers.intima << "  media=" << cfg.layers.media
@@ -1397,69 +1360,23 @@ int main(int argc, char** argv)
     ale.assemble();
     Solver::KSP aleSolver(ale);
 
-    if (cfg.prestressSteps > 0)
+    if (cfg.start.prestressSteps > 0)
     {
-      // Prestress statically to prestressFraction*par; the dynamic loop ramps
-      // the remaining (1 - prestressFraction) over prestressRampSteps.
-      const Real p0 = cfg.prestressFraction * model.getState().par;
-      Real prestressPressure = 0.0;
-
-      PETSc::Variational::TrialFunction dPre(dh);
-      PETSc::Variational::TestFunction wPre(dh);
-      Solid::InternalVirtualWorkTangent preTangent(law, dPre, wPre, dState);
-      Solid::InternalVirtualWorkResidual preInternal(law, wPre, dState);
-
-      // Follower pressure (exact deformed-surface load + consistent
-      // tangent): full quadratic Newton up to total pressure.
-      Solid::FollowerPressureForce preLoad(prestressPressure, wPre, dState);
-      preLoad.over(BoundarySolid::FSI);
-      Solid::FollowerPressureTangent preLoadK(prestressPressure, dPre, wPre, dState);
-      preLoadK.over(BoundarySolid::FSI);
-
-      // The outlets are NOT clamped: they carry the same elastic tethering
-      // spring a used by the dynamic problem (tangent on dPre + residual on
-      // dState), so the prestressed state hands off to the dynamics without a
-      // jump when the springs take over.  Only the inlet and its ring band
-      // are pinned (the anchor of the tree).
-      Problem prestress(dPre, wPre);
-      prestress = preTangent + preInternal + preLoadK + preLoad +
-        a * BoundaryIntegral(dPre, wPre).over(solidOutletFaces) +
-        a * BoundaryIntegral(dState, wPre).over(solidOutletFaces) +
-        DirichletBC(dPre, zero).on(BoundarySolid::Inlet, BoundarySolid::FSIRing);
-
-      prestress.assemble();
-      Solver::KSP kspPre(prestress);
-      Solver::SNES snesPre(kspPre);
-      snesPre.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
-      snesPre.setStateUpdate([&](const PETSc::Math::Vector& state) {
-        etaState.setData(state, 0);
-        dState = dOld; // dOld stays zero: etaState accumulates the full lift
-        dState += etaState;
-      });
-
-      for (size_t k = 1; k <= cfg.prestressSteps; ++k)
-      {
-        prestressPressure =
-          (static_cast<Real>(k) / static_cast<Real>(cfg.prestressSteps)) * p0;
-        snesPre.solve();
-        if (!snesPre.converged())
-        {
-          std::cerr << "Prestress SNES failed at increment " << k << " / "
-                    << cfg.prestressSteps << "; continuing with the last "
-                    << "converged (partial) prestress state.\n";
-          break;
-        }
-      }
-      Alert::Info() << "Prestressed wall to " << prestressPressure << " Pa in "
-                    << cfg.prestressSteps << " increment(s)" << Alert::Raise;
+      const Real p0 = cfg.start.prestressFraction * model.getState().par;
+      prestressWall(law, p0, cfg.start.prestressSteps, BoundarySolid::FSI, clampedFaces,
+        solidOutletFaces, cfg.aViscCondition, dState);
+      Alert::Info() << "Prestressed wall to " << p0 << " Pa in "
+                    << cfg.start.prestressSteps << " increment(s)" << Alert::Raise;
 
       // Commit the prestressed state as the dynamic initial condition (zero
       // velocity / acceleration are already set) and lift the fluid mesh.
       dOld.setData(dState.getData());
       dIter.setData(dState.getData());
+      if (cfg.subtractHeartHandoffOffset)
+        dHandoff.setData(dState.getData());
       setVertices(meshFluid, referenceVertices);
       ale.assemble(AssemblyTarget::RHS);
-      aleSolver.solve();
+      Copos::Run::solve(aleSolver);
       aleDisp.setData(dMove.getSolution().getData());
       aleDispOld.setData(aleDisp.getData());
       displaceVertices(meshFluid, referenceVertices, aleDisp);
@@ -1501,8 +1418,8 @@ int main(int argc, char** argv)
       const auto rep = model.step(dt);
       if (!rep.converged)
       {
-        std::cerr << "0D model failed at step " << step << '\n';
-        break;
+        throw std::runtime_error(
+          "The ventricle did not converge in step " + std::to_string(step) + ".");
       }
 
       const auto& s = model.getState();
@@ -1518,16 +1435,7 @@ int main(int argc, char** argv)
         disp0D = cfg.heartDisplacementScale * s.y;
       }
 
-      // Prestress-handoff ramp
-      Real loadRamp = 1.0;
-      if (cfg.prestressFraction < 1.0 && cfg.prestressRampSteps > 0)
-      {
-        const Real sRamp = std::min(Real(1.0),
-          static_cast<Real>(step - 1) / static_cast<Real>(cfg.prestressRampSteps));
-        const Real ss = sRamp * sRamp * (3.0 - 2.0 * sRamp); // smoothstep 0 -> 1
-        loadRamp = cfg.prestressFraction + (1.0 - cfg.prestressFraction) * ss;
-      }
-
+      const Real loadRamp = cfg.start.getFactor(step);
       pinValue = loadRamp * s.par;
       for (const auto& [tag, bc] : wk)
       {
@@ -1565,7 +1473,6 @@ int main(int argc, char** argv)
         qOut[outlet] = 0.0;
       Real qOutSum = 0.0;
       Real qIn = 0.0;
-      bool stepFailed = false;
       Real lastRel = 0.0; // final relative interface change (coupling)
       size_t couplesDone = 0; // coupling iterates actually performed
 
@@ -1579,11 +1486,8 @@ int main(int argc, char** argv)
           snes.solve();
           if (!snes.converged())
           {
-            std::cerr << "Solid SNES failed at step " << step << " (coupling iterate "
-                      << couple << ") after " << snes.getIterationNumber()
-                      << " iterations.\n";
-            stepFailed = true;
-            break;
+            throw std::runtime_error("Newton of the wall did not converge in step " +
+              std::to_string(step) + ", iteration " + std::to_string(couple) + ".");
           }
 
           // Full (un-relaxed) interface update: dIter <- dState.
@@ -1621,22 +1525,8 @@ int main(int argc, char** argv)
 
           setVertices(meshFluid, referenceVertices);
           ale.assemble(AssemblyTarget::RHS);
-          aleSolver.solve();
+          Copos::Run::solve(aleSolver);
           aleDisp.setData(dMove.getSolution().getData());
-
-          {
-            PetscReal aleNorm = 0.0;
-            VecNorm(aleDisp.getData(), NORM_INFINITY, &aleNorm);
-            if (!std::isfinite(static_cast<Real>(aleNorm)))
-            {
-              std::cerr << "ALE lift non-finite at step " << step << " (coupling iterate "
-                        << couple << "): the fluid mesh is tangling -- reduce the "
-                        << "imposed interface displacement (e.g. "
-                        << "-coronary_heart_disp_scale) or the time step.\n";
-              stepFailed = true;
-              break;
-            }
-          }
 
           // ALE mesh velocity.
           meshVelocity = aleDisp;
@@ -1649,7 +1539,7 @@ int main(int argc, char** argv)
           flow.assemble().setFieldSplits();
           if (!flowSolver)
             flowSolver.emplace(flow);
-          flowSolver->solve();
+          Copos::Run::solve(*flowSolver);
           uCur.setData(u.getSolution().getData());
           pCur.setData(p.getSolution().getData());
 
@@ -1658,9 +1548,6 @@ int main(int argc, char** argv)
           interfaceTraction.setData(interfaceTractionNew.getData());
         }
       }
-
-      if (stepFailed)
-        break;
 
       // ------------------------------------------------------------------
       // Wall shear stress -- an OUTPUT diagnostic, computed ONCE per step
@@ -1688,7 +1575,10 @@ int main(int argc, char** argv)
           return o;
         });
         LinearForm<VelocityFES, ::Vec> wssLoad(wssTest);
-        wssLoad = BoundaryIntegral(wallStressRec, wssTest).over(BoundaryFluid::FSI);
+        // The stress has degree one on a face, and it declares none.
+        auto stressLoad = BoundaryIntegral(wallStressRec, wssTest);
+        stressLoad.over(BoundaryFluid::FSI).setOrder(2);
+        wssLoad = stressLoad;
         wssLoad.assemble();
         LinearForm<VelocityFES, ::Vec> wssArea(wssTest);
         wssArea = BoundaryIntegral(onesVec, wssTest).over(BoundaryFluid::FSI);
@@ -1766,8 +1656,6 @@ int main(int argc, char** argv)
 
       // Advance the subscale and the projections on the mesh of this step.
       subscales.advance(uOld, uCur, pCur, meshVelocity);
-      fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
-
       // Commit the step-(n+1) state.
       uOld.setData(uCur.getData());
       pOld.setData(pCur.getData());
@@ -1776,8 +1664,12 @@ int main(int argc, char** argv)
       solidAccelerationOld.setData(solidAcceleration.getData());
       aleDispOld.setData(aleDisp.getData());
 
-      xdmf_fluid.write(s.t).flush();
-      xdmf_solid.write(s.t).flush();
+      if (step % cfg.outputEvery == 0)
+      {
+        fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
+        xdmf_fluid.write(s.t).flush();
+        xdmf_solid.write(s.t).flush();
+      }
 
       if (csv)
       {

@@ -57,12 +57,14 @@
 
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
+#include "Copos/Coronary/Prestress.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coronary/Windkessel.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 
@@ -100,11 +102,12 @@ namespace
 
   struct Config
   {
-    // All outputs go under resultsDir so the P2/P1 and P1/P1 runs can execute
-    // concurrently (different cores) without clobbering each other's files.
+    std::string fluidMeshPath =
+      "../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh";
+    std::string solidMeshPath =
+      "../resources/examples/Heart/CoronaryArtery/FSISolid.mesh";
     std::string resultsDir = "results_p2p1";
-    std::string xdmfBasename = "results_p2p1/CoronaryArtery_FSI_Explicit_P2P1";
-    std::string csvPath = "results_p2p1/CoronaryArtery_FSI_Explicit_P2P1.csv";
+    std::size_t outputEvery = 10; ///< Time steps between two outputs of the fields.
     Real meshScale = 1.0e-3;
 
     Real dt = 1.0e-3;
@@ -187,33 +190,9 @@ namespace
     // 0 disables it.
     Real outletResistanceScale = 1.0;
 
-    // Static follower-pressure prestress: ramp 0 -> par(0) in this many
-    // increments (0 = disabled); the dynamic loop then starts from the
-    // pressurized equilibrium with an exactly balanced first residual.
-    size_t prestressSteps = 80;
-
-    // No-prestress startup ramp ("rampage"): when prestressSteps == 0 there is
-    // no pressurized equilibrium to hand off, so applying full par on step 1
-    // slams the whole system from rest and diverges.  Instead the imposed loads
-    // (inlet pin, outlet pout) are scaled by a factor that
-    // climbs linearly 0 -> 1 over the first rampSteps steps.  Ignored (factor
-    // == 1 from step 1) whenever prestressSteps > 0, so the residual-free
-    // prestress handoff is never perturbed.  Set to 0 to disable the ramp.
-    // Inflating a compliant vessel from rest is a violent transient, so ramp
-    // SLOWLY (a few hundred steps).  Prefer the prestress when possible.
-    size_t rampSteps = 0;
-
-    // Hybrid prestress + small dynamic ramp.  Prestress the wall STATICALLY only
-    // up to prestressFraction*par (e.g. 0.8 -> 80% of the arterial pressure), so
-    // the bulk of the inflation is done in equilibrium with no transient.  The
-    // dynamic loop then ramps the remaining (1 - prestressFraction) of the loads
-    // (inlet pin, outlet pout) smoothly from prestressFraction -> 1 over the
-    // first prestressRampSteps steps, easing the wall the last bit of the way
-    // instead of slamming the full par on the handoff.  Set prestressFraction =
-    // 1.0 to recover the previous full-prestress / no-dynamic-ramp behaviour.
-    // Only active when prestressSteps > 0.
-    Real prestressFraction = 0.975;
-    size_t prestressRampSteps = 10;
+    // The wall takes 97.5 % of the pressure before the first step.
+    StartLoad start{
+      .prestressSteps = 80, .prestressFraction = 0.975, .prestressRampSteps = 10};
 
     // Projected-VMS convective stabilization scale (lagged Oseen, ported from
     // the working CoupledLV0DCoronary3D fluid).  0 disables the VMS terms and
@@ -365,14 +344,15 @@ namespace
    */
   static void readOptions(Config& cfg)
   {
-    readOption("-coronary_dt", cfg.dt);
+    readOption("-coronary_fluid_mesh", cfg.fluidMeshPath);
+    readOption("-coronary_solid_mesh", cfg.solidMeshPath);
+    readOption("-coronary_results_dir", cfg.resultsDir);
+    readOption("-coronary_output_every", cfg.outputEvery, 1);
+    cfg.start.readOptions();
+    readOption("-coronary_dt", cfg.dt, 1.0e-9);
     readOption("-coronary_nsteps", cfg.nsteps);
     readOption("-coronary_coupling_iterations", cfg.couplingIterations, 1);
     readOption("-coronary_coupling_tolerance", cfg.couplingTolerance);
-    readOption("-coronary_prestress_steps", cfg.prestressSteps);
-    readOption("-coronary_prestress_fraction", cfg.prestressFraction, 0.0, 1.0);
-    readOption("-coronary_prestress_ramp_steps", cfg.prestressRampSteps);
-    readOption("-coronary_ramp_steps", cfg.rampSteps);
     readOption("-coronary_vms_scale", cfg.vmsScale, 0.0);
     readOption("-coronary_graddiv_scale", cfg.gradDivScale, 0.0);
     readOption("-coronary_inlet_impedance", cfg.inletImpedance, 0.0);
@@ -406,38 +386,25 @@ namespace
 int main(int argc, char** argv)
 {
   return Copos::Run::program(argc, argv, [&] {
+    Copos::Run::requireOneProcess();
+
     // A direct solver for every linear system that has no options of its own.
     Copos::Run::setDirectSolver();
 
     Config cfg;
     readOptions(cfg);
-
-    // Create the per-case results directory (idempotent) so XDMF/CSV writes
-    // land in their own folder.
-    if (!cfg.resultsDir.empty())
-    {
-      std::error_code ec;
-      std::filesystem::create_directories(cfg.resultsDir, ec);
-      if (ec)
-      {
-        std::cerr << "Warning: could not create results directory '" << cfg.resultsDir
-                  << "': " << ec.message() << '\n';
-      }
-    }
+    std::filesystem::create_directories(cfg.resultsDir);
+    const std::string output = cfg.resultsDir + "/CoronaryArtery_FSI_Explicit_P2P1";
 
     const Ventricle::Input modelInput =
       makeVentricleInput(Heart::CCMLC2014::Model::WindkesselRheology::CarreauYasuda);
     Ventricle model(modelInput);
     initializeVentricle(model, modelInput);
 
-    const std::string fluidMesh =
-      "../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh";
-    MeshType meshFluid = loadMesh(fluidMesh, cfg.meshScale);
+    MeshType meshFluid = loadMesh(cfg.fluidMeshPath, cfg.meshScale);
     const size_t dimFluid = meshFluid.getSpaceDimension();
 
-    const std::string solidMesh =
-      "../resources/examples/Heart/CoronaryArtery/FSISolid.mesh";
-    MeshType meshSolid = loadMesh(solidMesh, cfg.meshScale);
+    MeshType meshSolid = loadMesh(cfg.solidMeshPath, cfg.meshScale);
     const size_t dimSolid = meshSolid.getSpaceDimension();
 
     // Spatial dimension shared by both blocks (used by the coupling fields).
@@ -457,8 +424,17 @@ int main(int argc, char** argv)
 
     const FlatSet<Attribute> outletFaces(
       BoundaryFluid::Outlets.begin(), BoundaryFluid::Outlets.end());
+    FlatSet<Attribute> clampedFaces(
+      BoundarySolid::Outlets.begin(), BoundarySolid::Outlets.end());
+    clampedFaces.insert({BoundarySolid::Inlet, BoundarySolid::FSIRing});
     const FlatSet<Attribute> contactFaces(
       BoundarySolid::Contact.begin(), BoundarySolid::Contact.end());
+    warnAboutEmptyConditions(meshFluid,
+      {{"interface", {BoundaryFluid::FSI}}, {"inlet", {BoundaryFluid::Inlet}},
+        {"outlets", outletFaces}});
+    warnAboutEmptyConditions(meshSolid,
+      {{"interface", {BoundarySolid::FSI}}, {"ends of the wall", clampedFaces},
+        {"contact with the heart", contactFaces}});
 
     // Fluid problem
     using VelocityFES = H1<2, Math::SpatialVector<Real>, MeshType>;
@@ -506,6 +482,7 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction dState(dh); // total solid displacement (current)
     PETSc::Variational::GridFunction dOld(dh); // total solid displacement (previous step)
     PETSc::Variational::GridFunction dIter(dh); // coupling iterate (= dState)
+    PETSc::Variational::GridFunction dHandoff(dh); // displacement of the prestress
     PETSc::Variational::GridFunction etaState(
       dh); // solid displacement increment (SNES state)
     PETSc::Variational::GridFunction dPred(dh); // Newmark displacement predictor
@@ -533,6 +510,7 @@ int main(int argc, char** argv)
     dState = zero;
     dOld = zero;
     dIter = zero;
+    dHandoff = zero;
     etaState = zero;
     dPred = zero;
     vPred = zero;
@@ -555,7 +533,7 @@ int main(int argc, char** argv)
     fluidTraction.setName("FluidTraction");
     aleDisp.setName("ALEDisp");
 
-    IO::XDMF xdmf_fluid(cfg.xdmfBasename + "fluid");
+    IO::XDMF xdmf_fluid(output + "fluid");
     xdmf_fluid.setMesh(meshFluid);
     xdmf_fluid.add("FluidVelocity", uOld);
     xdmf_fluid.add("FluidPressure", pOld);
@@ -564,20 +542,31 @@ int main(int argc, char** argv)
     xdmf_fluid.add("ALEDisp", aleDisp);
     xdmf_fluid.write(0.0).flush();
 
-    IO::XDMF xdmf_solid(cfg.xdmfBasename + "solid");
+    IO::XDMF xdmf_solid(output + "solid");
     xdmf_solid.setMesh(meshSolid);
     xdmf_solid.add("Displacement", dState);
     xdmf_solid.add("SolidVelocity", solidVelocity);
     xdmf_solid.write(0.0).flush();
 
-    std::ofstream csv;
-    csv.open(cfg.csvPath);
+    std::ofstream csv(output + ".csv");
     csv << "t,lv_y,lv_v,lv_pv,lv_par,lv_pd,q_in,q_out_total";
     for (const Attribute outlet : BoundaryFluid::Outlets)
       csv << ",q_out_" << outlet << ",p_out_" << outlet;
     csv << ",e_interface,coupling_rel\n";
 
     std::map<Attribute, Windkessel> wk = cfg.outlets;
+
+    std::map<Attribute, Real> outletArea;
+    {
+      PETSc::Variational::TestFunction qArea(ph);
+      LinearForm<PressureFES, ::Vec> area(qArea);
+      for (const Attribute outlet : BoundaryFluid::Outlets)
+      {
+        area = BoundaryIntegral(one, qArea).over(outlet);
+        area.assemble();
+        outletArea[outlet] = std::max<Real>(area(one), 1e-12);
+      }
+    }
 
     // ---- Automatic Murray-law outlet calibration ------------------------
     // Set each outlet's RCR from its ACTUAL area: Q_i ~ r_i^3 (Murray), the
@@ -593,17 +582,11 @@ int main(int argc, char** argv)
       const Real dP = std::max<Real>(par0 - pim, 1.0);
       const Real PI = std::numbers::pi_v<Real>;
 
-      PETSc::Variational::TestFunction qCal(ph);
-      LinearForm<PressureFES, ::Vec> calForm(qCal);
-
       std::map<Attribute, Real> rEq;
       Real sumR3 = 0.0;
       for (const Attribute tag : BoundaryFluid::Outlets)
       {
-        calForm = BoundaryIntegral(one, qCal).over(tag);
-        calForm.assemble();
-        const Real area = std::max<Real>(calForm(one), 1e-12);
-        rEq[tag] = std::sqrt(area / PI);
+        rEq[tag] = std::sqrt(outletArea.at(tag) / PI);
         sumR3 += rEq[tag] * rEq[tag] * rEq[tag];
       }
 
@@ -627,7 +610,11 @@ int main(int argc, char** argv)
       }
     }
 
+    // Pressure at each outlet and resistance of its proximal tube times its area. The
+    // pressure has the flow of the last step, and the resistance corrects it with the
+    // new one.
     Real pinValue = model.getState().par;
+    std::map<Attribute, Real> outletZ;
     std::map<Attribute, Real> outletPressureValue;
     for (const Attribute outlet : BoundaryFluid::Outlets)
       outletPressureValue[outlet] = wk.at(outlet).pout;
@@ -731,19 +718,6 @@ int main(int argc, char** argv)
           value(i) = us(i);
       }
 
-      if (!isFinite(value))
-      {
-        static bool reported = false;
-        if (!reported)
-        {
-          reported = true;
-          Alert::Warning()
-            << "interfaceSolidVelocity: non-finite interface velocity sample; "
-            << "using zero there (warned once)." << Alert::Raise;
-        }
-        value.setZero();
-      }
-
       return value;
     });
 
@@ -782,32 +756,6 @@ int main(int argc, char** argv)
     const auto interfaceCoefficient =
       robinAlpha - 0.5 * cfg.fluidDensity * Dot(transport, normalFluid);
 
-    // Per-outlet implicit local resistance Z = scale * R_lag * A, where
-    //   R_lag = LAGGED RCR proximal resistance slope (dp_out/dQ at the previous
-    //           flux Q^n, from the RCR update below) -- so the implicit damping
-    //           AUTOMATICALLY matches the actual (non-Newtonian) outlet
-    //           resistance; no hand-tuned Z.
-    //   A     = real outlet area.
-    // It is re-evaluated each step (see the RCR update) and read by the flow
-    // through the function outletImpedance, so the lagged value is picked up on every
-    // re-assembly.  outletResistanceScale (default 1) is an optional safety
-    // multiplier.  Initialised with the Poiseuille slope 8 mu0 Lp/(pi r^4).
-    std::map<Attribute, Real> outletArea;
-    std::map<Attribute, Real> outletZ;
-    {
-      PETSc::Variational::TestFunction qZ(ph);
-      LinearForm<PressureFES, ::Vec> zArea(qZ);
-      for (const Attribute tag : BoundaryFluid::Outlets)
-      {
-        zArea = BoundaryIntegral(one, qZ).over(tag);
-        zArea.assemble();
-        outletArea[tag] = std::max<Real>(zArea(one), 1e-12);
-        const auto& g = wk.at(tag);
-        const Real Rpois = 8.0 * cfg.viscosity.mu0 * g.Lp /
-          (std::numbers::pi_v<Real> * std::pow(g.Rp, 4.0));
-        outletZ[tag] = cfg.outletResistanceScale * Rpois * outletArea[tag];
-      }
-    }
     const auto outletImpedance = RealFunction(
       [&](const Point& x) { return outletZ.at(*x.getPolytope().getAttribute()); });
 
@@ -818,6 +766,14 @@ int main(int argc, char** argv)
     interfaceReaction.over(BoundaryFluid::FSI).setOrder(6);
     interfaceLoad.over(BoundaryFluid::FSI).setOrder(4);
 
+    // The two parts cancel when the flow is steady, so they need one quadrature.
+    auto outletReaction =
+      BoundaryIntegral(outletImpedance * Dot(Dot(u, normalFluid) * normalFluid, v));
+    auto outletLoad =
+      BoundaryIntegral(outletImpedance * Dot(Dot(uOld, normalFluid) * normalFluid, v));
+    outletReaction.over(outletFaces).setOrder(4);
+    outletLoad.over(outletFaces).setOrder(4);
+
     // Inertia, convection, viscosity and velocity stabilization live in one pair
     // of cell integrators; see OseenStep.
     Problem flow(u, p, v, q);
@@ -826,16 +782,8 @@ int main(int argc, char** argv)
       BoundaryIntegral(inletBackflow * Dot(u, v)).over(BoundaryFluid::Inlet) +
       BoundaryIntegral(outletBackflow * Dot(u, v)).over(outletFaces) +
       BoundaryIntegral(pin * Dot(v, normalFluid)).over(BoundaryFluid::Inlet) +
-      BoundaryIntegral(pout * Dot(v, normalFluid)).over(outletFaces)
-      // Implicit local outlet resistance (delta form, per outlet):
-      //   + Z_out (u.n)(v.n)  -  Z_out (u^n.n)(v.n).
-      // The implicit (u) part damps a step-to-step flux change; the lagged
-      // (u^n) part cancels it at steady state (u = u^n), so the converged
-      // RCR outlet pressure is unchanged -- only the oscillation is killed.
-      + BoundaryIntegral(outletImpedance * Dot(Dot(u, normalFluid) * normalFluid, v))
-          .over(outletFaces) -
-      BoundaryIntegral(outletImpedance * Dot(Dot(uOld, normalFluid) * normalFluid, v))
-        .over(outletFaces) +
+      BoundaryIntegral(pout * Dot(v, normalFluid)).over(outletFaces) + outletReaction -
+      outletLoad +
       cfg.inletImpedance *
         BoundaryIntegral(Dot(Dot(u, normalFluid) * normalFluid, v))
           .over(BoundaryFluid::Inlet) +
@@ -863,25 +811,10 @@ int main(int argc, char** argv)
     auto interfaceSolidDisplacement = VectorFunction(dim, [&](const Point& xf) {
       const Point xs = movePointToTwin(xf, meshSolid, twins.fluidToSolid);
 
-      Math::SpatialVector<Real> value(dim);
-      value.setZero();
-
       const auto ds = dIter(xs);
+      Math::SpatialVector<Real> value(dim);
       for (Index i = 0; i < static_cast<Index>(dim); ++i)
         value(i) = ds(i);
-
-      if (!isFinite(value))
-      {
-        static bool reported = false;
-        if (!reported)
-        {
-          reported = true;
-          Alert::Warning() << "interfaceSolidDisplacement: non-finite cross-mesh sample; "
-                           << "using zero there (warned once)." << Alert::Raise;
-        }
-        value.setZero();
-      }
-
       return value;
     });
 
@@ -965,7 +898,7 @@ int main(int argc, char** argv)
     const auto normalSolid = BoundaryNormal(meshSolid);
     Real disp0D = 0.0;
     Real disp0DOffset = 0.0; // 0D displacement at the dynamic handoff (step 1)
-    auto disp0DFn = RealFunction([&](const Point&) { return disp0D; });
+    auto disp0DFn = RealFunction([&](const Point&) { return -disp0D; });
     const Real heartK = cfg.heartDisplacementPenalty;
 
     // Kelvin-Voigt viscous damping force  int eta_s grad(d_dot):grad(w), with
@@ -984,10 +917,7 @@ int main(int argc, char** argv)
       solidViscImpl * Integral(Jacobian(dState), Jacobian(w)) -
       solidViscImpl * Integral(Jacobian(dPred), Jacobian(w)) +
       cfg.solidViscosity * Integral(Jacobian(vPred), Jacobian(w)) +
-      DirichletBC(d, zero).on(BoundarySolid::Inlet, BoundarySolid::Outlets[0],
-        BoundarySolid::Outlets[1], BoundarySolid::Outlets[2], BoundarySolid::Outlets[3],
-        BoundarySolid::Outlets[4], BoundarySolid::Outlets[5]) +
-      DirichletBC(d, zero).on(BoundarySolid::FSIRing)
+      DirichletBC(d, zero).on(clampedFaces)
       // 0D heart motion: weakly impose d.n = disp_0D on attributes 110..120
       // (k (d.n)(w.n) [tangent] + k (dState.n)(w.n) - k disp_0D (w.n)
       //  [residual] = k (dState.n - disp_0D)(w.n)).
@@ -995,6 +925,9 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid)).over(contactFaces) +
       heartK *
         BoundaryIntegral(Dot(dState, normalSolid), Dot(w, normalSolid))
+          .over(contactFaces) -
+      heartK *
+        BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
           .over(contactFaces) -
       heartK * BoundaryIntegral(disp0DFn, Dot(w, normalSolid)).over(contactFaces)
 
@@ -1018,79 +951,23 @@ int main(int argc, char** argv)
     ale.assemble();
     Solver::KSP aleSolver(ale);
 
-    // ----------------------------------------------------------------------
-    // Quasi-static wall prestress (cfg.prestressSteps > 0): ramp a uniform
-    // static NeoHookean increments.  Lumen pressure pushes the wall OUTWARD:
-    // on the inner (FSI) surface the solid outward normal n_s points INTO the
-    // lumen, so the traction is t = -p n_s, entering the residual as
-    //   -int t.w = + int p (n_s . w).
-    // ----------------------------------------------------------------------
-    if (cfg.prestressSteps > 0)
+    if (cfg.start.prestressSteps > 0)
     {
-      // Prestress STATICALLY only to prestressFraction*par (e.g. 0.8*par): the
-      // bulk of the inflation is done in equilibrium, and the dynamic loop then
-      // ramps the remaining (1 - prestressFraction) of the loads gently over
-      // prestressRampSteps (see loadRamp below).  The fluid is seeded at this
-      // SAME partial level (pOld = pCur = prestressFraction*par) so the
-      // transferred wall traction is in (approximate) balance with the partial
-      // prestressed wall equilibrium at the handoff -> small first residual,
-      // and the last 20% is eased in instead of slammed on step 1.  Set
-      // prestressFraction = 1.0 for the previous full-prestress behaviour.
-      const Real p0 = cfg.prestressFraction * model.getState().par;
-      Real prestressPressure = 0.0;
-
-      PETSc::Variational::TrialFunction dPre(dh);
-      PETSc::Variational::TestFunction wPre(dh);
-      Solid::InternalVirtualWorkTangent preTangent(law, dPre, wPre, dState);
-      Solid::InternalVirtualWorkResidual preInternal(law, wPre, dState);
-
-      // Follower pressure (exact deformed-surface load + consistent
-      // tangent): full quadratic Newton up to total pressure.
-      Solid::FollowerPressureForce preLoad(prestressPressure, wPre, dState);
-      preLoad.over(BoundarySolid::FSI);
-      Solid::FollowerPressureTangent preLoadK(prestressPressure, dPre, wPre, dState);
-      preLoadK.over(BoundarySolid::FSI);
-
-      Problem prestress(dPre, wPre);
-      prestress = preTangent + preInternal + preLoadK + preLoad +
-        DirichletBC(dPre, zero)
-          .on(BoundarySolid::Inlet, BoundarySolid::Outlets[0], BoundarySolid::Outlets[1],
-            BoundarySolid::Outlets[2], BoundarySolid::Outlets[3],
-            BoundarySolid::Outlets[4], BoundarySolid::Outlets[5], BoundarySolid::FSIRing);
-
-      prestress.assemble();
-      Solver::KSP kspPre(prestress);
-      Solver::SNES snesPre(kspPre);
-      snesPre.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
-      snesPre.setStateUpdate([&](const PETSc::Math::Vector& state) {
-        etaState.setData(state, 0);
-        dState = dOld; // dOld stays zero: etaState accumulates the full lift
-        dState += etaState;
-      });
-
-      for (size_t k = 1; k <= cfg.prestressSteps; ++k)
-      {
-        prestressPressure =
-          (static_cast<Real>(k) / static_cast<Real>(cfg.prestressSteps)) * p0;
-        snesPre.solve();
-        if (!snesPre.converged())
-        {
-          std::cerr << "Prestress SNES failed at increment " << k << " / "
-                    << cfg.prestressSteps << "; continuing with the last "
-                    << "converged (partial) prestress state.\n";
-          break;
-        }
-      }
-      Alert::Info() << "Prestressed wall to " << prestressPressure << " Pa in "
-                    << cfg.prestressSteps << " increment(s)" << Alert::Raise;
+      const Real p0 = cfg.start.prestressFraction * model.getState().par;
+      prestressWall(law, p0, cfg.start.prestressSteps, BoundarySolid::FSI, clampedFaces,
+        {}, 0.0, dState);
+      Alert::Info() << "Prestressed wall to " << p0 << " Pa in "
+                    << cfg.start.prestressSteps << " increment(s)" << Alert::Raise;
 
       // Commit the prestressed state as the dynamic initial condition (zero
       // velocity / acceleration are already set) and lift the fluid mesh.
       dOld.setData(dState.getData());
       dIter.setData(dState.getData());
+      if (cfg.subtractHeartHandoffOffset)
+        dHandoff.setData(dState.getData());
       setVertices(meshFluid, referenceVertices);
       ale.assemble(AssemblyTarget::RHS);
-      aleSolver.solve();
+      Copos::Run::solve(aleSolver);
       aleDisp.setData(dMove.getSolution().getData());
       aleDispOld.setData(aleDisp.getData());
       displaceVertices(meshFluid, referenceVertices, aleDisp);
@@ -1128,6 +1005,10 @@ int main(int argc, char** argv)
     //   (needed when the added-mass effect destabilizes the loose scheme).
     // ======================================================================
 
+    std::map<Attribute, Real> qOut;
+    for (const Attribute outlet : BoundaryFluid::Outlets)
+      qOut[outlet] = 0.0;
+
     using FlowSolver = decltype(Solver::KSP(flow));
     Optional<FlowSolver> flowSolver;
     for (size_t step = 1; step <= cfg.nsteps; ++step)
@@ -1135,8 +1016,8 @@ int main(int argc, char** argv)
       const auto rep = model.step(dt);
       if (!rep.converged)
       {
-        std::cerr << "0D model failed at step " << step << '\n';
-        break;
+        throw std::runtime_error(
+          "The ventricle did not converge in step " + std::to_string(step) + ".");
       }
 
       const auto& s = model.getState();
@@ -1156,60 +1037,17 @@ int main(int argc, char** argv)
         disp0D = cfg.heartDisplacementScale * s.y;
       }
 
-      // Startup load ramp ("rampage").  With the prestress the wall is already
-      // in pressurized equilibrium, so the loads are imposed at full strength
-      // from step 1 (loadRamp == 1).  WITHOUT the prestress (prestressSteps ==
-      // 0) the lumen is inflated from the unloaded reference state by climbing
-      // the imposed inlet/outlet pressures 0 -> 1 over rampSteps steps.
-      //
-      // A SMOOTHSTEP profile (C^1, zero slope at both ends) is used instead of
-      // a linear ramp: it keeps d/dt of the load small, so the compliant wall
-      // inflates quasi-statically and the fluid never builds the large inflow
-      // velocity (-> Bernoulli suction / negative interior pressure) that a
-      // fast ramp produces.  Inflating a compliant vessel from rest is an
-      // intrinsically violent transient; ramp SLOWLY (rampSteps large) or,
-      // better, use the prestress, which inflates the wall quasi-statically
-      // BEFORE the dynamics so this transient never happens.
-      Real loadRamp = 1.0;
-      if (cfg.prestressSteps == 0 && cfg.rampSteps > 0)
-      {
-        const Real sRamp =
-          std::min(Real(1.0), static_cast<Real>(step) / static_cast<Real>(cfg.rampSteps));
-        loadRamp = sRamp * sRamp * (3.0 - 2.0 * sRamp); // smoothstep 0 -> 1
-      }
-      else if (cfg.prestressSteps > 0 && cfg.prestressFraction < 1.0 &&
-        cfg.prestressRampSteps > 0)
-      {
-        // Hybrid handoff: the wall was prestressed STATICALLY only to
-        // prestressFraction*par and the fluid seeded at that same level, so on
-        // step 1 the loads start at prestressFraction (matched, ~zero residual)
-        // and smoothstep up to the full par over prestressRampSteps, easing the
-        // remaining (1 - prestressFraction) of the inflation in dynamically.
-        // step is 1-based; offset by one so step 1 lands EXACTLY on
-        // prestressFraction (matched seed -> ~zero handoff residual).
-        const Real sRamp = std::min(Real(1.0),
-          static_cast<Real>(step - 1) / static_cast<Real>(cfg.prestressRampSteps));
-        const Real ss = sRamp * sRamp * (3.0 - 2.0 * sRamp); // smoothstep 0 -> 1
-        loadRamp =
-          cfg.prestressFraction + (1.0 - cfg.prestressFraction) * ss; // frac -> 1
-      }
+      const Real loadRamp = cfg.start.getFactor(step);
 
       // Physiological pressures (ramped on a no-prestress start).
       pinValue = loadRamp * s.par;
       for (const auto& [tag, bc] : wk)
       {
-        // Full windkessel pressure pout = pc + Rp*Q (lagged), imposed as a
-        // Neumann traction -- identical to CoupledLV0DCoronary3D, the proven
-        // 0D-3D outlet treatment.  Stability requires a PHYSIOLOGICAL Rp (see
-        // RCR::Rp); an over-stiff Rp makes pout hypersensitive to Q and the
-        // outlet oscillates.  The same loadRamp scales the outlet level so the
-        // inlet-to-outlet pressure gradient inflates consistently.
         outletPressureValue[tag] = loadRamp *
           (s.par - cfg.pressureDropScale * (s.par - bc.pout) - cfg.epicardialDrop);
+        outletZ[tag] = cfg.outletResistanceScale * cfg.pressureDropScale *
+          bc.getResistance(cfg.viscosity, qOut[tag]) * outletArea.at(tag);
       }
-      // No direct wall load: the wall is driven purely by the fluid traction,
-      // which itself follows the ramped inlet/outlet pressures, so the wall
-      // still inflates gradually on a no-prestress start.
 
       // Newmark predictors.
       dPred = dOld;
@@ -1243,12 +1081,8 @@ int main(int argc, char** argv)
                     << "   (radial vel s.v = " << s.v << " m/s,"
                     << "  penalty k = " << heartK << ")" << Alert::Raise;
 
-      std::map<Attribute, Real> qOut;
-      for (const Attribute outlet : BoundaryFluid::Outlets)
-        qOut[outlet] = 0.0;
       Real qOutSum = 0.0;
       Real qIn = 0.0;
-      bool stepFailed = false;
       Real lastRel = 0.0; // final relative interface change (coupling)
       size_t couplesDone = 0; // coupling iterates actually performed
 
@@ -1260,11 +1094,8 @@ int main(int argc, char** argv)
           snes.solve();
           if (!snes.converged())
           {
-            std::cerr << "Solid SNES failed at step " << step << " (coupling iterate "
-                      << couple << ") after " << snes.getIterationNumber()
-                      << " iterations.\n";
-            stepFailed = true;
-            break;
+            throw std::runtime_error("Newton of the wall did not converge in step " +
+              std::to_string(step) + ", iteration " + std::to_string(couple) + ".");
           }
 
           // Full (un-relaxed) interface update: dIter <- dState.  NO Aitken
@@ -1307,28 +1138,8 @@ int main(int argc, char** argv)
           // Re-assemble on the reference mesh so the FSI DirichletBC picks up
           // the CURRENT solid displacement iterate 'dIter' (see note above).
           ale.assemble(AssemblyTarget::RHS);
-          aleSolver.solve();
+          Copos::Run::solve(aleSolver);
           aleDisp.setData(dMove.getSolution().getData());
-
-          // Guard: if the ALE lift is non-finite (mesh about to tangle from too
-          // large an interface displacement, e.g. an over-large imposed heart
-          // motion at contraction onset), STOP the step cleanly instead of
-          // moving the mesh with NaN/Inf vertices -> which would segfault in the
-          // next assembly / cross-mesh sample.  This converts the SEGV into a
-          // diagnosable failure.
-          {
-            PetscReal aleNorm = 0.0;
-            VecNorm(aleDisp.getData(), NORM_INFINITY, &aleNorm);
-            if (!std::isfinite(static_cast<Real>(aleNorm)))
-            {
-              std::cerr << "ALE lift non-finite at step " << step << " (coupling iterate "
-                        << couple << "): the fluid mesh is tangling -- reduce the "
-                        << "imposed interface displacement (e.g. "
-                        << "-coronary_heart_disp_scale) or the time step.\n";
-              stepFailed = true;
-              break;
-            }
-          }
 
           // ALE mesh velocity.
           meshVelocity = aleDisp;
@@ -1341,7 +1152,7 @@ int main(int argc, char** argv)
           flow.assemble().setFieldSplits();
           if (!flowSolver)
             flowSolver.emplace(flow);
-          flowSolver->solve();
+          Copos::Run::solve(*flowSolver);
           uCur.setData(u.getSolution().getData());
           pCur.setData(p.getSolution().getData());
 
@@ -1350,9 +1161,6 @@ int main(int argc, char** argv)
           interfaceTraction.setData(interfaceTractionNew.getData());
         }
       }
-
-      if (stepFailed)
-        break;
 
       // Converged interface displacement and consistent kinematics.
       dState = dIter;
@@ -1413,25 +1221,8 @@ int main(int argc, char** argv)
           cfg.viscosity, s.pv, model.getHistory().nm1.pv, qOut[outlet], dt);
       }
 
-      // Lagged implicit-resistance update: Z_i = scale * R_lag * A_i, with the
-      // RCR proximal resistance evaluated at THIS step's flux (secant
-      // dp_out/Q, Poiseuille fallback near zero flux).  Read by the flow's
-      // outletImpedance on the next assembly -> automatic, non-Newtonian-consistent Z.
-      for (const Attribute tag : BoundaryFluid::Outlets)
-      {
-        const Real Qi = qOut[tag];
-        const auto& g = wk.at(tag);
-        const Real dpP = g.pout - g.pc; // proximal drop
-        const Real Rpois = 8.0 * cfg.viscosity.mu0 * g.Lp /
-          (std::numbers::pi_v<Real> * std::pow(g.Rp, 4.0));
-        const Real R = (std::abs(Qi) > 1e-10) ? std::abs(dpP / Qi) : Rpois;
-        outletZ[tag] = cfg.outletResistanceScale * R * outletArea[tag];
-      }
-
       // Advance the subscale and the projections on the mesh of this step.
       subscales.advance(uOld, uCur, pCur, meshVelocity);
-      fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
-
       // Commit the step-(n+1) state.
       uOld.setData(uCur.getData());
       pOld.setData(pCur.getData());
@@ -1440,8 +1231,12 @@ int main(int argc, char** argv)
       solidAccelerationOld.setData(solidAcceleration.getData());
       aleDispOld.setData(aleDisp.getData());
 
-      xdmf_fluid.write(s.t).flush();
-      xdmf_solid.write(s.t).flush();
+      if (step % cfg.outputEvery == 0)
+      {
+        fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
+        xdmf_fluid.write(s.t).flush();
+        xdmf_solid.write(s.t).flush();
+      }
 
       if (csv)
       {

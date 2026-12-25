@@ -14,13 +14,16 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
+#include <Rodin/Alert.h>
 #include <Rodin/Geometry.h>
+#include <Rodin/Types.h>
 
 namespace Copos::Coronary
 {
@@ -60,6 +63,37 @@ namespace Copos::Coronary
     mesh.scale(scale);
     computeConnectivity(mesh);
     return mesh;
+  }
+
+  /**
+   * @brief Warns about the boundary conditions without faces.
+   *
+   * Such a condition has no effect, and no other part of a program tells it.
+   *
+   * @tparam MeshType Type of the mesh. This process must hold the whole boundary.
+   * @param[in] mesh Mesh.
+   * @param[in] conditions Labels of the faces of each condition, by its name.
+   */
+  template <class MeshType>
+  void warnAboutEmptyConditions(const MeshType& mesh,
+    const std::map<std::string, Rodin::FlatSet<Rodin::Geometry::Attribute>>& conditions)
+  {
+    Rodin::FlatSet<Rodin::Geometry::Attribute> present;
+    for (auto it = mesh.getBoundary(); it; ++it)
+    {
+      if (const auto label = it->getAttribute())
+        present.insert(*label);
+    }
+    for (const auto& [name, labels] : conditions)
+    {
+      if (std::ranges::none_of(
+            labels, [&](const auto label) { return present.contains(label); }))
+      {
+        Rodin::Alert::Warning()
+          << "No face of the mesh has the labels of the " << name
+          << ". This boundary condition has no effect." << Rodin::Alert::Raise;
+      }
+    }
   }
 
   /**

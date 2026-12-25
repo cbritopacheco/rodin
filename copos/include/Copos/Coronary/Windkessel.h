@@ -98,6 +98,20 @@ namespace Copos::Coronary
       pout = pc + pressureDrop(blood, Q, pout - pc);
     }
 
+    /**
+     * @brief Returns the resistance of the proximal tube after a step.
+     * @param[in] blood Law of the blood.
+     * @param[in] Q Flow of the outlet in the step (m^3/s).
+     * @return Pressure drop over the flow (Pa s/m^3). Almost without flow, the
+     *         resistance of the blood at rest.
+     */
+    Real getResistance(const Rodin::Examples::Heart::BloodRheology& blood, Real Q) const
+    {
+      constexpr Real SmallFlow = 1.0e-10;
+      return std::abs(Q) > SmallFlow ? std::abs((pout - pc) / Q)
+                                     : getResistanceAtRest(blood, Lp, Rp);
+    }
+
     private:
       /// @brief Largest number of times that a search interval grows.
       static constexpr int MaxBracketIterations = 100;
@@ -122,6 +136,20 @@ namespace Copos::Coronary
       }
 
       /**
+       * @brief Returns the resistance of a tube to a very slow flow (Poiseuille).
+       * @param[in] blood Law of the blood.
+       * @param[in] length Length of the tube (m).
+       * @param[in] radius Radius of the tube (m).
+       * @return Resistance (Pa s/m^3).
+       */
+      static Real getResistanceAtRest(
+        const Rodin::Examples::Heart::BloodRheology& blood, Real length, Real radius)
+      {
+        return 8.0 * blood.mu0 * length /
+          (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
+      }
+
+      /**
        * @brief Evaluates the flow in a tube.
        * @param[in] blood Law of the blood.
        * @param[in] drop Pressure drop (Pa).
@@ -137,10 +165,8 @@ namespace Copos::Coronary
         {
           Real mu_0, mu_Inf, lambda, n, yasuda;
         } law{blood.mu0, blood.muInf, blood.lambda, blood.n, blood.yasuda};
-        const Real atRest =
-          8.0 * blood.mu0 * length / (std::numbers::pi_v<Real> * std::pow(radius, 4.0));
         return Rodin::Heart::CCMLC2014::Physics::Rheology::CarreauYasuda::flowLaw(
-          drop, length, radius, atRest, law);
+          drop, length, radius, getResistanceAtRest(blood, length, radius), law);
       }
 
       /**
