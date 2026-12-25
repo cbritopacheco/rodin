@@ -169,6 +169,19 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(PlaneAtriumChannelControl
       PROPERTIES PASS_REGULAR_EXPRESSION "THE STRESS IS WRONG")
   endif()
+
+  # The wall stress of the axisymmetric arteries with BDF2 and a viscosity that
+  # depends on the shear rate. The control takes the viscosity of the velocity that
+  # advects the next step.
+  copos_solver_test(AxisymmetricWallViscosityTest arteries axisymmetric_wall_viscosity
+    ArterialLesionAxi_viscous_logarithmic_implicit)
+  copos_solver_test(AxisymmetricWallViscosityControl arteries
+    axisymmetric_wall_viscosity ArterialLesionAxi_viscous_logarithmic_implicit
+    --extrapolated)
+  if (TEST AxisymmetricWallViscosityControl)
+    set_tests_properties(AxisymmetricWallViscosityControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE VISCOSITY OF THE WALL IS WRONG")
+  endif()
 else()
   message(STATUS "COPOS: no h5py, so no whole solver is tested")
 endif()

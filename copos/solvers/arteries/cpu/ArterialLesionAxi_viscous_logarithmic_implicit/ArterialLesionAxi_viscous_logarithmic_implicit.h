@@ -403,10 +403,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Solvent viscosity eta_s(gd): constant ("sptt"), eta_CY ("cy")
       ///        or eta_CY - eta_p/f ("gsptt").
       Real solventViscosity(Real gammaDot) const;
-      /// @brief sqrt(2 eps(u^n):eps(u^n)) at p, with the hoop strain u_r/r.
-      Real shearRateAt(const Rodin::Geometry::Point& p) const;
-      /// @brief eta_s(gd(u^n)) at p.
-      Real solventViscosityAt(const Rodin::Geometry::Point& p) const;
+      /// @brief sqrt(2 eps(u):eps(u)) at p, with the hoop strain u_r/r.
+      Real shearRateAt(
+        const VectorGridFunctionType& u, const Rodin::Geometry::Point& p) const;
+      /// @brief eta_s(gd(u)) at p.
+      Real solventViscosityAt(
+        const VectorGridFunctionType& u, const Rodin::Geometry::Point& p) const;
       /// @brief psi (Voigt xx, xr, rr) of the sPTT mode in steady simple shear
       ///        with signed shear rate L_xr = du_x/dr: c_xr = lambda L_xr/f,
       ///        c_xx = 1 + 2 c_xr^2, c_rr = 1, f the steady PTT factor.

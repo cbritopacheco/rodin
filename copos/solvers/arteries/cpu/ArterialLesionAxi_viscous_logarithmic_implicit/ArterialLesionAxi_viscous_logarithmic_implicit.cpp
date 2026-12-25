@@ -695,22 +695,23 @@ namespace Rodin::Examples::ViscoelasticFluids
   }
 
   ArterialLesionAxiViscousLogImplicit::Real
-  ArterialLesionAxiViscousLogImplicit::shearRateAt(const Point& p) const
+  ArterialLesionAxiViscousLogImplicit::shearRateAt(
+    const VectorGridFunctionType& u, const Point& p) const
   {
-    // At u^n (BDF1) or u* (BDF2).
-    const auto J = Jacobian(m_uAdv).getValue(p);
+    const auto J = Jacobian(u).getValue(p);
     const Real exx = J(0, 0), err = J(1, 1), exr = 0.5 * (J(0, 1) + J(1, 0));
     const Real r = p.getPhysicalCoordinates()(1);
-    const Real ett = r > 1.0e-300 ? m_uAdv.getValue(p)(1) / r : err;
+    const Real ett = r > 1.0e-300 ? u.getValue(p)(1) / r : err;
     return std::sqrt(2.0 * (exx * exx + err * err + ett * ett + 2.0 * exr * exr));
   }
 
   ArterialLesionAxiViscousLogImplicit::Real
-  ArterialLesionAxiViscousLogImplicit::solventViscosityAt(const Point& p) const
+  ArterialLesionAxiViscousLogImplicit::solventViscosityAt(
+    const VectorGridFunctionType& u, const Point& p) const
   {
     if (m_cfg.fluid == "sptt")
       return m_cfg.oldroydB.etaS;
-    return solventViscosity(shearRateAt(p));
+    return solventViscosity(shearRateAt(u, p));
   }
 
   Math::SpatialVector<ArterialLesionAxiViscousLogImplicit::Real>
@@ -730,7 +731,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   {
     const auto uc = m_uOld.getValue(p);
     const Real h = cellSize(p);
-    const Real nu = solventViscosityAt(p) / m_cfg.rho;
+    const Real nu = solventViscosityAt(m_uAdv, p) / m_cfg.rho;
     return 1.0 / (4.0 * nu / (h * h) + 2.0 * std::sqrt(Math::dot(uc, uc)) / h);
   }
 
@@ -984,10 +985,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real eta0 = referenceViscosity();
     const Real l0 = lambda0();
     const Real s = ob.etaP / l0;                  // sigma = s (exp(psi) - I)
-    // eta_s(gd(u^n)); constant (order 0) for "sptt", so that assembly is the
-    // parent one.
+    // eta_s at the advecting velocity; constant (order 0) for "sptt".
     const auto etaS = PointwiseScalar([this](const Point& p) -> Real {
-      return solventViscosityAt(p); }, m_cfg.fluid == "sptt" ? size_t(0) : size_t(2));
+      return solventViscosityAt(m_uAdv, p); }, m_cfg.fluid == "sptt" ? size_t(0) : size_t(2));
     const Real chiScale = 2.0;
     const LogModel model{ ob.lambda, l0, ob.pttEpsilon, 2.0 * (1.0 - l0 / ob.lambda) };
     const auto& r = m_radius;
@@ -1161,7 +1161,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto& r = m_radius;
     const auto invR = inverseRadius();
     const auto etaS = PointwiseScalar([this](const Point& p) -> Real {
-      return solventViscosityAt(p); });
+      return solventViscosityAt(m_uAdv, p); });
 
     const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
@@ -1220,8 +1220,10 @@ namespace Rodin::Examples::ViscoelasticFluids
     // The wall normal lies in the meridian plane (n_theta = 0), so the wall
     // traction is the in-plane one of the planar driver.
     const auto normal = BoundaryNormal(m_mesh);
+    // The viscosity of the solution u^{n+1}, which m_uOld holds after the step.
+    // m_uAdv is then the extrapolation for the next one.
     const auto etaS = PointwiseScalar([this](const Point& p) -> Real {
-      return solventViscosityAt(p); }, m_cfg.fluid == "sptt" ? size_t(0) : size_t(2));
+      return solventViscosityAt(m_uOld, p); }, m_cfg.fluid == "sptt" ? size_t(0) : size_t(2));
     const auto& sigma = m_sigma;
     const auto nx = Component(normal, 0);
     const auto ny = Component(normal, 1);
