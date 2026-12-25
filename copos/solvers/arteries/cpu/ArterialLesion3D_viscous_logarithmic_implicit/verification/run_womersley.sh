@@ -32,7 +32,8 @@
 #    PETSC_OPTS="..."  PYTHON=python3 (numpy, h5py; scipy and matplotlib optional)
 #    BDF2_EXTRAP=<mask> -al_bdf2_extrapolate of the drivers (default: theirs); in 3D
 #                       it needs PETSC_OPTS="-al_formulation psi"
-#  A run that has finished leaves DONE and is not repeated. Results:
+#  A run that has finished leaves DONE and is not repeated. The script ends with an
+#  error if a run or a comparison fails. Results:
 #    $OUT/space.txt, $OUT/time.txt (tables with observed orders),
 #    $OUT/womersley_table.tex, $OUT/womersley.pdf, $OUT/summary.csv
 # =============================================================================
@@ -140,12 +141,16 @@ for job in "${queue[@]}"; do
   fi
 done
 wait
+failures=0
+for job in "${queue[@]}"; do
+  read -r rf n o <<< "$job"
+  [[ -f "$OUT/rf${rf}_N${n}_o$o/DONE" ]] || failures=$(( failures + 1 ))
+done
 
 # ---- comparisons -------------------------------------------------------------
 CMP=("$PY" "$HERE/compare_womersley.py" --eta-s $ETA_S --eta-p $ETA_P --amplitude $AMP)
 SUM="$OUT/summary.csv.tmp"
 rm -f "$SUM"
-failures=0
 for d in "$OUT"/rf*_N*_o*; do
   [[ -f "$d/DONE" ]] || continue
   b=$(basename "$d"); rf=${b#rf}; rf=${rf%%_N*}; n=${b#*_N}; n=${n%%_o*}; o=${b##*_o}
