@@ -9,29 +9,13 @@
 // threshold, the quasi-steady Xa route, the critical dose and the window.
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <string>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "ptagx/chemistry.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-58s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-58s %.6g\n", what, got);
-}
 
 /// 0D run of the reaction alone, with a fixed Xa source. out: P, T, G,
 /// G_0 - G (what left the fibrinogen: M + F) and the peak of T.
@@ -185,6 +169,5 @@ int main()
     check(ratio > 8 && ratio < 13, "eps = 1 gives about 10 x the thrombin", ratio, 10);
   }
 
-  std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

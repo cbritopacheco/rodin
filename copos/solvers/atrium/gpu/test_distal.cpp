@@ -18,72 +18,16 @@
 //
 // Every case below has an answer that can be written down in closed form, so
 // the check is against arithmetic and not against a previous run.
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
-#include <limits>
-#include <memory>
 #include <vector>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-#define KOKKOS_LAMBDA [=]
+#include "Check.h"
+#include "SerialKokkos.h"
 
-template <class T>
-struct View
-{
-    std::shared_ptr<std::vector<T>> p;
-    View() = default;
-    explicit View(size_t n) : p(std::make_shared<std::vector<T>>(n, T())) {}
-    T& operator()(long i) const { return (*p)[static_cast<size_t>(i)]; }
-    size_t extent(int) const { return p ? p->size() : 0; }
-};
-using RealView = View<Real>;
-using IntView = View<int>;
+using namespace Copos::Check;
 
-struct Exec {};
-namespace Kokkos
-{
-  template <class E>
-  struct RangePolicy
-  {
-      int first, last;
-      RangePolicy(int a, int b) : first(a), last(b) {}
-  };
-  // The reducers initialise the result to their identity, as Kokkos does: a
-  // Min left at the caller's zero would silently return zero.
-  template <class T>
-  struct Max
-  {
-      T& v;
-      explicit Max(T& r) : v(r) { v = -std::numeric_limits<T>::max(); }
-  };
-  template <class T>
-  struct Min
-  {
-      T& v;
-      explicit Min(T& r) : v(r) { v = std::numeric_limits<T>::max(); }
-  };
-  // A plain scalar starts at the Sum identity; Max and Min already set theirs
-  // in their constructor. This has to happen ONCE, before the loop: resetting
-  // inside it makes every reduction return its last element, which is exactly
-  // the bug the first version of this file had.
-  template <class T> void init(T& x) { x = T(); }
-  template <class T> void init(Max<T>&) {}
-  template <class T> void init(Min<T>&) {}
-  template <class T> T& bare(T& x) { return x; }
-  template <class T> T& bare(Max<T>& x) { return x.v; }
-  template <class T> T& bare(Min<T>& x) { return x.v; }
-  template <class P, class F, class... R>
-  void parallel_reduce(const char*, P p, F f, R&&... r)
-  {
-    (void)std::initializer_list<int>{(init(r), 0)...};
-    for (int i = p.first; i < p.last; ++i)
-      f(i, bare(r)...);
-  }
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-}
 #include "ptagx/chemistry.inc"
 
 struct Nodal
@@ -94,18 +38,6 @@ struct Nodal
 };
 
 #include "ptagx/film_measure.inc"
-
-static int failures = 0;
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-54s got %.8g want %.8g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-54s %.8g\n", what, got);
-}
 
 // A strip of n wall vertices standing for the appendage, with tau_R rising
 // linearly from the ostium to the apex. Everything is set per vertex so that
@@ -271,7 +203,5 @@ int main()
       volumeProthrombinFloor(s.d), 9e-5);
   }
 
-  std::printf("\n%s (%d failures)\n",
-    failures ? "SOME CHECKS FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

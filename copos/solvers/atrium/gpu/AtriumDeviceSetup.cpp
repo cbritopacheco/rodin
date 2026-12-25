@@ -12,10 +12,7 @@
  * (copos/solvers/CMakeLists.txt): the device compiler then works on
  * smaller units, in parallel.
  */
-#include <cassert>
 #include <memory>
-
-#include <petscvec.h>
 
 #include "Atrium.h"
 #include "AtriumDevice.h"

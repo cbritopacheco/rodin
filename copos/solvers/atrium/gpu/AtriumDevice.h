@@ -361,9 +361,8 @@ namespace Rodin::Examples::Heart
           m_mitralZ(m_sh),
           m_wssTrial(m_vh),
           m_wssTest(m_vh),
-          m_gradRec0(m_vh),
-          m_gradRec1(m_vh),
-          m_gradRec2(m_vh),
+          m_gradientRows{VectorGridFunctionType(m_vh), VectorGridFunctionType(m_vh),
+            VectorGridFunctionType(m_vh)},
           m_wallNodes(m_vh),
           m_netShear(m_vh),
           m_absShear(m_sh),
@@ -387,14 +386,16 @@ namespace Rodin::Examples::Heart
         m_p.setName("pressure");
         Copos::Flow::configureMassSolver(m_vectorProjectionKSP, "atrium_vproj_");
         Copos::Flow::configureMassSolver(m_wssKSP, "atrium_wss_");
-        // The recovery of the gradient and the wall shear keep their problems,
-        // whose bodies only are assigned again.
         const bool transient = m_cfg.transientPattern >= 1;
         m_scalarProjection.getAssembly().setPattern(
           Assembly::Pattern::Transient, transient);
         m_vectorProjection.getAssembly().setPattern(
           Assembly::Pattern::Transient, transient);
         m_wss.getAssembly().setPattern(Assembly::Pattern::Transient, transient);
+        m_flow.getAssembly().setPattern(
+          Assembly::Pattern::Parked, m_cfg.transientPattern == 1);
+        m_flow.getAssembly().setPattern(
+          Assembly::Pattern::Transient, m_cfg.transientPattern >= 2);
         const size_t budget = static_cast<size_t>(m_cfg.sortBudget) << 20;
         m_scalarProjection.getAssembly().setSortBudget(budget);
         m_vectorProjection.getAssembly().setSortBudget(budget);
@@ -407,10 +408,8 @@ namespace Rodin::Examples::Heart
         {
           fill(m_convection[c], 0);
           fill(m_pressureGradient[c], 0);
+          fill(m_gradientRows[c], 0);
         }
-        fill(m_gradRec0, 0);
-        fill(m_gradRec1, 0);
-        fill(m_gradRec2, 0);
         fill(m_wallNodes, 1);
         fill(m_netShear, 0);
         fill(m_absShear, 0);
@@ -477,11 +476,6 @@ namespace Rodin::Examples::Heart
           assert(ierr == PETSC_SUCCESS);
           (void)ierr;
         }
-        // The flow problem may have been assigned since the last assembly.
-        m_flow.getAssembly().setPattern(
-          Assembly::Pattern::Parked, m_cfg.transientPattern == 1);
-        m_flow.getAssembly().setPattern(
-          Assembly::Pattern::Transient, m_cfg.transientPattern >= 2);
         m_flow.assemble();
         if (m_cfg.nest && m_cfg.velocityBlocks)
         {
@@ -532,9 +526,6 @@ namespace Rodin::Examples::Heart
         advanceSubscale();
 
         const auto& u = m_u.getSolution();
-        const auto direction = [](size_t c) {
-          return VectorFunction{Real(c == 0), Real(c == 1), Real(c == 2)};
-        };
         // Every order is that of the integrand on an affine cell.
         if (m_convectionScale > 0)
         {
@@ -565,31 +556,27 @@ namespace Rodin::Examples::Heart
       void computeWallShear()
       {
         using namespace Rodin::Variational;
-        const auto& uSol = m_u.getSolution();
-        const auto rows = Transpose(Jacobian(uSol));
-        const VectorFunction e0{Real(1), Real(0), Real(0)};
-        const VectorFunction e1{Real(0), Real(1), Real(0)};
-        const VectorFunction e2{Real(0), Real(0), Real(1)};
+        const auto rows = Transpose(Jacobian(m_u.getSolution()));
 
         // Row i of the Jacobian is (J^T) e_i: the device has no Component
         // view, the product has the same quadrature order as the host rows.
-        m_vectorProjection = Integral(m_wTrial, m_wTest) - Integral(rows * e0, m_wTest);
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        copy(m_wTrial.getSolution().getData(), m_gradRec0);
+        for (size_t i = 0; i < 3; ++i)
+        {
+          m_vectorProjection =
+            Integral(m_wTrial, m_wTest) - Integral(rows * direction(i), m_wTest);
+          m_vectorProjection.assemble(AssemblyTarget::RHS);
+          m_vectorProjection.solve(m_vectorProjectionKSP);
+          copy(m_wTrial.getSolution().getData(), m_gradientRows[i]);
+        }
 
-        m_vectorProjection = Integral(m_wTrial, m_wTest) - Integral(rows * e1, m_wTest);
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        copy(m_wTrial.getSolution().getData(), m_gradRec1);
-
-        m_vectorProjection = Integral(m_wTrial, m_wTest) - Integral(rows * e2, m_wTest);
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        copy(m_wTrial.getSolution().getData(), m_gradRec2);
-
-        m_wss.assemble();
-        m_wss.solve(m_wssKSP);
+        // The solver starts from the stress of the last step, zero off the wall.
         auto& wss = m_wssTrial.getSolution();
-        [[maybe_unused]] const PetscErrorCode ierr =
-          VecPointwiseMult(wss.getData(), wss.getData(), m_wallNodes.getData());
+        [[maybe_unused]] PetscErrorCode ierr =
+          VecCopy(wss.getData(), m_wss.getLinearSystem().getSolution());
+        assert(ierr == PETSC_SUCCESS);
+        m_wss.assemble(AssemblyTarget::RHS);
+        m_wss.solve(m_wssKSP);
+        ierr = VecPointwiseMult(wss.getData(), wss.getData(), m_wallNodes.getData());
         assert(ierr == PETSC_SUCCESS);
         refresh(wss);
 
@@ -673,17 +660,6 @@ namespace Rodin::Examples::Heart
       ::Vec getPressure()
       {
         return m_p.getSolution().getData();
-      }
-
-      auto& getProblem()
-      {
-        return m_flow;
-      }
-
-      /// @brief Returns the number of unknowns. @return Global size.
-      size_t getSize() const
-      {
-        return m_vh.getSize() + m_sh.getSize();
       }
 
     private:
@@ -893,6 +869,13 @@ namespace Rodin::Examples::Heart
       static auto cellFunction(const CellValues& values)
       {
         return Rodin::Variational::RealFunction(AtriumCellValue<MemorySpace>{values});
+      }
+
+      /// @param c Component. @return Unit vector of that component.
+      static auto direction(size_t c)
+      {
+        return Rodin::Variational::VectorFunction{
+          Real(c == 0), Real(c == 1), Real(c == 2)};
       }
 
       /**
@@ -1180,7 +1163,7 @@ namespace Rodin::Examples::Heart
         }
       }
 
-      /// @brief Assigns the wall shear problem, which is then only reassembled.
+      /// @brief Assigns the wall shear problem and assembles its matrices.
       void setupWallShear()
       {
         using namespace Rodin::Variational;
@@ -1201,8 +1184,8 @@ namespace Rodin::Examples::Heart
         // The viscosity is factored out of the tangential projection: each
         // occurrence of mu in the expression evaluates the velocity gradient
         // on the incident cell again.
-        const auto normalRows = VectorFunction(
-          Dot(m_gradRec0, normal), Dot(m_gradRec1, normal), Dot(m_gradRec2, normal));
+        const auto normalRows = VectorFunction(Dot(m_gradientRows[0], normal),
+          Dot(m_gradientRows[1], normal), Dot(m_gradientRows[2], normal));
         const auto wallStress = mu * (normalRows - Dot(normalRows, normal) * normal);
 
         // The order of the host path, see Atrium::setupWallShear.
@@ -1212,6 +1195,12 @@ namespace Rodin::Examples::Heart
         const Real reg = 1.0e-3;
         m_wss = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
           Integral(reg * m_wssTrial, m_wssTest) - traction;
+
+        // The mesh does not move, so the matrices of the recovery are assembled
+        // here and each step assembles the loads only.
+        m_vectorProjection = Integral(m_wTrial, m_wTest);
+        m_vectorProjection.assemble();
+        m_wss.assemble();
       }
 
       Config m_cfg;
@@ -1252,9 +1241,7 @@ namespace Rodin::Examples::Heart
       // Wall shear stress recovery and its cycle accumulators.
       VectorTrialFunctionType m_wssTrial;
       VectorTestFunctionType m_wssTest;
-      VectorGridFunctionType m_gradRec0;
-      VectorGridFunctionType m_gradRec1;
-      VectorGridFunctionType m_gradRec2;
+      std::array<VectorGridFunctionType, 3> m_gradientRows;
       VectorGridFunctionType m_wallNodes;
       VectorGridFunctionType m_netShear;
       ScalarGridFunctionType m_absShear;

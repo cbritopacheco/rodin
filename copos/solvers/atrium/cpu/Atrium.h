@@ -30,7 +30,7 @@
 
 #include <array>
 #include <fstream>
-#include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -73,89 +73,7 @@ namespace Rodin::Examples::Heart
           Real gammaRegularization = 1.0e-3;
       };
 
-      /// @brief Piecewise-linear LV activation waveform.
-      struct Activation
-      {
-          Real period = 0.85;
-          Real tRampStart = 0.15;
-          Real tRampEnd = 0.21;
-          Real tPlateauEnd = 0.36;
-          Real tRelaxEnd = 0.45;
-          Real tNegativeEnd = 0.6;
-          Real positiveValue = 35.0;
-          Real negativeValue = -20.0;
-      };
-
-      /// @brief Piecewise-linear atrial pressure waveform driving the 0D LV.
-      struct AtrialPressure
-      {
-          Real period = 0.85;
-          Real minValue = 500.0;
-          Real maxValue = 1000.0;
-          Real secondThreshold = 1250.0;
-          Real t1 = 0.02;
-          Real t2 = 0.15;
-          Real t3 = 0.17;
-          Real t4 = 0.56;
-          Real t5 = 0.62;
-          Real t6 = 0.85;
-      };
-
-      /// @brief 0D left ventricle parameters and initial conditions.
-      struct LVModel
-      {
-          Real rho = 1.0e3;
-          Real R0 = 2.45e-2;
-          Real d0 = 1.4e-2;
-          Real Es = 3.0e6;
-          Real mu = 70.0;
-          Real eta = 70.0;
-          Real alpha = 1.5;
-          Real alphaR = 0.12;
-          Real k0 = 1.0e5;
-          Real sigma0 = 1.2e5;
-          Real Rp = 5.0e7;
-          Real Cp = 5.0e-9;
-          Real Rd = 1.0e8;
-          Real Cd = 5.0e-10;
-          Real Kat = 1.0e-6;
-          Real Kp = 5.0e-10;
-          Real Kar = 2.0e-7;
-          Real cavityCapacity = 5.0e-12;
-          Real localTolerance = 1.0e-12;
-          int localMaxIterations = 50;
-          Real localDamping = 1.0;
-          Real absRegularization = 1.0e-14;
-          Real passiveC0 = 1.9e3;
-          Real passiveC1 = 1.1e-1;
-          Real passiveC2 = 1.9e3;
-          Real passiveC3 = 1.1e-1;
-          Real relaxationM0Low = 1.6;
-          Real relaxationM0High = 1.0;
-          Real relaxationM0LowEc = 0.0;
-          Real relaxationM0HighEc = 2.0;
-          Real systemicVenousPressure = 1.0e3;
-          int maxIterations = 200;
-          Real absoluteTolerance = 1.0e-8;
-          Real relativeTolerance = 1.0e-8;
-          Real stepTolerance = 1.0e-10;
-          Real dampingFactor = 1.0;
-          Real initialY = 0.0;
-          Real initialV = 0.0;
-          Real initialPvOffset = -100.0;
-          Real initialPar = 11000.0;
-          Real initialPd = 10000.0;
-          Real mu_0 = 0.301;
-          Real mu_Inf = 0.0055;
-          Real lambda = 16.152;
-          Real n = 0.21;
-          Real yasuda = 0.77;
-          Real proximalRadius = 0.0125;
-          Real proximalLength = 0.4;
-          Real distalRadius = 0.00175;
-          Real distalLength = 0.2;
-      };
-
+      /// @brief Parameters of the flow, the species, the solvers and the output.
       struct Config
       {
           std::string meshPath = "../resources/examples/Heart/Atrium/Coarse.mesh";
@@ -313,14 +231,14 @@ namespace Rodin::Examples::Heart
         /// @brief Velocity block preconditioner while the valve is closed.
         std::string velocityPCClosed;
 
-        /// @brief Number of steps solved, all of them when empty.
-        Rodin::Optional<int> maxSteps;
+        /// @brief Largest number of steps solved.
+        int maxSteps = std::numeric_limits<int>::max();
 
         /**
          * @brief Assembles and solves the flow step on the Kokkos device.
          *
-         * The 0D model, the fluxes, the wall shear, the species and the
-         * output stay on the host. Requires a build with Kokkos and PETSc.
+         * The 0D model, the species and the output stay on the host. Requires a
+         * build with Kokkos and PETSc.
          */
         bool device = false;
 
@@ -352,10 +270,6 @@ namespace Rodin::Examples::Heart
           /// @brief Divergence guard on max|u| (m/s).
           Real maxVelocity = 5.0;
 
-          Activation activation;
-          AtrialPressure atrialPressure;
-          LVModel lv;
-
         /**
          * @brief Gets the scale of the pressure gradient term.
          * @tparam K Degree of the velocity.
@@ -383,6 +297,9 @@ namespace Rodin::Examples::Heart
       };
   };
 
+  template <size_t K>
+  class AtriumDeviceFlow;
+
   /**
    * @brief Atrium flow with a velocity of degree @f$ K @f$ and a pressure of
    * degree one.
@@ -393,9 +310,6 @@ namespace Rodin::Examples::Heart
    *
    * @tparam K Degree of the velocity space.
    */
-  template <size_t K>
-  class AtriumDeviceFlow;
-
   template <size_t K>
   class Atrium : public AtriumBase
   {
@@ -449,55 +363,22 @@ namespace Rodin::Examples::Heart
       Atrium(const Atrium&) = delete;
       Atrium& operator=(const Atrium&) = delete;
 
-      Atrium& initialize();
-      int run();
-
-      Config& getConfig() noexcept
-      {
-        return m_cfg;
-      }
-      const Config& getConfig() const noexcept
-      {
-        return m_cfg;
-      }
+      /// @brief Solves all the cycles.
+      void run();
 
     private:
       static MeshType makeMesh(const Rodin::Context::MPI& context, const Config& cfg);
-      static Model::Input makeInput(const Config& cfg);
       static SplitSubscalesParameters makeSubscalesParameters(const Config& cfg);
-      static Real activationWave(const Activation& cfg, Real t);
-      static Real atrialWave(const AtrialPressure& cfg, Real t);
 
       bool isRoot() const;
+
+      /// @brief Assigns the problems, builds the device flow and opens the CSV.
+      void initialize();
 
       void setupSpaces();
       void setupFlow();
       void setupSpecies();
       void setupWallShear();
-
-      /**
-       * @brief L2 projection of a vector expression, reusing one mass matrix.
-       * @param order Quadrature order of the right-hand side, inferred when 0.
-       * @param start Initial guess of the solver, the solution of the previous
-       * projection when null.
-       */
-      template <class Expression>
-      void projectVector(const Expression& expr, VectorGridFunctionType& out,
-        size_t order = 0, const VectorGridFunctionType* start = nullptr)
-      {
-        auto rhs = Rodin::Variational::Integral(expr, m_wTest);
-        if (order > 0)
-          rhs.setOrder(order);
-        if (start)
-        {
-          [[maybe_unused]] PetscErrorCode ierr =
-            VecCopy(start->getData(), m_wTrial.getSolution().getData());
-          assert(ierr == PETSC_SUCCESS);
-        }
-        m_vectorProjection = Rodin::Variational::Integral(m_wTrial, m_wTest) - rhs;
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        out.setData(m_wTrial.getSolution().getData());
-      }
 
       /// @brief y <- y + a x, with the ghost values refreshed.
       static void axpy(Real a, const ::Vec& x, ::Vec& y);
@@ -522,8 +403,9 @@ namespace Rodin::Examples::Heart
 
       /// @brief Solves on the device and copies the solution to the host.
       /// @param maxIterations Bound of the iterations.
+      void deviceSolve(PetscInt maxIterations);
+
       /// @return Solver of the device flow system.
-      ::KSP deviceSolve(PetscInt maxIterations);
       ::KSP deviceKSP();
 
       /// @brief Advances the subscales of a step solved on the device.
@@ -545,6 +427,9 @@ namespace Rodin::Examples::Heart
       void devicePullCycle();
       void solveSpecies();
       void computeWallShear();
+
+      /// @brief Computes the wall-shear indices of a cycle and starts the next one.
+      /// @param elapsed Duration of the cycle, s.
       void closeCycle(Real elapsed);
       void computeFluxes();
       Real boundaryArea(Attribute tag);
@@ -595,7 +480,7 @@ namespace Rodin::Examples::Heart
 
       SubscalesType m_subscales;
 
-      // ---- Reusable mass projection ----------------------------------------
+      // ---- Projection of the rows of the velocity gradient -----------------
       VectorTrialFunctionType m_wTrial;
       VectorTestFunctionType m_wTest;
 
@@ -616,9 +501,7 @@ namespace Rodin::Examples::Heart
       // ---- Wall shear indices ----------------------------------------------
       VectorGridFunctionType m_wallNodes;
       VectorGridFunctionType m_wss;
-      VectorGridFunctionType m_gradRec0;
-      VectorGridFunctionType m_gradRec1;
-      VectorGridFunctionType m_gradRec2;
+      std::array<VectorGridFunctionType, 3> m_gradientRows;
       VectorGridFunctionType m_netShear;
       ScalarGridFunctionType m_absShear;
       ScalarGridFunctionType m_shearMagnitude;
@@ -678,7 +561,6 @@ namespace Rodin::Examples::Heart
 
       /// @brief Relative velocity update of the last linear solve.
       Real m_update = 0.0;
-      bool m_initialized = false;
 
       /// @brief Index of the step being solved; the first ones are traced
       ///        phase by phase, so a stall is visible where it happens.

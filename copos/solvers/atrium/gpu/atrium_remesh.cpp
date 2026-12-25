@@ -26,29 +26,35 @@
  * iteration: N scales as h^-3, so after a pass that gave N cells the sizes are
  * multiplied by (N/N*)^(1/3) and the ORIGINAL mesh is adapted again. Adapting
  * the already-adapted mesh instead would compound its errors. Three or four
- * passes land within a few per cent, and each one prints what it got.
+ * passes usually land within a few per cent, and each one prints what it got.
+ * The number of cells can jump between two close sizes, so the mesh saved is the
+ * closest one of all the passes. The program ends with an error when that mesh
+ * does not meet the tolerance.
  *
  * Usage, with the same region sphere the solver uses:
  *
  *     ./KokkosAtriumRemesh in=Coarse.mesh out=Fine.mesh cells=1500000 \
  *       region=44,188.4,-197.3,13 ratio=2.5
  *
- * Options (defaults in brackets): in, out, cells [1500000], region [none: a
- * uniform mesh], ratio [2.5] coarse/fine size, band [1.0] width of the
+ * Options (defaults in brackets): in, out, cells [1500000], region x,y,z,r [none:
+ * a uniform mesh], ratio [2.5] coarse/fine size, band [1.0] width of the
  * transition in radii, gradation [1.3], hausdorff [0: h_f/10], passes [4],
  * tolerance [0.03].
  */
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
-#include <map>
+#include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string>
-#include <vector>
 
 #include <Rodin/Geometry.h>
 #include <Rodin/MMG.h>
 #include <Rodin/Variational.h>
+
+#include "Copos/Run/KeyValues.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -56,29 +62,37 @@ using namespace Rodin::Variational;
 
 namespace
 {
-  std::map<std::string, std::string> parse(int argc, char** argv)
+  /// @brief Sphere of the appendage, in the units of the mesh.
+  struct Sphere
   {
-    std::map<std::string, std::string> kv;
-    for (int i = 1; i < argc; ++i)
-    {
-      const std::string a = argv[i];
-      const auto eq = a.find('=');
-      if (eq != std::string::npos)
-        kv[a.substr(0, eq)] = a.substr(eq + 1);
-    }
-    return kv;
-  }
+    std::array<Real, 3> centre{};
+    Real radius = 0;
 
-  std::vector<Real> numbers(const std::string& s)
-  {
-    std::vector<Real> out;
-    std::stringstream ss(s);
-    std::string item;
-    while (std::getline(ss, item, ','))
-      if (!item.empty())
-        out.push_back(std::stod(item));
-    return out;
-  }
+    /**
+     * @brief Reads the sphere from its text x,y,z,r.
+     * @param text Four numbers separated by commas.
+     * @return The sphere.
+     */
+    static Sphere parse(const std::string& text)
+    {
+      Sphere sphere;
+      std::istringstream numbers(text);
+      char comma = 0;
+      for (Real& x : sphere.centre)
+        numbers >> x >> comma;
+      numbers >> sphere.radius;
+      if (numbers.fail() || !numbers.eof() || !(sphere.radius > 0))
+        throw std::invalid_argument("region=" + text + " no es x,y,z,r con r > 0");
+      return sphere;
+    }
+
+    /// @param p Point. @return Its distance to the centre.
+    Real distance(const Point& p) const
+    {
+      const Real dx = p.x() - centre[0], dy = p.y() - centre[1], dz = p.z() - centre[2];
+      return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+  };
 
   /// @brief Smoothstep from 0 at @p a to 1 at @p b, with zero slope at both
   ///        ends so that the two sizes meet without a kink.
@@ -93,108 +107,114 @@ namespace
       return 1;
     return t * t * (3 - 2 * t);
   }
+
+  /**
+   * @brief Reads the options, adapts the mesh and saves the closest one.
+   * @param argc Number of arguments of `main`.
+   * @param argv Arguments of `main`.
+   */
+  void remesh(int argc, char** argv)
+  {
+    std::string in, out, region;
+    Real target = 1500000, ratio = 2.5, band = 1, gradation = 1.3, hausdorff = 0;
+    Real tolerance = 0.03;
+    int passes = 4;
+    Copos::Run::KeyValues keys(argc, argv);
+    keys.read("in", in);
+    keys.read("out", out);
+    keys.read("cells", target);
+    keys.read("region", region);
+    keys.read("ratio", ratio);
+    keys.read("band", band);
+    keys.read("gradation", gradation);
+    keys.read("hausdorff", hausdorff);
+    keys.read("passes", passes);
+    keys.read("tolerance", tolerance);
+    keys.finish();
+    if (in.empty() || out.empty())
+    {
+      throw std::invalid_argument("uso: in=<malla> out=<malla> cells=<N> region=x,y,z,r "
+                                  "[ratio=2.5] [band=1] [gradation=1.3]");
+    }
+    const bool graded = !region.empty();
+    const Sphere sphere = graded ? Sphere::parse(region) : Sphere();
+
+    MMG::Mesh original;
+    original.load(in, IO::FileFormat::MEDIT);
+    if (original.isEmpty())
+      throw std::runtime_error("no pude leer " + in);
+    const Real volume = original.getVolume();
+    std::cout << in << ": " << original.getVertexCount() << " vertices, "
+              << original.getCellCount() << " celdas, volumen " << volume << std::endl;
+
+    // First guess from the volume: a tetrahedron of size h fills about h^3/6, so
+    // N h^3 / 6 = V. With a region that size is the coarse one, so the first pass
+    // gives too many cells and the iteration corrects it.
+    Real fine = std::cbrt(6 * volume / target) / (graded ? ratio : 1);
+
+    MMG::Mesh closest;
+    Real smallest = std::numeric_limits<Real>::infinity();
+    for (int pass = 1; pass <= passes && !(smallest < tolerance); ++pass)
+    {
+      const Real coarse = graded ? ratio * fine : fine;
+      MMG::Mesh mesh;
+      mesh.load(in, IO::FileFormat::MEDIT);
+
+      P1 vh(mesh);
+      MMG::RealGridFunction sizeMap(vh);
+      sizeMap = [&](const Point& p) {
+        if (!graded)
+          return fine;
+        const Real r = sphere.radius;
+        return fine + (coarse - fine) * ramp(sphere.distance(p), r, r * (1 + band));
+      };
+
+      MMG::Adapt adapt;
+      adapt.setHMin(0.5 * fine)
+        .setHMax(2.0 * coarse)
+        .setGradation(gradation)
+        .setHausdorff(hausdorff > 0 ? hausdorff : 0.1 * fine)
+        .adapt(mesh, sizeMap);
+
+      const auto cells = static_cast<Real>(mesh.getCellCount());
+      const Real error = (cells - target) / target;
+      std::cout << "  pasada " << pass << ": h_fina " << fine << ", h_gruesa " << coarse
+                << " -> " << mesh.getVertexCount() << " vertices, " << mesh.getCellCount()
+                << " celdas (" << 100 * error << " %)" << std::endl;
+      if (std::fabs(error) < smallest)
+      {
+        smallest = std::fabs(error);
+        closest = std::move(mesh);
+      }
+      // N ~ h^-3, so this is one Newton step on log N against log h.
+      fine *= std::cbrt(cells / target);
+    }
+
+    closest.save(out, IO::FileFormat::MEDIT);
+    std::cout << out << ": " << closest.getVertexCount() << " vertices, "
+              << closest.getCellCount() << " celdas, volumen " << closest.getVolume()
+              << " (el original: " << volume << ")" << std::endl;
+    if (std::fabs(closest.getVolume() - volume) > 0.02 * volume)
+      throw std::runtime_error("el volumen cambio mas de 2 %, baja hausdorff");
+    if (!(smallest < tolerance))
+    {
+      throw std::runtime_error(
+        "ninguna pasada cumple tolerance: la malla guardada se aleja " +
+        std::to_string(100 * smallest) + " % de cells");
+    }
+  }
 }
 
 int main(int argc, char** argv)
 {
-  const auto kv = parse(argc, argv);
-  const auto get = [&](const std::string& k, const std::string& d) {
-    const auto it = kv.find(k);
-    return it == kv.end() ? d : it->second;
-  };
-  const std::string in = get("in", "");
-  const std::string out = get("out", "");
-  if (in.empty() || out.empty())
+  try
   {
-    std::cerr << "uso: in=<malla> out=<malla> cells=<N> "
-                 "region=x,y,z,r [ratio=2.5] [band=1] [gradation=1.3]"
-              << std::endl;
+    remesh(argc, argv);
+    return EXIT_SUCCESS;
+  }
+  catch (const std::exception& e)
+  {
+    std::cerr << e.what() << std::endl;
     return EXIT_FAILURE;
   }
-  const Real target = std::stod(get("cells", "1500000"));
-  const Real ratio = std::stod(get("ratio", "2.5"));
-  const Real band = std::stod(get("band", "1"));
-  const Real gradation = std::stod(get("gradation", "1.3"));
-  const Real hausdorff = std::stod(get("hausdorff", "0"));
-  const int passes = std::stoi(get("passes", "4"));
-  const Real tolerance = std::stod(get("tolerance", "0.03"));
-  const auto sphere = numbers(get("region", ""));
-  const bool graded = sphere.size() == 4 && sphere[3] > 0;
-
-  MMG::Mesh probe;
-  probe.load(in, IO::FileFormat::MEDIT);
-  if (probe.isEmpty())
-  {
-    std::cerr << "no pude leer " << in << std::endl;
-    return EXIT_FAILURE;
-  }
-  const size_t startCells = probe.getCellCount();
-  const Real volume = probe.getVolume();
-  std::cout << in << ": " << probe.getVertexCount() << " vertices, "
-            << startCells << " celdas, volumen " << volume << std::endl;
-
-  // First guess from the volume: a tetrahedron of size h fills about h^3/6,
-  // so N h^3 / 6 = V. The graded map then redistributes that budget, and the
-  // iteration corrects whatever the redistribution costs.
-  Real fine = std::cbrt(6 * volume / target);
-  if (graded)
-  {
-    // Share the budget so that the mean size is the uniform one: with the
-    // appendage at 1/ratio of the coarse size, start the coarse size above it.
-    fine /= ratio;
-  }
-
-  for (int pass = 1; pass <= passes; ++pass)
-  {
-    const Real coarse = graded ? ratio * fine : fine;
-    MMG::Mesh mesh;
-    mesh.load(in, IO::FileFormat::MEDIT);
-
-    P1 vh(mesh);
-    MMG::RealGridFunction sizeMap(vh);
-    if (graded)
-    {
-      const Real cx = sphere[0], cy = sphere[1], cz = sphere[2], r = sphere[3];
-      sizeMap = [&](const Point& p) {
-        const Real dx = p.x() - cx, dy = p.y() - cy, dz = p.z() - cz;
-        const Real d = std::sqrt(dx * dx + dy * dy + dz * dz);
-        return fine + (coarse - fine) * ramp(d, r, r * (1 + band));
-      };
-    }
-    else
-    {
-      sizeMap = [&](const Point&) { return fine; };
-    }
-
-    MMG::Adapt adapt;
-    adapt.setHMin(0.5 * fine)
-         .setHMax(2.0 * coarse)
-         .setGradation(gradation)
-         .setHausdorff(hausdorff > 0 ? hausdorff : 0.1 * fine)
-         .adapt(mesh, sizeMap);
-
-    const size_t cells = mesh.getCellCount();
-    const Real error = (static_cast<Real>(cells) - target) / target;
-    std::cout << "  pasada " << pass << ": h_fina " << fine << ", h_gruesa "
-              << coarse << " -> " << mesh.getVertexCount() << " vertices, "
-              << cells << " celdas (" << 100 * error << " %)" << std::endl;
-
-    if (std::fabs(error) < tolerance || pass == passes)
-    {
-      mesh.save(out, IO::FileFormat::MEDIT);
-      std::cout << out << ": " << mesh.getVertexCount() << " vertices, "
-                << cells << " celdas, volumen " << mesh.getVolume()
-                << " (el original: " << volume << ")" << std::endl;
-      if (std::fabs(mesh.getVolume() - volume) > 0.02 * volume)
-      {
-        std::cerr << "AVISO: el volumen cambio mas de 2 %, baja hausdorff"
-                  << std::endl;
-        return EXIT_FAILURE;
-      }
-      return EXIT_SUCCESS;
-    }
-    // N ~ h^-3, so this is one Newton step on log N against log h.
-    fine *= std::cbrt(static_cast<Real>(cells) / target);
-  }
-  return EXIT_SUCCESS;
 }

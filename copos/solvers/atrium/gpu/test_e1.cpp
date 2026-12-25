@@ -22,29 +22,12 @@
 #include <cstdio>
 #include <initializer_list>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x)
-  {
-    return std::sqrt(x);
-  }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "ptagx/chemistry.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-58s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-58s %.6g\n", what, got);
-}
 
 /// Turnover of TF-VIIa on FX in the assay, kappa_TF (1/s).
 constexpr Real tissueFactorTurnover = 0.5;
@@ -69,7 +52,7 @@ static Thrombogram thrombogram(const Chemistry& c, Real tf, Real dt = 0.05)
   for (long k = 0; k < steps; ++k)
   {
     c.react(s, f, conv, dt, tissueFactorTurnover * tf);
-    peak = std::fmax(peak, s[1]);
+    peak = larger(peak, s[1]);
   }
   Real t[NS] = {c.plasmaProthrombin(), 0, c.fibrinogen0, 0, 0};
   f = conv = 0;
@@ -134,6 +117,5 @@ int main()
     report(label, thrombogram(a, 5 * picomolar));
   }
 
-  std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

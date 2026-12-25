@@ -10,30 +10,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <vector>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-  inline Real fabs(Real x) { return std::fabs(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "ptagx/chemistry.inc"
 #include "ptagx/film.inc"
-
-static int failures = 0;
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-62s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-62s %.6g\n", what, got);
-}
 
 // The cube of test_mesh.cpp (n^3 cubes of six tetrahedra, all of it wall).
 struct Mesh
@@ -171,8 +156,8 @@ int main()
       for (int s = 0; s < NS; ++s)
         fluid[s] += out[s] * A / W;
       c.react(fluid, fluidF, fluidC, dt, 0.0);
-      worst = std::max(worst, std::fabs(held() - total0) / total0);
-      peak = std::max(peak, f[1]);
+      worst = larger(worst, std::fabs(held() - total0) / total0);
+      peak = larger(peak, f[1]);
       for (int s = 0; s < NF; ++s)
         positive = positive && f[s] >= 0;
       for (int s = 0; s < NS; ++s)
@@ -232,7 +217,7 @@ int main()
       if (faces != 1)
         continue;
       ++faceVertices;
-      hWorst = std::max(hWorst, std::fabs(s.height[i] - m.h) / m.h);
+      hWorst = larger(hWorst, std::fabs(s.height[i] - m.h) / m.h);
       Real w = 0;
       for (int j = s.offsets[i]; j < s.offsets[i + 1]; ++j)
         w += m.volume[s.neighbours[j]];
@@ -305,10 +290,9 @@ int main()
     const Real g[5] = {0, 1, 10, 100, 1000}, want[5] = {67.82, 39.42, 26.57, 15.61, 8.26};
     Real worst = 0;
     for (int i = 0; i < 5; ++i)
-      worst = std::max(worst, std::fabs(1e6 * d.filmThickness(g[i], xi) - want[i]));
+      worst = larger(worst, std::fabs(1e6 * d.filmThickness(g[i], xi) - want[i]));
     check(worst < 0.006, "delta(g = 0, 1, 10, 100, 1000 1/s) of section 21 (um)", worst, 0);
   }
 
-  std::printf("%s (%d failures)\n", failures ? "FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

@@ -38,6 +38,14 @@ copos_benchmark(PlanarWallShearTest SUBJECT flow PETSC MPI PROCESSES 2
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
+# The solver of the 3D atrium, whole.
+copos_benchmark(AtriumRunTest SUBJECT flow PETSC MPI SOURCES flow/AtriumRunTest.cpp)
+if (TARGET AtriumRunTest)
+  target_link_libraries(AtriumRunTest PRIVATE AtriumP1)
+  target_include_directories(AtriumRunTest PRIVATE ../solvers/atrium/cpu)
+  target_compile_definitions(AtriumRunTest PRIVATE
+    $<TARGET_PROPERTY:AtriumP1,COMPILE_DEFINITIONS>)
+endif()
 copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
 copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
   SOURCES fsi/SubscaleRecursionTest.cpp)
@@ -55,6 +63,7 @@ copos_benchmark(TerminalCompartmentTest SUBJECT ventricle
 copos_benchmark(TimeSeriesTest SUBJECT run SOURCES run/TimeSeriesTest.cpp)
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
+copos_benchmark(KeyValuesTest SUBJECT run SOURCES run/KeyValuesTest.cpp)
 copos_benchmark(OptionsTest SUBJECT run PETSC SOURCES run/OptionsTest.cpp)
 if (TARGET OptionsTest)
   add_test(NAME ProgramErrorEndsAll

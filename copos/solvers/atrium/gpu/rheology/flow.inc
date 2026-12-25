@@ -190,6 +190,56 @@
     return f.getData().getView();
   }
 
+  /// @param J Matrix. @return Its determinant.
+  KOKKOS_INLINE_FUNCTION Real determinant(const Real (&J)[3][3])
+  {
+    return J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
+      J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
+      J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+  }
+
+  /**
+   * @brief Adjugate of a matrix, its inverse times its determinant.
+   * @param J Matrix.
+   * @param[out] A Adjugate.
+   */
+  KOKKOS_INLINE_FUNCTION void adjugate(const Real (&J)[3][3], Real (&A)[3][3])
+  {
+    A[0][0] = J[1][1] * J[2][2] - J[1][2] * J[2][1];
+    A[0][1] = J[0][2] * J[2][1] - J[0][1] * J[2][2];
+    A[0][2] = J[0][1] * J[1][2] - J[0][2] * J[1][1];
+    A[1][0] = J[1][2] * J[2][0] - J[1][0] * J[2][2];
+    A[1][1] = J[0][0] * J[2][2] - J[0][2] * J[2][0];
+    A[1][2] = J[0][2] * J[1][0] - J[0][0] * J[1][2];
+    A[2][0] = J[1][0] * J[2][1] - J[1][1] * J[2][0];
+    A[2][1] = J[0][1] * J[2][0] - J[0][0] * J[2][1];
+    A[2][2] = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+  }
+
+  /**
+   * @brief Gradients of the barycentric coordinates of a tetrahedron.
+   *
+   * The rows of the inverse of J are those of the coordinates 1, 2 and 3.
+   *
+   * @param J Its edges from vertex 0, by columns.
+   * @param[out] G Gradient of each coordinate, by rows.
+   * @return Determinant of J.
+   */
+  KOKKOS_INLINE_FUNCTION Real barycentricGradients(
+    const Real (&J)[3][3], Real (&G)[4][3])
+  {
+    const Real det = determinant(J);
+    Real A[3][3];
+    adjugate(J, A);
+    for (int k = 0; k < 3; ++k)
+    {
+      for (int a = 0; a < 3; ++a)
+        G[a + 1][k] = A[a][k] / det;
+      G[0][k] = -(G[1][k] + G[2][k] + G[3][k]);
+    }
+    return det;
+  }
+
   /**
    * @brief Step 1: velocity gradient at the vertices, from FlowData::velocity.
    *
@@ -218,29 +268,14 @@
             U[a][k] = u(i + k * nodes);
           }
         }
-        // Columns of J are the edges from vertex 0; rows of its inverse are
-        // the gradients of the barycentric coordinates 1, 2, 3.
         Real J[3][3];
         for (int k = 0; k < 3; ++k)
         {
           for (int a = 1; a < 4; ++a)
             J[k][a - 1] = X[a][k] - X[0][k];
         }
-        const Real det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
-          J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
-          J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
         Real g[4][3];
-        g[1][0] = (J[1][1] * J[2][2] - J[1][2] * J[2][1]) / det;
-        g[1][1] = (J[0][2] * J[2][1] - J[0][1] * J[2][2]) / det;
-        g[1][2] = (J[0][1] * J[1][2] - J[0][2] * J[1][1]) / det;
-        g[2][0] = (J[1][2] * J[2][0] - J[1][0] * J[2][2]) / det;
-        g[2][1] = (J[0][0] * J[2][2] - J[0][2] * J[2][0]) / det;
-        g[2][2] = (J[0][2] * J[1][0] - J[0][0] * J[1][2]) / det;
-        g[3][0] = (J[1][0] * J[2][1] - J[1][1] * J[2][0]) / det;
-        g[3][1] = (J[0][1] * J[2][0] - J[0][0] * J[2][1]) / det;
-        g[3][2] = (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / det;
-        for (int k = 0; k < 3; ++k)
-          g[0][k] = -(g[1][k] + g[2][k] + g[3][k]);
+        const Real det = barycentricGradients(J, g);
         for (int i = 0; i < 3; ++i)
         {
           for (int j = 0; j < 3; ++j)
@@ -927,105 +962,19 @@
       }
   };
 
-  /// @brief Smooth step on [0, 1].
-  Real smooth(Real s)
-  {
-    s = s < 0 ? 0 : (s > 1 ? 1 : s);
-    return s * s * (3 - 2 * s);
-  }
-
-  /// Time of the cycle at which the ventricle starts to contract (s).
-  constexpr Real activationOnset = 0.15;
-
-  /// @brief Ventricular activation of Atrium/Fluid, periodic.
-  Real activation(Real period, Real t)
-  {
-    constexpr Real rampStart = activationOnset, rampEnd = 0.21, plateauEnd = 0.36,
-                   relaxEnd = 0.45, negativeEnd = 0.6, positive = 35, negative = -20;
-    const Real tau = t - period * std::floor(t / period);
-    if (tau < rampStart)
-      return 0;
-    if (tau < rampEnd)
-      return positive * smooth((tau - rampStart) / (rampEnd - rampStart));
-    if (tau < plateauEnd)
-      return positive;
-    if (tau < relaxEnd)
-    {
-      return positive +
-        (negative - positive) * smooth((tau - plateauEnd) / (relaxEnd - plateauEnd));
-    }
-    if (tau < negativeEnd)
-      return negative;
-    return negative * (1 - smooth((tau - negativeEnd) / (period - negativeEnd)));
-  }
+#include "../../ventricle.inc"
 
   /**
-   * @brief Lumped ventricle of Atrium/Fluid, its parameters unchanged.
+   * @brief Lumped ventricle whose atrial pressure is a variable of the driver.
    * @param period Cardiac period.
    * @param atrialPressure Mean pressure of the mitral plane, read at every step.
-   * @param stiffness Factor on C0 and C2 of the passive law: the diastolic
-   *        stiffness of the chamber, 1 for that of Atrium/Fluid.
+   * @param stiffness Factor on the diastolic stiffness of the chamber.
+   * @return Input of the ventricle.
    */
   Ventricle::Input ventricleInput(Real period, const Real* atrialPressure, Real stiffness = 1)
   {
-    Ventricle::Input input;
-    input.rho = 1.0e3;
-    input.R0 = 2.45e-2;
-    input.d0 = 1.4e-2;
-    input.Es = 3.0e6;
-    input.mu = 70.0;
-    input.eta = 70.0;
-    input.alpha = 1.5;
-    input.alphaR = 0.12;
-    input.k0 = 1.0e5;
-    input.sigma0 = 1.2e5;
-    input.Rp = 5.0e7;
-    input.Cp = 5.0e-9;
-    input.Rd = 1.0e8;
-    input.Cd = 5.0e-10;
-    input.proximalRadius = 0.0125;
-    input.proximalLength = 0.4;
-    input.distalRadius = 0.00175;
-    input.distalLength = 0.2;
-    input.mu_0 = 0.301;
-    input.mu_Inf = 0.0055;
-    input.lambda = 16.152;
-    input.n = 0.21;
-    input.yasuda = 0.77;
-    input.Kat = 1.0e-6;
-    input.Kp = 5.0e-10;
-    input.Kar = 2.0e-7;
-    input.cavityCapacity = 5.0e-12;
-    input.localTolerance = 1.0e-12;
-    input.localMaxIterations = 50;
-    input.localDamping = 1.0;
-    input.absRegularization = 1.0e-14;
-    input.pSv = [](Real) { return Real(1.0e3); };
-    input.pAt = [atrialPressure](Real) { return *atrialPressure; };
-    input.u = [period](Real t) { return activation(period, t); };
-    input.m0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec >= highEc)
-        return high;
-      if (ec <= lowEc)
-        return low;
-      const Real s = (ec - lowEc) / (highEc - lowEc);
-      return (1 - s) * low + s * high;
-    };
-    input.dm0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec <= lowEc || ec >= highEc)
-        return Real(0);
-      return (high - low) / (highEc - lowEc);
-    };
-    using PassiveEnergy = std::decay_t<decltype(input.passiveEnergy)>;
-    typename PassiveEnergy::Parameters hp;
-    hp.C0 = 1.9e3 * stiffness;
-    hp.C1 = 1.1e-1;
-    hp.C2 = 1.9e3 * stiffness;
-    hp.C3 = 1.1e-1;
-    input.passiveEnergy = PassiveEnergy(hp);
-    return input;
+    return ventricleInput(
+      period, [atrialPressure](Real) { return *atrialPressure; }, stiffness);
   }
 
 
@@ -1124,9 +1073,7 @@
         for (int k = 0; k < 3; ++k)
           e[a - 1][k] = x[cv[4 * c + a] + k * nodes] - x[cv[4 * c] + k * nodes];
       }
-      const Real det = e[0][0] * (e[1][1] * e[2][2] - e[1][2] * e[2][1]) -
-        e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0]) +
-        e[0][2] * (e[1][0] * e[2][1] - e[1][1] * e[2][0]);
+      const Real det = determinant(e);
       for (int a = 0; a < 4; ++a)
       {
         incident[next[cv[4 * c + a]]++] = static_cast<int>(c);

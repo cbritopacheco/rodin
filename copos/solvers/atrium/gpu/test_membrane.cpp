@@ -10,30 +10,14 @@
 // inflated sphere obeys the law of Laplace.
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <random>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-  inline Real exp(Real x) { return std::exp(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "fsi/membrane.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-58s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-58s %.6g\n", what, got);
-}
 
 /// A triangle of the size of a wall face, its gradients in its own plane with
 /// a prestretch F0 folded in (b_a = F0^T B_a) and a unit fibre.
@@ -98,19 +82,22 @@ static void testDerivatives()
   std::mt19937 rng(7);
   Membrane wall;
   wall.geometric = Membrane::Geometric::Full;
-  Real worstForce = 0, worstMatrix = 0, worstSymmetry = 0;
+  Membrane material = wall;
+  material.geometric = Membrane::Geometric::None;
+  Real worstForce = 0, worstMatrix = 0, worstSymmetry = 0, worstMaterial = 0;
   for (int trial = 0; trial < 20; ++trial)
   {
     Triangle t = makeTriangle(rng, true);
     perturb(t, rng, 1.5e-4);
-    Real f[9], k[9][9];
+    Real f[9], k[9][9], partial[9][9];
+    material.element(t.x, t.b, t.g, t.volume, 1, 0, f, partial);
     wall.element(t.x, t.b, t.g, t.volume, 1, 0, f, k);
     Real scaleF = 0, scaleK = 0;
     for (int p = 0; p < 9; ++p)
     {
-      scaleF = std::fmax(scaleF, std::fabs(f[p]));
+      scaleF = larger(scaleF, std::fabs(f[p]));
       for (int r = 0; r < 9; ++r)
-        scaleK = std::fmax(scaleK, std::fabs(k[p][r]));
+        scaleK = larger(scaleK, std::fabs(k[p][r]));
     }
     const Real h = 1e-9;
     for (int r = 0; r < 9; ++r)
@@ -121,18 +108,21 @@ static void testDerivatives()
       Real fp[9], fm[9], unused[9][9];
       const Real Ep = wall.element(plus.x, plus.b, plus.g, plus.volume, 1, 0, fp, unused);
       const Real Em = wall.element(minus.x, minus.b, minus.g, minus.volume, 1, 0, fm, unused);
-      worstForce = std::fmax(worstForce, std::fabs(-(Ep - Em) / (2 * h) - f[r]) / scaleF);
+      worstForce = larger(worstForce, std::fabs(-(Ep - Em) / (2 * h) - f[r]) / scaleF);
       for (int p = 0; p < 9; ++p)
       {
-        worstMatrix = std::fmax(worstMatrix,
-          std::fabs(-(fp[p] - fm[p]) / (2 * h) - k[p][r]) / scaleK);
-        worstSymmetry = std::fmax(worstSymmetry, std::fabs(k[p][r] - k[r][p]) / scaleK);
+        const Real slope = -(fp[p] - fm[p]) / (2 * h);
+        worstMatrix = larger(worstMatrix, std::fabs(slope - k[p][r]) / scaleK);
+        worstMaterial = larger(worstMaterial, std::fabs(slope - partial[p][r]) / scaleK);
+        worstSymmetry = larger(worstSymmetry, std::fabs(k[p][r] - k[r][p]) / scaleK);
       }
     }
   }
   check(worstForce < 1e-5, "force = -dE/dx (relative error)", worstForce, 0);
   check(worstMatrix < 1e-5, "matrix = -df/dx (relative error)", worstMatrix, 0);
   check(worstSymmetry < 1e-12, "matrix symmetric", worstSymmetry, 0);
+  check(worstMaterial > 1e-2, "control: the matrix without the stress terms is not",
+    worstMaterial, 0);
 }
 
 static void testInvariance()
@@ -145,7 +135,7 @@ static void testInvariance()
   Real E = wall.element(t.x, t.b, t.g, t.volume, 1, 0, f, k);
   Real worst = 0;
   for (int p = 0; p < 9; ++p)
-    worst = std::fmax(worst, std::fabs(f[p]));
+    worst = larger(worst, std::fabs(f[p]));
   check(std::fabs(E) < 1e-20 && worst < 1e-16, "no energy or force without strain", worst, 0);
 
   // Rotate and translate a strained triangle: same energy, forces rotate.
@@ -164,14 +154,14 @@ static void testInvariance()
   Real net = 0, torque = 0, scale = 0;
   for (int i = 0; i < 3; ++i)
   {
-    net = std::fmax(net, std::fabs(fr[i] + fr[3 + i] + fr[6 + i]));
+    net = larger(net, std::fabs(fr[i] + fr[3 + i] + fr[6 + i]));
     const int j = (i + 1) % 3, l = (i + 2) % 3;
     Real moment = 0;
     for (int a = 0; a < 3; ++a)
       moment += r.x[a][j] * fr[3 * a + l] - r.x[a][l] * fr[3 * a + j];
-    torque = std::fmax(torque, std::fabs(moment));
+    torque = larger(torque, std::fabs(moment));
     for (int a = 0; a < 3; ++a)
-      scale = std::fmax(scale, std::fabs(fr[3 * a + i]));
+      scale = larger(scale, std::fabs(fr[3 * a + i]));
   }
   check(net < 1e-12 * scale, "forces of a triangle add to zero", net, 0);
   check(torque < 1e-12 * scale, "and carry no moment", torque / scale, 0);
@@ -198,9 +188,9 @@ static void testInvariance()
     {
       row += kv[p][q] * v[q];
       power += w[p] * kv[p][q] * w[q];
-      size = std::fmax(size, std::fabs(kv[p][q]));
+      size = larger(size, std::fabs(kv[p][q]));
     }
-    rigid = std::fmax(rigid, std::fabs(row));
+    rigid = larger(rigid, std::fabs(row));
   }
   check(rigid < 1e-10 * size, "no damping of a rigid velocity", rigid / size, 0);
   check(power > 0, "damping dissipates", power, 0);
@@ -256,11 +246,5 @@ int main()
   testInvariance();
   testTensilePart();
   testLaplace();
-  if (failures)
-  {
-    std::printf("%d check(s) FAILED\n", failures);
-    return EXIT_FAILURE;
-  }
-  std::printf("all checks passed (0 failures)\n");
-  return EXIT_SUCCESS;
+  return finish();
 }

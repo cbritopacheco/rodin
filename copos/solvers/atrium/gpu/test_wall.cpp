@@ -11,35 +11,18 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <limits>
 #include <map>
 #include <vector>
 
 #include <Eigen/Sparse>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-  inline Real exp(Real x) { return std::exp(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "fsi/membrane.inc"
 #include "fsi/prestress.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-58s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-58s %.6g\n", what, got);
-}
 
 /// Sphere of radius R from an icosahedron split `levels` times, normals out.
 static WallMesh sphere(Real R, int levels)
@@ -113,7 +96,7 @@ static Real imbalance(const WallMesh& m, const WallState& s, const Membrane& law
       for (int i = 0; i < 3; ++i)
         total[3 * m.triangles[3 * t + a] + i] += f[3 * a + i] + pressure * frame.area * frame.n[i] / 3;
     }
-    scale = std::fmax(scale, pressure * frame.area);
+    scale = larger(scale, pressure * frame.area);
   }
   Real worst = 0;
   for (size_t i = 0; i < m.vertexCount(); ++i)
@@ -121,7 +104,7 @@ static Real imbalance(const WallMesh& m, const WallState& s, const Membrane& law
     if (!m.clamped[i])
     {
       for (int k = 0; k < 3; ++k)
-        worst = std::fmax(worst, std::fabs(total[3 * i + k]));
+        worst = larger(worst, std::fabs(total[3 * i + k]));
     }
   }
   return worst / scale;
@@ -158,8 +141,8 @@ static void testLaplace()
     law.law(c, &s.fiber[2 * t], S, d);
     const Real tension = law.thickness * (c[0] * S[0] + c[1] * S[1] + 2 * c[2] * S[2]) / 2;
     mean += tension / m.triangleCount();
-    low = std::fmin(low, tension);
-    high = std::fmax(high, tension);
+    low = smaller(low, tension);
+    high = larger(high, tension);
   }
   const Real expected = pressure * R / 2;
   check(std::fabs(mean - expected) < 0.02 * expected, "law of Laplace: mean tension (N/m)",
@@ -167,6 +150,8 @@ static void testLaplace()
   check(high - low < 0.15 * expected, "the tension is uniform (spread, N/m)", high - low, 0);
   check(imbalance(m, s, law, pressure) < 1e-10, "the imaged wall is in equilibrium",
         imbalance(m, s, law, pressure), 0);
+  const Real other = imbalance(m, s, law, 1.01 * pressure);
+  check(other > 1e-3, "control: it is not under one per cent more pressure", other, 0.01);
 }
 
 static void testFibers()
@@ -194,10 +179,10 @@ static void testFibers()
     if (std::fabs(centre[2]) > 0.8 * R)
       continue; // away from the two sets, where phi is not smooth
     const Real* f = &m.fiber[3 * t];
-    axial = std::fmax(axial, std::fabs(f[2]));
-    normal = std::fmax(normal,
-      std::fabs(f[0] * frame.n[0] + f[1] * frame.n[1] + f[2] * frame.n[2]));
-    size = std::fmax(size, std::fabs(f[0] * f[0] + f[1] * f[1] + f[2] * f[2] - 1));
+    axial = larger(axial, std::fabs(f[2]));
+    normal = larger(
+      normal, std::fabs(f[0] * frame.n[0] + f[1] * frame.n[1] + f[2] * frame.n[2]));
+    size = larger(size, std::fabs(f[0] * f[0] + f[1] * f[1] + f[2] * f[2] - 1));
   }
   check(axial < 0.1, "the fibres turn around the axis (|f . z|)", axial, 0);
   check(normal < 1e-12 && size < 1e-12, "and are unit tangents", normal + size, 0);
@@ -216,11 +201,5 @@ int main()
 {
   testLaplace();
   testFibers();
-  if (failures)
-  {
-    std::printf("%d check(s) FAILED\n", failures);
-    return EXIT_FAILURE;
-  }
-  std::printf("all checks passed (0 failures)\n");
-  return EXIT_SUCCESS;
+  return finish();
 }

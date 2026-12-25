@@ -16,26 +16,24 @@
 //   3. The wall terms are the linearisation of the membrane: A u - b against
 //      the residual of the step evaluated at x^n + dt u, by finite
 //      differences, with the bed across the wall.
+//   4. An affine motion of the wall is extended exactly into the cavity, with
+//      its volume, its cells, the velocity of the mesh and the normals of the
+//      wall; one vertex of the wall out of place breaks it.
+//   5. The vertex Jacobi inverts a matrix that is block diagonal by vertex.
 // Target TestAtriumFSI_ale; any Kokkos backend, the host ones included.
 #define main solver_main
 #include "AtriumThrombosis.cpp"
 #undef main
 
+#include <algorithm>
+#include <array>
 #include <map>
 #include <random>
 #include <set>
 
-static int failures = 0;
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-66s got %.6g want %.6g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-66s %.6g\n", what, got);
-}
+#include "Check.h"
+
+using namespace Copos::Check;
 
 namespace A
 {
@@ -208,6 +206,64 @@ namespace A
     }
   }
 
+  /// Triangles of the boundary of the box, seen from outside, and its outward
+  /// normals. These are zero inside and at the edges, where two faces meet.
+  struct Surface
+  {
+    std::vector<int> triangles;
+    std::vector<Real> normal;
+  };
+
+  Surface surface(const Box& m)
+  {
+    // A face of a single cell is on the boundary.
+    std::map<std::array<int, 3>, int> count;
+    for (int c = 0; c < m.cells; ++c)
+    {
+      for (int a = 0; a < 4; ++a)
+      {
+        std::array<int, 3> face;
+        for (int b = 0; b < 3; ++b)
+          face[b] = m.cv[4 * c + (a + b + 1) % 4];
+        std::sort(face.begin(), face.end());
+        ++count[face];
+      }
+    }
+    Surface s;
+    for (const auto& [face, cells] : count)
+    {
+      if (cells > 1)
+        continue;
+      auto [a, b, c] = face;
+      // Outward is away from the centre of the box.
+      Real J[3][3];
+      for (int k = 0; k < 3; ++k)
+      {
+        J[k][0] = m.X[a + k * m.nodes] - m.L / 2;
+        J[k][1] = m.X[b + k * m.nodes] - m.L / 2;
+        J[k][2] = m.X[c + k * m.nodes] - m.L / 2;
+      }
+      if (determinant(J) < 0)
+        std::swap(b, c);
+      s.triangles.insert(s.triangles.end(), {a, b, c});
+    }
+    s.normal.assign(3 * m.nodes, 0);
+    for (int v = 0; v < m.nodes; ++v)
+    {
+      Real side[3];
+      int faces = 0;
+      for (int k = 0; k < 3; ++k)
+      {
+        const Real x = m.X[v + k * m.nodes];
+        side[k] = x == 0 ? -1 : (x == m.L ? 1 : 0);
+        faces += side[k] != 0;
+      }
+      for (int k = 0; k < 3 && faces == 1; ++k)
+        s.normal[v + k * m.nodes] = side[k];
+    }
+    return s;
+  }
+
   /// One fused assembly of the volume terms of the flow on a moving mesh.
   struct Flow
   {
@@ -278,7 +334,9 @@ namespace A
 
 int main(int argc, char** argv)
 {
-  ::Kokkos::initialize(argc, argv);
+  ::Kokkos::ScopeGuard runtime(argc, argv);
+  PetscCallAbort(
+    PETSC_COMM_SELF, PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR));
   {
     std::printf("Moving wall of AtriumThrombosis (Kokkos %s)\n", typeid(Exec).name());
     std::mt19937 random(7);
@@ -319,11 +377,11 @@ int main(int argc, char** argv)
         if (m.boundary[v])
           continue;
         for (int k = 0; k < 3; ++k)
-          worst = std::max(worst, std::fabs(r[v + k * N]));
+          worst = larger(worst, std::fabs(r[v + k * N]));
       }
       for (int c2 = 0; c2 < m.cells; ++c2)
       {
-        scale = std::max(scale, flow.rho / flow.dt * before[c2] * 0.3);
+        scale = larger(scale, flow.rho / flow.dt * before[c2] * 0.3);
         defect += std::fabs(geometric[c2] - next[c2]);
         total += geometric[c2];
       }
@@ -356,11 +414,11 @@ int main(int argc, char** argv)
           if (col[e] < 3 * N)
           {
             C[{r, col[e]}] = with[e] - without[e];
-            largest = std::max(largest, std::fabs(with[e] - without[e]));
+            largest = larger(largest, std::fabs(with[e] - without[e]));
           }
       Real worst = 0;
       for (const auto& [rc, v] : C)
-        worst = std::max(worst, std::fabs(v + C[{rc.second, rc.first}]));
+        worst = larger(worst, std::fabs(v + C[{rc.second, rc.first}]));
       check(worst < 1e-13 * largest, "the convection is skew-symmetric (|C + C^T| / |C|)",
         worst / largest, 0);
     }
@@ -387,7 +445,7 @@ int main(int argc, char** argv)
           work += u[e] * r[e];
         const Real bound = flow.rho / (2 * flow.dt) *
           (A::quadratic(m, next, u) - A::quadratic(m, before, un));
-        worst = std::min(worst, (work - bound) / std::fabs(bound));
+        worst = smaller(worst, (work - bound) / std::fabs(bound));
       }
       check(worst > -1e-12, "kinetic energy of a step telescopes (margin / bound)", worst, 0);
     }
@@ -427,7 +485,7 @@ int main(int argc, char** argv)
           Real s = 0;
           for (int j = 0; j < 3; ++j)
             s += F[i][j] * v[p + j * N];
-          worst = std::max(worst, std::fabs(s - (u[p + i * N] - wv[p + i * N])));
+          worst = larger(worst, std::fabs(s - (u[p + i * N] - wv[p + i * N])));
         }
       }
       check(worst < 1e-12, "F v = u - w for an affine motion", worst, 0);
@@ -480,7 +538,7 @@ int main(int argc, char** argv)
             Real s2 = 0;
             for (int j = 0; j < 3; ++j)
               s2 += Fx[i][j] * vb[p + j * M];
-            err = std::max(err, std::fabs(s2 - (i == 0 ? 1 : 0)));
+            err = larger(err, std::fabs(s2 - (i == 0 ? 1 : 0)));
           }
         }
         errors[level] = err;
@@ -676,8 +734,8 @@ int main(int argc, char** argv)
             for (int k = 0; k < 3; ++k)
             {
               // The kernel's rows carry a factor 1: A u - b = R.
-              diff = std::max(diff, std::fabs(r[v + k * M] - exact[v + k * M]));
-              size = std::max(size, std::fabs(exact[v + k * M]));
+              diff = larger(diff, std::fabs(r[v + k * M] - exact[v + k * M]));
+              size = larger(size, std::fabs(exact[v + k * M]));
             }
         return std::pair<Real, Real>{diff, size};
       };
@@ -690,9 +748,163 @@ int main(int argc, char** argv)
         d2 / d1, 0.25);
     }
 
-    std::printf("%s (%d failures)\n", failures ? "SOME CHECKS FAILED" : "all checks passed",
-      failures);
+    // 4. One step of the mesh with the wall at the velocity u = A X, so that
+    //    x = F X with F = I + dt A.
+    {
+      const Real dt = 2e-3,
+                 F[3][3] = {{1.1, 0.2, -0.1}, {0.05, 0.9, 0.15}, {-0.1, 0.1, 1.2}};
+      const Real detF = determinant(F);
+      Real cofactor[3][3];
+      adjugate(F, cofactor);
+      Rodin::Math::Vector<Real> X(3 * N);
+      std::copy(m.X.begin(), m.X.end(), X.data());
+      auto motion = makeMeshMotion(m.cv, X, m.boundary);
+      motion.tolerance = 1e-13;
+      const auto faces = A::surface(m);
+      Wall wall;
+      wall.nodes = N;
+      wall.triangles = static_cast<int>(faces.triangles.size()) / 3;
+      wall.triangleVertices =
+        ::upload("tv", faces.triangles.data(), faces.triangles.size());
+      const std::vector<int> moving(m.boundary.begin(), m.boundary.end());
+      wall.moving = ::upload("moving", moving.data(), moving.size());
+      const IntView cells = ::upload("cv", m.cv.data(), m.cv.size());
+      const RealView imaged =
+        ::upload("imaged", faces.normal.data(), faces.normal.size());
+
+      struct Outcome
+      {
+        Real position = 0; ///< |x - F X| / L, largest.
+        Real velocity = 0; ///< |w - A X| dt / L, largest.
+        Real normal = 0; ///< |n - F^-T N / |F^-T N||, largest off the edges.
+        Real cavity = 0; ///< |V / (det F L^3) - 1|.
+        Real squeeze = 0; ///< |worst / det F - 1|.
+      };
+      const auto step = [&](Real shift) {
+        std::vector<Real> u(3 * N), affine(3 * N);
+        int last = -1;
+        for (int v = 0; v < N; ++v)
+        {
+          if (m.boundary[v] && faces.normal[v] != 0)
+            last = v;
+          for (int i = 0; i < 3; ++i)
+          {
+            for (int j = 0; j < 3; ++j)
+              affine[v + i * N] += F[i][j] * m.X[v + j * N];
+            // Inside, u does not move the mesh.
+            u[v + i * N] = m.boundary[v] ? (affine[v + i * N] - m.X[v + i * N]) / dt : 1;
+          }
+        }
+        u[last] += shift / dt;
+        MovingMesh g;
+        g.reference = ::upload("X", m.X.data(), m.X.size());
+        g.displacement = RealView("d", 3 * N);
+        g.velocity = RealView("w", 3 * N);
+        RealView x("x", 3 * N), n("n", 3 * N);
+        moveMesh(
+          g, motion, wall, x, ::upload("u", u.data(), u.size()), cells, m.cells, dt);
+        wallNormals(wall, x, imaged, n);
+        const auto xh = A::down(x), wh = A::down(g.velocity), nh = A::down(n);
+        Outcome o;
+        for (int v = 0; v < N; ++v)
+        {
+          Real normal[3] = {0, 0, 0}, length = 0;
+          for (int i = 0; i < 3; ++i)
+          {
+            const Real moved = affine[v + i * N];
+            o.position = larger(o.position, std::fabs(xh[v + i * N] - moved) / m.L);
+            o.velocity = larger(
+              o.velocity, std::fabs(wh[v + i * N] * dt - (moved - m.X[v + i * N])) / m.L);
+            for (int j = 0; j < 3; ++j)
+              normal[i] += cofactor[j][i] * faces.normal[v + j * N];
+            length += normal[i] * normal[i];
+          }
+          for (int i = 0; i < 3 && length > 0; ++i)
+            o.normal =
+              larger(o.normal, std::fabs(nh[v + i * N] - normal[i] / std::sqrt(length)));
+        }
+        o.cavity = std::fabs(g.cavity / (detF * m.L * m.L * m.L) - 1);
+        o.squeeze = std::fabs(g.worst / detF - 1);
+        return o;
+      };
+      const auto exact = step(0), moved = step(0.02 * m.L);
+      check(exact.position < 1e-11, "an affine motion of the wall is extended exactly",
+        exact.position, 0);
+      check(exact.velocity < 1e-11, "the velocity of the mesh is that of the step",
+        exact.velocity, 0);
+      check(exact.normal < 1e-11, "the normals of the moved wall", exact.normal, 0);
+      check(exact.cavity < 1e-11, "volume of the cavity", exact.cavity, 0);
+      check(exact.squeeze < 1e-11, "volume of the most squeezed cell", exact.squeeze, 0);
+      check(smaller(smaller(moved.position, moved.velocity),
+              smaller(moved.normal, smaller(moved.cavity, moved.squeeze))) > 1e-5,
+        "control: one vertex of the wall out of place breaks the five",
+        smaller(moved.position, smaller(moved.normal, moved.cavity)), 0.02);
+    }
+
+    // 5. The vertex Jacobi solves a matrix of dense 3x3 blocks by vertex and a
+    //    diagonal of the pressures in one application; the Jacobi of PETSc,
+    //    the control, does not.
+    {
+      const int n = 50;
+      std::vector<std::vector<int>> groups;
+      for (int v = 0; v < n; ++v)
+        groups.push_back({v});
+      auto pat = A::pattern(n, groups);
+      std::vector<PetscScalar> values(pat.hostColumns.size(), 0);
+      for (int row = 0; row < 4 * n; ++row)
+      {
+        for (PetscInt e = pat.hostOffsets[row]; e < pat.hostOffsets[row + 1]; ++e)
+        {
+          const bool pressure = row >= 3 * n || pat.hostColumns[e] >= 3 * n;
+          if (pat.hostColumns[e] == row)
+            values[e] = 4 + uniform(random);
+          else if (!pressure)
+            values[e] = uniform(random);
+        }
+      }
+      ::Mat matrix = nullptr;
+      PetscCallAbort(PETSC_COMM_SELF, MatCreate(PETSC_COMM_SELF, &matrix));
+      PetscCallAbort(PETSC_COMM_SELF, MatSetSizes(matrix, 4 * n, 4 * n, 4 * n, 4 * n));
+      PetscCallAbort(PETSC_COMM_SELF, MatSetType(matrix, MATSEQAIJKOKKOS));
+      PetscCallAbort(PETSC_COMM_SELF,
+        MatSeqAIJSetPreallocationCSR(
+          matrix, pat.hostOffsets.data(), pat.hostColumns.data(), values.data()));
+      ::Vec solution = nullptr, load = nullptr, difference = nullptr;
+      PetscCallAbort(PETSC_COMM_SELF, MatCreateVecs(matrix, &solution, &load));
+      PetscCallAbort(PETSC_COMM_SELF, VecDuplicate(solution, &difference));
+      PetscCallAbort(PETSC_COMM_SELF, VecSet(solution, 1));
+      PetscCallAbort(PETSC_COMM_SELF, MatMult(matrix, solution, load));
+      const auto error = [&](bool byVertex) {
+        ::KSP solver = nullptr;
+        VertexJacobi context;
+        PetscCallAbort(PETSC_COMM_SELF, KSPCreate(PETSC_COMM_SELF, &solver));
+        PetscCallAbort(PETSC_COMM_SELF, KSPSetType(solver, KSPPREONLY));
+        PetscCallAbort(PETSC_COMM_SELF, KSPSetOperators(solver, matrix, matrix));
+        if (byVertex)
+          useVertexJacobi(solver, context, n);
+        else
+        {
+          ::PC pc = nullptr;
+          PetscCallAbort(PETSC_COMM_SELF, KSPGetPC(solver, &pc));
+          PetscCallAbort(PETSC_COMM_SELF, PCSetType(pc, PCJACOBI));
+        }
+        PetscCallAbort(PETSC_COMM_SELF, KSPSolve(solver, load, difference));
+        PetscCallAbort(PETSC_COMM_SELF, VecAXPY(difference, -1, solution));
+        PetscReal norm = 0;
+        PetscCallAbort(PETSC_COMM_SELF, VecNorm(difference, NORM_INFINITY, &norm));
+        PetscCallAbort(PETSC_COMM_SELF, KSPDestroy(&solver));
+        return norm;
+      };
+      const Real block = error(true), diagonal = error(false);
+      check(
+        block < 1e-13, "the vertex Jacobi inverts a matrix of vertex blocks", block, 0);
+      check(diagonal > 1e-2, "control: the Jacobi of PETSc does not", diagonal, 0);
+      PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&difference));
+      PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&solution));
+      PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&load));
+      PetscCallAbort(PETSC_COMM_SELF, MatDestroy(&matrix));
+    }
   }
-  ::Kokkos::finalize();
-  return failures ? 1 : 0;
+  PetscCallAbort(PETSC_COMM_SELF, PetscFinalize());
+  return finish();
 }

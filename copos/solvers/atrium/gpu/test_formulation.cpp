@@ -18,29 +18,14 @@
 //      R_I by q_T = d/T, and the sum k_a + g (1 - eps) of eq. (7) holds.
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <algorithm>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "ptagx/chemistry.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-58s got %.8g want %.8g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-58s %.8g\n", what, got);
-}
 
 // ---------------------------------------------------------------------------
 // 1. The finite-difference check: the step is a consistent discretisation.
@@ -165,7 +150,7 @@ static void consistency()
       for (int i = 0; i < NY; ++i)
       {
         const Real scale = std::max(std::fabs(ref[i]), 1e-9);
-        e = std::max(e, std::fabs(y[i] - ref[i]) / scale);
+        e = larger(e, std::fabs(y[i] - ref[i]) / scale);
       }
       if (r > 0)
         ratio = previous / std::max(e, 1e-300);
@@ -201,9 +186,9 @@ static void conservation()
       const Real chi = k.sequestered(E, c[1]);
       const Real phi = k.proteinCBrake(chi, k.activeThrombin(c[1]));
       k.react(c, fib, conv, 0.5, 1e-9, chi, phi, false);
-      worstFibrin = std::max(worstFibrin, std::fabs(c[2] + c[4] + fib - g0) / g0);
+      worstFibrin = larger(worstFibrin, std::fabs(c[2] + c[4] + fib - g0) / g0);
       const Real A = k.antithrombin0 - k.plasmaProthrombin() + c[0] + c[1];
-      worstClosure = std::max(worstClosure,
+      worstClosure = larger(worstClosure,
         std::fabs((c[0] + c[1] - A) - (k.plasmaProthrombin() - k.antithrombin0)) /
           k.antithrombin0);
     }
@@ -255,8 +240,8 @@ static void bounds()
         chiOk = false;
       if (!(phi >= 0.5 - 1e-15 && phi <= 1 + 1e-15))
         phiOk = false;
-      phiMin = std::min(phiMin, phi);
-      chiMax = std::max(chiMax, chi);
+      phiMin = smaller(phiMin, phi);
+      chiMax = larger(chiMax, chi);
     }
   }
   check(chiOk, "chi in (0, f_TM] for every E and T_w", chiMax, 1);
@@ -385,7 +370,5 @@ int main()
   bounds();
   filmSteady();
   pharmacology();
-  std::printf("\n%s (%d failures)\n",
-    failures ? "SOME CHECKS FAILED" : "all checks passed", failures);
-  return failures ? 1 : 0;
+  return finish();
 }

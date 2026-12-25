@@ -40,6 +40,8 @@
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/Options.h"
+#include "Copos/Ventricle/PoroelasticLV.h"
 
 #ifndef RODIN_EXAMPLES_ATRIUM_K
 #error "RODIN_EXAMPLES_ATRIUM_K, the velocity degree to instantiate, is not defined."
@@ -59,12 +61,15 @@ namespace Rodin::Examples::Heart
     using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
+
+    using Ventricle = AtriumBase::Model;
+#include "../ventricle.inc"
   }
 
   template <size_t K>
   Atrium<K>::Atrium(const Context::MPI& context, const Config& cfg)
     : m_cfg(cfg),
-      m_input(makeInput(m_cfg)),
+      m_input(ventricleInput(m_cfg.period, atrialPressure)),
       m_model(m_input),
       m_mesh(makeMesh(context, m_cfg)),
       m_xdmf(context.getCommunicator(), m_cfg.xdmfBasename),
@@ -96,9 +101,8 @@ namespace Rodin::Examples::Heart
       m_fnPrev(m_sh),
       m_wallNodes(m_vh),
       m_wss(m_vh),
-      m_gradRec0(m_vh),
-      m_gradRec1(m_vh),
-      m_gradRec2(m_vh),
+      m_gradientRows{VectorGridFunctionType(m_vh), VectorGridFunctionType(m_vh),
+        VectorGridFunctionType(m_vh)},
       m_netShear(m_vh),
       m_absShear(m_sh),
       m_shearMagnitude(m_sh),
@@ -195,141 +199,6 @@ namespace Rodin::Examples::Heart
   }
 
   template <size_t K>
-  typename Atrium<K>::Model::Input Atrium<K>::makeInput(const Config& cfg)
-  {
-    Model::Input input;
-
-    input.rho = cfg.lv.rho;
-    input.R0 = cfg.lv.R0;
-    input.d0 = cfg.lv.d0;
-    input.Es = cfg.lv.Es;
-    input.mu = cfg.lv.mu;
-    input.eta = cfg.lv.eta;
-    input.alpha = cfg.lv.alpha;
-    input.alphaR = cfg.lv.alphaR;
-    input.k0 = cfg.lv.k0;
-    input.sigma0 = cfg.lv.sigma0;
-
-    input.Rp = cfg.lv.Rp;
-    input.Cp = cfg.lv.Cp;
-    input.Rd = cfg.lv.Rd;
-    input.Cd = cfg.lv.Cd;
-
-    input.proximalRadius = cfg.lv.proximalRadius;
-    input.proximalLength = cfg.lv.proximalLength;
-    input.distalRadius = cfg.lv.distalRadius;
-    input.distalLength = cfg.lv.distalLength;
-
-    input.mu_0 = cfg.lv.mu_0;
-    input.mu_Inf = cfg.lv.mu_Inf;
-    input.lambda = cfg.lv.lambda;
-    input.n = cfg.lv.n;
-    input.yasuda = cfg.lv.yasuda;
-
-    input.Kat = cfg.lv.Kat;
-    input.Kp = cfg.lv.Kp;
-    input.Kar = cfg.lv.Kar;
-
-    input.cavityCapacity = cfg.lv.cavityCapacity;
-    input.localTolerance = cfg.lv.localTolerance;
-    input.localMaxIterations = static_cast<size_t>(cfg.lv.localMaxIterations);
-    input.localDamping = cfg.lv.localDamping;
-    input.absRegularization = cfg.lv.absRegularization;
-
-    input.pSv = [p = cfg.lv.systemicVenousPressure](Real) { return p; };
-    input.pAt = [p = cfg.atrialPressure](Real t) { return atrialWave(p, t); };
-    input.u = [a = cfg.activation](Real t) { return activationWave(a, t); };
-    input.m0 = [low = cfg.lv.relaxationM0Low, high = cfg.lv.relaxationM0High,
-                 lowEc = cfg.lv.relaxationM0LowEc,
-                 highEc = cfg.lv.relaxationM0HighEc](Real ec) {
-      if (highEc <= lowEc || ec >= highEc)
-        return high;
-      if (ec <= lowEc)
-        return low;
-      const Real s = (ec - lowEc) / (highEc - lowEc);
-      return (1.0 - s) * low + s * high;
-    };
-    input.dm0 = [low = cfg.lv.relaxationM0Low, high = cfg.lv.relaxationM0High,
-                  lowEc = cfg.lv.relaxationM0LowEc,
-                  highEc = cfg.lv.relaxationM0HighEc](Real ec) {
-      if (highEc <= lowEc || ec <= lowEc || ec >= highEc)
-        return 0.0;
-      return (high - low) / (highEc - lowEc);
-    };
-
-    {
-      using PassiveEnergy = std::decay_t<decltype(input.passiveEnergy)>;
-      typename PassiveEnergy::Parameters hp;
-      hp.C0 = cfg.lv.passiveC0;
-      hp.C1 = cfg.lv.passiveC1;
-      hp.C2 = cfg.lv.passiveC2;
-      hp.C3 = cfg.lv.passiveC3;
-      input.passiveEnergy = PassiveEnergy(hp);
-    }
-
-    return input;
-  }
-
-  template <size_t K>
-  Real Atrium<K>::activationWave(const Activation& cfg, Real t)
-  {
-    const Real T = cfg.period;
-    const Real tau = t - T * std::floor(t / T);
-
-    auto ss = [](Real s) {
-      s = s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
-      return s * s * (3.0 - 2.0 * s);
-    };
-
-    if (tau < cfg.tRampStart)
-      return 0.0;
-    if (tau < cfg.tRampEnd)
-    {
-      return cfg.positiveValue *
-        ss((tau - cfg.tRampStart) / (cfg.tRampEnd - cfg.tRampStart));
-    }
-    if (tau < cfg.tPlateauEnd)
-      return cfg.positiveValue;
-    if (tau < cfg.tRelaxEnd)
-    {
-      return cfg.positiveValue +
-        (cfg.negativeValue - cfg.positiveValue) *
-        ss((tau - cfg.tPlateauEnd) / (cfg.tRelaxEnd - cfg.tPlateauEnd));
-    }
-    if (tau < cfg.tNegativeEnd)
-      return cfg.negativeValue;
-    return cfg.negativeValue *
-      (1.0 - ss((tau - cfg.tNegativeEnd) / (T - cfg.tNegativeEnd)));
-  }
-
-  template <size_t K>
-  Real Atrium<K>::atrialWave(const AtrialPressure& cfg, Real t)
-  {
-    const Real T = cfg.period;
-    const Real tau = t - T * std::floor(t / T);
-
-    auto ss = [](Real s) {
-      s = s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
-      return s * s * (3.0 - 2.0 * s);
-    };
-    auto ramp = [&](Real a, Real b, Real s) { return a + (b - a) * ss(s); };
-
-    if (tau < cfg.t1)
-      return ramp(cfg.minValue, cfg.maxValue, tau / cfg.t1);
-    if (tau < cfg.t2)
-      return cfg.maxValue;
-    if (tau < cfg.t3)
-      return ramp(cfg.maxValue, cfg.minValue, (tau - cfg.t2) / (cfg.t3 - cfg.t2));
-    if (tau < cfg.t4)
-      return ramp(cfg.minValue, cfg.secondThreshold, (tau - cfg.t3) / (cfg.t4 - cfg.t3));
-    if (tau < cfg.t5)
-      return cfg.secondThreshold;
-    if (tau < cfg.t6)
-      return ramp(cfg.secondThreshold, cfg.minValue, (tau - cfg.t5) / (cfg.t6 - cfg.t5));
-    return cfg.minValue;
-  }
-
-  template <size_t K>
   Real Atrium<K>::cellSize(const Point& p)
   {
     return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
@@ -367,7 +236,7 @@ namespace Rodin::Examples::Heart
   }
 
   template <size_t K>
-  Atrium<K>& Atrium<K>::initialize()
+  void Atrium<K>::initialize()
   {
     setupSpaces();
     setupFlow();
@@ -383,28 +252,12 @@ namespace Rodin::Examples::Heart
         throw std::runtime_error("Failed to open " + m_cfg.csvPath);
       writeCSVHeader();
     }
-
-    m_initialized = true;
-    return *this;
   }
 
   template <size_t K>
   void Atrium<K>::setupSpaces()
   {
-    Model::State s0;
-    s0.t = 0.0;
-    s0.y = m_cfg.lv.initialY;
-    s0.v = m_cfg.lv.initialV;
-    s0.pv = m_input.pAt(0.0) + m_cfg.lv.initialPvOffset;
-    s0.par = m_cfg.lv.initialPar;
-    s0.pd = m_cfg.lv.initialPd;
-    s0.w = m_input.m0(s0.ec);
-    m_model.setMaxIterations(m_cfg.lv.maxIterations)
-      .setAbsoluteTolerance(m_cfg.lv.absoluteTolerance)
-      .setRelativeTolerance(m_cfg.lv.relativeTolerance)
-      .setStepTolerance(m_cfg.lv.stepTolerance)
-      .setDampingFactor(m_cfg.lv.dampingFactor);
-    m_model.initialize(s0);
+    startVentricle(m_model, m_input);
 
     const auto zeroVector = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
 
@@ -413,9 +266,8 @@ namespace Rodin::Examples::Heart
     m_meshVelocity = zeroVector;
     m_wss = zeroVector;
     m_netShear = zeroVector;
-    m_gradRec0 = zeroVector;
-    m_gradRec1 = zeroVector;
-    m_gradRec2 = zeroVector;
+    for (auto& row : m_gradientRows)
+      row = zeroVector;
 
     m_absShear = Real(0);
     m_shearMagnitude = Real(0);
@@ -714,6 +566,19 @@ namespace Rodin::Examples::Heart
   template <size_t K>
   void Atrium<K>::setupWallShear()
   {
+    // One at the nodes of the wall and zero elsewhere. Off the wall the
+    // recovery only solves reg M x = 0, whose solution alternates in sign from
+    // node to node, so the stress and the cycle indices are kept on the wall.
+    m_wallNodes = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
+    m_wallNodes.project(Region::Boundary, VectorFunction{Real(1), Real(1), Real(1)},
+      [this](const Polytope& facet) { return isWall(facet); });
+    if (m_cfg.device)
+    {
+      // The device has its own recovery.
+      deviceSetWallNodes();
+      return;
+    }
+
     const auto normal = BoundaryNormal(m_mesh);
     const auto& cy = m_cfg.viscosity;
     const auto& uSol = m_u.getSolution();
@@ -728,8 +593,8 @@ namespace Rodin::Examples::Heart
     // The viscosity is factored out of the tangential projection: each
     // occurrence of mu in the expression evaluates the velocity gradient
     // on the incident cell again.
-    const auto normalRows = VectorFunction(
-      Dot(m_gradRec0, normal), Dot(m_gradRec1, normal), Dot(m_gradRec2, normal));
+    const auto normalRows = VectorFunction(Dot(m_gradientRows[0], normal),
+      Dot(m_gradientRows[1], normal), Dot(m_gradientRows[2], normal));
     const auto wallStress = mu * (normalRows - Dot(normalRows, normal) * normal);
 
     // The viscosity has no polynomial degree, and without an explicit order the
@@ -745,14 +610,11 @@ namespace Rodin::Examples::Heart
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
       reg * Integral(Dot(m_wssTrial, m_wssTest)) - traction;
 
-    // One at the nodes of the wall and zero elsewhere. Off the wall the
-    // recovery only solves reg M x = 0, whose solution alternates in sign from
-    // node to node, so the stress and the cycle indices are kept on the wall.
-    m_wallNodes = Math::SpatialVector<Real>{{0.0, 0.0, 0.0}};
-    m_wallNodes.project(Region::Boundary, VectorFunction{Real(1), Real(1), Real(1)},
-      [this](const Polytope& facet) { return isWall(facet); });
-    if (m_cfg.device)
-      deviceSetWallNodes();
+    // The mesh does not move, so the matrices of the recovery are assembled
+    // here and each step assembles the loads only.
+    m_vectorProjection = Integral(m_wTrial, m_wTest);
+    m_vectorProjection.assemble();
+    m_wssProjection.assemble();
   }
 
   template <size_t K>
@@ -797,10 +659,8 @@ namespace Rodin::Examples::Heart
   {}
 
   template <size_t K>
-  ::KSP Atrium<K>::deviceSolve(PetscInt)
-  {
-    return nullptr;
-  }
+  void Atrium<K>::deviceSolve(PetscInt)
+  {}
 
   template <size_t K>
   ::KSP Atrium<K>::deviceKSP()
@@ -1060,7 +920,6 @@ namespace Rodin::Examples::Heart
   void Atrium<K>::computeWallShear()
   {
     const auto shearStart = CoronaryClock::now();
-    const auto& uSol = m_u.getSolution();
 
     if (isRoot() && m_step < 3)
     {
@@ -1080,17 +939,20 @@ namespace Rodin::Examples::Heart
     // A vector of components declares no polynomial degree, so the order is
     // given: K - 1 of the gradient plus K of the test function. For K = 2 the
     // inferred one leaves errors of 60 % in the gradient (WallRecoveryTest).
-    const auto recoverRow = [&](size_t i, VectorGridFunctionType& row) {
-      const auto jac = Jacobian(uSol);
-      projectVector(
-        VectorFunction(Component(jac, i, 0), Component(jac, i, 1), Component(jac, i, 2)),
-        row, 2 * K - 1);
-    };
-    recoverRow(0, m_gradRec0);
-    recoverRow(1, m_gradRec1);
-    recoverRow(2, m_gradRec2);
+    const auto gradient = Jacobian(m_u.getSolution());
+    for (size_t i = 0; i < 3; ++i)
+    {
+      auto load = Integral(VectorFunction(Component(gradient, i, 0),
+                             Component(gradient, i, 1), Component(gradient, i, 2)),
+        m_wTest);
+      load.setOrder(2 * K - 1);
+      m_vectorProjection = Integral(m_wTrial, m_wTest) - load;
+      m_vectorProjection.assemble(AssemblyTarget::RHS);
+      m_vectorProjection.solve(m_vectorProjectionKSP);
+      m_gradientRows[i].setData(m_wTrial.getSolution().getData());
+    }
 
-    m_wssProjection.assemble();
+    m_wssProjection.assemble(AssemblyTarget::RHS);
     m_wssProjection.solve(m_wssKSP);
     PetscErrorCode ierr = VecPointwiseMult(
       m_wss.getData(), m_wssTrial.getSolution().getData(), m_wallNodes.getData());
@@ -1121,9 +983,6 @@ namespace Rodin::Examples::Heart
   template <size_t K>
   void Atrium<K>::closeCycle(Real elapsed)
   {
-    if (elapsed <= 0.0)
-      return;
-
     // The three indices live on the wall only: the accumulators vanish at the
     // other nodes, where TAWSS = 0 saturates the activation and OSI is 0/0.
     const auto onWall = [this](const Polytope& facet) { return isWall(facet); };
@@ -1266,23 +1125,29 @@ namespace Rodin::Examples::Heart
   }
 
   template <size_t K>
-  int Atrium<K>::run()
+  void Atrium<K>::run()
   {
-    if (!m_initialized)
-      initialize();
+    initialize();
 
     const Real PI = std::numbers::pi_v<Real>;
-    const int stepsPerCycle = static_cast<int>(m_cfg.period / m_cfg.dt + 0.5);
-    const int totalCycles = m_cfg.flowCycles + m_cfg.speciesCycles;
-    const int totalSteps = m_cfg.maxSteps
-      ? std::min(*m_cfg.maxSteps, totalCycles * stepsPerCycle)
-      : totalCycles * stepsPerCycle;
+    // The step need not divide the period, so the cycles are counted by time. The
+    // tolerance takes the rounding of a step that does divide it.
+    constexpr Real rounding = 1e-9;
+    const auto cyclesWithin = [&](int steps) {
+      return static_cast<int>(steps * m_cfg.dt / m_cfg.period + rounding);
+    };
+    const int totalCycles =
+      m_cfg.flowCycles + (m_cfg.solveKinetics ? m_cfg.speciesCycles : 0);
+    const int totalSteps = std::min(m_cfg.maxSteps,
+      static_cast<int>(std::ceil(totalCycles * m_cfg.period / m_cfg.dt - rounding)));
 
     if (isRoot())
     {
-      Alert::Info() << "[run] " << totalCycles << " cycles of " << stepsPerCycle
-                    << " steps (" << totalSteps << " total); species from cycle "
-                    << (m_cfg.flowCycles + 1) << " on; XDMF every " << m_cfg.outputEvery
+      Alert::Info() << "[run] " << totalCycles << " cycles, " << totalSteps << " steps; "
+                    << (m_cfg.solveKinetics
+                           ? "species from cycle " + std::to_string(m_cfg.flowCycles + 1)
+                           : "no species")
+                    << "; XDMF every " << m_cfg.outputEvery
                     << " steps and at every cycle boundary" << Alert::Raise;
     }
 
@@ -1296,8 +1161,8 @@ namespace Rodin::Examples::Heart
       const auto stepStart = CoronaryClock::now();
 
       m_t += m_cfg.dt;
-      const int cycle = step / stepsPerCycle;
-      const bool endOfCycle = (step % stepsPerCycle == stepsPerCycle - 1);
+      const int cycle = cyclesWithin(step);
+      const bool endOfCycle = cyclesWithin(step + 1) > cycle;
 
       if (isRoot())
       {
@@ -1317,7 +1182,6 @@ namespace Rodin::Examples::Heart
       {
         Alert::Exception() << "[0D] Newton did not converge at t = " << m_t
                            << Alert::Raise;
-        return 1;
       }
 
       m_pIn = m_cfg.inletPressureMean +
@@ -1333,7 +1197,6 @@ namespace Rodin::Examples::Heart
       {
         Alert::Exception() << "[flow] diverged at step " << (step + 1)
                            << ": max|u| = " << m_speed << " m/s" << Alert::Raise;
-        return 1;
       }
 
       computeWallShear();
@@ -1414,8 +1277,6 @@ namespace Rodin::Examples::Heart
     m_xdmf.close();
     if (isRoot())
       m_csv.close();
-
-    return 0;
   }
 
   // The device members are instantiated by the AtriumDevice*.cpp units.

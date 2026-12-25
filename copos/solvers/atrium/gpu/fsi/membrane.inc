@@ -1,7 +1,7 @@
   // Passive atrial wall as a membrane on the wall triangles of the fluid mesh:
-  // the passive law of the u-p shell (examples/Heart/atriumShell: Demiray
-  // matrix + one HGO fibre family, incompressible, Kelvin-Voigt), reduced by
-  // plane stress, which eliminates the pressure of the wall in closed form.
+  // a Demiray matrix and one HGO fibre family, incompressible, Kelvin-Voigt,
+  // reduced by plane stress, which eliminates the pressure of the wall in
+  // closed form.
   // Included verbatim by AtriumThrombosis.cpp and by the CPU tests, which
   // define Real, KOKKOS_INLINE_FUNCTION and Kokkos::exp before including it.
 

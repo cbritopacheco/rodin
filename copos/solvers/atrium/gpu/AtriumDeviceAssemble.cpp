@@ -12,11 +12,6 @@
  * (copos/solvers/CMakeLists.txt): the device compiler then works on
  * smaller units, in parallel.
  */
-#include <cassert>
-#include <memory>
-
-#include <petscvec.h>
-
 #include "Atrium.h"
 #include "AtriumDevice.h"
 
@@ -33,12 +28,11 @@ namespace Rodin::Examples::Heart
   }
 
   template <size_t K>
-  ::KSP Atrium<K>::deviceSolve(PetscInt maxIterations)
+  void Atrium<K>::deviceSolve(PetscInt maxIterations)
   {
     m_device->solve(maxIterations);
     m_u.getSolution().setData(m_device->getVelocity());
     m_p.getSolution().setData(m_device->getPressure());
-    return m_device->getKSP();
   }
 
   template <size_t K>
@@ -48,6 +42,6 @@ namespace Rodin::Examples::Heart
   }
 
   template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceAssemble();
-  template ::KSP Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceSolve(PetscInt);
+  template void Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceSolve(PetscInt);
   template ::KSP Atrium<RODIN_EXAMPLES_ATRIUM_K>::deviceKSP();
 }

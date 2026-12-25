@@ -10,10 +10,9 @@
  * @brief Pressure-driven Newtonian flow in the left atrium on a fixed domain,
  *        assembled and solved on the device.
  *
- * First step of the port of examples/Heart/Atrium/Viscoelastic
- * (model/Atrium) to the Kokkos module: the openings, the lumped ventricle and
- * the time loop of that driver, with a linear Oseen step per time step. See
- * README.md of this folder for what is and is not ported.
+ * The openings and the lumped ventricle are those of the CPU driver
+ * (copos/solvers/atrium/cpu/Atrium.cpp), with a linear Oseen step per time
+ * step. README.md of this folder gives the differences.
  *
  * Each step solves, for P1/P1 velocity and pressure and w = u^n,
  *
@@ -25,19 +24,19 @@
  *
  * with u = 0 on the wall. The convection is skew-symmetric, so it neither
  * produces nor removes kinetic energy whatever the direction of the flow
- * through an opening; this replaces the backflow term of Atrium/Fluid. tau is
+ * through an opening; this replaces the backflow term of the CPU driver. tau is
  * the cellwise parameter [(2/dt)^2 + (2|w|/h)^2 + (4 nu/h^2)^2]^(-1/2),
  * evaluated on the device from w and the cell volume. The streamline term is
  * not the residual-based stabilisation of the CPU drivers: it has no
  * orthogonal projection and no dynamic subscale.
  *
- * Openings, as in Atrium/Fluid (labels of the Atrium meshes): veins 1, 2, 3,
+ * Openings, with the labels of the Atrium meshes: veins 1, 2, 3,
  * 5 with p_pv = mean + amplitude sin(2 pi t/T) and impedance Z_pv; mitral
  * plane 6 with the lumped ventricle Rodin::Heart::CCMLC2014, p_out = p_v and
  * Z_m = |Gamma|/K, K the conductance of its valve law; the ventricle reads
  * p_v + Q/K as its atrial pressure, Q the flow rate of the plane, so the valve
  * is open while the flow leaves the atrium; wall 4. The ventricle runs on the
- * host: it is a system of five scalar equations.
+ * host: it is a system of nine scalar equations.
  *
  * The mesh is a tetrahedral MEDIT mesh of the fluid in millimetres
  * (resources/examples/Heart/Atrium/Coarse.mesh), scaled to metres.
@@ -47,7 +46,9 @@
  * Keys: cycles (2), steps (850, per cycle), period (0.85), rho (1060),
  * mu (0.0049), p_in (1200), p_in_amplitude (200), ramp (0.25, cycles),
  * z_in (1000), lv (1), p_out (0), output (AtriumFlow), output_every (17),
- * tolerance (1e-8), restart (200), scale (1e-3).
+ * scale (1e-3). Those of the iterative solvers: tolerance (1e-8),
+ * max_iterations (5000) and, for the native GMRES, restart (200). An unknown
+ * key stops the program.
  * Output: <output>.xdmf (velocity, pressure) and <output>.csv, one row per step.
  *
  * Linear solver. KokkosAtriumFlowPETSc (this file with RODIN_ATRIUM_PETSC)
@@ -68,8 +69,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iostream>
-#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -84,7 +85,13 @@
 #ifdef RODIN_ATRIUM_PETSC
 #include <Rodin/PETSc.h>
 #include <Rodin/Kokkos/PETSc.h>
+
+#include "Copos/Run/Program.h"
+#elif defined(RODIN_USE_CUDSS) || defined(RODIN_USE_ROCSOLVER)
+#define DEVICE_SOLVER
 #endif
+
+#include "Copos/Run/KeyValues.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
@@ -126,144 +133,76 @@ namespace
     size_t maxIterations = 5000;
   };
 
-  /// @brief Smooth step on [0, 1].
-  Real smooth(Real s)
-  {
-    s = s < 0 ? 0 : (s > 1 ? 1 : s);
-    return s * s * (3 - 2 * s);
-  }
-
-  /// @brief Ventricular activation of Atrium/Fluid, periodic.
-  Real activation(Real period, Real t)
-  {
-    constexpr Real rampStart = 0.15, rampEnd = 0.21, plateauEnd = 0.36, relaxEnd = 0.45,
-                   negativeEnd = 0.6, positive = 35, negative = -20;
-    const Real tau = t - period * std::floor(t / period);
-    if (tau < rampStart)
-      return 0;
-    if (tau < rampEnd)
-      return positive * smooth((tau - rampStart) / (rampEnd - rampStart));
-    if (tau < plateauEnd)
-      return positive;
-    if (tau < relaxEnd)
-    {
-      return positive +
-        (negative - positive) * smooth((tau - plateauEnd) / (relaxEnd - plateauEnd));
-    }
-    if (tau < negativeEnd)
-      return negative;
-    return negative * (1 - smooth((tau - negativeEnd) / (period - negativeEnd)));
-  }
+#include "../ventricle.inc"
 
   /**
-   * @brief Lumped ventricle of Atrium/Fluid, its parameters unchanged.
-   * @param period Cardiac period.
-   * @param atrialPressure Mean pressure of the mitral plane, read at every step.
+   * @brief Reads the parameters.
+   * @param argc Number of arguments of `main`.
+   * @param argv Arguments of `main`, the mesh first.
+   * @return Parameters of the run.
    */
-  Ventricle::Input ventricleInput(Real period, const Real* atrialPressure)
-  {
-    Ventricle::Input input;
-    input.rho = 1.0e3;
-    input.R0 = 2.45e-2;
-    input.d0 = 1.4e-2;
-    input.Es = 3.0e6;
-    input.mu = 70.0;
-    input.eta = 70.0;
-    input.alpha = 1.5;
-    input.alphaR = 0.12;
-    input.k0 = 1.0e5;
-    input.sigma0 = 1.2e5;
-    input.Rp = 5.0e7;
-    input.Cp = 5.0e-9;
-    input.Rd = 1.0e8;
-    input.Cd = 5.0e-10;
-    input.proximalRadius = 0.0125;
-    input.proximalLength = 0.4;
-    input.distalRadius = 0.00175;
-    input.distalLength = 0.2;
-    input.mu_0 = 0.301;
-    input.mu_Inf = 0.0055;
-    input.lambda = 16.152;
-    input.n = 0.21;
-    input.yasuda = 0.77;
-    input.Kat = 1.0e-6;
-    input.Kp = 5.0e-10;
-    input.Kar = 2.0e-7;
-    input.cavityCapacity = 5.0e-12;
-    input.localTolerance = 1.0e-12;
-    input.localMaxIterations = 50;
-    input.localDamping = 1.0;
-    input.absRegularization = 1.0e-14;
-    input.pSv = [](Real) { return Real(1.0e3); };
-    input.pAt = [atrialPressure](Real) { return *atrialPressure; };
-    input.u = [period](Real t) { return activation(period, t); };
-    input.m0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec >= highEc)
-        return high;
-      if (ec <= lowEc)
-        return low;
-      const Real s = (ec - lowEc) / (highEc - lowEc);
-      return (1 - s) * low + s * high;
-    };
-    input.dm0 = [](Real ec) {
-      constexpr Real low = 1.6, high = 1.0, lowEc = 0.0, highEc = 2.0;
-      if (ec <= lowEc || ec >= highEc)
-        return Real(0);
-      return (high - low) / (highEc - lowEc);
-    };
-    using PassiveEnergy = std::decay_t<decltype(input.passiveEnergy)>;
-    typename PassiveEnergy::Parameters hp;
-    hp.C0 = 1.9e3;
-    hp.C1 = 1.1e-1;
-    hp.C2 = 1.9e3;
-    hp.C3 = 1.1e-1;
-    input.passiveEnergy = PassiveEnergy(hp);
-    return input;
-  }
-
-  /// @brief Reads key=value arguments into the parameters.
   Parameters parse(int argc, char** argv)
   {
     Parameters P;
-    std::map<std::string, std::string> kv;
-    for (int i = 2; i < argc; ++i)
-    {
-      const std::string a = argv[i];
-      const auto eq = a.find('=');
-      if (a.rfind("--", 0) == 0 || eq == std::string::npos)
-        continue; // Kokkos runtime arguments.
-      kv[a.substr(0, eq)] = a.substr(eq + 1);
-    }
-    const auto real = [&](const char* key, Real& out) {
-      if (kv.count(key))
-        out = std::stod(kv[key]);
-    };
-    const auto count = [&](const char* key, size_t& out) {
-      if (kv.count(key))
-        out = std::stoul(kv[key]);
-    };
-    real("scale", P.scale);
-    real("period", P.period);
-    count("cycles", P.cycles);
-    count("steps", P.steps);
-    real("rho", P.rho);
-    real("mu", P.mu);
-    real("p_in", P.inletPressureMean);
-    real("p_in_amplitude", P.inletPressureAmplitude);
-    real("ramp", P.rampCycles);
-    real("z_in", P.inletImpedance);
-    real("p_out", P.outletPressure);
-    real("tolerance", P.tolerance);
-    count("restart", P.restart);
-    count("max_iterations", P.maxIterations);
-    count("output_every", P.outputEvery);
-    if (kv.count("lv"))
-      P.ventricle = kv["lv"] != "0";
-    if (kv.count("output"))
-      P.output = kv["output"];
+    Copos::Run::KeyValues keys(argc - 1, argv + 1);
+    keys.read("scale", P.scale);
+    keys.read("period", P.period);
+    keys.read("cycles", P.cycles);
+    keys.read("steps", P.steps);
+    keys.read("rho", P.rho);
+    keys.read("mu", P.mu);
+    keys.read("p_in", P.inletPressureMean);
+    keys.read("p_in_amplitude", P.inletPressureAmplitude);
+    keys.read("ramp", P.rampCycles);
+    keys.read("z_in", P.inletImpedance);
+    keys.read("lv", P.ventricle);
+    keys.read("p_out", P.outletPressure);
+    keys.read("output", P.output);
+    keys.read("output_every", P.outputEvery);
+#ifndef DEVICE_SOLVER
+    keys.read("tolerance", P.tolerance);
+    keys.read("max_iterations", P.maxIterations);
+#ifndef RODIN_ATRIUM_PETSC
+    keys.read("restart", P.restart);
+#endif
+#endif
+    keys.finish();
+    if (P.steps == 0 || P.outputEvery == 0)
+      throw std::invalid_argument("steps and output_every must be positive.");
     return P;
   }
+
+  /**
+   * @brief Parameter of the stabilisation in a cell, divided by a density.
+   * @tparam Velocity View of the convecting velocity.
+   */
+  template <class Velocity>
+  struct StabilisationTime
+  {
+    Velocity velocity;
+    Real dt;
+    Real nu;      ///< Kinematic viscosity.
+    Real density;
+
+    /**
+     * @brief Evaluates 1 / (density sqrt((2/dt)^2 + (2|w|/h)^2 + (4 nu/h^2)^2)).
+     * @param point Point of a tetrahedron, of volume |det J|/6 = h^3.
+     * @return The parameter at the point.
+     */
+    KOKKOS_INLINE_FUNCTION Real operator()(
+      const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>& point) const
+    {
+      const auto w = velocity.getValue(point);
+      Real speed2 = 0;
+      for (Rodin::Index i = 0; i < 3; ++i)
+        speed2 += w(i) * w(i);
+      const Real h = ::Kokkos::cbrt(point.getDistortion() / 6);
+      const Real a = 2 / dt;
+      const Real b2 = 4 * speed2 / (h * h);
+      const Real c = 4 * nu / (h * h);
+      return 1 / (density * ::Kokkos::sqrt(a * a + b2 + c * c));
+    }
+  };
 
 #ifdef RODIN_ATRIUM_PETSC
   /**
@@ -282,25 +221,17 @@ namespace
     return res;
   }
 #endif
-}
 
-int main(int argc, char** argv)
-{
-  using namespace Rodin;
-  using namespace Rodin::Geometry;
-  using namespace Rodin::Variational;
-
-  if (argc < 2)
+  /**
+   * @brief Solves the flow of all the cycles.
+   * @param meshPath Path of the mesh of the fluid.
+   * @param P Parameters of the run.
+   */
+  void run(const std::string& meshPath, const Parameters& P)
   {
-    std::cerr << "Usage: KokkosAtriumFlow mesh.mesh [key=value ...]" << std::endl;
-    return EXIT_FAILURE;
-  }
-  ::Kokkos::ScopeGuard runtime(argc, argv);
-#ifdef RODIN_ATRIUM_PETSC
-  PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
-  {
-#endif
-    const Parameters P = parse(argc, argv);
+    using namespace Rodin;
+    using namespace Rodin::Geometry;
+    using namespace Rodin::Variational;
 
     // Labels of the Atrium meshes.
     constexpr Attribute wall = 4;
@@ -308,14 +239,13 @@ int main(int argc, char** argv)
     constexpr std::array<Attribute, 4> veins{1, 2, 3, 5};
 
     Mesh host;
-    host.load(argv[1], IO::FileFormat::MEDIT);
+    host.load(meshPath, IO::FileFormat::MEDIT);
     if (host.getDimension() != 3 || host.getCellCount() == 0 ||
       host.getPolytopeCount(Polytope::Type::Tetrahedron) != host.getCellCount())
     {
-      std::cerr << argv[1]
-                << " is not a tetrahedral mesh of the fluid (a Git LFS pointer, "
-                << "or a combined fluid-solid mesh?)." << std::endl;
-      return EXIT_FAILURE;
+      throw std::runtime_error(meshPath +
+        " is not a tetrahedral mesh of the fluid (a Git LFS pointer, "
+        "or a combined fluid-solid mesh?).");
     }
     host.scale(P.scale);
     // Face to cell incidence for the boundary; the remaining incidences for the
@@ -343,18 +273,18 @@ int main(int argc, char** argv)
     TestFunction vk(vh);
     TestFunction qk(qh);
 #else
-  TrialFunction u(vh);
-  TrialFunction p(qh);
-  TestFunction v(vh);
-  TestFunction q(qh);
-  auto& vk = v;
-  auto& qk = q;
+    TrialFunction u(vh);
+    TrialFunction p(qh);
+    TestFunction v(vh);
+    TestFunction q(qh);
+    auto& vk = v;
+    auto& qk = q;
 #endif
     GridFunction velocity(vh);
     GridFunction pressure(qh);
     velocity = Zero(3);
     pressure = 0.0;
-    std::cout << "[mesh] " << argv[1] << "  cells=" << host.getCellCount()
+    std::cout << "[mesh] " << meshPath << "  cells=" << host.getCellCount()
               << " vertices=" << host.getVertexCount()
               << " unknowns=" << (vh.getSize() + qh.getSize()) << std::endl;
 
@@ -388,32 +318,17 @@ int main(int argc, char** argv)
               << " mL  mean cell size = " << 1e3 * h << " mm" << std::endl;
     if (!(veinArea > 0) || !(mitralArea > 0))
     {
-      std::cerr << "No venous or mitral faces: labels 1, 2, 3, 5 and 6 are expected."
-                << std::endl;
-      return EXIT_FAILURE;
+      throw std::runtime_error(
+        "No venous or mitral faces: labels 1, 2, 3, 5 and 6 are expected.");
     }
 
     // Lumped ventricle, on the host. It reads the mean pressure of the mitral
     // plane at the last step as its atrial pressure.
     Real atrialPressure = P.rampCycles > 0 ? Real(0) : P.inletPressureMean;
-    Ventricle::Input input = ventricleInput(P.period, &atrialPressure);
+    const Ventricle::Input input =
+      ventricleInput(P.period, [&atrialPressure](Real) { return atrialPressure; });
     Ventricle ventricle(input);
-    {
-      Ventricle::State s0;
-      s0.t = 0.0;
-      s0.y = 0.0;
-      s0.v = 0.0;
-      s0.pv = atrialPressure - 100.0;
-      s0.par = 11000.0;
-      s0.pd = 10000.0;
-      s0.w = input.m0(s0.ec);
-      ventricle.setMaxIterations(200)
-        .setAbsoluteTolerance(1.0e-8)
-        .setRelativeTolerance(1.0e-8)
-        .setStepTolerance(1.0e-10)
-        .setDampingFactor(1.0);
-      ventricle.initialize(s0);
-    }
+    startVentricle(ventricle, input);
 
     IO::XDMF xdmf(P.output);
     xdmf.grid().setMesh(mesh).add("velocity", velocity).add("pressure", pressure);
@@ -442,20 +357,21 @@ int main(int argc, char** argv)
         PETSC_COMM_SELF, KSPSetInitialGuessNonzero(solver.getHandle(), PETSC_TRUE));
     }
     bool fieldSplits = false;
-#elif defined(RODIN_USE_CUDSS) || defined(RODIN_USE_ROCSOLVER)
-#define DEVICE_SOLVER
-  using System = Math::LinearSystem<Rodin::Kokkos::Math::SparseMatrix<Real, Backend>,
-    Rodin::Kokkos::Math::Vector<Real, Backend>>;
-  Problem<System, decltype(u), decltype(p), decltype(v), decltype(q)> flow(u, p, v, q);
+#elif defined(DEVICE_SOLVER)
+    using System = Math::LinearSystem<Rodin::Kokkos::Math::SparseMatrix<Real, Backend>,
+      Rodin::Kokkos::Math::Vector<Real, Backend>>;
+    Problem<System, decltype(u), decltype(p), decltype(v), decltype(q)> flow(u, p, v, q);
 #ifdef RODIN_USE_CUDSS
-  Solver::CuDSS solver(flow);
+    Solver::CuDSS solver(flow);
 #else
-  Solver::RocSolverRF solver(flow);
+    Solver::RocSolverRF solver(flow);
 #endif
 #else
-  Problem flow(u, p, v, q);
-  Solver::GMRES solver(flow);
-  solver.setTolerance(P.tolerance).setRestart(P.restart);
+    Problem flow(u, p, v, q);
+    Solver::GMRES solver(flow);
+    solver.setTolerance(P.tolerance)
+      .setMaxIterations(P.maxIterations)
+      .setRestart(P.restart);
 #endif
 
     const Real dt = P.period / static_cast<Real>(P.steps);
@@ -484,44 +400,19 @@ int main(int argc, char** argv)
       {
         if (!ventricle.step(dt).converged)
         {
-          std::cerr << "The lumped ventricle did not converge at t = " << time
-                    << std::endl;
-          return EXIT_FAILURE;
+          throw std::runtime_error(
+            "The lumped ventricle did not converge at t = " + std::to_string(time) + ".");
         }
         pOut = ventricle.getState().pv;
         valveOpen = atrialPressure > pOut;
         mitralImpedance = mitralArea / (valveOpen ? input.Kat : input.Kp);
       }
 
-      // tau by cell, from w = u^n and the cell volume |det J|/6 of a tetrahedron.
-      const ::Rodin::Kokkos::Variational::View<std::decay_t<decltype(velocity)>> w(
-        velocity);
-      RealFunction tau(
-        KOKKOS_LAMBDA(const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>& point)
-          ->Real {
-            const auto wp = w.getValue(point);
-            Real speed2 = 0;
-            for (Index i = 0; i < 3; ++i)
-              speed2 += wp(i) * wp(i);
-            const Real hk = ::Kokkos::cbrt(point.getDistortion() / 6);
-            const Real a = 2 / dt;
-            const Real b2 = 4 * speed2 / (hk * hk);
-            const Real c = 4 * nu / (hk * hk);
-            return 1 / ::Kokkos::sqrt(a * a + b2 + c * c);
-          });
-      RealFunction pressureTau(
-        KOKKOS_LAMBDA(const ::Rodin::Kokkos::View<::Rodin::Geometry::Point>& point)
-          ->Real {
-            const auto wp = w.getValue(point);
-            Real speed2 = 0;
-            for (Index i = 0; i < 3; ++i)
-              speed2 += wp(i) * wp(i);
-            const Real hk = ::Kokkos::cbrt(point.getDistortion() / 6);
-            const Real a = 2 / dt;
-            const Real b2 = 4 * speed2 / (hk * hk);
-            const Real c = 4 * nu / (hk * hk);
-            return 1 / (rho * ::Kokkos::sqrt(a * a + b2 + c * c));
-          });
+      using Velocity =
+        ::Rodin::Kokkos::Variational::View<std::decay_t<decltype(velocity)>>;
+      const Velocity w(velocity);
+      const RealFunction tau(StabilisationTime<Velocity>{w, dt, nu, 1});
+      const RealFunction pressureTau(StabilisationTime<Velocity>{w, dt, nu, rho});
 
       flow = (rho / dt) * Integral(u, v) +
         (0.5 * rho) * Integral(Dot(Mult(Jacobian(u), velocity), v)) -
@@ -553,10 +444,8 @@ int main(int argc, char** argv)
 #ifdef DEVICE_SOLVER
       solver.factorize(flow.getLinearSystem());
       if (!solver.success())
-      {
-        std::cerr << "Factorisation failed at step " << step << std::endl;
-        return EXIT_FAILURE;
-      }
+        throw std::runtime_error(
+          "Factorisation failed at step " + std::to_string(step) + ".");
 #endif
 #ifdef RODIN_ATRIUM_PETSC
       flow.solve(solver);
@@ -568,24 +457,23 @@ int main(int argc, char** argv)
       PetscCallAbort(PETSC_COMM_SELF, KSPGetConvergedReason(solver.getHandle(), &reason));
       if (reason < 0)
       {
-        std::cerr << "The linear solver failed at step " << step << ": "
-                  << KSPConvergedReasons[reason] << " after " << iterations
-                  << " iterations" << std::endl;
-        return EXIT_FAILURE;
+        throw std::runtime_error("The linear solver failed at step " +
+          std::to_string(step) + ": " + KSPConvergedReasons[reason] + " after " +
+          std::to_string(iterations) + " iterations.");
       }
       velocity.setData(toHost(u.getSolution().getData()));
       pressure.setData(toHost(p.getSolution().getData()));
 #else
-    solver.solve();
-    auto t2 = std::chrono::steady_clock::now();
-    if (!solver.success())
-    {
-      std::cerr << "The linear solver failed at step " << step << std::endl;
-      return EXIT_FAILURE;
-    }
-    const long iterations = -1;
-    velocity.setData(u.getSolution().getData());
-    pressure.setData(p.getSolution().getData());
+      solver.solve();
+      auto t2 = std::chrono::steady_clock::now();
+      if (!solver.success())
+      {
+        throw std::runtime_error(
+          "The linear solver failed at step " + std::to_string(step) + ".");
+      }
+      const long iterations = -1;
+      velocity.setData(u.getSolution().getData());
+      pressure.setData(p.getSolution().getData());
 #endif
       assembly += t1 - t0;
       solve += t2 - t1;
@@ -608,9 +496,8 @@ int main(int argc, char** argv)
       const Real speed = uh.cwiseAbs().maxCoeff();
       if (!std::isfinite(speed) || speed > 50)
       {
-        std::cerr << "Diverged at step " << step << ": max |u_i| = " << speed << " m/s"
-                  << std::endl;
-        return EXIT_FAILURE;
+        throw std::runtime_error("Diverged at step " + std::to_string(step) +
+          ": max |u_i| = " + std::to_string(speed) + " m/s.");
       }
       const size_t cycle = (step - 1) / P.steps + 1;
       csv << time << ',' << cycle << ',' << pIn << ',' << pOut << ','
@@ -633,9 +520,33 @@ int main(int argc, char** argv)
     }
     std::cout << "Assembly " << assembly.count() << " s, solve " << solve.count()
               << " s in " << total << " steps" << std::endl;
-#ifdef RODIN_ATRIUM_PETSC
   }
-  PetscFinalize();
+}
+
+int main(int argc, char** argv)
+{
+  if (argc < 2)
+  {
+    std::cerr << "Usage: KokkosAtriumFlow mesh.mesh [key=value ...]" << std::endl;
+    return EXIT_FAILURE;
+  }
+  const ::Kokkos::ScopeGuard runtime(argc, argv);
+#ifdef RODIN_ATRIUM_PETSC
+  return Copos::Run::program(argc, argv, [&] {
+    Copos::Run::requireOneProcess();
+    run(argv[1], parse(argc, argv));
+    return EXIT_SUCCESS;
+  });
+#else
+  try
+  {
+    run(argv[1], parse(argc, argv));
+    return EXIT_SUCCESS;
+  }
+  catch (const std::exception& e)
+  {
+    std::cerr << "Fatal error: " << e.what() << std::endl;
+    return EXIT_FAILURE;
+  }
 #endif
-  return 0;
 }

@@ -191,8 +191,6 @@
       imaged[2 * t] = size > 0 ? g[0] / size : 1;
       imaged[2 * t + 1] = size > 0 ? g[1] / size : 0;
       s.volume[t] = f.area * law.thickness;
-      M[4 * t] = M[4 * t + 3] = 1;
-      M[4 * t + 1] = M[4 * t + 2] = 0;
       for (int a = 0; a < 3; ++a)
       {
         for (int k = 0; k < 3; ++k)
@@ -217,8 +215,6 @@
         }
       }
     };
-    for (size_t t = 0; t < nt; ++t)
-      setGradients(t);
     std::vector<int> unknown(nv, -1);
     int free = 0;
     Real loadNorm = 0;
@@ -238,8 +234,8 @@
     tangent.geometric = Membrane::Geometric::None;
     Eigen::VectorXd R(3 * free);
     std::vector<Eigen::Triplet<double>> entries;
-    // Residual of the free vertices, and the matrix if asked for.
-    const auto assemble = [&](bool matrix) {
+    // Residual of the free vertices and the entries of the matrix.
+    const auto assemble = [&] {
       R.setZero();
       entries.clear();
       for (size_t t = 0; t < nt; ++t)
@@ -261,8 +257,6 @@
           for (int i = 0; i < 3; ++i)
           {
             R(3 * row + i) += f[3 * a + i];
-            if (!matrix)
-              continue;
             for (int e = 0; e < 3; ++e)
             {
               const int column = unknown[m.triangles[3 * t + e]];
@@ -359,7 +353,7 @@
     };
 
     Real alpha = 1e-2;
-    Real norm = assemble(true);
+    Real norm = assemble();
     s.residualUniform = loadNorm > 0 ? norm / loadNorm : 0;
     std::vector<Real> kept;
     Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver;
@@ -429,7 +423,7 @@
           bound(t);
           setGradients(t);
         }
-        trial = valid ? assemble(true) : norm;
+        trial = valid ? assemble() : norm;
         if (std::isfinite(trial) && trial < norm)
           break;
         trial = norm;
@@ -440,7 +434,7 @@
         M = kept;
         for (size_t t = 0; t < nt; ++t)
           setGradients(t);
-        assemble(true);
+        assemble();
         alpha *= 10;
         continue;
       }

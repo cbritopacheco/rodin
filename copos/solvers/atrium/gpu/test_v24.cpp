@@ -20,28 +20,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 
-using Real = double;
-#define KOKKOS_INLINE_FUNCTION inline
-namespace Kokkos
-{
-  inline Real sqrt(Real x) { return std::sqrt(x); }
-}
+#include "Check.h"
+#include "SerialKokkos.h"
+
+using namespace Copos::Check;
+
 #include "ptagx/chemistry.inc"
-
-static int failures = 0;
-
-static void check(bool ok, const char* what, double got = 0, double want = 0)
-{
-  if (!ok)
-  {
-    ++failures;
-    std::printf("  FAIL %-60s got %.8g want %.8g\n", what, got, want);
-  }
-  else
-    std::printf("  ok   %-60s %.8g\n", what, got);
-}
 
 constexpr Real nM = 1e-6; // mol/m^3
 
@@ -69,13 +54,13 @@ static Bench reactor(const Chemistry& k, Real dt)
       b.tC = t - dt + dt * (half - C0) / (C - C0);
     if (b.tF < 0 && F >= half)
       b.tF = t - dt + dt * (half - F0) / (F - F0);
-    b.maxT = std::max(b.maxT, c[1]);
-    b.maxD = std::max(b.maxD, k.activeThrombin(c[1]));
+    b.maxT = larger(b.maxT, c[1]);
+    b.maxD = larger(b.maxD, k.activeThrombin(c[1]));
     if (std::fabs(t - 120) < dt / 2)
       b.F120 = F;
-    b.balance = std::max(b.balance, std::fabs(c[2] + c[4] + F - k.fibrinogen0));
+    b.balance = larger(b.balance, std::fabs(c[2] + c[4] + F - k.fibrinogen0));
     // The closure is built in; P + T <= P_0 is what it rests on.
-    b.closure = std::max(b.closure, c[0] + c[1] - k.plasmaProthrombin());
+    b.closure = larger(b.closure, c[0] + c[1] - k.plasmaProthrombin());
   }
   return b;
 }
@@ -105,7 +90,8 @@ int main()
       // Bounds of section 06 and the defining equation K B = (e - B)(I - B).
       if (B < -1e-30 || B > std::min(T, k.iiaTotal) * (1 + 1e-12) || dd < 0)
         worst = 1;
-      worst = std::max(worst, std::fabs(k.iiaKd * B - dd * (k.iiaTotal - B)) /
+      worst = larger(worst,
+        std::fabs(k.iiaKd * B - dd * (k.iiaTotal - B)) /
         (k.iiaKd * std::max(B, 1e-30) + 1e-40));
     }
     check(worst < 1e-9, "0 <= B <= min(e, I) and K B = d (I - B), 1e-12..1e-2", worst);
@@ -210,12 +196,11 @@ int main()
     for (int s = 0; s < 6000; ++s)
     {
       k.react(c, F, C, 0.1, 2.5e-12);
-      worst = std::max(worst, std::fabs(F - C) + std::fabs(c[4]));
+      worst = larger(worst, std::fabs(F - C) + std::fabs(c[4]));
     }
     check(worst == 0 && F > 0, "precursor = false: F = C and M = 0 (v2.3)",
       F / nM);
   }
 
-  std::printf(failures ? "\n%d FAILURES\n" : "\nall checks passed (0 failures)\n", failures);
-  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+  return finish();
 }
