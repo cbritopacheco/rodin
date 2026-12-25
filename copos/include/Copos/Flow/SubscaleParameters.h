@@ -50,6 +50,23 @@ namespace Copos::Flow
         0.25 * (lambda * speed / (2.0 * etaP * h) + lambda * gradient / etaP));
   }
 
+  /**
+   * @brief Weight of alpha_3 on the advection of psi in the subscale of the stress.
+   *
+   * It is @f$2 k^2 \eta_p/\lambda_0@f$ with @f$k = \lambda/(2 \eta_p)@f$, because the
+   * stress is @f$(\eta_p/\lambda_0) \, \psi@f$ for a small psi.
+   *
+   * @param[in] etaP Viscosity of the polymer (Pa s).
+   * @param[in] lambda Relaxation time (s).
+   * @param[in] lambda0 Relaxation time of the modulus (s).
+   * @return @f$\lambda^2/(2 \eta_p \lambda_0)@f$ (1/Pa).
+   */
+  inline Rodin::Real getAdvectionWeight(
+    Rodin::Real etaP, Rodin::Real lambda, Rodin::Real lambda0)
+  {
+    return 0.5 * lambda * lambda / (etaP * lambda0);
+  }
+
   /// @brief Data of the parameters of the momentum and of the continuity.
   struct FlowParameters
   {

@@ -10,10 +10,11 @@
  *        Rev. E 82, 036314, 2010) with the fully implicit log-conformation step of
  *        solvers/atrium/cpu/viscoelastic/LeftAtrium2D_viscous_logarithmic_implicit.
  *
- * The flow step copies that of the solver term by term (psi form, Newton,
+ * The weak form copies that of the solver term by term (psi form, Newton,
  * P1/P1/P1, BDF1, lagged split-OSS) for an Oldroyd-B fluid: no PTT factor, and
- * lambda0 = lambda. The box [0, 2 pi]^2 is periodic in both directions, and the
- * force is f = (F cos(y/L), 0).
+ * lambda0 = lambda. The law of psi, the parameters of the subscales and the update
+ * of the iterates are the code of the solver. The box [0, 2 pi]^2 is periodic in both
+ * directions, and the force is f = (F cos(y/L), 0).
  *
  * Periodicity. The assemblers apply identification DirichletBCs through a
  * ConstraintMap (A <- T^T A T plus reconstruction rows). PeriodicIdentification
@@ -112,9 +113,12 @@
 
 #include "../Box.h"
 #include "../Maximum.h"
+#include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 
@@ -354,7 +358,6 @@ namespace Rodin::Examples::ViscoelasticFluids
           m_alpha1(m_ch),
           m_alpha2(m_ch),
           m_alpha3(m_ch),
-          m_alphaPsi(m_ch),
           m_piConv(m_vh, m_vPairs),
           m_subscale(m_mesh),
           m_piDiv(m_sh, m_sPairs),
@@ -651,45 +654,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
 
       // ---- The operators of the solver ----------------------------------------
-      static Real cellSize(const Point& p)
-      {
-        return std::pow(p.getPolytope().getMeasure(), 1.0 / p.getPolytope().getDimension());
-      }
-
-      Real tau1At(const Point& p) const
-      {
-        const auto uc = m_uOld.getValue(p);
-        const Real h = cellSize(p);
-        return 1.0 / (4.0 * m_nu / (h * h) + 2.0 * std::sqrt(Math::dot(uc, uc)) / h);
-      }
-
-      Real alpha3At(const Point& p) const
-      {
-        const auto uc = m_uOld.getValue(p);
-        const Real h = cellSize(p);
-        const Real speed = std::sqrt(Math::dot(uc, uc));
-        const Real gradNorm = Jacobian(m_uOld).getValue(p).norm();
-        return 1.0 /
-          (4.0 / (2.0 * m_etaP) +
-            0.25 *
-              (m_lambda * speed / (2.0 * m_etaP * h) + m_lambda * gradNorm / m_etaP));
-      }
-
       /// @brief Constants of the psi equation: no PTT factor and lambda0 = lambda.
       LogModel getModel() const
       {
         return {m_lambda, m_lambda};
-      }
-
-      static void axpy(Real a, const ::Vec& x, ::Vec& y)
-      {
-        PetscErrorCode ierr = VecAXPY(y, a, x);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecGhostUpdateBegin(y, INSERT_VALUES, SCATTER_FORWARD);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecGhostUpdateEnd(y, INSERT_VALUES, SCATTER_FORWARD);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
       }
 
       void setupFlow()
@@ -700,6 +668,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real etaS = m_nu;
         const Real s = m_etaP / m_lambda;
         const Real chiScale = 2.0;
+        const Real weight = getAdvectionWeight(m_etaP, m_lambda, m_lambda);
 
         const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
         const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
@@ -757,8 +726,10 @@ namespace Rodin::Examples::ViscoelasticFluids
           // ---- S3 ---------------------------------------------------------------
           + Integral(m_alpha3 * symU, symV) -
           Integral(Sqrt(m_alpha3) * tensor(m_piEps.get()), symV) +
-          Integral(m_alphaPsi * advection(m_psi, m_uOld), advection(m_chi, m_uOld)) -
-          Integral(Sqrt(m_alphaPsi) * tensor(m_piAdvPsi.get()), advection(m_chi, m_uOld))
+          weight *
+            Integral(m_alpha3 * advection(m_psi, m_uOld), advection(m_chi, m_uOld)) -
+          weight *
+            Integral(Sqrt(m_alpha3) * tensor(m_piAdvPsi.get()), advection(m_chi, m_uOld))
           // ---- Doubly periodic box, pressure fixed at the centre ------------------
           + PeriodicIdentification<VectorTrialFunctionType>(m_u, m_vPairs)
           + PeriodicIdentification<ScalarTrialFunctionType>(m_p, m_sPairs)
@@ -794,49 +765,33 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto twoEps = Jacobian(m_uIt) + Transpose(Jacobian(m_uIt));
         m_piDivSigma.project(Sqrt(m_alpha1) * (s * law.divExp(m_psiIt)));
         m_piEps.project(Sqrt(m_alpha3) * voigt(0.5 * twoEps));
-        m_piAdvPsi.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiIt), m_uOld));
+        m_piAdvPsi.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psiIt), m_uOld));
       }
 
       /// @brief Evaluates the parameters at u^n, the convecting velocity of the step.
       void updateParameters()
       {
-        const Real rho = 1.0;
-        const Real dt = m_cfg.dt;
-        const Real vms = m_cfg.useVMS ? m_cfg.vmsScale : 0.0;
-        const Real gradDiv = m_cfg.useVMS ? m_cfg.gradDivScale : 0.0;
-
-        m_tauK.project(RealFunction([this, rho, dt, vms](const Point& p) {
-          return vms / (rho / dt + rho / tau1At(p)); }));
-        // With the inertia, as in the solver, see its updateParameters.
-        m_alphaP.project(RealFunction([this, rho, dt](const Point& p) {
-          return 1.0 / (rho / dt + rho / tau1At(p));
+        const auto speed = [this](const Point& p) {
+          const auto u = m_uOld.getValue(p);
+          return std::sqrt(Math::dot(u, u));
+        };
+        const auto tau1 = [this, speed](const Point& p) {
+          return getMomentumScale(cellSize(p), m_nu, speed(p));
+        };
+        projectParameters(m_tauK, m_alphaP, m_alpha1, m_alpha2, tau1,
+          {1.0, m_cfg.dt, m_cfg.useVMS ? m_cfg.vmsScale : 0.0,
+            m_cfg.useVMS ? m_cfg.gradDivScale : 0.0});
+        m_alpha3.project(RealFunction([this, speed](const Point& p) {
+          return m_cfg.stressScale *
+            getStressParameter(cellSize(p), 1.0, m_etaP, m_lambda, speed(p),
+              Jacobian(m_uOld).getValue(p).norm());
         }));
-        m_alpha1.project(RealFunction([this, rho](const Point& p) { return tau1At(p) / rho; }));
-        m_alpha2.project(RealFunction([this, rho, gradDiv](const Point& p) {
-          const Real h = cellSize(p);
-          return gradDiv * rho * h * h / (4.0 * tau1At(p)); }));
-        m_alpha3.project(RealFunction([this](const Point& p) {
-          return m_cfg.stressScale * alpha3At(p); }));
-        {
-          const Real k = m_lambda / (2.0 * m_etaP);
-          const Real s = m_etaP / m_lambda;
-          m_alphaPsi.project(RealFunction([this, k, s](const Point& p) {
-            return 2.0 * k * k * s * m_cfg.stressScale * alpha3At(p); }));
-        }
       }
 
       bool solveFlow()
       {
         updateParameters();
 
-        ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
-        PetscErrorCode ierr = PETSC_SUCCESS;
-        ::Vec increment = PETSC_NULLPTR;
-        ierr = VecDuplicate(m_psiIt.getData(), &increment);
-        assert(ierr == PETSC_SUCCESS);
-        ::Vec uIncrement = PETSC_NULLPTR;
-        ierr = VecDuplicate(m_uIt.getData(), &uIncrement);
-        assert(ierr == PETSC_SUCCESS);
         m_conformationIts = 0;
         m_uIt.setData(m_uOld.getData());
         for (int k = 0; k < m_cfg.conformationIterations; ++k)
@@ -849,38 +804,19 @@ namespace Rodin::Examples::ViscoelasticFluids
           }
           m_flow.solve(m_flowKSP);
 
-          ierr = KSPGetConvergedReason(m_flowKSP.getHandle(), &reason);
-          assert(ierr == PETSC_SUCCESS);
-          if (reason <= 0)
-            break;
+          if (!Copos::Run::hasConverged(m_flowKSP.getHandle()))
+            return false;
 
-          const ::Vec& solution = m_psi.getSolution().getData();
-          ierr = VecWAXPY(increment, -1.0, m_psiIt.getData(), solution);
-          assert(ierr == PETSC_SUCCESS);
-          Real stepSize = 0.0;
-          ierr = VecNorm(increment, NORM_INFINITY, &stepSize);
-          assert(ierr == PETSC_SUCCESS);
-          Real psiScale = 0.0;
-          ierr = VecNorm(m_psiIt.getData(), NORM_INFINITY, &psiScale);
-          assert(ierr == PETSC_SUCCESS);
-          const Real omega = (std::isfinite(stepSize) && stepSize > m_cfg.newtonMaxStep)
-            ? m_cfg.newtonMaxStep / stepSize : 1.0;
-          m_psiIncrement = stepSize / std::max<Real>(1.0, psiScale);
-          axpy(omega, increment, m_psiIt.getData());
-          ierr = VecWAXPY(uIncrement, -1.0, m_uIt.getData(), m_u.getSolution().getData());
-          assert(ierr == PETSC_SUCCESS);
-          axpy(omega, uIncrement, m_uIt.getData());
+          const auto [step, increment, part] =
+            moveIterates({{&m_psi.getSolution().getData(), &m_psiIt.getData()}},
+              {&m_u.getSolution().getData(), &m_uIt.getData()}, m_cfg.newtonMaxStep);
+          if (!std::isfinite(increment))
+            return false;
           ++m_psiRevision;
           ++m_conformationIts;
-          if (!std::isfinite(m_psiIncrement) ||
-              (omega == 1.0 && m_psiIncrement < m_cfg.conformationTolerance))
+          if (part == 1.0 && increment < m_cfg.conformationTolerance)
             break;
         }
-        ierr = VecDestroy(&increment);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecDestroy(&uIncrement);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
 
         advanceSubscales();
         m_uOld.setData(m_uIt.getData());
@@ -890,8 +826,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         ++m_psiRevision;
 
         const Real speed = std::max(std::abs(m_uOld.max()), std::abs(m_uOld.min()));
-        // The extrema of a vector ignore a NaN, the norm of the increment does not.
-        return reason > 0 && std::isfinite(m_psiIncrement) && speed < 100.0 * m_cfg.U0;
+        return speed < 100.0 * m_cfg.U0;
       }
 
       // ---- Diagnostics -----------------------------------------------------------
@@ -1013,7 +948,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Copos::Flow::Planar::LogRevision m_psiRevision;
       ScalarGridFunctionType m_trace, m_vorticity;
 
-      CellGridFunctionType m_tauK, m_alphaP, m_alpha1, m_alpha2, m_alpha3, m_alphaPsi;
+      CellGridFunctionType m_tauK, m_alphaP, m_alpha1, m_alpha2, m_alpha3;
       PeriodicProjection<VectorFESType> m_piConv;
       ConvectiveSubscale m_subscale;
       PeriodicProjection<ScalarFESType> m_piDiv;
@@ -1028,7 +963,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       Real m_t = 0.0;
       int m_conformationIts = 0;
-      Real m_psiIncrement = 0.0;
       bool m_flowFieldSplitsSet = false;
   };
 }

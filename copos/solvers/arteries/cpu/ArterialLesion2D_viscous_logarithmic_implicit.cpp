@@ -26,6 +26,7 @@
 #include <stdexcept>
 
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/SubscaleParameters.h"
 #include "Copos/Run/DistributedProgram.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -153,7 +154,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         // S3, the strain and the advection of psi.
         m_flow += Integral(m_alpha3 * symU, symV);
         m_flow -= Integral(Sqrt(m_alpha3) * tensor(m_piEps.get()), symV);
-        const Real weight = getAdvectionWeight();
+        const Real weight =
+          getAdvectionWeight(m_cfg.oldroydB.etaP, m_model.lambda, m_model.lambda0);
         m_flow += weight * Integral(m_alpha3 * advection(m_psi, m_uOld), advectionX);
         m_flow -=
           weight * Integral(Sqrt(m_alpha3) * tensor(m_piAdvPsi.get()), advectionX);

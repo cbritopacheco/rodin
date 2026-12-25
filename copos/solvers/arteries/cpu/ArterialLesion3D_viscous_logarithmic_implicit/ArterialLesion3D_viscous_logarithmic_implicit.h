@@ -716,9 +716,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Rodin::Geometry::Point& p, const Rodin::Math::SpatialVector<Real>& u);
       void setupWallShear();
 
-      /// @brief z <- a x + b y, with the ghost values refreshed.
-      static void combine(Real a, const ::Vec& x, Real b, const ::Vec& y, ::Vec& z);
-
       /// @brief The time step of the BDF mass terms: dt (BDF1) or, for BDF2
       ///        with w = dt_{n+1}/dt_n, dt (1 + w)/(1 + 2 w) (2 dt/3 at w = 1).
       Real massStep() const;
@@ -1082,11 +1079,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       ScalarGridFunctionType m_tawssLesion;
       ScalarGridFunctionType m_osiLesion;
 
-      /// @brief Nodal wall and lesion indicators, int_G phi_i dA (assembled,
-      ///        ADD across ranks): consistent on every rank, which a
-      ///        Region::Boundary projection is not (it visits the OWNED faces
-      ///        only, and flush() lets a stale ghost overwrite the owner:
-      ///        seams of zeros along the partition, as in AtriumPTAG).
+      /// @brief Nodal indicators of the wall and of the lesion, int_G phi_i dA over the
+      ///        facets of all the processes.
       ScalarGridFunctionType m_wallArea;
       ScalarGridFunctionType m_lesionArea;
 

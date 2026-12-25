@@ -48,18 +48,17 @@ def derive(data):
 
     stored = data["CoronaryOutletFluxTotal"] - data["CoronaryDistalFluxTotal"]
     step = data["MicrovascularVolume"].diff() - data["t"].diff() * stored
-    data["StorageError"] = step.cumsum()
+    data["StorageError"] = step.fillna(0)
 
 
 def metrics(beat):
-    storage = beat["StorageError"] - beat["StorageError"].iloc[0]
     return {
         **phases(beat, "ArterialInflow"),
         **phases(beat, "CoronaryDistalFluxTotal"),
         **limits(beat, "LeftVentriclePressure", "AortaPressure", "LeftVentricleVolume",
                  "CoronaryOutletFluxTotal", "MicrovascularVolume"),
         "relative flow balance": beat["RelativeFlowBalance"].max(),
-        "storage error": storage.abs().max()
+        "storage error": beat["StorageError"].cumsum().abs().max()
                          / (beat["CoronaryOutletFluxTotal"].mean() * beat["tau"].max()),
     }
 
@@ -101,7 +100,7 @@ WINDOWS = {
     "Conservation": [
         series("Flow balance of the 3D domain", "mL/s", "FlowBalance"),
         series("Flow balance over the inflow", "", "RelativeFlowBalance"),
-        series("Error of the stored volume", "mL", "StorageError"),
+        series("Error of the stored volume in a step", "mL", "StorageError"),
     ],
     "Active variables": [series(name, "", name)
                          for name in ("ec", "gamma", "beta", "w", "kc", "tauc")],

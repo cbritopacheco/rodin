@@ -237,7 +237,7 @@ namespace Rodin::Examples::Heart
       virtual void setupFlow() = 0;
 
       /// @brief Solves the flow of a step and moves m_uOld to its velocity.
-      /// @return Whether the linear solver converged.
+      /// @return Whether the linear solver converged and the solution is finite.
       virtual bool solveFlow() = 0;
 
       /// @brief Numbers of the last step that only this solver has.

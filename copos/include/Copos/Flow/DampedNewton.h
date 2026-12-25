@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <stdexcept>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -46,15 +46,16 @@ namespace Copos::Flow
    * @param[in,out] psi Solution and iterate of each part of psi.
    * @param[in,out] velocity Solution and iterate of the velocity.
    * @param[in] maxStep Largest increment of psi.
-   * @return Sizes of the increment.
+   * @return Sizes of the increment. If psi is not finite, they are not a number and the
+   *         iterates stay where they are.
    */
   inline NewtonStep moveIterates(
     const std::vector<Iterate>& psi, const Iterate& velocity, Rodin::Real maxStep)
   {
     using Rodin::Real;
-    const auto normOf = [](const ::Vec& x) {
+    const auto normOf = [](const ::Vec& x, ::NormType type = NORM_INFINITY) {
       Real norm = 0.0;
-      const PetscErrorCode ierr = VecNorm(x, NORM_INFINITY, &norm);
+      const PetscErrorCode ierr = VecNorm(x, type, &norm);
       assert(ierr == PETSC_SUCCESS);
       (void)ierr;
       return norm;
@@ -65,11 +66,13 @@ namespace Copos::Flow
     for (const auto& [solution, iterate] : psi)
     {
       Run::axpy(-1.0, *iterate, *solution);
-      const Real norm = normOf(*solution);
-      // std::max does not keep a value that is not a number.
-      if (!std::isfinite(norm))
-        throw std::runtime_error("The Newton iterations give a psi that is not finite.");
-      result.step = std::max(result.step, norm);
+      // A maximum may lose a value that is not a number, a sum does not.
+      if (!std::isfinite(normOf(*solution, NORM_2)))
+      {
+        result.step = result.increment = std::numeric_limits<Real>::quiet_NaN();
+        return result;
+      }
+      result.step = std::max(result.step, normOf(*solution));
       size = std::max(size, normOf(*iterate));
     }
     result.increment = result.step / size;

@@ -80,10 +80,10 @@
 #define COPOS_ARTERIES_PLANEARTERY_H
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include <Rodin/Geometry.h>
@@ -101,7 +101,6 @@
 #include "Copos/Flow/PlanarWallShear.h"
 #include "Copos/Flow/PulsatileInflow.h"
 #include "Copos/Flow/SubscaleFunction.h"
-#include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/LinearSolve.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -257,7 +256,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       virtual void setupFlow() = 0;
 
       /// @brief Solves the flow of a step and moves m_uOld to its velocity.
-      /// @return Whether the linear solver converged.
+      /// @return Whether the linear solver converged and psi is finite.
       virtual bool solveFlow() = 0;
 
       /// @brief Viscosity of the solvent at the velocity that advects the step.
@@ -269,12 +268,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @param[in] p Point of a cell.
       /// @return 1 for Oldroyd-B.
       virtual Real getPTTFactor(const Rodin::Geometry::Point& p) const = 0;
-
-      /**
-       * @brief Factor of the equation of psi in the subscales of the stress.
-       * @return @f$2 k^2 \eta_p/\lambda_0@f$, with @f$k = \lambda/(2 \eta_p)@f$.
-       */
-      Real getAdvectionWeight() const;
 
       /// @return Whether this is the process that writes the messages.
       bool isRoot() const;
@@ -305,7 +298,7 @@ namespace Rodin::Examples::ViscoelasticFluids
        * @param[in,out] flow Problem, linearised about the iterates.
        * @param[in,out] solver Its linear solver.
        * @param[in] psi Solution and iterate of each part of psi.
-       * @return Whether the linear solver converged.
+       * @return Whether the linear solver converged and psi is finite.
        */
       template <class Problem>
       bool solveNewton(Problem& flow, Rodin::Solver::KSP& solver,
@@ -316,6 +309,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           if (!solveOnce(flow, solver))
             return false;
           isLast = endIteration(psi);
+          if (!std::isfinite(m_increment))
+            return false;
         }
         return true;
       }

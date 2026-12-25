@@ -38,6 +38,25 @@ namespace Copos::Run
   }
 
   /**
+   * @brief z <- a x + b y, with the copies of z refreshed.
+   * @param[in] a Factor of x.
+   * @param[in] x First vector.
+   * @param[in] b Factor of y.
+   * @param[in] y Second vector.
+   * @param[out] z Sum, in a vector that is neither x nor y.
+   */
+  inline void combine(
+    Rodin::Real a, const ::Vec& x, Rodin::Real b, const ::Vec& y, ::Vec& z)
+  {
+    PetscErrorCode ierr = VecCopy(y, z);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecScale(z, b);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+    axpy(a, x, z);
+  }
+
+  /**
    * @brief Sets a vector and its copies to zero.
    * @param[out] v Vector.
    */

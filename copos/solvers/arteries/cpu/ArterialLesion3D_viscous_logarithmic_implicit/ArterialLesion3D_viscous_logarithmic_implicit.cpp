@@ -81,6 +81,7 @@
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/CellSize.h"
+#include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Flow/SubscaleFunction.h"
@@ -115,6 +116,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   {
     using Copos::Flow::configureMassSolver;
     using Copos::Run::axpy;
+    using Copos::Run::combine;
     using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
@@ -1909,24 +1911,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       return packO(sigmaAt(p)); }));
   }
 
-  void ArterialLesion3DViscousLogImplicit::combine(
-    Real a, const ::Vec& x, Real b, const ::Vec& y, ::Vec& z)
-  {
-    // z = b y, then z += a x; z may alias neither x nor y.
-    PetscErrorCode ierr = VecCopy(y, z);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecScale(z, b);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecAXPY(z, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(z, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(z, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-  }
-
-  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::bdfRatio() const
+  ArterialLesion3DViscousLogImplicit::Real
+  ArterialLesion3DViscousLogImplicit::bdfRatio() const
   {
     // The first step takes x^{-1} = x^0, for which w does not enter the
     // history; w = 1 keeps its mass step at 2 dt/3.
@@ -3297,9 +3283,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     const Real s = ob.etaP / l0;                  // sigma = s (exp(psi) - I)
     /// The psi equation is 2x the sigma equation of the exp form (2D header).
     const Real chiScale = 2.0;
-    // The advection of psi in the subscale of the stress has the factor 2 k^2 s, with
-    // k = lambda/(2 eta_p).
-    const Real weight = 0.5 * ob.lambda * ob.lambda * s / (ob.etaP * ob.etaP);
+    const Real weight = getAdvectionWeight(ob.etaP, ob.lambda, l0);
     const LogModel model = logModel();
     constexpr Block D = Block::D;
     constexpr Block O = Block::O;
@@ -3624,15 +3608,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     // Newton about (u^k, psi^k), from (u^n, psi^n), as in the 2D driver.
     ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
     PetscErrorCode ierr = PETSC_SUCCESS;
-    ::Vec incrementD = PETSC_NULLPTR;
-    ierr = VecDuplicate(m_psiItD.getData(), &incrementD);
-    assert(ierr == PETSC_SUCCESS);
-    ::Vec incrementO = PETSC_NULLPTR;
-    ierr = VecDuplicate(m_psiItO.getData(), &incrementO);
-    assert(ierr == PETSC_SUCCESS);
-    ::Vec uIncrement = PETSC_NULLPTR;
-    ierr = VecDuplicate(m_uIt.getData(), &uIncrement);
-    assert(ierr == PETSC_SUCCESS);
     // The Krylov initial guess of a solve with a reused preconditioner, kept
     // in case that solve has to be repeated with a fresh one.
     ::Vec guess = PETSC_NULLPTR;
@@ -3850,32 +3825,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         break;
       }
 
-      // max |psi^{k+1} - psi^k| over both blocks, relative to max(1, |psi^k|).
-      ierr = VecWAXPY(incrementD, -1.0, m_psiItD.getData(), m_psiD.getSolution().getData());
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecWAXPY(incrementO, -1.0, m_psiItO.getData(), m_psiO.getSolution().getData());
-      assert(ierr == PETSC_SUCCESS);
-      Real stepD = 0.0, stepO = 0.0, scaleD = 0.0, scaleO = 0.0;
-      ierr = VecNorm(incrementD, NORM_INFINITY, &stepD);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(incrementO, NORM_INFINITY, &stepO);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(m_psiItD.getData(), NORM_INFINITY, &scaleD);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(m_psiItO.getData(), NORM_INFINITY, &scaleO);
-      assert(ierr == PETSC_SUCCESS);
-      // std::max would drop a NaN in its second argument.
-      const Real stepSize = std::isfinite(stepD) && std::isfinite(stepO)
-        ? std::max(stepD, stepO) : std::numeric_limits<Real>::quiet_NaN();
-      const Real psiScale = std::max(scaleD, scaleO);
-      const Real omega = (std::isfinite(stepSize) && stepSize > m_cfg.newtonMaxStep)
-        ? m_cfg.newtonMaxStep / stepSize : 1.0;
-      m_psiIncrement = stepSize / std::max<Real>(1.0, psiScale);
-      axpy(omega, incrementD, m_psiItD.getData());
-      axpy(omega, incrementO, m_psiItO.getData());
-      ierr = VecWAXPY(uIncrement, -1.0, m_uIt.getData(), m_u.getSolution().getData());
-      assert(ierr == PETSC_SUCCESS);
-      axpy(omega, uIncrement, m_uIt.getData());
+      const auto [stepSize, increment, omega] =
+        moveIterates({{&m_psiD.getSolution().getData(), &m_psiItD.getData()},
+                       {&m_psiO.getSolution().getData(), &m_psiItO.getData()}},
+          {&m_u.getSolution().getData(), &m_uIt.getData()}, m_cfg.newtonMaxStep);
+      m_psiIncrement = increment;
       ++m_psiRevision;
       ++m_conformationIts;
 
@@ -3922,12 +3876,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
       previous = undamped ? m_psiIncrement : -1.0;
     }
-    ierr = VecDestroy(&incrementD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecDestroy(&incrementO);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecDestroy(&uIncrement);
-    assert(ierr == PETSC_SUCCESS);
     if (guess)
     {
       ierr = VecDestroy(&guess);
@@ -3948,11 +3896,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     if (!m_failure.empty())
       return false;
 
-    // The divergence guard, on u^{n+1} before anything is advanced.
+    // The divergence guard, on u^{n+1} before anything is advanced. The extrema ignore a
+    // value that is not a number, and the norm does not.
     m_speed = std::max(std::abs(m_uIt.max()), std::abs(m_uIt.min()));
     const Real guard =
       m_cfg.maxVelocityFactor * m_meanVelocity * std::max<Real>(1.0, m_inflow.getPeak());
-    if (!std::isfinite(m_speed) || m_speed > guard)
+    if (!std::isfinite(m_uIt.norm()) || m_speed > guard)
     {
       m_failure = "divergence guard: max|u| = " + std::to_string(m_speed) + " m/s = " +
         std::to_string(m_speed / m_meanVelocity) + " Ubar";
@@ -4271,8 +4220,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     // Keep only the wall: off it the regularised projection carries a
     // sign-alternating tail.
-    // Projected over the cells with the nodal wall indicator, so that every
-    // rank writes every local node consistently (never Region::Boundary).
+    // Projected over the cells with the nodal wall indicator.
     const size_t dim = m_mesh.getSpaceDimension();
     m_wssRec.setData(m_wssTrial.getSolution().getData());
     m_wss.project(VectorFunction(dim,
@@ -4302,7 +4250,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       return;
 
     // TAWSS and OSI on the wall only, projected over the cells with the nodal
-    // wall indicator (see m_wallArea; never Region::Boundary).
+    // wall indicator (see m_wallArea).
     const auto onWallNode = [this](const Point& p) {
       return m_wallArea.getValue(p) > m_wallAreaThreshold;
     };

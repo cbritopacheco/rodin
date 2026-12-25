@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 import h5py
+import numpy as np
 
 # Of the largest TAWSS. The two runs number the unknowns in another order.
 TOLERANCE = 1e-10
