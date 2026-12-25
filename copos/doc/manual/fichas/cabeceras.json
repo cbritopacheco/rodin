@@ -1271,9 +1271,15 @@
   },
   {
    "file": "copos/run/Banner.cpp",
-   "role": "Saludo de COPOS con nieve, antes de `main`. CMake lo añade a cada programa.",
+   "role": "Saludo de COPOS: el símbolo y el nombre bajo la nieve, antes de `main`. CMake lo añade a cada programa.",
    "used_by": "Todos los programas y pruebas.",
    "notes": "Sale por la salida de errores y solo del primer proceso. `NO_COLOR` quita los colores."
+  },
+  {
+   "file": "copos/run/Logo.h",
+   "role": "El símbolo y las letras de COPOS en píxeles, para la terminal. Se retocan a mano: cada fila es un texto.",
+   "used_by": "`Banner.cpp`.",
+   "notes": "Un píxel es el doble de alto que de ancho: cuatro hacen un carácter."
   },
   {
    "file": "copos/CMakeLists.txt",

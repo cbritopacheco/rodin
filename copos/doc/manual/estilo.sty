@@ -9,7 +9,7 @@
 \RequirePackage[scaled=0.92]{helvet}
 \renewcommand{\ttdefault}{lmtt}
 \RequirePackage{microtype}
-\RequirePackage[a4paper,left=25mm,right=25mm,top=25mm,bottom=25mm,headheight=15pt]{geometry}
+\RequirePackage[a4paper,left=25mm,right=25mm,top=25mm,bottom=25mm,headheight=18pt]{geometry}
 \RequirePackage{xcolor,graphicx,booktabs,array,tabularx,longtable,enumitem}
 \RequirePackage{titlesec,fancyhdr,needspace}
 \RequirePackage{tikz,pgfplots}
@@ -20,14 +20,17 @@
 \RequirePackage{adjustbox}
 
 \definecolor{tinta}{HTML}{1F2933}
-\definecolor{azul}{HTML}{1B4F72}
+% Los tres colores de la marca: doc/logo.
+\definecolor{noche}{HTML}{102B41}
+\definecolor{azul}{HTML}{0083A6}
+\definecolor{hielo}{HTML}{ECF5F8}
 \definecolor{rojo}{HTML}{A93226}
 \definecolor{ocre}{HTML}{9A6A00}
 \definecolor{verde}{HTML}{1E6B4F}
 \definecolor{gris}{HTML}{5F6B76}
-\definecolor{fondo}{HTML}{F4F6F8}
+\colorlet{fondo}{hielo}
 
-\RequirePackage[colorlinks,linkcolor=azul,urlcolor=azul,citecolor=azul,bookmarksnumbered]{hyperref}
+\RequirePackage[colorlinks,linkcolor=azul!85!black,urlcolor=azul!85!black,citecolor=azul!85!black,bookmarksnumbered]{hyperref}
 \hypersetup{pdftitle={COPOS: manual de usuario},pdfsubject={Solvers cardiovasculares sobre Rodin},pdflang=es}
 
 \color{tinta}
@@ -37,9 +40,9 @@
 \renewcommand{\arraystretch}{1.15}
 \emergencystretch=3em
 
-\titleformat{\chapter}[display]{\sffamily\bfseries\color{azul}}{\large Capítulo \thechapter}{4pt}{\Huge}
+\titleformat{\chapter}[display]{\sffamily\bfseries\color{noche}}{\large\color{azul}Capítulo \thechapter}{4pt}{\Huge}
 \titlespacing*{\chapter}{0pt}{-10pt}{16pt}
-\titleformat{\section}{\sffamily\bfseries\Large\color{azul}}{\thesection}{0.6em}{}
+\titleformat{\section}{\sffamily\bfseries\Large\color{noche}}{\thesection}{0.6em}{}
 \titleformat{\subsection}{\sffamily\bfseries\large\color{tinta}}{\thesubsection}{0.6em}{}
 \titleformat{\subsubsection}[runin]{\sffamily\bfseries\color{tinta}}{}{0pt}{}[.]
 \setcounter{secnumdepth}{2}
@@ -51,7 +54,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\sffamily\small\color{gris}\nouppercase{\leftmark}}
-\fancyhead[R]{\sffamily\small\color{gris}COPOS}
+\fancyhead[R]{\raisebox{-1.2mm}{\includegraphics[height=5.5mm]{figuras/simbolo}}}
 \fancyfoot[C]{\sffamily\small\color{gris}\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
 \renewcommand{\chaptermark}[1]{\markboth{\thechapter. #1}{}}
@@ -95,7 +98,8 @@
 \newcommand{\campo}[1]{\par\needspace{3\baselineskip}\vspace{4pt}{\sffamily\bfseries\small\color{azul}#1}\par\nopagebreak\vspace{-2pt}}
 % Igual, delante de una tabla: pide sitio también para sus primeras filas.
 \newcommand{\campotabla}[1]{\needspace{9\baselineskip}\campo{#1}}
-\titleformat{\part}[display]{\centering\sffamily\bfseries\color{azul}\Huge}{\Large Parte \thepart}{12pt}{}
+\titleformat{\part}[display]{\centering\sffamily\bfseries\color{noche}\Huge}
+  {\includegraphics[height=38mm]{figuras/simbolo}\\[10mm]\Large\color{azul}Parte \thepart}{12pt}{}
 
 % Una ecuación por línea; solo se encoge si no cabe.
 \newcommand{\ecuacion}[1]{\par\vspace{3pt}{\centering\adjustbox{max width=\linewidth}{$\displaystyle #1$}\par}\vspace{3pt}}

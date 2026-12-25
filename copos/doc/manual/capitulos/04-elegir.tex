@@ -57,7 +57,8 @@ algún paso con el monolítico antes de una campaña larga.
 
 \section{Robin-Robin o $\theta$}\label{sec:metodos}
 
-Son los dos métodos de \code{Copos/Coupling/ExplicitCoupling.h}. Cualquier programa particionado acepta los dos, con
+\textbf{Por defecto, Robin-Robin}: es el más robusto, estable para cualquier pared con $\gamma\ge\tfrac12$. $\theta$ se usa cuando
+importa el volumen y cada corrección es cara (sección~\ref{sec:acoplamiento}). Son los dos métodos de \code{Copos/Coupling/ExplicitCoupling.h}. Cualquier programa particionado acepta los dos, con
 \code{-coronary\_coupling robin} o \code{theta} (\code{-atrium\_coupling} en la aurícula). Cuestan lo mismo. La tabla da la
 sangre que cruza la pared por error, sobre el caudal, en el tubo de prueba P1/P1:
 
@@ -74,6 +75,8 @@ $\theta$, coeficiente $\times3$ & 0{,}23 & 0{,}011 & 0{,}006 & 0{,}004 \\
 \bottomrule
 \end{tabular}
 \end{center}
+
+La diferencia es del acoplamiento y no de la pared: Robin-Robin con $\gamma=1$ da los mismos 0{,}10 y 0{,}011.
 
 Con $\theta$ la pared usa Newmark con $\gamma=1$, que amortigua más las vibraciones rápidas. El programa rechaza un
 $\gamma$ menor, porque explota. En la versión con relajación de Aitken, Robin-Robin queda mejor (0{,}3\,\% frente a

@@ -42,8 +42,22 @@
  *   a^{n+1} \cdot w^{n+1} \ge \frac{1}{2 \Delta t} \left[ |v|^2
  *     + (\beta - 1/2) \Delta t^2 |a|^2 \right]_n^{n+1} .
  * @f]
- * With @f$ \gamma < 1 @f$ a fluid that is much heavier than the wall makes its energy
- * grow without limit. See getSmallestNewmarkGamma().
+ * With one iteration the interface gives the two sides the power
+ * @f[
+ *   -\frac{1}{\Delta t} \left[ \Delta t \, \frac{\lambda^2 + \alpha^2 u^2}{2 \alpha}
+ *     \right]_n^{n+1} - \frac{\alpha}{2} |w^{n+1} - u^n|^2
+ *   \quad \text{and} \quad
+ *   -\frac{1}{\Delta t} \left[ \Delta t \, \frac{(\lambda + \alpha u)^2}{4 \alpha}
+ *     \right]_n^{n+1}
+ * @f]
+ * with Scheme::Robin and Scheme::Theta. Only the first one loses energy. A Newmark wall
+ * with @f$ \gamma = 1/2 @f$ takes the mean of the tractions at the two ends of the step,
+ * and not the last one, which leaves a power of any sign. With Scheme::Theta nothing
+ * absorbs it, and a fluid that is much heavier than the wall makes the energy grow
+ * without limit. See getSmallestNewmarkGamma().
+ *
+ * With two iterations Scheme::Theta may also grow, for a fluid with less than about a
+ * hundredth of the mass of the wall.
  *
  * In both schemes the difference @f$ u - w @f$ of a step is a change of traction over
  * @f$ \alpha @f$. It vanishes with the time step, or with more iterations in each step,
@@ -96,7 +110,7 @@ namespace Copos::Coupling
   /**
    * @brief Smallest parameter @f$ \gamma @f$ of a Newmark wall that the coupling admits.
    * @param[in] scheme Scheme of the coupling.
-   * @return Value that keeps the energy bounded for any time step.
+   * @return Value that keeps the energy bounded for any time step, with one iteration.
    */
   constexpr Rodin::Real getSmallestNewmarkGamma(Scheme scheme)
   {

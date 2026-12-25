@@ -1,6 +1,6 @@
 # COPOS
 
-![COPOS bajo la nieve](doc/copos.gif)
+![COPOS: el símbolo y el nombre bajo la nieve, como en la terminal](doc/copos.gif)
 
 Solvers cardiovasculares sobre Rodin: **co**razón, **p**robabilidad, **o**ptimización, va**s**cular. Antes de cambiar
 algo, lee [PROTOCOLO.md](PROTOCOLO.md). Si es tu primera vez, empieza por el [manual](doc/manual/manual.pdf): cómo se usa
@@ -13,6 +13,7 @@ copos/
   run/             saludo que da cada programa al arrancar
   benchmarks/      pruebas manufacturadas de cada formulación, con su control
   doc/manual/      manual de uso en PDF, con su fuente
+  doc/logo/        logo y símbolo en SVG, para fondo claro y oscuro
 ```
 
 ## Compilar y comprobar

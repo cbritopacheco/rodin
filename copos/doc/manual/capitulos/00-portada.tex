@@ -1,13 +1,25 @@
 \begin{titlepage}
 \sffamily
-\vspace*{24mm}
-\includegraphics[width=\textwidth]{figuras/copos.png}\par
+\begin{tikzpicture}[remember picture,overlay]
+  % Tres paneles al pie, de un tercio de la hoja: el símbolo, su copo en malla y la velocidad de la sangre en él.
+  \newcommand{\panel}[4]{%
+    \fill[#2] ([xshift=#1\paperwidth/3]current page.south west) rectangle ++(\paperwidth/3,\paperwidth/3);
+    \node at ([xshift=#1\paperwidth/3+\paperwidth/6,yshift=\paperwidth/6]current page.south west)
+      {\includegraphics[height=#3]{figuras/#4}};}
+  \panel{0}{noche}{48mm}{simbolo-oscuro}
+  \panel{1}{hielo}{48mm}{copo-malla}
+  \panel{2}{noche}{48mm}{copo-velocidad}
+\end{tikzpicture}
+\vspace*{30mm}
+
+\includegraphics[width=\textwidth]{figuras/logo}\par
+\vspace{16mm}
+{\LARGE\color{noche}Manual de usuario\par}
+\vspace{8mm}
+{\large\color{gris}{\color{noche}\textbf{co}}razón, {\color{noche}\textbf{p}}robabilidad,
+{\color{noche}\textbf{o}}ptimización, va{\color{noche}\textbf{s}}cular\par
+\vspace{2mm}Solvers cardiovasculares sobre Rodin\par}
 \vspace{12mm}
-{\LARGE\color{tinta}Manual de usuario\par}
-\vspace{9mm}
-{\large\color{gris}\textbf{co}razón, \textbf{p}robabilidad, \textbf{o}ptimización, va\textbf{s}cular\par
-Solvers cardiovasculares sobre Rodin\par}
-\vfill
 {\normalsize\color{gris}Qué hay en cada archivo, qué se espera de él, cómo comprobarlo y qué queda por mejorar.\par
-\vspace{3mm}\version\par}
+\vspace{2mm}\version\par}
 \end{titlepage}

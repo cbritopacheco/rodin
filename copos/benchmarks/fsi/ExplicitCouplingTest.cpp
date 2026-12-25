@@ -259,6 +259,48 @@ namespace
     EXPECT_GT(getNewmarkPeak(Scheme::Theta, 0.5, 1, 1e3, 1e4, 1, 1e-4), 1e5);
   }
 
+  // Control: with two iterations the damping is not enough if the fluid is very light.
+  TEST(Copos_ExplicitCoupling, ThetaMayGrowWithTwoIterations)
+  {
+    constexpr Real Mass = 7e-4, Stiff = 3.1e6, Scale = 0.04, Dt = 1e-4;
+    EXPECT_GT(getNewmarkPeak(Scheme::Theta, 1.0, 2, Mass, Stiff, Scale, Dt), 20);
+    EXPECT_LT(getNewmarkPeak(Scheme::Theta, 1.0, 1, Mass, Stiff, Scale, Dt), 20);
+    EXPECT_LT(getNewmarkPeak(Scheme::Robin, 0.5, 2, Mass, Stiff, Scale, Dt), 20);
+  }
+
+  // Why the wall of Theta has to be damped: its interface does not absorb any energy.
+  TEST(Copos_ExplicitCoupling, OnlyRobinAbsorbsEnergyInTheInterface)
+  {
+    constexpr Real Alpha = 3, Wall = 0.7, Fluid = -0.4; // velocities at the end
+    const State old{.u = 0.2, .lambda = 5};
+    for (const Scheme scheme : Schemes)
+    {
+      const ExplicitCoupling coupling({.scheme = scheme, .coefficient = Alpha}, 1);
+      State state = old;
+      const Real wallTraction = old.lambda + Alpha * (old.u - Wall);
+      coupling.advance(
+        [&] {
+          state.w = Wall;
+          return Real(1);
+        },
+        [] {}, [&] { state.lambda += Alpha * (state.u - state.w); },
+        [&] { state.u = Fluid; });
+
+      const Real power = wallTraction * state.w - state.lambda * state.u;
+      // Without masses and with a unit step, only the energy of the interface is left.
+      const auto getStored = [&](const State& s) {
+        const Real datum = Alpha * s.u + s.lambda;
+        return scheme == Scheme::Theta
+          ? datum * datum / (4 * Alpha)
+          : (s.lambda * s.lambda + Alpha * Alpha * s.u * s.u) / (2 * Alpha);
+      };
+      const Real slip = Wall - old.u;
+      const Real absorbed = scheme == Scheme::Theta ? 0 : 0.5 * Alpha * slip * slip;
+      EXPECT_NEAR(power, getStored(old) - getStored(state) - absorbed, 1e-12)
+        << getName(scheme);
+    }
+  }
+
   // Equations (3.8) to (3.10) of the article, which solves the fluid first and keeps
   // theta. The wall of COPOS at a step is that of the article at the step before.
   TEST(Copos_ExplicitCoupling, ThetaIsTheMethodOfTheArticle)

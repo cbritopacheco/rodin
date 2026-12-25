@@ -84,8 +84,24 @@ métodos:
   recibe la reacción que la pared acaba de sentir, y no la anterior. No cuesta ningún sistema más.
 \end{itemize}
 
-Con la pared en Newmark, $\theta$ pide $\gamma\ge1$. El artículo no lo dice, porque integra la pared de otra forma: se midió
-aquí, con un modelo de un modo y con \code{CouplingEnergyTest}.
+\subsubsection{Por qué $\theta$ pide $\gamma=1$ y Robin-Robin no}
+Con una corrección por paso, la potencia que la interfaz da a los dos lados es, para $w=(d^{n+1}-d^n)/\Delta t$,
+\begin{align*}
+\text{Robin-Robin:}\quad & -\Delta\Big[\tfrac{\lambda^2}{2\alpha}+\tfrac{\alpha u^2}{2}\Big]-\tfrac{\alpha}{2}\,|w-u^n|^2,\\
+\theta:\quad & -\Delta\Big[\tfrac{(\lambda+\alpha u)^2}{4\alpha}\Big].
+\end{align*}
+Son identidades exactas. Robin-Robin \emph{pierde} energía en cada paso; $\theta$ no pierde ni gana, y por eso no
+perdona un fallo de la pared. Newmark da ese fallo: con $\gamma=\tfrac12$ la energía de la
+pared crece con la \emph{media} de las tracciones de los dos extremos del paso, y la interfaz hace su balance con la
+\emph{del final}. Sobra $\tfrac12(P^{n+1}-P^n)n\cdot w$, que no tiene signo. Con mucha sangre por
+delante de la pared se acumula: el factor por paso llega a 1{,}41. Con $\gamma=1$ y $\beta\ge\tfrac12$ las dos
+cuentas usan la tracción del final y el sobrante solo quita energía.
+
+En 60\,000 combinaciones al azar de masas, rigidez y coeficiente, en un modelo de un modo, Robin-Robin es estable en todas, con cualquier
+$\gamma\ge\tfrac12$ y de una a diez correcciones. $\theta$ con $\gamma=\tfrac12$ explota en un tercio. Con $\gamma=1$ es
+estable con una corrección y de tres a seis, pero con \emph{dos} explota en un 0{,}5\,\% de los casos, los que tienen una masa de
+sangre menor que 0{,}014 veces la de la pared. En una arteria esa razón es unas diez veces mayor: cerca de
+0{,}1 para la onda más corta de una malla de 0{,}2\,mm con una pared de 0{,}5\,mm (estimación, $\rho h/\pi$ frente a $\rho_s e$).
 
 \subsection*{La pared de una imagen}
 
