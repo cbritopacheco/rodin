@@ -22,6 +22,19 @@
 namespace Copos::Run
 {
   /**
+   * @brief Refreshes the copies of a vector.
+   * @param[in,out] v Vector. A sequential one has no copies, and nothing changes.
+   */
+  inline void updateGhosts(::Vec v)
+  {
+    PetscErrorCode ierr = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+  }
+
+  /**
    * @brief y <- y + a x, with the copies of y refreshed.
    * @param[in] a Factor of x.
    * @param[in] x Vector to add.
@@ -31,11 +44,8 @@ namespace Copos::Run
   {
     PetscErrorCode ierr = VecAXPY(y, a, x);
     assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(y, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
     (void)ierr;
+    updateGhosts(y);
   }
 
   /**
@@ -88,11 +98,8 @@ namespace Copos::Run
   {
     PetscErrorCode ierr = VecZeroEntries(v);
     assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
     (void)ierr;
+    updateGhosts(v);
   }
 }
 

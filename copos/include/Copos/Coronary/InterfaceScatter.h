@@ -28,6 +28,7 @@
 
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Run/DistributedMesh.h"
+#include "Copos/Run/GhostedVector.h"
 
 namespace Copos::Coronary
 {
@@ -260,8 +261,7 @@ namespace Copos::Coronary
           m_scatter, source.getData(), target.getData(), INSERT_VALUES, mode);
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
-        // An operation on the field brings its ghosts up to date.
-        target *= Rodin::Real(1.0);
+        Run::updateGhosts(target.getData());
       }
 
       std::size_t m_size = 0;

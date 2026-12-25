@@ -148,16 +148,11 @@ namespace
 int main(int argc, char** argv)
 {
   return Copos::Run::program(argc, argv, [&] {
-    // A direct solver for every linear system that has no options of its own.
-    Copos::Run::setDirectSolver();
-
     // The Dirichlet fluid operator A_D is fixed within a geometry pass and solved
     // ~10-20 times (Newton + GMRES): factorize once per pass (MUMPS) and reuse.
     // Iterative alternative: -coronary_fluid_ksp_type gmres -coronary_fluid_pc_type asm
     //   -coronary_fluid_sub_pc_type ilu -coronary_fluid_ksp_rtol 1e-10.
-    Copos::Run::setDefaultOption("-coronary_fluid_ksp_type", "preonly");
-    Copos::Run::setDefaultOption("-coronary_fluid_pc_type", "lu");
-    Copos::Run::setDefaultOption("-coronary_fluid_pc_factor_mat_solver_type", "mumps");
+    Copos::Run::setDirectSolver("coronary_fluid_");
 
     // Harmonic lifts (ALE, contact weight, transmural coordinate): SPD.
     Copos::Run::setDefaultOption("-coronary_ale_ksp_type", "cg");
@@ -175,9 +170,7 @@ int main(int argc, char** argv)
     Copos::Run::setDefaultOption("-coronary_newton_pc_type", "none");
 
     // Wall Newton: nearly incompressible graded Yeoh with stiff penalties.
-    Copos::Run::setDefaultOption("-coronary_solid_ksp_type", "preonly");
-    Copos::Run::setDefaultOption("-coronary_solid_pc_type", "lu");
-    Copos::Run::setDefaultOption("-coronary_solid_pc_factor_mat_solver_type", "mumps");
+    Copos::Run::setDirectSolver("coronary_solid_");
 
     boost::mpi::environment env(argc, argv);
     boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
@@ -256,10 +249,6 @@ int main(int argc, char** argv)
     PETSc::Variational::TrialFunction d(dh);
     PETSc::Variational::TestFunction w(dh);
 
-    u.setName("u");
-    p.setName("p");
-    d.setName("disp");
-
     PETSc::Variational::GridFunction uOld(uh);
     PETSc::Variational::GridFunction pOld(ph);
 
@@ -281,20 +270,13 @@ int main(int argc, char** argv)
 
     const VectorFunction zero(0.0, 0.0, 0.0);
 
-    uOld.setName("FluidVelocity");
-    pOld.setName("FluidPressure");
-    dState.setName("Displacement");
-
     Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
-    newmark.getVelocity().setName("SolidVelocity");
     const auto& dPred = newmark.getDisplacementPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
     MeshLift lift(meshFluid, uh, wallDisplacementFluid, BoundaryFluid::FSI,
       {BoundaryFluid::Inlet, BoundaryFluid::FSIRing}, cfg.aleStiffPower, "coronary_ale_");
     const auto& meshVelocity = lift.getVelocity();
-    lift.getVelocity().setName("ALEMeshVelocity");
-    lift.getDisplacement().setName("ALEDisp");
 
     // Stress on the wall for the output. Nothing else uses it.
     WallStress wallStress(
@@ -507,10 +489,6 @@ int main(int argc, char** argv)
         dHandoff.setData(dState.getData());
       interfaceScatter.copyToFluid(dState, wallDisplacementFluid);
       lift.start();
-
-      // The fluid starts at the pressure of the prestress.
-      pOld = handoffPressure;
-      pCur = handoffPressure;
     }
 
     // Closed-loop hand-off: until the first 3D fluxes exist, the 0D model
@@ -635,7 +613,7 @@ int main(int argc, char** argv)
 
       // Boundary pressures ramped from the uniform hand-off pressure of the
       // preloaded lumen to their operating values (inlet and outlets alike),
-      // so the first steps see no pressure jump against the seeded state.
+      // so the first steps see no pressure jump against the preloaded wall.
       const Real ramp = cfg.load.getRamp(step);
       const auto ramped = [&](Real target) {
         return handoffPressure + ramp * (target - handoffPressure);
@@ -659,11 +637,7 @@ int main(int argc, char** argv)
       {
         dGeo = dOld;
         if (cfg.geometryPredictor == 1)
-        {
-          auto increment = newmark.getVelocity();
-          increment *= dt;
-          dGeo += increment;
-        }
+          dGeo.axpy(dt, newmark.getVelocity());
       }
 
       if (isRoot)
@@ -691,7 +665,7 @@ int main(int argc, char** argv)
         lift.move(dt);
 
         subscales.setTransport(uOld, meshVelocity);
-        flow.assemble().setFieldSplits();
+        flow.assemble();
         ::Vec bN = flow.getLinearSystem().getVector();
         ::Mat AN = flow.getLinearSystem().getOperator();
 
@@ -726,7 +700,6 @@ int main(int argc, char** argv)
           if (!homogeneous)
             VecAXPY(fluidRhs, -1.0, bN);
           ::Vec reaction = vecOf(interfaceReaction);
-          VecSet(reaction, 0.0);
           VecScatterBegin(
             blockScatter, fluidRhs, reaction, INSERT_VALUES, SCATTER_FORWARD);
           VecScatterEnd(blockScatter, fluidRhs, reaction, INSERT_VALUES, SCATTER_FORWARD);
@@ -741,7 +714,6 @@ int main(int argc, char** argv)
         // Velocity of the interface that gives an increment of the wall in the step.
         auto setInterfaceVelocity = [&](::Vec increment) {
           ::Vec vel = vecOf(interfaceVelocity);
-          VecSet(vel, 0.0);
           VecScatterBegin(interfaceScatter.getScatter(), increment, vel, INSERT_VALUES,
             SCATTER_FORWARD);
           VecScatterEnd(interfaceScatter.getScatter(), increment, vel, INSERT_VALUES,
@@ -803,7 +775,6 @@ int main(int argc, char** argv)
           // J dz = -R (GMRES, Jacobian-free), d_{k+1} = d_k + dz. An update that is not
           // exact only slows the iterations down, so GMRES may stop at its limit.
           VecScale(newtonResidual, -1.0);
-          VecSet(newtonUpdate, 0.0);
           if (KSPSolve(kspNewton, newtonResidual, newtonUpdate) != PETSC_SUCCESS)
             throw std::runtime_error("The tangent problem of the coupling failed.");
           PetscInt its = 0;
@@ -836,12 +807,8 @@ int main(int argc, char** argv)
                       << fluidKrylovIts << " fluid Krylov iterations" << Alert::Raise;
 
       // Fluid state of the last fluid solve (consistent with d_k).
-      u.getSolution().setData(
-        fluidState, flow.getFieldOffset(0, u.getSolution().getData()));
-      p.getSolution().setData(
-        fluidState, flow.getFieldOffset(1, p.getSolution().getData()));
-      uCur.setData(u.getSolution().getData());
-      pCur.setData(p.getSolution().getData());
+      uCur.setData(fluidState, flow.getFieldOffset(0, uCur.getData()));
+      pCur.setData(fluidState, flow.getFieldOffset(1, pCur.getData()));
 
       const Real qIn = boundary.integrate(Dot(uCur, normalFluid), BoundaryFluid::Inlet);
       // The outlets move with the wall, and the inlet does not.

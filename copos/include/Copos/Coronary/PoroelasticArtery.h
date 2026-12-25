@@ -552,7 +552,7 @@ namespace Copos::Coronary
       outlet.ptm = ptm;
       outlet.pc = ptm + start.tissue;
       outlet.qv = Q;
-      outlet.vol = outlet.C * std::max<Real>(ptm, 0.0);
+      outlet.vol = outlet.C * ptm;
       outlet.phiA = phiA;
       outlet.phiV = phiV;
 

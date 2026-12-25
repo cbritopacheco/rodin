@@ -182,14 +182,13 @@ namespace Copos::Coronary
           return 0.0;
         const Real sign = (Q >= 0.0) ? 1.0 : -1.0;
         const auto residual = [&](Real x) -> std::pair<Real, Real> {
-          const auto [q, dq] = flow(blood, sign * x, Lp, Rp);
-          return {sign * q - std::abs(Q), dq};
+          const auto [q, dq] = flow(blood, x, Lp, Rp);
+          return {q - std::abs(Q), dq};
         };
         Real hi = std::max<Real>(std::abs(guess), SmallestDrop);
         for (int k = 0; k < MaxBracketIterations && residual(hi).first < 0.0; ++k)
           hi *= 2.0;
-        const auto root =
-          makeNewton().solve(residual, std::min(std::abs(guess), hi), 0.0, hi);
+        const auto root = makeNewton().solve(residual, std::abs(guess), 0.0, hi);
         if (!root)
           throw std::runtime_error("The pressure drop of an outlet did not converge.");
         return sign * *root;

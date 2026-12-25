@@ -141,8 +141,6 @@ namespace
         s += T;
       const auto itr = std::upper_bound(tau.begin(), tau.end(), s);
       size_t j = static_cast<size_t>(itr - tau.begin());
-      if (j == 0)
-        j = 1;
       if (j >= tau.size())
         j = tau.size() - 1;
       const size_t i = j - 1;
@@ -496,30 +494,23 @@ namespace
       const Real Rin = in.R0 - 0.5 * in.d0, Rout = in.R0 + 0.5 * in.d0;
       Vw0 = 4.0 / 3.0 * std::numbers::pi * (std::pow(Rout, 3) - std::pow(Rin, 3));
     }
-    int nUnk() const
-    {
-      return 6;
-    }
 
     struct Kin
     {
       Real lt, lr, lam, pf, nu;
     };
 
-    Kin kin(const Vec& x, const Vec& xa, const Vec& xb, bool withRates) const
+    Kin kin(const Vec& x) const
     {
       Kin k;
       k.lt = 1.0 + x[4] / in.R0;
       k.lr = (1.0 - in.phi0 + x[5]) / (k.lt * k.lt);
       Real PMR = in.passiveEnergy.radialStress(k.lr, k.lt).PRR;
-      if (withRates)
-      {
-        auto lrOf = [&](const Vec& v) {
-          const Real lt = 1.0 + v[4] / in.R0;
-          return (1.0 - in.phi0 + v[5]) / (lt * lt);
-        };
-        PMR += in.eta * k.lr * k.lr * bdf(k.lr, lrOf(xa), lrOf(xb), dt, second);
-      }
+      auto lrOf = [&](const Vec& v) {
+        const Real lt = 1.0 + v[4] / in.R0;
+        return (1.0 - in.phi0 + v[5]) / (lt * lt);
+      };
+      PMR += in.eta * k.lr * k.lr * bdf(k.lr, lrOf(xn), lrOf(xnm1), dt, second);
       k.lam = -0.5 * pv - PMR / (k.lt * k.lt);
       k.pf = pore.pP(x[5]) - k.lam;
       k.nu = pore.nu(k.lr, k.lt, x[5], Qa);
@@ -536,7 +527,7 @@ namespace
         xd[k] = bdf(x[k], xn[k], xnm1[k], dt, second);
       act.residual(t, E1D, x.data(), xd, r.data());
       const Real sigma = act.stress(E1D, x[0]);
-      const Kin k = kin(x, xn, xnm1, true);
+      const Kin k = kin(x);
       const auto pas = in.passiveEnergy.radialStress(k.lr, k.lt);
       auto ltOf = [&](const Vec& v) { return 1.0 + v[4] / in.R0; };
       const Real ltDot = bdf(k.lt, ltOf(xn), ltOf(xnm1), dt, second);
@@ -660,7 +651,7 @@ namespace
       {
         wall.lrN.assign(wall.N, 0.0);
         wall.ltN.assign(wall.N, 0.0);
-        wall.storeKinematics(x);
+        // The first step does not read the kinematics of two steps before.
         wall.storeKinematics(x);
       }
       Real supply = bed.qv;
@@ -748,11 +739,10 @@ namespace
     {
       ShellWall wall(in);
       // lambda_bar includes the viscous radial stress, as in the 0D model.
-      auto pextOf = [&](
-                      const Vec& x) { return wall.kin(x, wall.xn, wall.xnm1, true).pf; };
+      auto pextOf = [&](const Vec& x) { return wall.kin(x).pf; };
       auto rowOf = [&](const Vec& x) {
         Row r{};
-        const auto k = wall.kin(x, wall.xn, wall.xnm1, true);
+        const auto k = wall.kin(x);
         r.qven = in.venousConductance / k.nu * (k.pf - psv);
         r.phiMin = r.phiMean = x[5];
         r.pP = wall.pore.pP(x[5]);

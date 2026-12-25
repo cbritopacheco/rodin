@@ -106,12 +106,14 @@ namespace Copos::Coronary
         }
 
         const auto normal = BoundaryNormal(m_space.get().getMesh());
+        // The two averages share the weight, which depends on the mesh alone.
+        LinearForm<Space, ::Vec> weight(m_test);
+        weight = BoundaryIntegral(VectorFunction(1.0, 1.0, 1.0), m_test).over(m_wall);
+        weight.assemble();
         const auto average = [&](const auto& stress, Velocity& target) {
-          LinearForm<Space, ::Vec> load(m_test), weight(m_test);
+          LinearForm<Space, ::Vec> load(m_test);
           load = BoundaryIntegral(VectorFunction(Dimension, stress), m_test).over(m_wall);
           load.assemble();
-          weight = BoundaryIntegral(VectorFunction(1.0, 1.0, 1.0), m_test).over(m_wall);
-          weight.assemble();
           setNodalAverage(load, weight, target);
         };
         average(

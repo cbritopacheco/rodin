@@ -187,7 +187,6 @@ int main(int argc, char** argv)
 
     u.setName("u");
     p.setName("p");
-    d.setName("disp");
 
     PETSc::Variational::GridFunction uOld(uh);
     PETSc::Variational::GridFunction pOld(ph);
@@ -212,21 +211,13 @@ int main(int argc, char** argv)
 
     const VectorFunction zero(0.0, 0.0, 0.0);
 
-    uOld.setName("FluidVelocity");
-    pOld.setName("FluidPressure");
-    dState.setName("Displacement");
-    tractionTransfer.setName("InterfaceTraction");
-
     Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
-    newmark.getVelocity().setName("SolidVelocity");
     const auto& dPred = newmark.getDisplacementPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
     MeshLift lift(meshFluid, uh, wallDisplacementFluid, BoundaryFluid::FSI,
       {BoundaryFluid::Inlet, BoundaryFluid::FSIRing}, cfg.aleStiffPower);
     const auto& meshVelocity = lift.getVelocity();
-    lift.getVelocity().setName("ALEMeshVelocity");
-    lift.getDisplacement().setName("ALEDisp");
 
     // Stress on the wall for the output. Nothing else uses it.
     WallStress wallStress(
@@ -497,10 +488,8 @@ int main(int argc, char** argv)
       lift.start();
       updateInterfaceStretch();
 
-      // Seed the fluid pressure at p0 and the Robin traction with the
-      // follower load of the prestress, so the wall is balanced at hand-off.
-      pOld = handoffPressure;
-      pCur = handoffPressure;
+      // Seed the Robin traction with the follower load of the prestress, so the
+      // wall is balanced at hand-off.
       Copos::Flow::setPressureTraction(tractionTransfer, handoffPressure, normalFluid,
         inverseStretchFn, BoundaryFluid::FSI);
       updateSolidRobinData();

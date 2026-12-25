@@ -30,7 +30,7 @@ namespace Copos::Coronary
    * @f]
    * The wall starts at rest.
    *
-   * @tparam Field Vector grid function.
+   * @tparam Field Vector grid function of PETSc.
    */
   template <class Field>
   class Newmark
@@ -62,10 +62,10 @@ namespace Copos::Coronary
       void predict(const Field& displacement)
       {
         m_displacementPredictor = displacement;
-        add(m_displacementPredictor, m_dt, m_velocity);
-        add(m_displacementPredictor, m_dt * m_dt * (0.5 - m_beta), m_acceleration);
+        m_displacementPredictor.axpy(m_dt, m_velocity);
+        m_displacementPredictor.axpy(m_dt * m_dt * (0.5 - m_beta), m_acceleration);
         m_velocityPredictor = m_velocity;
-        add(m_velocityPredictor, m_dt * (1.0 - m_gamma), m_acceleration);
+        m_velocityPredictor.axpy(m_dt * (1.0 - m_gamma), m_acceleration);
       }
 
       /**
@@ -81,7 +81,7 @@ namespace Copos::Coronary
         m_acceleration -= m_displacementPredictor;
         m_acceleration *= 1.0 / (m_beta * m_dt * m_dt);
         m_velocity = m_velocityPredictor;
-        add(m_velocity, m_gamma * m_dt, m_acceleration);
+        m_velocity.axpy(m_gamma * m_dt, m_acceleration);
       }
 
       /// @brief Returns the predictor @f$ \tilde d @f$ (m).
@@ -103,19 +103,6 @@ namespace Copos::Coronary
       }
 
     private:
-      /**
-       * @brief Adds a multiple of a field.
-       * @param[in,out] target Field that changes.
-       * @param[in] factor Factor.
-       * @param[in] field Field to add.
-       */
-      static void add(Field& target, Real factor, const Field& field)
-      {
-        auto scaled = field;
-        scaled *= factor;
-        target += scaled;
-      }
-
       const Real m_dt, m_beta, m_gamma;
       Field m_velocity;
       Field m_acceleration;

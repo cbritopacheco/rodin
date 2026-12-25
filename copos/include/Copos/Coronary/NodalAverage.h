@@ -11,14 +11,13 @@
 #ifndef COPOS_CORONARY_NODALAVERAGE_H
 #define COPOS_CORONARY_NODALAVERAGE_H
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <utility>
 
 #include <petscvec.h>
 
-#include <Rodin/Types.h>
+#include "Copos/Run/GhostedVector.h"
 
 namespace Copos::Coronary
 {
@@ -43,12 +42,8 @@ namespace Copos::Coronary
     ::Vec w = weight.getVector();
     ::Vec x = target.getData();
 
-    PetscInt sizeF = 0, sizeW = 0, sizeX = 0;
-    PetscErrorCode ierr = VecGetLocalSize(f, &sizeF);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGetLocalSize(w, &sizeW);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGetLocalSize(x, &sizeX);
+    PetscInt size = 0;
+    PetscErrorCode ierr = VecGetLocalSize(x, &size);
     assert(ierr == PETSC_SUCCESS);
 
     const PetscScalar *loads = nullptr, *weights = nullptr;
@@ -59,7 +54,6 @@ namespace Copos::Coronary
     assert(ierr == PETSC_SUCCESS);
     ierr = VecGetArray(x, &values);
     assert(ierr == PETSC_SUCCESS);
-    const PetscInt size = std::min(sizeX, std::min(sizeF, sizeW));
     for (PetscInt i = 0; i < size; ++i)
     {
       values[i] = (std::abs(PetscRealPart(weights[i])) > ZeroWeight)
@@ -73,9 +67,7 @@ namespace Copos::Coronary
     ierr = VecRestoreArrayRead(f, &loads);
     assert(ierr == PETSC_SUCCESS);
     (void)ierr;
-
-    // The product refreshes the values of the nodes of the other processes.
-    target *= Rodin::Real(1.0);
+    Run::updateGhosts(x);
   }
 }
 

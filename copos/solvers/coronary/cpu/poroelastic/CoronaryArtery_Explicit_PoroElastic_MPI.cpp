@@ -45,7 +45,6 @@
  *   mpirun -n 50 CoronaryArtery_Explicit_PoroElastic_MPI -coronary_scenario healthy
  */
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <deque>
@@ -157,9 +156,6 @@ namespace
 int main(int argc, char** argv)
 {
   return Copos::Run::program(argc, argv, [&] {
-    // A direct solver for every linear system that has no options of its own.
-    Copos::Run::setDirectSolver();
-
     // Fluid saddle point (stabilized P1/P1, BDF1 mass, non-symmetric): restarted
     // GMRES with additive Schwarz / ILU blocks, scale-free tolerance.
     Copos::Run::setDefaultOption("-coronary_fluid_ksp_type", "gmres");
@@ -180,9 +176,7 @@ int main(int argc, char** argv)
     Copos::Run::setDefaultOption("-coronary_aux_ksp_rtol", "1e-10");
 
     // Wall Newton: nearly incompressible graded Yeoh with stiff penalties.
-    Copos::Run::setDefaultOption("-coronary_solid_ksp_type", "preonly");
-    Copos::Run::setDefaultOption("-coronary_solid_pc_type", "lu");
-    Copos::Run::setDefaultOption("-coronary_solid_pc_factor_mat_solver_type", "mumps");
+    Copos::Run::setDirectSolver("coronary_solid_");
 
     boost::mpi::environment env(argc, argv);
     boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
@@ -281,7 +275,6 @@ int main(int argc, char** argv)
 
     u.setName("u");
     p.setName("p");
-    d.setName("disp");
 
     PETSc::Variational::GridFunction uOld(uh);
     PETSc::Variational::GridFunction pOld(ph);
@@ -306,21 +299,13 @@ int main(int argc, char** argv)
 
     const VectorFunction zero(0.0, 0.0, 0.0);
 
-    uOld.setName("FluidVelocity");
-    pOld.setName("FluidPressure");
-    dState.setName("Displacement");
-    tractionTransfer.setName("InterfaceTraction");
-
     Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
-    newmark.getVelocity().setName("SolidVelocity");
     const auto& dPred = newmark.getDisplacementPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
     MeshLift lift(meshFluid, uh, wallDisplacementFluid, BoundaryFluid::FSI,
       {BoundaryFluid::Inlet, BoundaryFluid::FSIRing}, cfg.aleStiffPower, "coronary_ale_");
     const auto& meshVelocity = lift.getVelocity();
-    lift.getVelocity().setName("ALEMeshVelocity");
-    lift.getDisplacement().setName("ALEDisp");
 
     // Stress on the wall for the output. Nothing else uses it.
     WallStress wallStress(
@@ -560,19 +545,16 @@ int main(int argc, char** argv)
         Alert::Info() << "Wall in equilibrium under " << handoffPressure << " Pa after "
                       << increments << " increments" << Alert::Raise;
       dOld.setData(dState.getData());
-      dIter.setData(dState.getData());
       // Attachment target -contactWeight (y - y_0) about the preloaded wall: without it
       // the penalty would pull the preloaded contact patch back to d.n = 0.
       if (cfg.subtractHeartHandoffOffset)
         dHandoff.setData(dState.getData());
-      interfaceScatter.copyToFluid(dIter, wallDisplacementFluid);
+      interfaceScatter.copyToFluid(dState, wallDisplacementFluid);
       lift.start();
       updateInterfaceStretch();
 
-      // Seed the fluid pressure at p0 and the Robin traction with the
-      // follower load of the prestress, so the wall is balanced at hand-off.
-      pOld = handoffPressure;
-      pCur = handoffPressure;
+      // Seed the Robin traction with the follower load of the prestress, so the
+      // wall is balanced at hand-off.
       Copos::Flow::setPressureTraction(tractionTransfer, handoffPressure, normalFluid,
         inverseStretchFn, BoundaryFluid::FSI);
     }
@@ -598,6 +580,14 @@ int main(int argc, char** argv)
       size_t step;
     };
     std::deque<IQNColumn> iqnColumns;
+
+    // Robin datum of the first step; each sweep leaves the next one ready.
+    interfaceTmp = uCur;
+    interfaceTmp *= robinAlpha;
+    interfaceTmp += tractionTransfer;
+    interfaceTmp *= interfaceMask;
+    robinDataFluid = interfaceTmp;
+    interfaceScatter.copyToSolid(robinDataFluid, robinDataSolid);
 
     for (size_t step = 1; step <= cfg.nsteps; ++step)
     {
@@ -648,13 +638,6 @@ int main(int argc, char** argv)
       // fluid traction (dynamic), whatever alpha. IQN-ILS (Degroote et al.
       // 2009) accelerates the sweeps; the step ends when
       // |H(x) - x| <= tol |H(x)| or after couplingIterations sweeps.
-      interfaceTmp = uCur;
-      interfaceTmp *= robinAlpha;
-      interfaceTmp += tractionTransfer;
-      interfaceTmp *= interfaceMask;
-      robinDataFluid = interfaceTmp;
-      interfaceScatter.copyToSolid(robinDataFluid, robinDataSolid);
-
       std::array<::Vec, 2> iqnPrevR{nullptr, nullptr}, iqnPrevH{nullptr, nullptr};
       const auto vecOf = [](auto& gf) -> ::Vec {
         std::as_const(gf).flush();
@@ -742,8 +725,8 @@ int main(int argc, char** argv)
         VecCopy(vecOf(interfaceTmp), H[1]);
         VecWAXPY(R[0], -1.0, vecOf(tractionTransfer), H[0]); // r = H(x) - x
         VecWAXPY(R[1], -1.0, vecOf(robinDataFluid), H[1]);
-        const Real rNorm = std::sqrt(std::max(Real(0), dotPair(R, R)));
-        const Real hNorm = std::sqrt(std::max(Real(0), dotPair(H, H)));
+        const Real rNorm = std::sqrt(dotPair(R, R));
+        const Real hNorm = std::sqrt(dotPair(H, H));
         lastRel = (hNorm > 0) ? rNorm / hNorm : rNorm;
         if (isRoot)
           Alert::Info() << "  coupling iterate " << couple
@@ -753,10 +736,12 @@ int main(int argc, char** argv)
         const bool done =
           (lastRel <= cfg.couplingTolerance) || (couple == cfg.couplingIterations);
 
-        // Next interface data: plain sweep x <- H(x) on the first iterate,
-        // at convergence and without IQN; otherwise the IQN-ILS update
+        // Next interface data: plain sweep x <- H(x) in the last sweep of the step,
+        // without IQN and while there are no secant columns; otherwise the IQN-ILS
+        // update
         //   x <- H_k + W c,  c = argmin |V c + r_k|,
-        // V, W the differences of residuals / outputs of this step.
+        // V, W the differences of residuals / outputs of this step and of the last
+        // couplingIQNReuse steps.
         std::array<::Vec, 2> X = newPair();
         VecCopy(H[0], X[0]);
         VecCopy(H[1], X[1]);
