@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cassert>
+#include <cstdint>
 #include <vector>
 
 #include <Rodin/Geometry.h>

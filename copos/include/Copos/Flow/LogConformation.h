@@ -51,6 +51,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 #include <Eigen/Dense>
 
@@ -181,29 +182,19 @@ namespace Copos::Flow
   ///        eigenvalues.
   struct LogEig
   {
-      Eigen::Matrix3d R;
-      Eigen::Vector3d l;
-      Eigen::Matrix3d F;
+    Eigen::Matrix3d R;
+    Eigen::Vector3d l;
+    Eigen::Matrix3d F;
 
-      Eigen::Matrix3d exp() const
-      {
-        return R * l.array().exp().matrix().asDiagonal() * R.transpose();
-      }
+    Eigen::Matrix3d exp() const
+    {
+      return R * l.array().exp().matrix().asDiagonal() * R.transpose();
+    }
 
-      Eigen::Matrix3d expMinus() const
-      {
-        return R * (-l).array().exp().matrix().asDiagonal() * R.transpose();
-      }
-
-      Eigen::Matrix3d dexp(const Eigen::Matrix3d& H) const
-      {
-        return R * F.cwiseProduct(R.transpose() * H * R) * R.transpose();
-      }
-
-      Eigen::Matrix3d dexpInverse(const Eigen::Matrix3d& H) const
-      {
-        return R * (R.transpose() * H * R).cwiseQuotient(F) * R.transpose();
-      }
+    Eigen::Matrix3d dexp(const Eigen::Matrix3d& H) const
+    {
+      return R * F.cwiseProduct(R.transpose() * H * R) * R.transpose();
+    }
   };
 
   inline LogEig logEig(const Eigen::Matrix3d& psi)

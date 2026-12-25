@@ -115,12 +115,6 @@ namespace Rodin::Examples::Heart
         dP *= m_factor;
       }
 
-      /// @brief Gets the base (ungraded) Yeoh law.
-      const Solid::Yeoh& getBaseLaw() const
-      {
-        return m_base;
-      }
-
     private:
       /// @brief Captured spatial multiplier for the current binding.
       Real m_factor = 1;
