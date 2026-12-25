@@ -47,12 +47,12 @@ namespace Copos::Coronary
    * @param[in] target Pressure (Pa).
    * @param[in] artery Parameters of the increments and of the springs.
    * @param[in] prefix Prefix of the options of the nonlinear solver.
-   * @param[in] report Whether this process prints the number of solves.
+   * @param[in] print Whether this process writes the number of solves.
    * @return Pressure in balance with the wall: the target but for round-off (Pa).
    */
   template <class Law, class Displacement>
   Rodin::Real prestress(const Law& law, Displacement& displacement, Rodin::Real target,
-    const PoroelasticArtery& artery, const std::string& prefix, bool report)
+    const PoroelasticArtery& artery, const std::string& prefix, bool print)
   {
     using namespace Rodin;
     using namespace Rodin::Variational;
@@ -117,7 +117,7 @@ namespace Copos::Coronary
     }
     (void)ierr;
 
-    if (report)
+    if (print)
       Alert::Info() << "Prestressed wall to " << target << " Pa in " << solves
                     << " solve(s), " << halvings << " with a halved increment"
                     << Alert::Raise;

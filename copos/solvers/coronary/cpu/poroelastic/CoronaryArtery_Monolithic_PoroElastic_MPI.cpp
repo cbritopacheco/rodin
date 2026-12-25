@@ -38,7 +38,6 @@
  */
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -67,6 +66,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Coronary/DistributedMesh.h"
+#include "Copos/Coronary/Harmonic.h"
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/InterfaceScatter.h"
 #include "Copos/Coronary/PoroelasticArtery.h"
@@ -196,13 +196,7 @@ int main(int argc, char** argv)
     if (isRoot)
       Alert::Info() << "MPI ranks: " << comm.size() << Alert::Raise;
     if (isRoot)
-      Alert::Info() << "Scenario '" << scenario.name << "': aortic conductance x"
-                    << scenario.aorticConductance << ", blood viscosity x"
-                    << scenario.bloodViscosity << ", wall thickness x"
-                    << scenario.wallThickness << ", passive stiffness x"
-                    << scenario.passiveStiffness << ", vascular compliance x"
-                    << scenario.storageCompliance << ", permeability x"
-                    << scenario.permeability << "  -> " << cfg.resultsDir << Alert::Raise;
+      printScenario(scenario, cfg.resultsDir);
 
     // The resolved tree feeds the muscle of the ventricle and takes its blood from the
     // aorta, with the flows of the step before.
@@ -215,17 +209,7 @@ int main(int argc, char** argv)
                     << " Pa  phi=" << model.getState().phi << "  y=" << model.getState().y
                     << " m" << Alert::Raise;
 
-    // The vessels after the outlets belong to the artery, so the healthy ventricle sets
-    // them in every scenario.
-    PerfusionPressures rest = start;
-    if (scenario.name != "healthy" && cfg.zeroDWarmupCycles > 0)
-    {
-      rest = CoupledVentricle(Scenario::make("healthy"), 0.0).warmUp(cfg, 1.0);
-      if (isRoot)
-        Alert::Info() << "[calib] healthy reference budget: p_ar=" << rest.arterial
-                      << " Pa  p~=" << rest.tissue << " Pa" << Alert::Raise;
-    }
-
+    const PerfusionPressures rest = getRestingPressures(cfg, start, isRoot);
     const Real dt = cfg.dt;
 
     // The faces of the wall that touch the inlet get their own label. They are clamped.
@@ -304,14 +288,8 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction wallDisplacementFluid(uh);
     PETSc::Variational::GridFunction solidTraction(dh);
 
-    PETSc::Variational::TrialFunction l(lh);
-    PETSc::Variational::TestFunction t(lh);
-
-    // Transmural coordinate xi (0 lumen, 1 adventitia), harmonic.
-    PETSc::Variational::TrialFunction xiT(lh);
-    PETSc::Variational::TestFunction xiTest(lh);
+    PETSc::Variational::GridFunction contactWeight(lh);
     PETSc::Variational::GridFunction xi(lh);
-    xi = 0.5;
 
     auto zero = VectorFunction(dim, [&](const Point&) {
       Math::SpatialVector<Real> value(dim);
@@ -368,7 +346,7 @@ int main(int argc, char** argv)
 
     IO::XDMF xdmf_laplacian(comm, xdmfBasename + "laplacian", RootRank);
     xdmf_laplacian.setMesh(meshSolid);
-    xdmf_laplacian.add("laplacian", l.getSolution());
+    xdmf_laplacian.add("laplacian", contactWeight);
 
     std::ofstream csv;
     csv.exceptions(std::ios::failbit | std::ios::badbit);
@@ -379,18 +357,19 @@ int main(int argc, char** argv)
       csv << ",slip_rms,q_interface_slip,coupling_rel,coupling_its,gmres_its\n";
     }
 
-    // Areas of the outlets and calibration of the vessels after them.
+    PETSc::Variational::TestFunction qFlux(ph);
+    LinearForm<PressureFES, ::Vec> flux(qFlux);
+    // Integral of a function over the faces of one label.
+    const auto integrate = [&](const auto& f, Attribute faces) -> Real {
+      flux = BoundaryIntegral(f, qFlux).over(faces);
+      flux.assemble();
+      return flux(one);
+    };
+
+    // The areas of the outlets calibrate the vessels after them.
     std::map<Attribute, TissueOutlet> wk;
-    {
-      PETSc::Variational::TestFunction qCal(ph);
-      LinearForm<PressureFES, ::Vec> calForm(qCal);
-      for (const Attribute tag : BoundaryFluid::Outlets)
-      {
-        calForm = BoundaryIntegral(one, qCal).over(tag);
-        calForm.assemble();
-        wk[tag].area = std::max<Real>(calForm(one), 1e-12);
-      }
-    }
+    for (const Attribute outlet : BoundaryFluid::Outlets)
+      wk[outlet].area = integrate(one, outlet);
     const TubeViscosity tubeViscosity(cfg.viscosity);
     calibrateOutlets(cfg, tubeViscosity, rest, start, isRoot, wk);
 
@@ -409,11 +388,6 @@ int main(int argc, char** argv)
     const Real solidMass = cfg.solidDensity / (betaN * dt * dt);
     const Real solidVelocityCoeff = gammaN / (betaN * dt);
 
-    const Real yeohC1 = 80000.0;
-    const Real yeohC2 = 400000.0;
-    const Real yeohC3 = 5000000.0;
-    const Real yeohKappa = 12000000.0;
-
     const auto& cy = cfg.viscosity;
     const Real gammaReg = cy.gammaRegularization;
 
@@ -422,8 +396,7 @@ int main(int argc, char** argv)
     // The factor of each layer multiplies the whole energy, so the tangent is exact.
     const auto wallGrade = [&](const Point& pt) { return cfg.layers(xi.getValue(pt)); };
 
-    Rodin::Examples::Heart::GradedYeoh law(
-      Solid::Yeoh(yeohC1, yeohC2, yeohC3, yeohKappa), wallGrade);
+    Rodin::Examples::Heart::GradedYeoh law(cfg.wallLaw, wallGrade);
     Solid::InternalVirtualWorkTangent solidTangent(law, d, w, dState);
     Solid::InternalVirtualWorkResidual solidInternal(law, w, dState);
 
@@ -534,8 +507,7 @@ int main(int argc, char** argv)
       displaceVertices(meshFluid, referenceVertices, aleDisp);
     };
 
-    // 0D heart motion: weak d.n = disp_0D on the contact patch, weighted by
-    // the heart-contact laplacian l.
+    // The contact patch follows the ventricle: d.n = -disp0D * contactWeight, weakly.
     const auto normalSolid = BoundaryNormal(meshSolid);
     Real disp0D = 0.0;
     Real disp0DOffset = 0.0;
@@ -575,7 +547,7 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(dHandoff, normalSolid), Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0]) -
       heartK *
-        BoundaryIntegral(disp0DFn * l.getSolution(), Dot(w, normalSolid))
+        BoundaryIntegral(disp0DFn * contactWeight, Dot(w, normalSolid))
           .over(BoundarySolid::Contact[0])
       // Traction of the fluid on the wall.
       - BoundaryIntegral(solidTraction, w).over(BoundarySolid::FSI);
@@ -591,57 +563,9 @@ int main(int argc, char** argv)
       dState += etaState;
     });
 
-    // Heart-contact weight: harmonic between the inlet (0) and the outlets.
-    Problem laplacian(l, t);
-    laplacian = Integral(Grad(l), Grad(t)) +
-      DirichletBC(l, RealFunction(0.0)).on(BoundarySolid::Inlet) +
-      DirichletBC(l, RealFunction(0.95)).on(BoundarySolid::Outlets[3]) +
-      DirichletBC(l, RealFunction(0.85)).on(BoundarySolid::Outlets[4]) +
-      DirichletBC(l, RealFunction(0.75))
-        .on(BoundarySolid::Outlets[0], BoundarySolid::Outlets[1],
-          BoundarySolid::Outlets[2]) +
-      DirichletBC(l, RealFunction(0.45)).on(BoundarySolid::Outlets[5]);
-
-    {
-      // Collective: every rank assembles, the root prints.
-      PETSc::Variational::GridFunction oneSolid(lh);
-      oneSolid = 1.0;
-      LinearForm<LaplacianFES, ::Vec> solidArea(t);
-      auto faceArea = [&](Attribute tag) -> Real {
-        solidArea = BoundaryIntegral(oneSolid, t).over(tag);
-        solidArea.assemble();
-        return solidArea(oneSolid);
-      };
-      const Real aIn = faceArea(BoundarySolid::Inlet);
-      const Real aFsi = faceArea(BoundarySolid::FSI);
-      const Real aRing = faceArea(BoundarySolid::FSIRing);
-      if (isRoot)
-        Alert::Info() << "  [solid-bdr] Inlet(" << BoundarySolid::Inlet
-                      << ") area=" << aIn << "  FSI(" << BoundarySolid::FSI
-                      << ") area=" << aFsi << "  FSIRing(" << BoundarySolid::FSIRing
-                      << ") area=" << aRing << Alert::Raise;
-      for (size_t i = 0; i < BoundarySolid::Outlets.size(); ++i)
-      {
-        const Real aOut = faceArea(BoundarySolid::Outlets[i]);
-        if (isRoot)
-          Alert::Info() << "  [solid-bdr] Outlet(" << BoundarySolid::Outlets[i]
-                        << ") area=" << aOut << Alert::Raise;
-      }
-    }
-
-    laplacian.assemble();
-    Copos::Run::solve(laplacian, "coronary_aux_");
-
-    // xi must be solved before the prestress: the graded law reads it at
-    // every quadrature point.
-    Problem thickness(xiT, xiTest);
-    thickness = Integral(Grad(xiT), Grad(xiTest)) +
-      DirichletBC(xiT, RealFunction(0.0)).on(BoundarySolid::FSI) +
-      DirichletBC(xiT, RealFunction(1.0))
-        .on(BoundarySolid::Outer[0], BoundarySolid::Outer[1]);
-    thickness.assemble();
-    Copos::Run::solve(thickness, "coronary_aux_");
-    xi.setData(xiT.getSolution().getData());
+    // The prestress reads the coordinate across the wall in every quadrature point.
+    setHarmonic(contactWeight, ContactWeights, "coronary_aux_");
+    setHarmonic(xi, TransmuralCoordinates, "coronary_aux_");
     if (isRoot)
       Alert::Info() << "  [grade] transmural xi solved; multipliers"
                     << "  intima=" << cfg.layers.intima << "  media=" << cfg.layers.media
@@ -660,7 +584,7 @@ int main(int argc, char** argv)
       handoffPressure = prestress(law, dState, cfg.prestressFraction * start.arterial,
         cfg, "coronary_solid_", isRoot);
       dOld.setData(dState.getData());
-      // Attachment target -l (y - y_0) about the preloaded wall: without it
+      // Attachment target -contactWeight (y - y_0) about the preloaded wall: without it
       // the penalty would pull the preloaded contact patch back to d.n = 0.
       if (cfg.subtractHeartHandoffOffset)
         dHandoff.setData(dState.getData());
@@ -671,16 +595,6 @@ int main(int argc, char** argv)
       pOld = handoffPressure;
       pCur = handoffPressure;
     }
-
-    using FluxLinearForm = LinearForm<PressureFES, ::Vec>;
-    PETSc::Variational::TestFunction qFlux(ph);
-    FluxLinearForm flux(qFlux);
-    // Integral of a function over the faces of one label.
-    const auto integrate = [&](const auto& f, Attribute faces) -> Real {
-      flux = BoundaryIntegral(f, qFlux).over(faces);
-      flux.assemble();
-      return flux(one);
-    };
 
     Real qIn = 0.0;
     std::map<Attribute, Real> qOut;
@@ -789,7 +703,7 @@ int main(int argc, char** argv)
       }
 
       const auto& s = model.getState();
-      // Attachment target -l y (eq. 53): mid-surface displacement by default.
+      // Attachment target -contactWeight y (eq. 53): mid-surface displacement by default.
       const Real yHeart = cfg.heartEpicardialDisplacement ? s.yEpi : s.y;
 
       if (cfg.subtractHeartHandoffOffset)
