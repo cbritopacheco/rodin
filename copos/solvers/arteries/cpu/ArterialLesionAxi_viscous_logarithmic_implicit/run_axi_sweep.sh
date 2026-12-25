@@ -115,7 +115,7 @@ if [[ "${1:-}" == "check" ]]; then
       -al_re 50 -al_wo 4 -al_amplitude 0 -al_wi 0.5 -al_ptt_epsilon 0 \
       -al_cycles 3 -al_steps_per_cycle 50 -al_output_every 0 > run.log 2>&1 )
   echo "exit status: $?   (log: $dir/run.log)"
-  grep -E "Newton [0-9]" "$dir/run.log" | head -8
+  grep -F "[newton]" "$dir/run.log" | head -8
   tail -1 "$dir/case.csv" | awk -F, '{
     eta0 = 3.59e-3; rho = 1060; D = 4e-3; Re = 50; L = 35 * D;
     U = Re * eta0 / (rho * D); dp = 32 * eta0 * U * L / (D * D);

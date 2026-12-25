@@ -18,7 +18,6 @@
 #ifndef COPOS_FLOW_PLANARLOGCONFORMATION_H
 #define COPOS_FLOW_PLANARLOGCONFORMATION_H
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cassert>

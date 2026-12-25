@@ -1019,8 +1019,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       CellGridFunctionType m_alphaP; ///< Of grad p, 1/(rho/dt + rho/tau_1)
       CellGridFunctionType m_alpha1; ///< tau_1/rho
       CellGridFunctionType m_alpha2; ///< rho h^2/(4 tau_1)
-      CellGridFunctionType m_alpha3;
-      CellGridFunctionType m_alphaPsi; ///< 2 k^2 s alpha3, the psi advection weight
+      CellGridFunctionType m_alpha3; ///< Of eps(u) and of the advection of psi
       Heart::OrthogonalProjection<VectorFESType> m_piConv; ///< Pi[(grad u^n) u^n]
 
       /// @brief "psi": the convective subscale u', per cell.

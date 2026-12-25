@@ -176,9 +176,8 @@ namespace Rodin::Examples::ViscoelasticFluids
        * weight of its term, and bdf2_extrapolate is the sum of the terms whose
        * projection is taken at 2 x^n - x^{n-1}. The default is that of eps(u), whose
        * weight, about eta_p/2, does not vanish with the mesh. Those of grad p and
-       * div sigma do, as h^2. In a pulsatile Oldroyd-B flow the extrapolation of
-       * grad p, div u and div sigma (masks 2, 3 and 6) diverged after two or three
-       * periods, and that of the advection of psi in the first one, with gsptt.
+       * div sigma do, as h^2. In a pulsatile flow the extrapolation of the other
+       * terms is unstable.
        */
       enum SplitTerm : unsigned
       {
@@ -423,6 +422,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     auto& ob = m_cfg.oldroydB;
     if (!m_hasPolymer)
       ob.etaP = 0.0;
+    else if (!(ob.etaP > 0.0))
+      throw std::invalid_argument(
+        "eta_p must be positive. Without a polymer the fluid is cy.");
     readOption("-al_eta_ref", m_viscosity, 0);
     if (m_viscosity == 0.0)
       m_viscosity = m_isShearThinning ? m_carreauYasuda.etaInf : ob.etaS + ob.etaP;
@@ -735,10 +737,13 @@ namespace Rodin::Examples::ViscoelasticFluids
     const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
     m_flow += Integral(r * (m_alpha3 * symU), symV);
     m_flow -= Integral(r * (Sqrt(m_alpha3) * tensor(m_piEps.get())), symV);
-    m_flow += Integral(r * (m_alphaPsi * advection(m_psi, m_uOld)), advectionX);
-    m_flow -= Integral(r * (Sqrt(m_alphaPsi) * tensor(m_piAdvPsi.get())), advectionX);
-    m_flow += Integral(r * (m_alphaPsi * Dot(m_uOld, Grad(m_psiT))), advectionChiT);
-    m_flow -= Integral(r * (Sqrt(m_alphaPsi) * m_piAdvPsiT.get()), advectionChiT);
+    const Real weight = getAdvectionWeight();
+    m_flow += weight * Integral(r * (m_alpha3 * advection(m_psi, m_uOld)), advectionX);
+    m_flow -=
+      weight * Integral(r * (Sqrt(m_alpha3) * tensor(m_piAdvPsi.get())), advectionX);
+    m_flow +=
+      weight * Integral(r * (m_alpha3 * Dot(m_uOld, Grad(m_psiT))), advectionChiT);
+    m_flow -= weight * Integral(r * (Sqrt(m_alpha3) * m_piAdvPsiT.get()), advectionChiT);
   }
 
   bool ArterialLesionAxiViscousLogImplicit::solveFlow()
@@ -819,10 +824,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         Sqrt(m_alpha3) * voigt(0.5 * (Jacobian(m_uIt) + Transpose(Jacobian(m_uIt)))),
         MassOrder);
     if (terms & SplitAdvection)
-      m_piAdvPsi.project(
-        r, Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiIt), m_uOld), MassOrder);
+      m_piAdvPsi.project(r, Sqrt(m_alpha3) * Mult(Jacobian(m_psiIt), m_uOld), MassOrder);
     if (terms & SplitHoopAdvection)
-      m_piAdvPsiT.project(r, Sqrt(m_alphaPsi) * Dot(m_uOld, Grad(m_psiTIt)), MassOrder);
+      m_piAdvPsiT.project(r, Sqrt(m_alpha3) * Dot(m_uOld, Grad(m_psiTIt)), MassOrder);
   }
 
   void ArterialLesionAxiViscousLogImplicit::advanceHistory()

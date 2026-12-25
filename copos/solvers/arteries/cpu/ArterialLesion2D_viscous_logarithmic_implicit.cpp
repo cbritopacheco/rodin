@@ -23,6 +23,8 @@
  */
 #include "PlaneArtery.h"
 
+#include <stdexcept>
+
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Run/DistributedProgram.h"
 
@@ -44,6 +46,10 @@ namespace Rodin::Examples::ViscoelasticFluids
           m_flowKSP(m_flow)
       {
         const auto& ob = m_cfg.oldroydB;
+        if (!(ob.etaP > 0.0))
+          throw std::invalid_argument(
+            "eta_p must be positive. With a small eta_p the fluid is Newtonian, with the "
+            "viscosity eta_s.");
         setScales(ob.etaS + ob.etaP, m_cfg.diameter);
         m_inflow.setFluid(
           m_cfg.rho, ob.etaS, ob.etaP, m_model.lambda, m_omega, 0.5 * m_cfg.diameter);
@@ -74,9 +80,9 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       Real getPTTFactor(const Point& p) const override
       {
-        return 1.0 +
-          m_model.epsilon * (m_model.lambda / m_model.lambda0) *
-          (planarExp(unpack(m_psiOld.getValue(p))).trace() - 2.0);
+        // The third eigenvalue of exp(psi) is one.
+        return logPTTFactor(
+          m_model, planarExp(unpack(m_psiOld.getValue(p))).trace() + 1.0);
       }
 
       /// @return The law of psi, at the Newton iterate.
@@ -147,8 +153,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         // S3, the strain and the advection of psi.
         m_flow += Integral(m_alpha3 * symU, symV);
         m_flow -= Integral(Sqrt(m_alpha3) * tensor(m_piEps.get()), symV);
-        m_flow += Integral(m_alphaPsi * advection(m_psi, m_uOld), advectionX);
-        m_flow -= Integral(Sqrt(m_alphaPsi) * tensor(m_piAdvPsi.get()), advectionX);
+        const Real weight = getAdvectionWeight();
+        m_flow += weight * Integral(m_alpha3 * advection(m_psi, m_uOld), advectionX);
+        m_flow -=
+          weight * Integral(Sqrt(m_alpha3) * tensor(m_piAdvPsi.get()), advectionX);
 
         const auto& [inlet, outlet, lesion, wall] = m_cfg.labels;
         m_flow += m_cfg.outletPressure * BoundaryIntegral(Dot(m_v, normal)).over(outlet);
@@ -193,7 +201,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_piDivSigma.project(Sqrt(m_alpha1) * (m_modulus * getLaw().divExp(m_psiIt)));
         m_piEps.project(
           Sqrt(m_alpha3) * voigt(0.5 * (Jacobian(m_uIt) + Transpose(Jacobian(m_uIt)))));
-        m_piAdvPsi.project(Sqrt(m_alphaPsi) * Mult(Jacobian(m_psiIt), m_uOld));
+        m_piAdvPsi.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psiIt), m_uOld));
       }
 
       PulsatileChannelInflow m_inflow;

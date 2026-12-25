@@ -141,13 +141,6 @@ namespace Rodin::Examples::Heart
       OrthogonalProjection<VectorFESType> m_piGradP;
       OrthogonalProjection<VectorFESType> m_piDivSigma;
       OrthogonalProjection<VectorFESType> m_piEps;
-
-    private:
-      /// @brief Codina's tau_1 of the solvent, with c1 = 4 and c2 = 2.
-      Real getTau1(const Rodin::Geometry::Point& p) const;
-
-      /// @brief Parameter of S3, Eq. (42), with c3 = 4 and c4 = 1/4.
-      Real getAlpha3(const Rodin::Geometry::Point& p) const;
   };
 }
 

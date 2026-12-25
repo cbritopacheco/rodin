@@ -11,8 +11,6 @@
 #include <stdexcept>
 #include <type_traits>
 
-#include <petscvec.h>
-
 #include <Rodin/Alert.h>
 
 #include "PlaneAtrium.h"
@@ -21,7 +19,6 @@
 
 namespace Rodin::Examples::Heart
 {
-  using namespace Rodin;
   using namespace Rodin::Geometry;
   using namespace Rodin::Variational;
 

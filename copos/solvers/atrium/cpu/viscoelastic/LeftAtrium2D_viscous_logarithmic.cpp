@@ -20,8 +20,7 @@
  * equation and all the stabilization keep the values of the last step.
  *
  * With one iteration, the default, a step has an error O(dt^2), as BDF1. It needs a
- * Courant number max|u| dt/h below 4: in a channel it blew up from 4.9 on, on three
- * meshes (benchmarks/README.md).
+ * Courant number max|u| dt/h below 4; benchmarks/README.md has the measurements.
  *
  * The equation has no condition for psi in the blood that enters: its value there is
  * left free, which is an approximation.

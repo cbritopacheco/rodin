@@ -145,16 +145,17 @@ wait
 CMP=("$PY" "$HERE/compare_womersley.py" --eta-s $ETA_S --eta-p $ETA_P --amplitude $AMP)
 SUM="$OUT/summary.csv.tmp"
 rm -f "$SUM"
+failures=0
 for d in "$OUT"/rf*_N*_o*; do
   [[ -f "$d/DONE" ]] || continue
   b=$(basename "$d"); rf=${b#rf}; rf=${rf%%_N*}; n=${b#*_N}; n=${n%%_o*}; o=${b##*_o}
   ref="$OUT/rf${rf}_N$(( 2 * n ))_o$o"
   args=("$d")
   [[ -f "$ref/DONE" ]] && args+=(--ref "$ref")
-  line=$("${CMP[@]}" "${args[@]}") || { echo "[cmp ] failed for $d"; continue; }
+  line=$("${CMP[@]}" "${args[@]}") || { echo "[cmp ] failed for $d"; failures=$(( failures + 1 )); continue; }
   echo "rf=$rf N=$n order=$o $line" >> "$SUM"
 done
-[[ -f "$SUM" ]] || exit 0
+[[ -f "$SUM" ]] || exit $(( failures > 0 ))
 
 "$PY" - "$SUM" "$OUT" "$DRIVER" "$STEPS_SPACE" "$ORDER_SPACE" "$TIME_MESH" << 'EOF' | tee "$OUT/tables.txt"
 import sys, math, os
@@ -240,3 +241,4 @@ EOF
 "$PY" "$HERE/plot_womersley.py" "$OUT" 2> /dev/null && echo "Figure: $OUT/womersley.pdf"
 rm -f "$SUM"
 echo "Tables: $OUT/tables.txt   LaTeX rows: $OUT/womersley_table.tex   CSV: $OUT/summary.csv"
+exit $(( failures > 0 ))
