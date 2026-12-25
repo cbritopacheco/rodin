@@ -60,13 +60,10 @@
  * inlet 150, outlets 151..156; 99 = clamped ring band; 101 = heart contact.
  */
 
-#include "Rodin/Solid/Integrators/InternalVirtualWorkResidual.h"
-#include "Rodin/Solid/Integrators/InternalVirtualWorkTangent.h"
-#include "Rodin/Variational/BoundaryIntegral.h"
-#include "Rodin/Variational/ForwardDecls.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -75,8 +72,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#include <deque>
 
 #include <boost/mpi.hpp>
 
@@ -97,12 +92,13 @@
 #include "Copos/Coronary/DistributedMesh.h"
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/InterfaceScatter.h"
-#include "Copos/Coronary/NodalAverage.h"
 #include "Copos/Coronary/PoroelasticArtery.h"
+#include "Copos/Coronary/WallStress.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Solid/GradedYeoh.h"
@@ -171,14 +167,6 @@ int main(int argc, char** argv)
     // A direct solver for every linear system that has no options of its own.
     Copos::Run::setDirectSolver();
 
-    // The mass matrix of the recovered gradient is SPD.
-    Copos::Run::setDefaultOption("-coronary_mass_ksp_type", "cg");
-    Copos::Run::setDefaultOption("-coronary_mass_pc_type", "jacobi");
-    // One unknown serves several loads, and a solve starts from the last solution.
-    // The test for divergence would keep it when the new load is far smaller.
-    Copos::Run::setDefaultOption("-coronary_mass_ksp_divtol", "1e30");
-    Copos::Run::setDefaultOption("-coronary_mass_ksp_rtol", "1e-10");
-
     // Fluid saddle point (stabilized P1/P1, BDF1 mass, non-symmetric): restarted
     // GMRES with additive Schwarz / ILU blocks, scale-free tolerance.
     Copos::Run::setDefaultOption("-coronary_fluid_ksp_type", "gmres");
@@ -221,13 +209,7 @@ int main(int argc, char** argv)
     const std::string csvPath =
       cfg.resultsDir + "/CoronaryArtery_Explicit_PoroElastic.csv";
     if (isRoot)
-    {
-      std::error_code ec;
-      std::filesystem::create_directories(cfg.resultsDir, ec);
-      if (ec)
-        std::cerr << "Warning: could not create results directory '" << cfg.resultsDir
-                  << "': " << ec.message() << '\n';
-    }
+      std::filesystem::create_directories(cfg.resultsDir);
     comm.barrier();
     if (isRoot)
       Alert::Info() << "MPI ranks: " << comm.size() << Alert::Raise;
@@ -332,10 +314,6 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction uOld(uh);
     PETSc::Variational::GridFunction pOld(ph);
     PETSc::Variational::GridFunction one(ph);
-    PETSc::Variational::GridFunction shearWall(uh);
-    PETSc::Variational::GridFunction gradRec0(uh);
-    PETSc::Variational::GridFunction gradRec1(uh);
-    PETSc::Variational::GridFunction gradRec2(uh);
 
     PETSc::Variational::GridFunction aleDisp(uh);
     PETSc::Variational::GridFunction aleDispOld(uh);
@@ -355,11 +333,9 @@ int main(int argc, char** argv)
     // target when the hand-off offset is subtracted.
     PETSc::Variational::GridFunction dHandoff(dh);
 
-    // fluidTraction: recovered traction p n - 2 mu D n (diagnostic only).
-    // tractionTransfer: Robin traction T per reference area (exchanged).
+    // tractionTransfer: Robin traction T per reference area.
     // wallDisplacementFluid: solid displacement on the fluid interface nodes.
     // robinDataSolid: solid Robin datum T + alpha u_f on the solid nodes.
-    PETSc::Variational::GridFunction fluidTraction(uh);
     PETSc::Variational::GridFunction tractionTransfer(uh);
     PETSc::Variational::GridFunction wallDisplacementFluid(uh);
     PETSc::Variational::GridFunction robinDataSolid(dh);
@@ -380,10 +356,6 @@ int main(int argc, char** argv)
     });
 
     uOld = zero;
-    shearWall = zero;
-    gradRec0 = zero;
-    gradRec1 = zero;
-    gradRec2 = zero;
     pOld = 0.0;
     one = 1.0;
     dState = zero;
@@ -400,30 +372,31 @@ int main(int argc, char** argv)
     aleDisp = zero;
     aleDispOld = zero;
     meshVelocity = zero;
-    fluidTraction = zero;
     tractionTransfer = zero;
     wallDisplacementFluid = zero;
     robinDataSolid = zero;
 
     uOld.setName("FluidVelocity");
-    shearWall.setName("shearStress");
     pOld.setName("FluidPressure");
     dState.setName("Displacement");
     solidVelocity.setName("SolidVelocity");
     meshVelocity.setName("ALEMeshVelocity");
-    fluidTraction.setName("FluidTraction");
     tractionTransfer.setName("InterfaceTraction");
     aleDisp.setName("ALEDisp");
+
+    // Stress on the wall for the output. Nothing else uses it.
+    WallStress wallStress(
+      uOld, pOld, cfg.viscosity, BoundaryFluid::FSI, "coronary_mass_");
 
     IO::XDMF xdmf_fluid(comm, xdmfBasename + "fluid", RootRank);
     xdmf_fluid.setMesh(meshFluid);
     xdmf_fluid.add("FluidVelocity", uOld);
     xdmf_fluid.add("FluidPressure", pOld);
     xdmf_fluid.add("ALEMeshVelocity", meshVelocity);
-    xdmf_fluid.add("FluidTraction", fluidTraction);
+    xdmf_fluid.add("FluidTraction", wallStress.getTraction());
     xdmf_fluid.add("InterfaceTraction", tractionTransfer);
     xdmf_fluid.add("ALEDisp", aleDisp);
-    xdmf_fluid.add("shearStress", shearWall);
+    xdmf_fluid.add("shearStress", wallStress.getShear());
     xdmf_fluid.write(0.0).flush();
 
     IO::XDMF xdmf_solid(comm, xdmfBasename + "solid", RootRank);
@@ -437,6 +410,7 @@ int main(int argc, char** argv)
     xdmf_laplacian.add("laplacian", l.getSolution());
 
     std::ofstream csv;
+    csv.exceptions(std::ios::failbit | std::ios::badbit);
     if (isRoot)
     {
       csv.open(csvPath);
@@ -512,132 +486,6 @@ int main(int argc, char** argv)
     uCur = zero;
     pCur = 0.0;
 
-    // ------------------------------------------------------------------
-    // L2 gradient recovery: gradRec_i = Pi_h[row i of grad u].  A P1
-    // gradient is elementwise constant; the recovered nodal field is what
-    // the wall traction and the WSS are built from, pointwise.
-    // ------------------------------------------------------------------
-    PETSc::Variational::TrialFunction gradRecTrial(uh);
-    PETSc::Variational::TestFunction gradRecTest(uh);
-    const auto jacRow0 = VectorFunction(Component(Jacobian(uCur), 0, 0),
-      Component(Jacobian(uCur), 0, 1), Component(Jacobian(uCur), 0, 2));
-    const auto jacRow1 = VectorFunction(Component(Jacobian(uCur), 1, 0),
-      Component(Jacobian(uCur), 1, 1), Component(Jacobian(uCur), 1, 2));
-    const auto jacRow2 = VectorFunction(Component(Jacobian(uCur), 2, 0),
-      Component(Jacobian(uCur), 2, 1), Component(Jacobian(uCur), 2, 2));
-    Problem gradRecProj0(gradRecTrial, gradRecTest);
-    gradRecProj0 = Integral(gradRecTrial, gradRecTest) - Integral(jacRow0, gradRecTest);
-    Problem gradRecProj1(gradRecTrial, gradRecTest);
-    gradRecProj1 = Integral(gradRecTrial, gradRecTest) - Integral(jacRow1, gradRecTest);
-    Problem gradRecProj2(gradRecTrial, gradRecTest);
-    gradRecProj2 = Integral(gradRecTrial, gradRecTest) - Integral(jacRow2, gradRecTest);
-
-    // Linear solve with a per-problem options prefix (assembled beforehand).
-    auto solveWith = [&](auto& problem, const char* prefix) {
-      Solver::KSP ksp(problem);
-      ksp.setPrefix(std::string(prefix));
-      ksp.solve();
-      ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
-      KSPGetConvergedReason(ksp.getHandle(), &reason);
-      if (reason < 0)
-      {
-        PetscInt its = 0;
-        KSPGetIterationNumber(ksp.getHandle(), &its);
-        if (isRoot)
-          std::cerr << "Warning: KSP '" << prefix << "' diverged (reason " << reason
-                    << ") after " << its << " iteration(s).\n";
-        return false;
-      }
-      return true;
-    };
-    auto solveMass = [&](auto& problem) {
-      problem.assemble();
-      solveWith(problem, "coronary_mass_");
-    };
-
-    auto recoverGradient = [&]() {
-      solveMass(gradRecProj0);
-      gradRec0.setData(gradRecTrial.getSolution().getData());
-      solveMass(gradRecProj1);
-      gradRec1.setData(gradRecTrial.getSolution().getData());
-      solveMass(gradRecProj2);
-      gradRec2.setData(gradRecTrial.getSolution().getData());
-    };
-
-    // Pointwise wall stress sample at a boundary point of the fluid mesh:
-    //   G = recovered grad u,  D = (G + G^T)/2,  gamma = sqrt(2 D:D),
-    //   mu = mu_CY(gamma),  t_visc = 2 mu D n,
-    //   traction = p n - t_visc (= -sigma_f n_f),  shear = t_visc - (t_visc.n) n.
-    struct WallSample
-    {
-      Math::SpatialVector<Real> traction;
-      Math::SpatialVector<Real> shear;
-    };
-    auto wallSampleAt = [&](const Point& pt) -> WallSample {
-      const Math::SpatialVector<Real> nRaw = normalFluid.getValue(pt);
-      const auto g0 = gradRec0(pt);
-      const auto g1 = gradRec1(pt);
-      const auto g2 = gradRec2(pt);
-
-      Math::SpatialVector<Real> n(3);
-      Math::SpatialMatrix<Real> G(3, 3);
-      for (std::uint8_t j = 0; j < 3; ++j)
-      {
-        n(j) = nRaw(j);
-        G(0, j) = g0(j);
-        G(1, j) = g1(j);
-        G(2, j) = g2(j);
-      }
-
-      Math::SpatialMatrix<Real> D(3, 3);
-      Real dd = 0.0;
-      for (std::uint8_t i = 0; i < 3; ++i)
-        for (std::uint8_t j = 0; j < 3; ++j)
-        {
-          D(i, j) = 0.5 * (G(i, j) + G(j, i));
-          dd += D(i, j) * D(i, j);
-        }
-
-      const Real shearRate = std::sqrt(gammaReg * gammaReg + 2.0 * dd);
-      const Real mu = cy(shearRate);
-      const Real pw = pCur.getValue(pt);
-
-      WallSample s;
-      s.shear.resize(3);
-      s.traction.resize(3);
-      Real tn = 0.0;
-      for (std::uint8_t i = 0; i < 3; ++i)
-      {
-        Real Dn = 0.0;
-        for (std::uint8_t j = 0; j < 3; ++j)
-          Dn += D(i, j) * n(j);
-        s.shear(i) = 2.0 * mu * Dn;
-        s.traction(i) = pw * n(i) - s.shear(i);
-        tn += s.shear(i) * n(i);
-      }
-      for (std::uint8_t i = 0; i < 3; ++i)
-        s.shear(i) -= tn * n(i);
-
-      if (!isFinite(s.traction) || !isFinite(s.shear))
-      {
-        static bool reported = false;
-        if (!reported)
-        {
-          reported = true;
-          Alert::Warning() << "wallSampleAt: non-finite wall sample; using zero "
-                           << "there (warned once)." << Alert::Raise;
-        }
-        s.traction.setZero();
-        s.shear.setZero();
-      }
-      return s;
-    };
-
-    auto tractionFSI =
-      VectorFunction(dim, [&](const Point& pt) { return wallSampleAt(pt).traction; });
-    auto wallShear =
-      VectorFunction(dim, [&](const Point& pt) { return wallSampleAt(pt).shear; });
-
     // Inverse interface stretch 1/J_G of the current fluid FSI face: Robin
     // data per reference area are integrated on the moving wall.
     RealFunction inverseStretchFn = [&](const Point& pp) -> Real {
@@ -672,50 +520,17 @@ int main(int argc, char** argv)
     interfaceTraction = zero;
     robinDataFluid = zero;
 
-    // Solid displacement -> fluid interface nodes (Dirichlet datum of the lift).
-    auto transferWallDisplacement = [&]() {
-      interfaceScatter.copyToFluid(dIter, wallDisplacementFluid);
-    };
-    // Solid datum g = T + alpha u_f, gathered from the fluid interface nodes.
-    auto updateSolidRobinData = [&]() {
-      interfaceTmp = uCur;
-      interfaceTmp *= robinAlpha;
-      interfaceTmp += tractionTransfer;
-      interfaceScatter.copyToSolid(interfaceTmp, robinDataSolid);
-    };
-    // Variational fluid reaction T <- T + alpha (u_f - v_G) on the interface
-    // nodes (v_G = ALE mesh velocity there), then the solid datum.
-    auto updateInterfaceTraction = [&]() {
-      interfaceTmp = uCur;
-      interfaceTmp -= meshVelocity;
-      interfaceTmp *= interfaceMask;
-      interfaceTmp *= robinAlpha;
-      tractionTransfer += interfaceTmp;
-      updateSolidRobinData();
-    };
-
-    // Boundary averages of the recovered wall fields.
-    PETSc::Variational::TestFunction vTrace(uh);
-    LinearForm<VelocityFES, ::Vec> traceLoad(vTrace);
-    LinearForm<VelocityFES, ::Vec> traceWeight(vTrace);
-    const auto onesVec = VectorFunction(dim, [&](const Point&) {
-      Math::SpatialVector<Real> o(dim);
-      o.setConstant(1.0);
-      return o;
-    });
-
     // Velocity relative to the mesh, averaged over the step as in the cells.
     const auto transport = uOld - Copos::Flow::meshTransport(meshVelocity, dt);
 
     const auto duNormal = Dot(u, normalFluid) * normalFluid;
     const auto duTangential = u - duNormal;
 
-    const auto outletBeta = Copos::Flow::entering(transport, normalFluid);
-    const auto inletBeta = Copos::Flow::entering(transport, normalFluid);
+    const auto entering = Copos::Flow::entering(transport, normalFluid);
     const auto outletBackflow =
-      0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * outletBeta;
+      0.5 * cfg.outletBackflowStabilization * cfg.fluidDensity * entering;
     const auto inletBackflow =
-      0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity * inletBeta;
+      0.5 * cfg.inletBackflowStabilization * cfg.fluidDensity * entering;
 
     SplitSubscalesParameters flowParameters;
     flowParameters.density = cfg.fluidDensity;
@@ -789,6 +604,20 @@ int main(int argc, char** argv)
     ale = Integral(aleStiffFn * Jacobian(dMove), Jacobian(vMove)) +
       DirichletBC(dMove, wallDisplacementFluid).on(BoundaryFluid::FSI) +
       DirichletBC(dMove, zero).on(BoundaryFluid::Inlet, BoundaryFluid::FSIRing);
+    // The lift is always computed on the reference mesh, so its matrix never changes.
+    ale.assemble();
+    Solver::KSP aleSolver(ale);
+    aleSolver.setPrefix("coronary_ale_");
+    // Moves the fluid mesh with the displacement of the wall in dIter.
+    auto liftWallDisplacement = [&]() {
+      interfaceScatter.copyToFluid(dIter, wallDisplacementFluid);
+      setVertices(meshFluid, referenceVertices);
+      ale.assemble(AssemblyTarget::RHS);
+      Copos::Run::solve(aleSolver);
+      aleDisp.setData(dMove.getSolution().getData());
+      displaceVertices(meshFluid, referenceVertices, aleDisp);
+      updateInterfaceStretch();
+    };
 
     // 0D heart motion: weak d.n = disp_0D on the contact patch, weighted by
     // the heart-contact laplacian l.
@@ -890,7 +719,7 @@ int main(int argc, char** argv)
     }
 
     laplacian.assemble();
-    solveWith(laplacian, "coronary_aux_");
+    Copos::Run::solve(laplacian, "coronary_aux_");
 
     // xi must be solved before the prestress: the graded law reads it at
     // every quadrature point.
@@ -900,7 +729,7 @@ int main(int argc, char** argv)
       DirichletBC(xiT, RealFunction(1.0))
         .on(BoundarySolid::Outer[0], BoundarySolid::Outer[1]);
     thickness.assemble();
-    solveWith(thickness, "coronary_aux_");
+    Copos::Run::solve(thickness, "coronary_aux_");
     xi.setData(xiT.getSolution().getData());
     if (isRoot)
       Alert::Info() << "  [grade] transmural xi solved; multipliers"
@@ -1012,28 +841,27 @@ int main(int argc, char** argv)
       // the penalty would pull the preloaded contact patch back to d.n = 0.
       if (cfg.subtractHeartHandoffOffset)
         dHandoff.setData(dState.getData());
-      transferWallDisplacement();
-      setVertices(meshFluid, referenceVertices);
-      ale.assemble();
-      solveWith(ale, "coronary_ale_");
-      aleDisp.setData(dMove.getSolution().getData());
+      liftWallDisplacement();
       aleDispOld.setData(aleDisp.getData());
-      displaceVertices(meshFluid, referenceVertices, aleDisp);
 
       // Seed the fluid pressure at p0 and the Robin traction with the
       // follower load of the prestress, so the wall is balanced at hand-off.
-      updateInterfaceStretch();
       handoffPressure = applied;
       pOld = applied;
       pCur = applied;
       Copos::Flow::setPressureTraction(
         tractionTransfer, applied, normalFluid, inverseStretchFn, BoundaryFluid::FSI);
-      updateSolidRobinData();
     }
 
     using FluxLinearForm = LinearForm<PressureFES, ::Vec>;
     PETSc::Variational::TestFunction qFlux(ph);
     FluxLinearForm flux(qFlux);
+    // Integral of a function over the faces of one label.
+    const auto integrate = [&](const auto& f, Attribute faces) -> Real {
+      flux = BoundaryIntegral(f, qFlux).over(faces);
+      flux.assemble();
+      return flux(one);
+    };
 
     Real qIn = 0.0;
     std::map<Attribute, Real> qOut;
@@ -1069,12 +897,10 @@ int main(int argc, char** argv)
 
     for (size_t step = 1; step <= cfg.nsteps; ++step)
     {
-      const auto rep = model.step(dt);
-      if (!rep.converged)
+      if (!model.step(dt).converged)
       {
-        if (isRoot)
-          std::cerr << "0D model failed at step " << step << '\n';
-        break;
+        throw std::runtime_error(
+          "The ventricle did not converge in step " + std::to_string(step) + ".");
       }
 
       const auto& s = model.getState();
@@ -1134,8 +960,6 @@ int main(int argc, char** argv)
                       << Alert::Raise;
       }
 
-      Real qOutSum = 0.0;
-      bool stepFailed = false;
       Real lastRel = 0.0;
       size_t couplesDone = 0;
 
@@ -1192,12 +1016,9 @@ int main(int argc, char** argv)
         snes.solve();
         if (!snes.converged())
         {
-          if (isRoot)
-            std::cerr << "Solid SNES failed at step " << step << " (coupling iterate "
-                      << couple << ") after " << snes.getIterationNumber()
-                      << " iterations.\n";
-          stepFailed = true;
-          break;
+          throw std::runtime_error("The wall did not converge in step " +
+            std::to_string(step) + ", coupling iteration " + std::to_string(couple) +
+            ".");
         }
 
         auto delta = dState;
@@ -1209,7 +1030,6 @@ int main(int argc, char** argv)
         const Real rel = (stateNorm > 0.0)
           ? (static_cast<Real>(deltaNorm) / static_cast<Real>(stateNorm))
           : static_cast<Real>(deltaNorm);
-        (void)rel;
         couplesDone = couple;
         dIter = dState;
 
@@ -1226,40 +1046,15 @@ int main(int argc, char** argv)
                         << cfg.couplingIterations
                         << "  relative displacement change = " << rel << Alert::Raise;
 
-        transferWallDisplacement();
-        setVertices(meshFluid, referenceVertices);
-        ale.assemble();
-        solveWith(ale, "coronary_ale_");
-        aleDisp.setData(dMove.getSolution().getData());
-
-        {
-          PetscReal aleNorm = 0.0;
-          VecNorm(aleDisp.getData(), NORM_INFINITY, &aleNorm);
-          if (!std::isfinite(static_cast<Real>(aleNorm)))
-          {
-            if (isRoot)
-              std::cerr << "ALE lift non-finite at step " << step << " (coupling iterate "
-                        << couple << "): the fluid mesh is tangling.\n";
-            stepFailed = true;
-            break;
-          }
-        }
-
+        liftWallDisplacement();
         meshVelocity = aleDisp;
         meshVelocity -= aleDispOld;
         meshVelocity *= 1.0 / dt;
 
-        displaceVertices(meshFluid, referenceVertices, aleDisp);
-        updateInterfaceStretch();
-
         subscales.setTransport(uOld, meshVelocity);
         flow.assemble().setFieldSplits();
 
-        if (!solveWith(flow, "coronary_fluid_"))
-        {
-          stepFailed = true;
-          break;
-        }
+        Copos::Run::solve(flow, "coronary_fluid_");
         uCur.setData(u.getSolution().getData());
         pCur.setData(p.getSolution().getData());
 
@@ -1360,69 +1155,23 @@ int main(int argc, char** argv)
       freePair(iqnPrevR);
       freePair(iqnPrevH);
 
-      if (stepFailed)
-        break;
-
-      // Recovered gradient: WSS and recovered-traction diagnostics only.
-      recoverGradient();
-      // Nodal recovered traction and WSS: area-weighted (lumped) boundary
-      // averages of the pointwise wall samples on the FSI surface.
-      {
-        traceWeight = BoundaryIntegral(onesVec, vTrace).over(BoundaryFluid::FSI);
-        traceWeight.assemble();
-        traceLoad = BoundaryIntegral(tractionFSI, vTrace).over(BoundaryFluid::FSI);
-        traceLoad.assemble();
-        setNodalAverage(traceLoad, traceWeight, fluidTraction);
-        traceLoad = BoundaryIntegral(wallShear, vTrace).over(BoundaryFluid::FSI);
-        traceLoad.assemble();
-        setNodalAverage(traceLoad, traceWeight, shearWall);
-      }
-      dState = dIter;
-      solidAcceleration = dState;
-      solidAcceleration -= dPred;
-      solidAcceleration *= 1.0 / (betaN * dt * dt);
-      solidVelocity = vPred;
-      tmp = solidAcceleration;
-      tmp *= gammaN * dt;
-      solidVelocity += tmp;
-
-      flux = BoundaryIntegral(Dot(uCur, normalFluid), qFlux).over(BoundaryFluid::Inlet);
-      flux.assemble();
-      qIn = flux(one);
-      qOutSum = 0.0;
+      qIn = integrate(Dot(uCur, normalFluid), BoundaryFluid::Inlet);
+      Real qOutSum = 0.0;
       for (const Attribute outlet : BoundaryFluid::Outlets)
       {
-        flux = BoundaryIntegral(Dot(uCur, normalFluid), qFlux).over(outlet);
-        flux.assemble();
-        const Real qo = flux(one);
-        qOut[outlet] = qo;
-        qOutSum += qo;
+        qOut[outlet] = integrate(Dot(uCur, normalFluid), outlet);
+        qOutSum += qOut[outlet];
       }
 
-      // Splitting power of the exchanged traction,
-      // E = int_{Gamma_0} T.(u_f - v_G) dS_0 (zero at the coupled fixed point).
-      const auto slipVec = uCur - meshVelocity;
-      flux = BoundaryIntegral(inverseStretchFn * Dot(tractionTransfer, slipVec), qFlux)
-               .over(BoundaryFluid::FSI);
-      flux.assemble();
-      const Real eInterface = flux(one);
-      // Normal splitting flux int_Gamma (u_f - v_G).n: volume exchanged
-      // through the wall by the Robin splitting (zero at the fixed point).
-      flux = BoundaryIntegral(Dot(slipVec, normalFluid), qFlux).over(BoundaryFluid::FSI);
-      flux.assemble();
-      const Real qInterfaceSlip = flux(one);
-
-      Real slipRms = 0.0;
-      {
-        flux = BoundaryIntegral(Dot(slipVec, slipVec), qFlux).over(BoundaryFluid::FSI);
-        flux.assemble();
-        const Real slipSq = flux(one);
-        flux = BoundaryIntegral(RealFunction(1.0), qFlux).over(BoundaryFluid::FSI);
-        flux.assemble();
-        const Real fsiArea = flux(one);
-        slipRms =
-          (fsiArea > 0.0) ? std::sqrt(std::max(Real(0.0), slipSq / fsiArea)) : 0.0;
-      }
+      // Three measures of the difference between the velocities of the two sides. They
+      // vanish when the coupling converges: the power of the traction, the flow through
+      // the wall and the mean of the slip.
+      const auto slip = uCur - meshVelocity;
+      const Real eInterface =
+        integrate(inverseStretchFn * Dot(tractionTransfer, slip), BoundaryFluid::FSI);
+      const Real qInterfaceSlip = integrate(Dot(slip, normalFluid), BoundaryFluid::FSI);
+      const Real slipRms = std::sqrt(integrate(Dot(slip, slip), BoundaryFluid::FSI) /
+        integrate(RealFunction(1.0), BoundaryFluid::FSI));
 
       {
         PetscReal pMin = 0.0, pMax = 0.0;
@@ -1463,11 +1212,12 @@ int main(int argc, char** argv)
 
       if (step % cfg.outputEvery == 0 || step == cfg.nsteps)
       {
+        wallStress.update();
         xdmf_fluid.write(s.t).flush();
         xdmf_solid.write(s.t).flush();
       }
 
-      if (isRoot && csv)
+      if (isRoot)
       {
         writeValues(csv, ventricle, qIn, qOutSum, qOut, wk);
         csv << ',' << eInterface << ',' << slipRms << ',' << qInterfaceSlip << ','
@@ -1478,8 +1228,6 @@ int main(int argc, char** argv)
 
     xdmf_fluid.close();
     xdmf_solid.close();
-    if (isRoot && csv)
-      csv.close();
     for (auto& col : iqnColumns)
       for (auto* pair : {&col.V, &col.W})
         for (auto& v : *pair)
