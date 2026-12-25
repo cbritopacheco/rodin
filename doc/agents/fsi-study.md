@@ -26,6 +26,15 @@ Entries state what was measured and what was not.
   boundary terms that balance the convective flux.
 - `Copos/Flow/PressureTraction.h`: traction with the load of a pressure, for the
   start of the coupling.
+- `Copos/Coronary/Mesh.h` and `DistributedMesh.h`: loading, clamped ring and motion of
+  the meshes.
+- `Copos/Coronary/Interface.h` and `InterfaceScatter.h`: twins of the faces and vertices
+  of the interface, and the transfer of nodal values between processes.
+- `Copos/Coronary/Ventricle.h`: ventricle and waveforms of the drivers.
+- `Copos/Coronary/Windkessel.h` and `TissueOutlet.h`: the two laws of the outlets.
+- `Copos/Coronary/TubeViscosity.h`: apparent viscosity of the small vessels.
+- `Copos/Coronary/PoroelasticArtery.h`: parameters, options and circulation of the
+  poroelastic drivers.
 
 ## Rules established
 
