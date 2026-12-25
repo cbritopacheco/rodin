@@ -339,7 +339,7 @@ def main():
     for geom, scen in found:
         d = os.path.join(args.results, geom, scen)
         csv = r3.read_csv(os.path.join(d, r3.PREFIX + ".csv"))
-        t0, t1, t_sys, t_dia = r3.cycle_times(csv, args.period)
+        _, _, t_sys, t_dia = r3.cycle_times(csv, args.period)
         fl = r3.XdmfSeries(os.path.join(d, r3.PREFIX + "fluid.xdmf"))
         s = fl.nearest_step(t_dia if args.time == "diastole" else t_sys)
         print(f"  [{geom}/{scen}] t = {fl.times[s]:.3f} s ({args.time})", flush=True)
@@ -404,7 +404,7 @@ def main():
             if gm != geom:
                 continue
             fig_rows = []
-            for v, sts, secs in rows:
+            for v, _, secs in rows:
                 cells = []
                 for k, (f, c, t, _, sl) in enumerate(secs):
                     png = os.path.join(panels, f"sec_{geom}_{scen}_{v['name'].replace(' ', '_')}_{k}.png")

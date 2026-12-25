@@ -13,6 +13,7 @@ import argparse
 import csv
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 import matplotlib
@@ -21,19 +22,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    import cmame_style as st
-    st.apply()
-    save, WIDTH = st.save, st.ONEHALF
-except ImportError:
-    matplotlib.rcParams.update({"font.family": "serif", "mathtext.fontset": "stix",
-                                "font.size": 8, "legend.frameon": False,
-                                "savefig.bbox": "tight", "pdf.fonttype": 42})
-    WIDTH = 140 / 25.4
+import cmame_style as st  # noqa: E402
 
-    def save(fig, p):
-        fig.savefig(p + ".pdf")
-        fig.savefig(p + ".png", dpi=600)
+st.apply()
+save, WIDTH = st.save, st.ONEHALF
 
 T = 0.85
 
@@ -88,7 +80,7 @@ def main():
             f"volume; at stenosis mean: {vs - ff:+.1f} uL vs full; healthy->stenosis mean adds "
             f"{vs - vh:.1f} uL, {dpost:.1f} uL of it after aortic closure")
     t += ["\\bottomrule", "\\end{tabular}"]
-    open(os.path.join(figs, "table_storage_pressure.tex"), "w").write("\n".join(t) + "\n")
+    Path(figs, "table_storage_pressure.tex").write_text("\n".join(t) + "\n")
     say(f"Healthy storage mean {pph:.2f} mmHg")
 
     # ---- Recovered forward flow (severe setting) -----------------------------
@@ -148,14 +140,14 @@ def main():
                 + ", ".join(f"{c} {v:+.1f} %" for c, v in zip(cohorts, vals))
                 + "; systolic change " + ", ".join(f"{c} {v:+.1f} %" for c, v in zip(cohorts, sysv)))
         t += ["\\bottomrule", "\\end{tabular}"]
-        open(os.path.join(figs, "table_tavi.tex"), "w").write("\n".join(t) + "\n")
+        Path(figs, "table_tavi.tex").write_text("\n".join(t) + "\n")
         for c in cohorts:
             for s in ("pre", "post"):
                 r = TV[f"{c}_{s}_poro"]
                 say(f"[TAVI] {c} {s}: gradient {float(r['valve_grad_mmHg']):.1f} mmHg, mean aortic "
                     f"{float(r['par_mean_mmHg']):.1f} mmHg, EF {float(r['EF_pct']):.1f} %, "
                     f"Kar x{float(r['Kar_factor']):.4g}, Rd x{float(r['Rd_factor']):.4g}")
-    open(os.path.join(figs, "storage_tavi_metrics.txt"), "w").write("\n".join(lines) + "\n")
+    Path(figs, "storage_tavi_metrics.txt").write_text("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

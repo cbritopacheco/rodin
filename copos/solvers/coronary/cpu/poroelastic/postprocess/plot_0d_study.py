@@ -26,42 +26,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    import cmame_style as st
-except ImportError:  # standalone copy of the script: same style, defined here
-    import types
-
-    def _apply():
-        matplotlib.rcParams.update({
-            "font.family": "serif",
-            "font.serif": ["Times New Roman", "Times", "STIXGeneral", "DejaVu Serif"],
-            "mathtext.fontset": "stix", "font.size": 8, "axes.labelsize": 8,
-            "axes.titlesize": 8, "xtick.labelsize": 7, "ytick.labelsize": 7,
-            "legend.fontsize": 7, "axes.linewidth": 0.6, "lines.linewidth": 1.0,
-            "lines.markersize": 3, "xtick.direction": "in", "ytick.direction": "in",
-            "xtick.top": True, "ytick.right": True, "xtick.major.width": 0.6,
-            "ytick.major.width": 0.6, "xtick.minor.width": 0.4, "ytick.minor.width": 0.4,
-            "xtick.major.size": 3, "ytick.major.size": 3, "xtick.minor.size": 1.6,
-            "ytick.minor.size": 1.6, "xtick.minor.visible": True,
-            "ytick.minor.visible": True, "legend.frameon": False,
-            "legend.handlelength": 2.4, "figure.dpi": 150, "savefig.dpi": 600,
-            "savefig.bbox": "tight", "savefig.pad_inches": 0.02, "pdf.fonttype": 42,
-            "ps.fonttype": 42,
-        })
-
-    def _panel_label(ax, letter, x=-0.02, y=1.02):
-        ax.text(x, y, f"({letter})", transform=ax.transAxes, ha="right", va="bottom",
-                fontsize=8)
-
-    def _save(fig, path_without_ext):
-        os.makedirs(os.path.dirname(path_without_ext) or ".", exist_ok=True)
-        fig.savefig(path_without_ext + ".pdf")
-        fig.savefig(path_without_ext + ".png", dpi=600)
-
-    st = types.SimpleNamespace(
-        MM=1.0 / 25.4, SINGLE=90 / 25.4, ONEHALF=140 / 25.4, DOUBLE=190 / 25.4,
-        PA_PER_MMHG=133.322368, M3S_TO_MLMIN=6.0e7, apply=_apply,
-        panel_label=_panel_label, save=_save)
+import cmame_style as st  # noqa: E402
 
 T = 0.85                      # cardiac period [s]
 MMHG = st.PA_PER_MMHG
@@ -255,7 +220,7 @@ def fig_wave(results, out):
     fig, axes = plt.subplots(2, 3, figsize=(st.DOUBLE, 104 * st.MM))
     a, b, c, d, e, f = axes.flat
     means, pp, swing, handles = [], [], [], []
-    for lab, col, r in runs:
+    for _, col, r in runs:
         qm = float(np.mean(r.q("Qcor")))
         means.append(qm)
         pp.append(float(np.mean(r.p("pP"))))

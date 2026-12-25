@@ -33,7 +33,6 @@ def fix(path, dry):
             t = int(flat[i])
             if t not in SIZES:
                 return f"unsupported cell id {t}"
-            n = SIZES[t] + (1 if t == 2 else 0)
             if t == 41:
                 starts.append(i + 1)
             i += 1 + SIZES[t]
