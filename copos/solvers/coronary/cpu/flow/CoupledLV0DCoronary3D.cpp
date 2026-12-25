@@ -402,6 +402,10 @@ namespace Rodin::Examples::Heart
     const Real pim = cfg.intramyocardialFraction * s.pv;
     const Real ptmOld = bc.ptm;
 
+    // Mean pressure of the 3D flow on the outlet: the compartment before this step and
+    // the drop of the arterioles with the flow of this step.
+    bc.pout = pim + ptmOld + bc.Ra * bc.muA * Q;
+
     // Drainage pressure of the Starling throat. Outside the myocardium the
     // reservoir is the right atrium; inside, the collapse pressure is p_im.
     const Real pDrain = std::max<Real>(pim, praOp);
@@ -535,12 +539,6 @@ namespace Rodin::Examples::Heart
     const Real gammaA =
       (aQ < law.zeroFlowTolerance) ? law.zeroFlowTolerance : bc.gammaA * aQ / q0;
     bc.muA = wrms(gammaA) / muN;
-
-    // Pressure applied to the 3D outlet as a Neumann traction. The resistive
-    // part R_a Phi_a Q is not included here: it is assembled implicitly as
-    // R_a Phi_a A (u.n)(v.n), which removes the one-step lag on the dominant
-    // resistance and, with it, the need for an outlet capacitor.
-    bc.pout = pc;
   }
 
   CoupledLV0DCoronary3D::Real CoupledLV0DCoronary3D::periodic_activation(
@@ -877,11 +875,11 @@ namespace Rodin::Examples::Heart
         bc.ptm = ptmRest;
         bc.pim = pimRest;
         bc.pc = ptmRest + pimRest;
-        bc.pout = bc.pc;
         bc.qd = Qi * fVaso;
         bc.vol0 = bc.C * std::max<Real>(ptmRest, 0.0);
         bc.vol = bc.vol0;
         bc.muA = phiA0;
+        bc.pout = bc.pc + bc.Ra * bc.muA * bc.q0;
         bc.muV = phiV0;
 
         volumeTotal += bc.vol0;

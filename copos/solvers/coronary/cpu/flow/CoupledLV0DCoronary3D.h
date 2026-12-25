@@ -129,8 +129,9 @@ namespace Rodin::Examples::Heart
           Real ptm = 0.0;
           /// @brief Diagnostic: microvascular pressure, p_c = p_tm + p_im.
           Real pc = 0.0;
-          /// @brief Outlet pressure applied to the 3D model (the p_c + p_im part;
-          ///        the R_a Q part is assembled implicitly, see Ra below).
+
+        /// @brief Diagnostic: mean pressure of the 3D flow on the outlet,
+        ///        p_im + p_tm + R_a Phi_a Q.
           Real pout = 0.0;
           /// @brief Flow leaving the microvascular compartment towards the right
           ///        atrium through the Starling throat.
