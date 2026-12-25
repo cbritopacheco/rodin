@@ -8,6 +8,10 @@
 \endhead
 alta & Compartir las formas débiles y el bucle de tiempo de los tres programas poroelásticos.
   & Son el mismo modelo escrito tres veces, y casi todo el código que queda repetido. Hace falta una clase que guarde los campos, y comprobarla dígito a dígito. \\\addlinespace[2pt]
+alta & Balance de energía de la sangre y de la pared en el \code{.csv} de los programas FSI y poroelásticos.
+  & El esquema FSI no tiene una cota demostrada, y hoy la energía se mide con copias de los programas (capítulo
+  \ref{ch:energia}). Con tres columnas, la energía con la reserva de las subescalas, lo que se pierde y el trabajo,
+  \code{coronary\_tube.py} puede exigirla en cada paso. El control es el mismo programa sin amortiguar lo que entra. \\\addlinespace[2pt]
 alta & Buscar las columnas de cada elemento una sola vez al insertar en la matriz de PETSc.
   & \code{MatSetValues} es alrededor del 20\,\% del trabajo de los solvers 3D. La interfaz COO de PETSc guarda esas
   posiciones. Cambia el orden de las sumas, así que cambian los últimos dígitos. \\\addlinespace[2pt]
@@ -15,8 +19,6 @@ media & Una sola forma débil para \code{ArterialLesion2D} y \code{LeftAtrium2D}
   & El momento, la ecuación de $\boldsymbol\psi$ y las subescalas son iguales. Solo cambian la entrada y la salida. \\\addlinespace[2pt]
 media & Compartir el paso de Newton de $\boldsymbol\psi$ entre los solvers y los estudios de \code{benchmarks/arteries}.
   & Hoy el estudio demuestra el orden de una copia de la fórmula, no la del solver. \\\addlinespace[2pt]
-media & Balance de energía de sangre y pared en el \code{.csv} de los programas FSI.
-  & Las pruebas de energía son del fluido y de la pared radial. El esquema FSI no tiene una cota demostrada. \\\addlinespace[2pt]
 media & Avisar cuando un elemento de la malla móvil se da vuelta.
   & Ningún programa mira el signo de los volúmenes después de mover la malla. \\\addlinespace[2pt]
 media & Una prueba automática de la energía y del modo Newton de \code{Atrium}.
