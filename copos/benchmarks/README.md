@@ -47,8 +47,8 @@ reciba como mucho lo que guardó el paso anterior (medido: 0,97).
 | control: parámetros del paso nuevo dentro de Π | 4 de 6 | 73 % de la energía inicial |
 | control: velocidad nueva en la proyección de la advección | 0 de 6, pero en 3 un término da hasta 2,9 veces lo que guardó | ninguno |
 
-En un barrido más amplio, hecho a mano, la fórmula anterior $\alpha\,\Pi[b^n]$ ganaba energía en 11 de 36 casos (hasta
-137 % en un paso) y la actual en ninguno, tampoco con la malla deformada.
+En un barrido más amplio, hecho a mano, la fórmula $\alpha\,\Pi[b^n]$ gana energía en 11 de 36 casos (hasta 137 %
+en un paso) y la de los solvers en ninguno, tampoco con la malla deformada.
 
 ### El solver completo
 
@@ -61,7 +61,7 @@ de la aurícula en cada `ctest`, si Python tiene `h5py`.
 |---|---|
 | los cuatro `LeftAtrium2D*`; presión de ±600 Pa que se invierte, Δt 0,02 s, 48 × 8 celdas | 89 a 90 % del trabajo |
 | control: `LeftAtrium2D` sin amortiguar lo que entra (`PlaneAtriumEnergyControl`) | 127 %, y se detiene en el paso 18 al pasar de 1 m/s |
-| `LeftAtrium2D` con la viscosidad dividida por 100, ±600 y ±2000 Pa (copia instrumentada) | 98 %; el esquema anterior, hasta 165 % |
+| `LeftAtrium2D` con la viscosidad dividida por 100, ±600 y ±2000 Pa (copia instrumentada) | 98 % |
 | `Atrium` P1, un ciclo con Δt 0,01 s | 13 %; el resto lo gastan las impedancias |
 | `Atrium` P1, sumando cada disipación | 97 %; el balance cierra a 10⁻⁶ |
 
@@ -93,7 +93,7 @@ sintético y 40 a 200 pasos de 1 ms. Cubre el fluido, no la energía que pueda c
 |---|---|---|
 | poroelásticos explícito y monolítico, fluido-estructura P1/P1 | 99,95 a 99,96 % | ninguno |
 | control: el poroelástico explícito sin amortiguar lo que entra | 100,3 % | 178 de 200 |
-| fluido-estructura monolítico | 99,4 % | ninguno; antes de corregir su Newton, 31 de 40 |
+| fluido-estructura monolítico | 99,4 % | ninguno |
 | `CoronaryArtery`, Oseen y Newton | 99,8 % | ninguno |
 
 `lesion_energy.py` hace lo mismo con los tres solvers de lesión arterial: caudal impuesto, energía elástica, radio y BDF2.
