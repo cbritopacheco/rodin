@@ -4,7 +4,7 @@ Banco plano 1D con la química real (`chemistry.inc`, sha256 `711b9c9c…7696`, 
 
 Cada resultado lleva una etiqueta: **[R]** reproducido contra cifras del procedimiento, **[M]** medición nueva con este banco, **[E]** estimación o supuesto.
 
-> **Actualización final: el modelo cerrado está en §10** (película G6/G4 móvil + banda exterior con corte fijo; el nivel de Xa solo como diagnóstico). La historia: §1 vale para lámina sin cizalla; §9 añade cizalla y nodos de Gauss; §10 cierra la banda exterior y responde a la pregunta del level set.
+> **Actualización final: la numérica cerrada está en §10 y el fundamento bioquímico pendiente en §11** (película G6/G4 móvil + banda exterior con corte fijo; el nivel de Xa solo como diagnóstico). La historia: §1 vale para lámina sin cizalla; §9 añade cizalla y nodos de Gauss; §10 cierra la banda exterior y responde a la pregunta del level set.
 >
 > **Actualización (ducto 2D, película móvil, Gauss).** La recomendación de §1 vale para la **lámina cerrada sin cizalla**. Con flujo, la película **no puede quedar fija**: error de hasta 31 % en el perfil ya a γ = 1 s⁻¹ y de varios miles de % a γ = 100 (§9). Con película **transportada**, **G4** (4 nodos de Gauss–Legendre, mismo estado y mismo coste de reacción que R4) sustituye a R4: converge con la malla donde R4 se estanca, y es mejor también en la lámina cerrada. **G6** es el candidato de precisión. Los cambios de tabla y de recomendación están en §9.
 
@@ -245,7 +245,7 @@ Todas con referencia R64 móvil + 48 graduadas a iguales nx y dt (`nivel_final_A
 1. **Variantes de la regla** (40 escenarios): el corte en 2δ con grupos 4+4 es el óptimo probado. Corte en 3δ: mediana 1,19 (peor). Repartos 5+3 y 3+5: 0,61 y 0,59 (peores). Nada supera a doble_delta (0,43).
 2. **Película G4 frente a G6** con la misma banda: G4 da mediana 0,60 y máx 4,0 % a 120 s, pero 9,7 % a 10 s. **El transitorio temprano exige G6** (1,65 % a 10 s); si solo importan 40–120 s, G4 vale.
 3. **Flujo pulsátil e inversión** (γ(t) = media + amp·cos 2πt, T = 1 s; osc10, osc30, 3±30, 10±10; ×1 y ×30): las reglas fijas aguantan. doble_delta máx 2,4 %, sinh_delta máx 1,7 %, sin fallo nuevo. La fragilidad del nivel no se probó aquí porque ya quedó descartada en estacionario.
-4. **Espesor de la banda b**: con b = 80 µm todo ≤ 3,7 %. Con b = 320 µm, G8 se desploma (22,7 %), doble_delta sube a 5,1 % y **sinh_delta es la única estable (3,0 %)**, porque gradúa con escala δ independiente de b. El b = 160 µm de su banco no es universal: si la banda ha de ser gruesa, usar sinh_delta.
+4. **Espesor de la banda b**: con b = 80 µm todo ≤ 3,7 %. Con b = 320 µm, G8 se desploma (22,7 %), doble_delta sube a 5,1 % y **sinh_delta es la más robusta frente al aumento de b (3,0 %)**, porque gradúa con escala δ independiente de b. Es error de discretización, no inestabilidad: con m_i > 0 y g_i > 0 la matriz implícita conserva la estructura de M-matriz. El b = 160 µm de su banco no es universal: si la banda ha de ser gruesa, usar sinh_delta.
 5. **Refinado por separado** (γ = 100, ×30): dt de 0,1 a 0,025 no mueve el error (3,00 → 2,87) y nx de 80 a 320 tampoco (3,00 → 2,91): **el ≈3 % restante es resolución normal de la banda**. Con 16 puntos (8+8, mismo corte) baja a 0,96 %; pasar la película de G6 a G8 solo da 2,6 %.
 6. **Contraste cruzado y activación**: el candidato coincide con la familia P1 resuelta independiente a 0,24–1,93 % (γ ≤ 10); a γ = 100 la diferencia (5–10 %) es el error de malla propio de P1 N = 96 ya medido en §9. Mapas de tiempo de activación frente a la referencia: mediana 0,07–0,08 %, máx 1,0 %, 0 desajustes de umbral en 480 columnas.
 
@@ -254,7 +254,7 @@ Todas con referencia R64 móvil + 48 graduadas a iguales nx y dt (`nivel_final_A
 Columna de pared, de la pared hacia la sangre:
 
 1. **Película móvil en [0, δ]** con **nodos de Gauss–Legendre**: posiciones q_iδ, masas w_iδ, conductancias D/(y_{i+1}−y_i), último nodo unido al primer punto exterior. **G6** por omisión en el banco (y siempre que importe t ≤ 10 s); **G4** como variante económica para observables a 40–600 s. J_X en la cara de pared; eliminación local idéntica a R_r; **regulación χ/φ solo en [0, δ]**; cada nodo se transporta con u(q_iδ); δ = `filmThickness` con la media del ciclo de |γ|.
-2. **Primera banda exterior [δ, δ+b]**, si la malla de sangre es gruesa: con b ≈ 160 µm, **8 puntos en dos grupos de Gauss de 4 con corte fijo en 2δ** (doble_delta, máx 3,0 %); con 16 puntos, 1,0 %. Si b ≳ 300 µm, **graduación sinh de escala δ** (sinh_delta, 3,0 %; doble 5,1 %, G8 22,7 %). Estos puntos son celdas de sangre normales (sin regulación), también advectadas con u(y_i).
+2. **Primera banda exterior [δ, δ+b]**, si la malla de sangre es gruesa: con b ≈ 160 µm, **8 puntos en dos grupos de Gauss de 4 con corte fijo en 2δ** (doble_delta, máx 3,0 %); con 16 puntos, 1,0 %. Si b ≳ 300 µm, **graduación sinh de escala δ** (sinh_delta, la más robusta frente al aumento de b: 3,0 %; doble 5,1 %, G8 22,7 %). Estos puntos son celdas de sangre normales (sin regulación), también advectadas con u(y_i).
 3. **Resto de la sangre**: celdas geométricas (8 µm × 1,25) o la malla graduada del proyecto. A γ ≳ 30 la malla de sangre sigue siendo el límite (§9.2.4); ningún cierre de pared lo corrige.
 4. **El nivel de Xa queda como diagnóstico** (§10.2), nunca como entrada de la malla ni de la química: sustituir δ por h_X en la regulación cambiaría el volumen regulado y reabriría la validación (lo advierte su §2 y no lo probé).
 5. Verificación: P1 resuelta (o R64 + banda graduada fina) como referencia, nunca como producción.
@@ -266,3 +266,47 @@ Esto deja sin cambios la conclusión de §9 (película fija inaceptable con ciza
 - Las variantes con piloto a 10 s (doble_XM10, doble_X10) y el corte 2δ con piloto: solo probé el corte 2δ estacionario (peor).
 - Sensibilidad de la convención 1/e a otros niveles.
 - La equivalencia de mis cifras con las suyas es a mi operador de advección (upwind implícito frente a su traslación exacta); en estacionario introduce 0,1–0,6 puntos de diferencia en los máximos.
+
+## 11. Fundamento bioquímico del espesor regulado
+
+Pedido (revisión del colaborador): δ determina a la vez el alcance del transporte de Xa y la extensión de la regulación por trombomodulina (TM) y proteína C, sin justificación de que ambas longitudes coincidan. Su prueba: variar solo el espesor regulado a 0,9δ/δ/1,1δ (γ = 10, ×1, 34 nM, 120 s) cambia F en +7,81/−6,46 %. Scripts: `regulacion_fundamento.py` → `regulacion_fundamento.csv`. Nada de `chemistry.inc` se tocó: χ y φ se recalculan con las fórmulas del propio código (φ reconstruida desde χ coincide con `chiphi` a 1e-16) y solo cambia la geometría de aplicación.
+
+**Qué son χ y φ en el código.** χ = b·K_TM/(K_TM+T), b = 1 − 0,7E, es una *partición de equilibrio* («a partition, not a sink»): la fracción del T local retenida por TM, con saturación K_TM = 10 nM. φ = (1 + r_C·χ·d/K_TM)⁻¹ es el freno de proteína C. Ambas se aplican por volumen en [0, δ]: la capacidad total de TM por unidad de área resulta ser Σ_TM ∝ χ·δ_reg, creciente con el espesor regulado y, vía δ(γ), **decreciente con la cizalla**. Fisiológicamente la TM es una proteína de membrana endotelial: su densidad superficial σ_TM la fija el endotelio (y su estado: b = 1 − 0,7E ya codifica que el endocardio activado expone menos TM), no el flujo.
+
+### 11.1 Mediciones [R/M]
+
+Ducto del banco del nivel (p1, N = 96, dt = 0,05, nx = 80), F media del canal a 120 s:
+
+| Prueba | Resultado |
+|---|---|
+| T1 [R] espesor regulado 0,9δ/1,1δ, cierre actual (γ=10, ×1) | **+7,73 / −6,41 %** (revisor: +7,81/−6,46) |
+| T1 con aporte ×30 | ±0,4 % (revisor: ≈0,4 %) |
+| T2 [M] ídem conservando Σ_TM = χ·δ (χ′ = χ·δ/δ_reg) | **no colapsa a ×1**: −5,3/+5,6 % (cambia de signo); a ×30 sí: ±0,13 % |
+| T3 [M] ancla de Σ_TM frente a γ: Σ ∝ δ(γ) (actual) frente a Σ = χ·ℓ_X fija (estasis) | F cambia **−12 % (γ=1), −80 % (γ=10), −93 % (γ=100)**, con y sin anti-IIa |
+| T4 [M] alcance del freno φ hasta 2δ y 4δ (χ fijo en δ) | −0,26 / −0,27 %: **irrelevante** |
+
+### 11.2 Lectura
+
+1. **La sensibilidad del régimen marginal es estructural, no solo de magnitud.** A ×1 (cerca del umbral de ignición) ni el cierre actual ni la conservación ingenua de capacidad son insensibles al espesor regulado (±6–8 % y ±5,5 % con signo opuesto); el valor depende de *cómo* se reparte la TM, no solo de cuánta hay. A ×30 (régimen saturado) todo es insensible (≤0,4 %). La incertidumbre es del régimen y supera el error numérico que §10 dejó en <1 %: el revisor tiene razón.
+2. **El ancla de Σ_TM frente a γ es la palanca grande.** El cierre actual hace que la capacidad reguladora caiga con la cizalla (Σ ∝ δ(γ) ∝ γ^(−1/3) en el término de Lévêque); si la física correcta es σ_TM constante de superficie, F a γ = 10–100 estaría sobreestimada en un factor ≈5–14 en el régimen marginal. **La respuesta del depósito a la cizalla es en parte una hipótesis sobre la TM, no un resultado calculado.** Para el artículo, esto debe declararse.
+3. **El alcance de φ no es el problema** (T4): el freno actúa donde viven las tasas procoagulantes, que están en la película. La elección actual queda justificada a posteriori. La semivida larga de la APC hace su alcance largo, pero sin tasas que frenar fuera de la película el efecto es ≤0,3 %.
+4. Esto explica la sensibilidad a δ de §9.2.8 (+45/−30 % con ±δ/2): era la capacidad de TM arrastrada por δ, no el transporte.
+
+### 11.3 Propuesta (sin especies nuevas, sin constantes cinéticas nuevas)
+
+Reinterpretar el término de TM como **ligadura superficial de Langmuir**: capacidad por área σ_TM·q(T_w), q = K_TM/(K_TM+T_w) — las mismas funciones `sequestered`/`proteinCBrake`, aplicadas como condición de contorno en el primer nodo de la película (como J_X), no como fracción volumétrica en [0, δ_reg]. El único dato nuevo es el **ancla de calibración** σ_TM = χ·δ_cal, que no es una constante nueva sino la pregunta «¿a qué δ se validó la química?» (estasis → ℓ_X = 67,8 µm; flujo a γ_cal → δ(γ_cal)). El K_TM = 10 nM del código ya es del orden de la K_d de T–TM publicada (nM), y las densidades de TM endotelial publicadas (≈10⁴–10⁵ copias por célula) acotan σ_TM de forma independiente. Ventaja estructural: con la regulación anclada a la superficie, **δ deja de arrastrar la bioquímica** y queda como longitud puramente de transporte/numérica, lo que además simplifica el problema 2 del revisor (δ variable sobre pared curva), porque la capacidad reguladora ya no varía con δ(x).
+
+**Discriminador propuesto**: las dos anclas difieren en F(γ) por factores 5–14 a ×1; un canal de microfluídica con superficie funcionalizada con TM (o endotelizada), midiendo fibrina a 120 s en γ ∈ {1…100} s⁻¹, las separa con holgura. En lo computacional el banco ya está listo (`DuctReg` en `regulacion_fundamento.py`: espesor regulado, capacidad y alcance de φ separables).
+
+### 11.4 Precisiones matemáticas adoptadas (del revisor)
+- «única estable» → «la más robusta frente al aumento de b»: el 22,7 % de G8 es error de discretización; con m_i > 0 y g_i > 0, A = M + Δt BᵀGB conserva estructura de M-matriz y la disipación del subproblema difusivo.
+- η > 0: con B = C + Δt g_e e_r e_rᵀ y C = M + Δt K ≻ 0, Sherman–Morrison da v_r = e_rᵀB⁻¹e_r = (e_rᵀC⁻¹e_r)/(1 + Δt g_e e_rᵀC⁻¹e_r) < 1/(Δt g_e), luego η = Δt g_e (1 − Δt g_e v_r) > 0: la eliminación local conserva la estructura favorable del operador difusivo.
+- Invariantes: G+M+F y M+F−C se conservan **localmente en la reacción**; en transporte, al ser F inmóvil, lo verificado es el **balance integral con los flujos de entrada y salida** (así se midió: defecto ≤1,5e-13).
+- Presentación: **cierre subresuelto con enriquecimiento normal y condensación local**, no «independencia de malla»: reduce la exigencia de resolución normal de la malla volumétrica, pero resuelve la estructura normal con grados de libertad auxiliares.
+
+### 11.5 Literatura (solo resúmenes) [E]
+- Esmon: vía TM–proteína C–EPCR; TM ligada a la membrana endotelial.
+- Kuharsky y Fogelson (2001): tratan la TM como densidad superficial en su capa fina — antecedente directo de 11.3.
+- Jordan y Chaikof (2011); Leiderman y Fogelson: generación de trombina sobre superficies con TM bajo flujo; la regulación depende de σ_TM, del transporte y de la cizalla.
+- Semivida plasmática de la APC ≈ 15–20 min → alcance largo del freno, coherente con ℓ_M > 160 µm (15/40 casos, §10) y con la insensibilidad de T4.
+- En fibrilación auricular hay remodelado endocárdico con TM reducida: σ_TM(E) como parámetro central, medible y dependiente de la enfermedad, encaja con el uso previsto de PTAGX.
