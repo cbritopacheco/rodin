@@ -101,9 +101,8 @@ namespace Rodin::Examples::Heart
       m_fnPrev(m_sh),
       m_wallNodes(m_vh),
       m_wss(m_vh),
-      m_gradRec0(m_vh),
-      m_gradRec1(m_vh),
-      m_gradRec2(m_vh),
+      m_gradientRows{VectorGridFunctionType(m_vh), VectorGridFunctionType(m_vh),
+        VectorGridFunctionType(m_vh)},
       m_netShear(m_vh),
       m_absShear(m_sh),
       m_shearMagnitude(m_sh),
@@ -267,9 +266,8 @@ namespace Rodin::Examples::Heart
     m_meshVelocity = zeroVector;
     m_wss = zeroVector;
     m_netShear = zeroVector;
-    m_gradRec0 = zeroVector;
-    m_gradRec1 = zeroVector;
-    m_gradRec2 = zeroVector;
+    for (auto& row : m_gradientRows)
+      row = zeroVector;
 
     m_absShear = Real(0);
     m_shearMagnitude = Real(0);
@@ -582,8 +580,8 @@ namespace Rodin::Examples::Heart
     // The viscosity is factored out of the tangential projection: each
     // occurrence of mu in the expression evaluates the velocity gradient
     // on the incident cell again.
-    const auto normalRows = VectorFunction(
-      Dot(m_gradRec0, normal), Dot(m_gradRec1, normal), Dot(m_gradRec2, normal));
+    const auto normalRows = VectorFunction(Dot(m_gradientRows[0], normal),
+      Dot(m_gradientRows[1], normal), Dot(m_gradientRows[2], normal));
     const auto wallStress = mu * (normalRows - Dot(normalRows, normal) * normal);
 
     // The viscosity has no polynomial degree, and without an explicit order the
@@ -598,6 +596,12 @@ namespace Rodin::Examples::Heart
     const Real reg = 1.0e-3;
     m_wssProjection = BoundaryIntegral(Dot(m_wssTrial, m_wssTest)).over(m_cfg.wall) +
       reg * Integral(Dot(m_wssTrial, m_wssTest)) - traction;
+
+    // The mesh does not move, so the matrices of the recovery are assembled
+    // here and each step assembles the loads only.
+    m_vectorProjection = Integral(m_wTrial, m_wTest);
+    m_vectorProjection.assemble();
+    m_wssProjection.assemble();
 
     // One at the nodes of the wall and zero elsewhere. Off the wall the
     // recovery only solves reg M x = 0, whose solution alternates in sign from
@@ -912,7 +916,6 @@ namespace Rodin::Examples::Heart
   void Atrium<K>::computeWallShear()
   {
     const auto shearStart = CoronaryClock::now();
-    const auto& uSol = m_u.getSolution();
 
     if (isRoot() && m_step < 3)
     {
@@ -932,17 +935,20 @@ namespace Rodin::Examples::Heart
     // A vector of components declares no polynomial degree, so the order is
     // given: K - 1 of the gradient plus K of the test function. For K = 2 the
     // inferred one leaves errors of 60 % in the gradient (WallRecoveryTest).
-    const auto recoverRow = [&](size_t i, VectorGridFunctionType& row) {
-      const auto jac = Jacobian(uSol);
-      projectVector(
-        VectorFunction(Component(jac, i, 0), Component(jac, i, 1), Component(jac, i, 2)),
-        row, 2 * K - 1);
-    };
-    recoverRow(0, m_gradRec0);
-    recoverRow(1, m_gradRec1);
-    recoverRow(2, m_gradRec2);
+    const auto gradient = Jacobian(m_u.getSolution());
+    for (size_t i = 0; i < 3; ++i)
+    {
+      auto load = Integral(VectorFunction(Component(gradient, i, 0),
+                             Component(gradient, i, 1), Component(gradient, i, 2)),
+        m_wTest);
+      load.setOrder(2 * K - 1);
+      m_vectorProjection = Integral(m_wTrial, m_wTest) - load;
+      m_vectorProjection.assemble(AssemblyTarget::RHS);
+      m_vectorProjection.solve(m_vectorProjectionKSP);
+      m_gradientRows[i].setData(m_wTrial.getSolution().getData());
+    }
 
-    m_wssProjection.assemble();
+    m_wssProjection.assemble(AssemblyTarget::RHS);
     m_wssProjection.solve(m_wssKSP);
     PetscErrorCode ierr = VecPointwiseMult(
       m_wss.getData(), m_wssTrial.getSolution().getData(), m_wallNodes.getData());

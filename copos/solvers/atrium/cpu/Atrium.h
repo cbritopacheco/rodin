@@ -380,30 +380,6 @@ namespace Rodin::Examples::Heart
       void setupSpecies();
       void setupWallShear();
 
-      /**
-       * @brief L2 projection of a vector expression, reusing one mass matrix.
-       * @param order Quadrature order of the right-hand side, inferred when 0.
-       * @param start Initial guess of the solver, the solution of the previous
-       * projection when null.
-       */
-      template <class Expression>
-      void projectVector(const Expression& expr, VectorGridFunctionType& out,
-        size_t order = 0, const VectorGridFunctionType* start = nullptr)
-      {
-        auto rhs = Rodin::Variational::Integral(expr, m_wTest);
-        if (order > 0)
-          rhs.setOrder(order);
-        if (start)
-        {
-          [[maybe_unused]] PetscErrorCode ierr =
-            VecCopy(start->getData(), m_wTrial.getSolution().getData());
-          assert(ierr == PETSC_SUCCESS);
-        }
-        m_vectorProjection = Rodin::Variational::Integral(m_wTrial, m_wTest) - rhs;
-        m_vectorProjection.solve(m_vectorProjectionKSP);
-        out.setData(m_wTrial.getSolution().getData());
-      }
-
       /// @brief y <- y + a x, with the ghost values refreshed.
       static void axpy(Real a, const ::Vec& x, ::Vec& y);
 
@@ -504,7 +480,7 @@ namespace Rodin::Examples::Heart
 
       SubscalesType m_subscales;
 
-      // ---- Reusable mass projection ----------------------------------------
+      // ---- Projection of the rows of the velocity gradient -----------------
       VectorTrialFunctionType m_wTrial;
       VectorTestFunctionType m_wTest;
 
@@ -525,9 +501,7 @@ namespace Rodin::Examples::Heart
       // ---- Wall shear indices ----------------------------------------------
       VectorGridFunctionType m_wallNodes;
       VectorGridFunctionType m_wss;
-      VectorGridFunctionType m_gradRec0;
-      VectorGridFunctionType m_gradRec1;
-      VectorGridFunctionType m_gradRec2;
+      std::array<VectorGridFunctionType, 3> m_gradientRows;
       VectorGridFunctionType m_netShear;
       ScalarGridFunctionType m_absShear;
       ScalarGridFunctionType m_shearMagnitude;
