@@ -26,6 +26,7 @@
 #include <ostream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include <Rodin/Alert.h>
 #include <Rodin/Geometry.h>
@@ -92,6 +93,9 @@ namespace Copos::Coronary
     requireFaces(mesh, {Boundary::FSI, Boundary::Inlet});
     for (const auto outlet : Boundary::Outlets)
       requireFaces(mesh, {outlet});
+    if constexpr (std::is_same_v<Boundary, BoundarySolid>)
+      for (const auto outer : Boundary::Outer)
+        requireFaces(mesh, {outer});
   }
 
   /// @brief Parameters of the artery, in SI units.
