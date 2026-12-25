@@ -72,15 +72,12 @@
  *                                       It needs lambda0 = lambda
  */
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#include <petscvec.h>
 
 #include <Rodin/Alert.h>
 
@@ -114,11 +111,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     template <class Field>
     void combine(Real a, const Field& x, Real b, const Field& y, Field& z)
     {
-      z.setData(y.getData());
-      const PetscErrorCode ierr = VecScale(z.getData(), b);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
-      Copos::Run::axpy(a, x.getData(), z.getData());
+      Copos::Run::combine(a, x.getData(), b, y.getData(), z.sync().getData());
     }
 
     /**

@@ -716,9 +716,6 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Rodin::Geometry::Point& p, const Rodin::Math::SpatialVector<Real>& u);
       void setupWallShear();
 
-      /// @brief z <- a x + b y, with the ghost values refreshed.
-      static void combine(Real a, const ::Vec& x, Real b, const ::Vec& y, ::Vec& z);
-
       /// @brief The time step of the BDF mass terms: dt (BDF1) or, for BDF2
       ///        with w = dt_{n+1}/dt_n, dt (1 + w)/(1 + 2 w) (2 dt/3 at w = 1).
       Real massStep() const;

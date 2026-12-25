@@ -116,6 +116,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   {
     using Copos::Flow::configureMassSolver;
     using Copos::Run::axpy;
+    using Copos::Run::combine;
     using Copos::Run::setDefaultOption;
 
     constexpr int RootRank = 0;
@@ -1910,24 +1911,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       return packO(sigmaAt(p)); }));
   }
 
-  void ArterialLesion3DViscousLogImplicit::combine(
-    Real a, const ::Vec& x, Real b, const ::Vec& y, ::Vec& z)
-  {
-    // z = b y, then z += a x; z may alias neither x nor y.
-    PetscErrorCode ierr = VecCopy(y, z);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecScale(z, b);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecAXPY(z, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(z, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(z, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
-  }
-
-  ArterialLesion3DViscousLogImplicit::Real ArterialLesion3DViscousLogImplicit::bdfRatio() const
+  ArterialLesion3DViscousLogImplicit::Real
+  ArterialLesion3DViscousLogImplicit::bdfRatio() const
   {
     // The first step takes x^{-1} = x^0, for which w does not enter the
     // history; w = 1 keeps its mass step at 2 dt/3.
