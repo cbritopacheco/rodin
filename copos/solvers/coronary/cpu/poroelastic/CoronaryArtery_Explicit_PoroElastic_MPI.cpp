@@ -78,6 +78,7 @@
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/InterfaceScatter.h"
 #include "Copos/Coronary/PoroelasticArtery.h"
+#include "Copos/Coronary/Prestress.h"
 #include "Copos/Coronary/WallStress.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MeshTransport.h"
@@ -732,96 +733,9 @@ int main(int argc, char** argv)
     Real handoffPressure = 0.0;
     if (cfg.prestressSteps > 0)
     {
-      // Static follower-pressure prestress to prestressFraction * p_ar(0);
-      // the dynamic loop ramps the remainder over prestressRampSteps.
-      const Real p0 = cfg.prestressFraction * start.arterial;
-      Real prestressPressure = 0.0;
-
-      PETSc::Variational::TrialFunction dPre(dh);
-      PETSc::Variational::TestFunction wPre(dh);
-      Solid::InternalVirtualWorkTangent preTangent(law, dPre, wPre, dState);
-      Solid::InternalVirtualWorkResidual preInternal(law, wPre, dState);
-
-      Solid::FollowerPressureForce preLoad(prestressPressure, wPre, dState);
-      preLoad.over(BoundarySolid::FSI);
-      Solid::FollowerPressureTangent preLoadK(prestressPressure, dPre, wPre, dState);
-      preLoadK.over(BoundarySolid::FSI);
-
-      Problem prestress(dPre, wPre);
-      prestress = preTangent + preInternal + preLoadK + preLoad +
-        a * BoundaryIntegral(dPre, wPre).over(solidOutletFaces) +
-        a * BoundaryIntegral(dState, wPre).over(solidOutletFaces) +
-        DirichletBC(dPre, zero).on(BoundarySolid::Inlet, BoundarySolid::FSIRing);
-
-      prestress.assemble();
-      Solver::KSP kspPre(prestress);
-      Solver::SNES snesPre(kspPre);
-      SNESSetOptionsPrefix(snesPre.getHandle(), "coronary_solid_");
-      snesPre.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
-      snesPre.setStateUpdate([&](const PETSc::Math::Vector& state) {
-        etaState.setData(state, 0);
-        dState = dOld;
-        dState += etaState;
-      });
-
-      // Increment capped in Pa (so the ramp follows the hand-off pressure) and
-      // halved on failure, restoring the last converged state each time.
-      const size_t steps = std::max<size_t>(cfg.prestressSteps,
-        static_cast<size_t>(
-          std::ceil(p0 / std::max<Real>(cfg.prestressMaxIncrement, 1.0))));
-
-      ::Vec xSol = prestress.getLinearSystem().getSolution();
-      ::Vec xSafe = PETSC_NULLPTR, dSafe = PETSC_NULLPTR;
-      VecDuplicate(xSol, &xSafe);
-      VecDuplicate(dState.getData(), &dSafe);
-      VecCopy(xSol, xSafe);
-      VecCopy(dState.getData(), dSafe);
-
-      Real applied = 0.0;
-      Real increment = p0 / static_cast<Real>(steps);
-      size_t bisections = 0;
-      size_t solves = 0;
-
-      while (applied < p0 * (1.0 - 1.0e-12))
-      {
-        prestressPressure = std::min(applied + increment, p0);
-        snesPre.solve();
-        ++solves;
-
-        if (snesPre.converged())
-        {
-          applied = prestressPressure;
-          VecCopy(xSol, xSafe);
-          VecCopy(dState.getData(), dSafe);
-          continue;
-        }
-
-        std::as_const(dState).flush();
-        dState.flush();
-        VecCopy(xSafe, xSol);
-        VecCopy(dSafe, dState.getData());
-        dState *= Real(1.0); // refresh the ghost values
-
-        if (++bisections > cfg.prestressMaxBisections)
-        {
-          if (isRoot)
-            std::cerr << "Prestress stalled at " << applied << " / " << p0 << " Pa after "
-                      << bisections << " increment bisection(s); "
-                      << "continuing with the partial prestress state.\n";
-          break;
-        }
-        increment *= 0.5;
-      }
-
-      prestressPressure = applied;
-      VecDestroy(&xSafe);
-      VecDestroy(&dSafe);
-
-      if (isRoot)
-        Alert::Info() << "Prestressed wall to " << applied << " / " << p0 << " Pa in "
-                      << solves << " solve(s), " << steps << " nominal increment(s), "
-                      << bisections << " bisection(s)" << Alert::Raise;
-
+      // The first steps take the pressure from here to the one of the ventricle.
+      handoffPressure = prestress(law, dState, cfg.prestressFraction * start.arterial,
+        cfg, "coronary_solid_", isRoot);
       dOld.setData(dState.getData());
       dIter.setData(dState.getData());
       // Attachment target -l (y - y_0) about the preloaded wall: without it
@@ -833,11 +747,10 @@ int main(int argc, char** argv)
 
       // Seed the fluid pressure at p0 and the Robin traction with the
       // follower load of the prestress, so the wall is balanced at hand-off.
-      handoffPressure = applied;
-      pOld = applied;
-      pCur = applied;
-      Copos::Flow::setPressureTraction(
-        tractionTransfer, applied, normalFluid, inverseStretchFn, BoundaryFluid::FSI);
+      pOld = handoffPressure;
+      pCur = handoffPressure;
+      Copos::Flow::setPressureTraction(tractionTransfer, handoffPressure, normalFluid,
+        inverseStretchFn, BoundaryFluid::FSI);
     }
 
     using FluxLinearForm = LinearForm<PressureFES, ::Vec>;
@@ -861,9 +774,6 @@ int main(int argc, char** argv)
     ventricle.tissueFlow = 0.0;
     for (const auto& [tag, bc] : wk)
       ventricle.tissueFlow += bc.qv;
-
-    // Uniform lumen pressure at the hand-off (the applied prestress load).
-    const Real pHandoff = handoffPressure;
 
     // ==================================================================
     // Time loop.  Step n -> n+1:
@@ -912,7 +822,9 @@ int main(int argc, char** argv)
       if (cfg.prestressRampSteps > 0)
         sRamp = smoothstep(std::min(Real(1.0),
           static_cast<Real>(step - 1) / static_cast<Real>(cfg.prestressRampSteps)));
-      auto ramped = [&](Real target) { return pHandoff + sRamp * (target - pHandoff); };
+      auto ramped = [&](Real target) {
+        return handoffPressure + sRamp * (target - handoffPressure);
+      };
 
       pinValue = ramped(s.par);
       for (const auto& [tag, bc] : wk)
