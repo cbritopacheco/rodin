@@ -44,6 +44,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Species/ThrombosisModel.h"
+#include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/SplitSubscales.h"
 
 namespace Rodin::Examples::Heart
@@ -479,10 +480,6 @@ namespace Rodin::Examples::Heart
 
       SubscalesType m_subscales;
 
-      // ---- Projection of the rows of the velocity gradient -----------------
-      VectorTrialFunctionType m_wTrial;
-      VectorTestFunctionType m_wTest;
-
       // ---- Species ---------------------------------------------------------
       ScalarTrialFunctionType m_th;
       ScalarTrialFunctionType m_fg;
@@ -518,8 +515,7 @@ namespace Rodin::Examples::Heart
       Rodin::Solver::KSP m_flowKSP;
       SpeciesProblemType m_species;
       Rodin::Solver::KSP m_speciesKSP;
-      VectorProblemType m_vectorProjection;
-      Rodin::Solver::KSP m_vectorProjectionKSP;
+      OrthogonalProjection<VectorFESType> m_gradientProjection; ///< Of the rows of grad u
       VectorTrialFunctionType m_wssTrial;
       VectorTestFunctionType m_wssTest;
       VectorProblemType m_wssProjection;

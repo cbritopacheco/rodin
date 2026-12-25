@@ -446,7 +446,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         /// @brief Outlet traction level (Pa). Does not affect u.
         Real outletPressure = 0.0;
-        Real outletBackflowStabilization = 1.0;
 
         int stepsPerCycle = 400;
 
@@ -647,8 +646,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       ArterialLesion3DViscousLogImplicit& operator=(
         const ArterialLesion3DViscousLogImplicit&) = delete;
 
-      ArterialLesion3DViscousLogImplicit& initialize();
-
       /**
        * @brief Runs the cycles, or the steps until the Jacobian check. It throws
        *        if the flow diverges.
@@ -667,6 +664,9 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       /// @brief Ubar, T and lambda from (Re, Wo, Wi or De); dt = T/steps.
       void deriveParameters();
+
+      /// @brief Assigns the problems and opens the CSV.
+      void initialize();
 
       void setupSpaces();
       void setupFlow();
@@ -975,7 +975,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       VectorGridFunctionType m_uHist;
       VectorGridFunctionType m_uAdv;
 
-      /// @brief p^n, p^{n-1} (BDF2) and the pressure iterate p^k.
+      /// @brief p^n, p^{n-1} (BDF2) and the extrapolated pressure p* that starts
+      ///        Newton (BDF2).
       ScalarGridFunctionType m_pN;
       ScalarGridFunctionType m_pNm1;
       ScalarGridFunctionType m_pIt;
@@ -1032,14 +1033,15 @@ namespace Rodin::Examples::ViscoelasticFluids
       Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiD; ///< (u.grad) psi, D
       Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiO; ///< (u.grad) psi, O
 
-      /// @brief "exp": Pi[R^n] of the constitutive residual (D and O blocks),
-      ///        the static and dynamic alpha3 and the PTT factor f(psi^n), by cell.
+      /// @brief "psi_rb" and "exp": Pi[R^n] of the constitutive residual, by block.
       Heart::OrthogonalProjection<VectorFESType> m_piRD;
       Heart::OrthogonalProjection<VectorFESType> m_piRO;
 
       /// @brief "psi_rb" and "exp": the subscales at the quadrature points.
       class SubscaleStore;
       std::unique_ptr<SubscaleStore> m_subscales;
+
+      /// @brief The dynamic alpha3 and the PTT factor f(psi^n), by cell.
       CellGridFunctionType m_alpha3Dyn;
       CellGridFunctionType m_pttN;
 
@@ -1064,8 +1066,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real m_owensGdPeak = std::numeric_limits<Real>::infinity();
 
       // ---- Wall shear indices ----------------------------------------------
-      /// @brief The three rows of 2 eps(u), recovered onto the nodes.
+      /// @brief Wall shear stress of the step.
       VectorGridFunctionType m_wss;
+
+      /// @brief The three rows of 2 eps(u), recovered onto the nodes.
       VectorGridFunctionType m_symRec0;
       VectorGridFunctionType m_symRec1;
       VectorGridFunctionType m_symRec2;
@@ -1090,7 +1094,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       ScalarGridFunctionType m_wallN0;
       ScalarGridFunctionType m_wallN1;
       ScalarGridFunctionType m_wallN2;
-      VectorGridFunctionType m_wssRec;
       Real m_wallAreaThreshold = 0.0;
       Real m_lesionAreaThreshold = 0.0;
 
@@ -1099,7 +1102,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       ScalarGridFunctionType m_one;
       FluxFormType m_flux;
 
-      /// @brief "exp": the sweep that writes the subscales at the quadrature points.
+      /// @brief "psi_rb" and "exp": the sweep that writes the subscales at the
+      ///        quadrature points.
       FluxFormType m_subscaleSweep;
 
       // ---- Problems and solvers --------------------------------------------
@@ -1136,7 +1140,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       // ---- Time-dependent coefficients read by the frozen forms ------------
       Real m_t = 0.0;
 
-      /// @brief r(t) q(t) at the current step, read by the inlet profile.
+      /// @brief r(t) q(t) at the current step, for the table and the log.
       Real m_inflowNow = 0.0;
       Real m_inletMeasure = 1.0;
       Real m_outletMeasure = 1.0;
@@ -1185,7 +1189,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       int m_pcReferenceIts = -1;
       bool m_pcStale = true;
       bool m_flowFieldSplitsSet = false;
-      bool m_initialized = false;
 
       int m_step = 0;
       Timing m_timing;

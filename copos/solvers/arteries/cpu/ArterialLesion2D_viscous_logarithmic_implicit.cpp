@@ -177,7 +177,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       bool solveFlow() override
       {
         updateParameters();
-        m_uIt.setData(m_uOld.getData());
         if (!solveNewton(
               m_flow, m_flowKSP, {{&m_psi.getSolution().getData(), &m_psiIt.getData()}}))
           return false;
