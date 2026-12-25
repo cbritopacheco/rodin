@@ -169,7 +169,7 @@ en su propio código.
 |---|---|---|
 | `CirculationTest` | BDF2 de paso variable, orden 2 también con pasos alternados; flujo exacto en un tubo de ley de potencia y de Cross | coeficientes de paso uniforme: orden 1; exponente 1 % distinto |
 | `ThickSphereTest` | inflado de una esfera gruesa, orden 2; cociente de volúmenes de una pared escalada | radio medio, como si fuera delgada |
-| `TerminalCompartmentTest` | viscosidad aparente de un tubo (newtoniana y ley de potencia) y pasos exactos del lecho coronario terminal | exponente 1 % distinto |
+| `TerminalCompartmentTest` | pasos exactos del lecho coronario terminal; la vena no devuelve sangre | sin la viscosidad: error mayor que el 10 % |
 | `HeartBeatTest` | tres latidos con los datos de los programas coronarios: cada paso converge, la válvula aórtica se abre y los latidos se acercan | una sola iteración de Newton |
 | `PoroelasticWall_Layers.passive-inflation` | inflado de una esfera gruesa por capas, orden 2 | — |
 | `PoroelasticWall_Layers.passive-equilibrium-shell` | el mismo inflado con doce puntos de Gauss, a redondeo | con menos puntos no llega al redondeo |
@@ -192,7 +192,7 @@ leyéndolo.
 | solver | pruebas | sin cubrir |
 |---|---|---|
 | ventrículo 0D | `CirculationTest`, `HeartBeatTest`, las de `tests/unit` | — |
-| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TerminalCompartmentTest`, `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
+| `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TubeViscosityTest`, `TerminalCompartmentTest`, `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
 | fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*` (los tres explícitos de `fsi`); su energía, a mano | la geometría real |
 | poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
