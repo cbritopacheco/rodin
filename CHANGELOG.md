@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The PETSc backends insert an element matrix with one call, and the OpenMP one
+  sorts the entries by one integer; the operators keep their bits.
 - Kokkos `BiCGSTAB` fuses its vector updates, preconditioning and reductions:
   each step launches seven kernels instead of eleven and waits for four
   reductions instead of six, with the same arithmetic.

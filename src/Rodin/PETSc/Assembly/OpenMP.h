@@ -17,14 +17,18 @@
 #include <petsc.h>
 #include <petscerror.h>
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "Rodin/Assembly/OpenMP.h"
 #include "Rodin/PETSc/Math/LinearSystem.h"
+#include "Rodin/PETSc/Assembly/ElementMatrix.h"
+#include "Rodin/PETSc/Assembly/MatrixEntries.h"
 #include "Rodin/PETSc/Assembly/MatrixSetup.h"
 #include "Rodin/PETSc/Assembly/VectorSetup.h"
 
@@ -443,47 +447,6 @@ namespace Rodin::Assembly
 
         const auto& mesh = input.getTestFES().getMesh();
         const int tc = static_cast<int>(getThreadCount());
-        using MatrixEntry = std::tuple<PetscInt, PetscInt, PetscScalar>;
-
-        auto flush_matrix_entries = [&](std::vector<std::vector<MatrixEntry>>& chunks) {
-          std::vector<MatrixEntry> entries;
-          size_t total = 0;
-          for (const auto& chunk : chunks)
-            total += chunk.size();
-          entries.reserve(total);
-          for (auto& chunk : chunks)
-          {
-            entries.insert(entries.end(), std::make_move_iterator(chunk.begin()),
-              std::make_move_iterator(chunk.end()));
-            chunk.clear();
-          }
-
-          std::sort(entries.begin(), entries.end(),
-            [](const MatrixEntry& a, const MatrixEntry& b) {
-              if (std::get<0>(a) != std::get<0>(b))
-                return std::get<0>(a) < std::get<0>(b);
-              return std::get<1>(a) < std::get<1>(b);
-            });
-
-          std::vector<PetscInt> cols;
-          std::vector<PetscScalar> vals;
-          for (size_t pos = 0; pos < entries.size();)
-          {
-            const PetscInt row = std::get<0>(entries[pos]);
-            cols.clear();
-            vals.clear();
-            while (pos < entries.size() && std::get<0>(entries[pos]) == row)
-            {
-              cols.push_back(std::get<1>(entries[pos]));
-              vals.push_back(std::get<2>(entries[pos]));
-              ++pos;
-            }
-            PetscErrorCode e = MatSetValues(res, 1, &row,
-              static_cast<PetscInt>(cols.size()), cols.data(), vals.data(), ADD_VALUES);
-            assert(e == PETSC_SUCCESS);
-            (void)e;
-          }
-        };
 
         // Local contributions
         for (auto& bfi : input.getLocalBFIs())
@@ -493,7 +456,8 @@ namespace Rodin::Assembly
           const PetscInt dim = PetscInt(seq.getDimension());
           const PetscInt cnt = PetscInt(seq.getCount());
 
-          std::vector<std::vector<MatrixEntry>> chunks(static_cast<size_t>(tc));
+          std::vector<PETSc::Assembly::MatrixEntries> chunks(
+            static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(n));
 
 #pragma omp parallel num_threads(tc)
           {
@@ -501,8 +465,8 @@ namespace Rodin::Assembly
             auto integrator =
               std::unique_ptr<Variational::LocalBilinearFormIntegratorBase<PetscScalar>>(
                 bfi.copy());
-            std::vector<MatrixEntry> local;
-            local.reserve(static_cast<size_t>(cnt));
+            PETSc::Assembly::ElementMatrix element;
+            PETSc::Assembly::MatrixEntries local(n);
 
 #pragma omp for
             for (PetscInt i = 0; i < cnt; ++i)
@@ -519,21 +483,15 @@ namespace Rodin::Assembly
               const auto polytope = seq.getPolytope(i);
               integrator->setPolytope(polytope);
 
-              const auto& rows = integrator->getTestDOFIndices()
-                ? *integrator->getTestDOFIndices()
-                : input.getTestFES().getDOFs(dim, i);
-              const auto& cols = integrator->getTrialDOFIndices()
-                ? *integrator->getTrialDOFIndices()
-                : input.getTrialFES().getDOFs(dim, i);
-              for (size_t r = 0; r < static_cast<size_t>(rows.size()); ++r)
-              {
-                for (size_t c = 0; c < static_cast<size_t>(cols.size()); ++c)
-                {
-                  const PetscScalar v = integrator->integrate(c, r);
-                  local.emplace_back(
-                    static_cast<PetscInt>(rows[r]), static_cast<PetscInt>(cols[c]), v);
-                }
-              }
+              element.setRows(integrator->getTestDOFIndices()
+                  ? *integrator->getTestDOFIndices()
+                  : input.getTestFES().getDOFs(dim, i));
+              element.setColumns(integrator->getTrialDOFIndices()
+                  ? *integrator->getTrialDOFIndices()
+                  : input.getTrialFES().getDOFs(dim, i));
+              element.evaluate(
+                [&](size_t r, size_t c) { return integrator->integrate(c, r); });
+              local.add(element);
             }
 
             chunks[static_cast<size_t>(tid)] = std::move(local);
@@ -541,7 +499,7 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
             {
-              flush_matrix_entries(chunks);
+              PETSc::Assembly::MatrixEntries::insert(res, chunks);
             }
           } // end parallel
         }
@@ -560,7 +518,8 @@ namespace Rodin::Assembly
           const PetscInt rdim = PetscInt(trialseq.getDimension());
           const PetscInt rcnt = PetscInt(trialseq.getCount());
 
-          std::vector<std::vector<MatrixEntry>> chunks(static_cast<size_t>(tc));
+          std::vector<PETSc::Assembly::MatrixEntries> chunks(
+            static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(n));
 
 #pragma omp parallel num_threads(tc)
           {
@@ -568,8 +527,8 @@ namespace Rodin::Assembly
             auto integrator =
               std::unique_ptr<Variational::GlobalBilinearFormIntegratorBase<PetscScalar>>(
                 bfi.copy());
-            std::vector<MatrixEntry> local;
-            local.reserve(static_cast<size_t>(tcnt));
+            PETSc::Assembly::ElementMatrix element;
+            PETSc::Assembly::MatrixEntries local(n);
 
 #pragma omp for
             for (PetscInt te = 0; te < tcnt; ++te)
@@ -584,8 +543,7 @@ namespace Rodin::Assembly
               }
 
               const auto testPolytope = testseq.getPolytope(te);
-              // Preserve test indices: getDOFs may reuse scratch storage on the next call.
-              const auto rows = input.getTestFES().getDOFs(tdim, te);
+              element.setRows(input.getTestFES().getDOFs(tdim, te));
 
               for (PetscInt tr = 0; tr < rcnt; ++tr)
               {
@@ -601,16 +559,10 @@ namespace Rodin::Assembly
                 const auto trialPolytope = trialseq.getPolytope(tr);
                 integrator->setPolytope(trialPolytope, testPolytope);
 
-                const auto& cols = input.getTrialFES().getDOFs(rdim, tr);
-                for (size_t r = 0; r < static_cast<size_t>(rows.size()); ++r)
-                {
-                  for (size_t c = 0; c < static_cast<size_t>(cols.size()); ++c)
-                  {
-                    const PetscScalar v = integrator->integrate(c, r);
-                    local.emplace_back(
-                      static_cast<PetscInt>(rows[r]), static_cast<PetscInt>(cols[c]), v);
-                  }
-                }
+                element.setColumns(input.getTrialFES().getDOFs(rdim, tr));
+                element.evaluate(
+                  [&](size_t r, size_t c) { return integrator->integrate(c, r); });
+                local.add(element);
               }
             }
 
@@ -619,7 +571,7 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
             {
-              flush_matrix_entries(chunks);
+              PETSc::Assembly::MatrixEntries::insert(res, chunks);
             }
           } // end parallel
         }
@@ -912,41 +864,15 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        using MatrixEntry = std::tuple<PetscInt, PetscInt, PetscScalar>;
         using VectorEntry = std::pair<PetscInt, PetscScalar>;
 
-        auto add_matrix_entries = [&](std::vector<MatrixEntry>& local,
-                                    std::vector<VectorEntry>& localRhs, Index row,
-                                    Index col, PetscScalar val) {
-          if (!doMatrix)
-          {
-            if (!constraints.isFixed(row) && constraints.isFixed(col))
-            {
-              localRhs.emplace_back(
-                static_cast<PetscInt>(row), -val * constraints.getFixedValue(col));
-            }
-            return;
-          }
-          const PetscScalar colValue = constraints.isIdentified(col)
-            ? constraints.getIdentificationValue(col)
-            : PetscScalar(0);
-          for (const auto& r : constraints.expand(row))
-          {
-            if (colValue != PetscScalar(0))
-            {
-              localRhs.emplace_back(static_cast<PetscInt>(r.index),
-                -Math::conj(r.coefficient) * val * colValue);
-            }
-            if (doMatrix)
-            {
-              for (const auto& c : constraints.expand(col))
-              {
-                local.emplace_back(static_cast<PetscInt>(r.index),
-                  static_cast<PetscInt>(c.index),
-                  Math::conj(r.coefficient) * val * c.coefficient);
-              }
-            }
-          }
+        const auto insert = [&](const PETSc::Assembly::ElementMatrix& element,
+                              PETSc::Assembly::MatrixEntries& local,
+                              std::vector<VectorEntry>& localRhs) {
+          if (doMatrix)
+            local.add(element);
+          element.visitLoad(
+            [&](PetscInt row, PetscScalar value) { localRhs.emplace_back(row, value); });
         };
 
         auto add_vector_entries = [&](std::vector<VectorEntry>& local, Index row,
@@ -957,46 +883,6 @@ namespace Rodin::Assembly
           {
             local.emplace_back(
               static_cast<PetscInt>(r.index), Math::conj(r.coefficient) * val);
-          }
-        };
-
-        auto flush_matrix_entries = [&](std::vector<std::vector<MatrixEntry>>& chunks) {
-          std::vector<MatrixEntry> entries;
-          size_t total = 0;
-          for (const auto& chunk : chunks)
-            total += chunk.size();
-          entries.reserve(total);
-          for (auto& chunk : chunks)
-          {
-            entries.insert(entries.end(), std::make_move_iterator(chunk.begin()),
-              std::make_move_iterator(chunk.end()));
-            chunk.clear();
-          }
-
-          std::sort(entries.begin(), entries.end(),
-            [](const MatrixEntry& a, const MatrixEntry& b) {
-              if (std::get<0>(a) != std::get<0>(b))
-                return std::get<0>(a) < std::get<0>(b);
-              return std::get<1>(a) < std::get<1>(b);
-            });
-
-          std::vector<PetscInt> cols;
-          std::vector<PetscScalar> vals;
-          for (size_t pos = 0; pos < entries.size();)
-          {
-            const PetscInt row = std::get<0>(entries[pos]);
-            cols.clear();
-            vals.clear();
-            while (pos < entries.size() && std::get<0>(entries[pos]) == row)
-            {
-              cols.push_back(std::get<1>(entries[pos]));
-              vals.push_back(std::get<2>(entries[pos]));
-              ++pos;
-            }
-            PetscErrorCode e = MatSetValues(A, 1, &row,
-              static_cast<PetscInt>(cols.size()), cols.data(), vals.data(), ADD_VALUES);
-            assert(e == PETSC_SUCCESS);
-            (void)e;
           }
         };
 
@@ -1037,7 +923,8 @@ namespace Rodin::Assembly
             const PetscInt dim = static_cast<PetscInt>(seq.getDimension());
             const PetscInt cnt = static_cast<PetscInt>(seq.getCount());
 
-            std::vector<std::vector<MatrixEntry>> chunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(
+              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
             std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
@@ -1047,8 +934,8 @@ namespace Rodin::Assembly
               auto integrator = std::unique_ptr<LocalBilinearIntegratorBase>(
                 static_cast<LocalBilinearIntegratorBase*>(bfi.copy()));
 
-              std::vector<MatrixEntry> local;
-              local.reserve(static_cast<size_t>(cnt));
+              PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
+              PETSc::Assembly::MatrixEntries local(ncols);
               std::vector<VectorEntry> localRhs;
 
 #pragma omp for
@@ -1078,22 +965,15 @@ namespace Rodin::Assembly
                 }
                 integrator->setPolytope(polytope);
 
-                const auto& rowsDOF = integrator->getTestDOFIndices()
-                  ? *integrator->getTestDOFIndices()
-                  : testFES.getDOFs(dim, k);
-                const auto& colsDOF = integrator->getTrialDOFIndices()
-                  ? *integrator->getTrialDOFIndices()
-                  : trialFES.getDOFs(dim, k);
-
-                for (PetscInt i = 0; i < static_cast<PetscInt>(rowsDOF.size()); ++i)
-                {
-                  for (PetscInt j = 0; j < static_cast<PetscInt>(colsDOF.size()); ++j)
-                  {
-                    const PetscScalar val =
-                      static_cast<PetscScalar>(integrator->integrate(j, i));
-                    add_matrix_entries(local, localRhs, rowsDOF[i], colsDOF[j], val);
-                  }
-                }
+                element.setRows(integrator->getTestDOFIndices()
+                    ? *integrator->getTestDOFIndices()
+                    : testFES.getDOFs(dim, k));
+                element.setColumns(integrator->getTrialDOFIndices()
+                    ? *integrator->getTrialDOFIndices()
+                    : trialFES.getDOFs(dim, k));
+                element.evaluate(
+                  [&](size_t i, size_t j) { return integrator->integrate(j, i); });
+                insert(element, local, localRhs);
               }
 
               chunks[static_cast<size_t>(tid)] = std::move(local);
@@ -1102,7 +982,8 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
               {
-                flush_matrix_entries(chunks);
+                if (doMatrix)
+                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 if (doVector)
                   flush_vector_entries(rhsChunks);
               }
@@ -1126,7 +1007,8 @@ namespace Rodin::Assembly
             const PetscInt rdim = static_cast<PetscInt>(trialseq.getDimension());
             const PetscInt rcnt = static_cast<PetscInt>(trialseq.getCount());
 
-            std::vector<std::vector<MatrixEntry>> chunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(
+              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
             std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
@@ -1136,8 +1018,8 @@ namespace Rodin::Assembly
               auto integrator = std::unique_ptr<GlobalBilinearIntegratorBase>(
                 static_cast<GlobalBilinearIntegratorBase*>(bfi.copy()));
 
-              std::vector<MatrixEntry> local;
-              local.reserve(static_cast<size_t>(tcnt));
+              PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
+              PETSc::Assembly::MatrixEntries local(ncols);
               std::vector<VectorEntry> localRhs;
 
 #pragma omp for
@@ -1153,7 +1035,7 @@ namespace Rodin::Assembly
                 }
 
                 const auto testPolytope = testseq.getPolytope(te);
-                const auto rowsDOF = testFES.getDOFs(tdim, te);
+                element.setRows(testFES.getDOFs(tdim, te));
 
                 for (PetscInt tr = 0; tr < rcnt; ++tr)
                 {
@@ -1167,19 +1049,11 @@ namespace Rodin::Assembly
                   }
 
                   const auto trialPolytope = trialseq.getPolytope(tr);
-                  const auto& colsDOF = trialFES.getDOFs(rdim, tr);
-
+                  element.setColumns(trialFES.getDOFs(rdim, tr));
                   integrator->setPolytope(trialPolytope, testPolytope);
-
-                  for (PetscInt i = 0; i < static_cast<PetscInt>(rowsDOF.size()); ++i)
-                  {
-                    for (PetscInt j = 0; j < static_cast<PetscInt>(colsDOF.size()); ++j)
-                    {
-                      const PetscScalar val =
-                        static_cast<PetscScalar>(integrator->integrate(j, i));
-                      add_matrix_entries(local, localRhs, rowsDOF[i], colsDOF[j], val);
-                    }
-                  }
+                  element.evaluate(
+                    [&](size_t i, size_t j) { return integrator->integrate(j, i); });
+                  insert(element, local, localRhs);
                 }
               }
 
@@ -1189,7 +1063,8 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
               {
-                flush_matrix_entries(chunks);
+                if (doMatrix)
+                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 if (doVector)
                   flush_vector_entries(rhsChunks);
               }
@@ -1197,6 +1072,7 @@ namespace Rodin::Assembly
           }
 
           // Preassembled bilinear forms (serial)
+          PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
           for (auto& bf : pb.getBFs())
           {
             const auto& op = bf.getOperator();
@@ -1212,22 +1088,12 @@ namespace Rodin::Assembly
               ierr = MatGetRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;
-              for (PetscInt j = 0; j < nc; ++j)
-              {
-                std::vector<MatrixEntry> local;
-                std::vector<VectorEntry> localRhs;
-                add_matrix_entries(local, localRhs, static_cast<Index>(i),
-                  static_cast<Index>(cols[j]), vals[j]);
-                std::vector<std::vector<MatrixEntry>> matrixChunks(1);
-                matrixChunks[0] = std::move(local);
-                flush_matrix_entries(matrixChunks);
-                if (doVector)
-                {
-                  std::vector<std::vector<VectorEntry>> vectorChunks(1);
-                  vectorChunks[0] = std::move(localRhs);
-                  flush_vector_entries(vectorChunks);
-                }
-              }
+              element.setRows(std::array{i});
+              element.setColumns(std::span(cols, static_cast<size_t>(nc)));
+              element.evaluate([&](size_t, size_t j) { return vals[j]; });
+              if (doMatrix)
+                element.addTo(A);
+              element.addTo(b);
               ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;
@@ -1809,38 +1675,15 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        using MatrixEntry = std::tuple<PetscInt, PetscInt, PetscScalar>;
         using VectorEntry = std::pair<PetscInt, PetscScalar>;
 
-        auto add_matrix_entries = [&](std::vector<MatrixEntry>& local,
-                                    std::vector<VectorEntry>& localRhs, Index row,
-                                    Index col, PetscScalar val) {
-          if (!doMatrix)
-          {
-            if (!constraints.isFixed(row) && constraints.isFixed(col))
-            {
-              localRhs.emplace_back(
-                static_cast<PetscInt>(row), -val * constraints.getFixedValue(col));
-            }
-            return;
-          }
-          const PetscScalar colValue = constraints.isIdentified(col)
-            ? constraints.getIdentificationValue(col)
-            : PetscScalar(0);
-          for (const auto& r : constraints.expand(row))
-          {
-            if (colValue != PetscScalar(0))
-            {
-              localRhs.emplace_back(static_cast<PetscInt>(r.index),
-                -Math::conj(r.coefficient) * val * colValue);
-            }
-            for (const auto& c : constraints.expand(col))
-            {
-              local.emplace_back(static_cast<PetscInt>(r.index),
-                static_cast<PetscInt>(c.index),
-                Math::conj(r.coefficient) * val * c.coefficient);
-            }
-          }
+        const auto insert = [&](const PETSc::Assembly::ElementMatrix& element,
+                              PETSc::Assembly::MatrixEntries& local,
+                              std::vector<VectorEntry>& localRhs) {
+          if (doMatrix)
+            local.add(element);
+          element.visitLoad(
+            [&](PetscInt row, PetscScalar value) { localRhs.emplace_back(row, value); });
         };
 
         auto add_vector_entries = [&](std::vector<VectorEntry>& local, Index row,
@@ -1851,46 +1694,6 @@ namespace Rodin::Assembly
           {
             local.emplace_back(
               static_cast<PetscInt>(r.index), Math::conj(r.coefficient) * val);
-          }
-        };
-
-        auto flush_matrix_entries = [&](std::vector<std::vector<MatrixEntry>>& chunks) {
-          std::vector<MatrixEntry> entries;
-          size_t total = 0;
-          for (const auto& chunk : chunks)
-            total += chunk.size();
-          entries.reserve(total);
-          for (auto& chunk : chunks)
-          {
-            entries.insert(entries.end(), std::make_move_iterator(chunk.begin()),
-              std::make_move_iterator(chunk.end()));
-            chunk.clear();
-          }
-
-          std::sort(entries.begin(), entries.end(),
-            [](const MatrixEntry& a, const MatrixEntry& b) {
-              if (std::get<0>(a) != std::get<0>(b))
-                return std::get<0>(a) < std::get<0>(b);
-              return std::get<1>(a) < std::get<1>(b);
-            });
-
-          std::vector<PetscInt> cols;
-          std::vector<PetscScalar> vals;
-          for (size_t pos = 0; pos < entries.size();)
-          {
-            const PetscInt row = std::get<0>(entries[pos]);
-            cols.clear();
-            vals.clear();
-            while (pos < entries.size() && std::get<0>(entries[pos]) == row)
-            {
-              cols.push_back(std::get<1>(entries[pos]));
-              vals.push_back(std::get<2>(entries[pos]));
-              ++pos;
-            }
-            PetscErrorCode e = MatSetValues(A, 1, &row,
-              static_cast<PetscInt>(cols.size()), cols.data(), vals.data(), ADD_VALUES);
-            assert(e == PETSC_SUCCESS);
-            (void)e;
           }
         };
 
@@ -1940,7 +1743,8 @@ namespace Rodin::Assembly
             const PetscInt dim = static_cast<PetscInt>(seq.getDimension());
             const PetscInt cnt = static_cast<PetscInt>(seq.getCount());
 
-            std::vector<std::vector<MatrixEntry>> chunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(
+              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
             std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
@@ -1950,8 +1754,8 @@ namespace Rodin::Assembly
               auto integrator = std::unique_ptr<LocalBilinearIntegratorBase>(
                 static_cast<LocalBilinearIntegratorBase*>(bfi.copy()));
 
-              std::vector<MatrixEntry> local;
-              local.reserve(static_cast<size_t>(cnt));
+              PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
+              PETSc::Assembly::MatrixEntries local(ncols);
               std::vector<VectorEntry> localRhs;
 
 #pragma omp for
@@ -1982,25 +1786,17 @@ namespace Rodin::Assembly
                         return;
                     }
                     integrator->setPolytope(polytope);
-                    const auto& rows = integrator->getTestDOFIndices()
-                      ? *integrator->getTestDOFIndices()
-                      : vFES.getDOFs(dim, k);
-                    const auto& cols = integrator->getTrialDOFIndices()
-                      ? *integrator->getTrialDOFIndices()
-                      : uFES.getDOFs(dim, k);
-                    for (PetscInt i = 0; i < static_cast<PetscInt>(rows.size()); ++i)
-                    {
-                      const PetscInt I =
-                        static_cast<PetscInt>(vOff + static_cast<size_t>(rows[i]));
-                      for (PetscInt j = 0; j < static_cast<PetscInt>(cols.size()); ++j)
-                      {
-                        const PetscInt J =
-                          static_cast<PetscInt>(uOff + static_cast<size_t>(cols[j]));
-                        const PetscScalar val =
-                          static_cast<PetscScalar>(integrator->integrate(j, i));
-                        add_matrix_entries(local, localRhs, I, J, val);
-                      }
-                    }
+                    element.setRows(integrator->getTestDOFIndices()
+                        ? *integrator->getTestDOFIndices()
+                        : vFES.getDOFs(dim, k),
+                      vOff);
+                    element.setColumns(integrator->getTrialDOFIndices()
+                        ? *integrator->getTrialDOFIndices()
+                        : uFES.getDOFs(dim, k),
+                      uOff);
+                    element.evaluate(
+                      [&](size_t i, size_t j) { return integrator->integrate(j, i); });
+                    insert(element, local, localRhs);
                   });
                 });
               }
@@ -2011,7 +1807,8 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
               {
-                flush_matrix_entries(chunks);
+                if (doMatrix)
+                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 flush_vector_entries(rhsChunks);
               }
             } // omp parallel
@@ -2040,7 +1837,8 @@ namespace Rodin::Assembly
             const PetscInt rdim = static_cast<PetscInt>(trialseq.getDimension());
             const PetscInt rcnt = static_cast<PetscInt>(trialseq.getCount());
 
-            std::vector<std::vector<MatrixEntry>> chunks(static_cast<size_t>(tc));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(
+              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
             std::vector<std::vector<VectorEntry>> rhsChunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
@@ -2050,8 +1848,8 @@ namespace Rodin::Assembly
               auto integrator = std::unique_ptr<GlobalBilinearIntegratorBase>(
                 static_cast<GlobalBilinearIntegratorBase*>(bfi.copy()));
 
-              std::vector<MatrixEntry> local;
-              local.reserve(static_cast<size_t>(tcnt));
+              PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
+              PETSc::Assembly::MatrixEntries local(ncols);
               std::vector<VectorEntry> localRhs;
 
 #pragma omp for
@@ -2069,7 +1867,7 @@ namespace Rodin::Assembly
                 const auto testPolytope = testseq.getPolytope(te);
                 withTrialFES(uUUID, [&](const auto& uFES) {
                   withTestFES(vUUID, [&](const auto& vFES) {
-                    const auto rows = vFES.getDOFs(tdim, te);
+                    element.setRows(vFES.getDOFs(tdim, te), vOff);
 
                     for (PetscInt tr = 0; tr < rcnt; ++tr)
                     {
@@ -2083,23 +1881,11 @@ namespace Rodin::Assembly
                       }
 
                       const auto trialPolytope = trialseq.getPolytope(tr);
-                      const auto& cols = uFES.getDOFs(rdim, tr);
-
+                      element.setColumns(uFES.getDOFs(rdim, tr), uOff);
                       integrator->setPolytope(trialPolytope, testPolytope);
-
-                      for (PetscInt i = 0; i < static_cast<PetscInt>(rows.size()); ++i)
-                      {
-                        const PetscInt I =
-                          static_cast<PetscInt>(vOff + static_cast<size_t>(rows[i]));
-                        for (PetscInt j = 0; j < static_cast<PetscInt>(cols.size()); ++j)
-                        {
-                          const PetscInt J =
-                            static_cast<PetscInt>(uOff + static_cast<size_t>(cols[j]));
-                          const PetscScalar val =
-                            static_cast<PetscScalar>(integrator->integrate(j, i));
-                          add_matrix_entries(local, localRhs, I, J, val);
-                        }
-                      }
+                      element.evaluate(
+                        [&](size_t i, size_t j) { return integrator->integrate(j, i); });
+                      insert(element, local, localRhs);
                     }
                   });
                 });
@@ -2111,13 +1897,15 @@ namespace Rodin::Assembly
 #pragma omp barrier
 #pragma omp single
               {
-                flush_matrix_entries(chunks);
+                if (doMatrix)
+                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 flush_vector_entries(rhsChunks);
               }
             } // omp parallel
           }
 
           // Preassembled bilinear forms (serial, with block offsets)
+          PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
           for (auto& bf : pb.getBFs())
           {
             const auto uUUID = bf.getTrialFunction().getUUID();
@@ -2143,20 +1931,12 @@ namespace Rodin::Assembly
               ierr = MatGetRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;
-              for (PetscInt j = 0; j < nc; ++j)
-              {
-                std::vector<MatrixEntry> local;
-                std::vector<VectorEntry> localRhs;
-                add_matrix_entries(local, localRhs,
-                  static_cast<Index>(vOff) + static_cast<Index>(i),
-                  static_cast<Index>(uOff) + static_cast<Index>(cols[j]), vals[j]);
-                std::vector<std::vector<MatrixEntry>> matrixChunks(1);
-                matrixChunks[0] = std::move(local);
-                flush_matrix_entries(matrixChunks);
-                std::vector<std::vector<VectorEntry>> vectorChunks(1);
-                vectorChunks[0] = std::move(localRhs);
-                flush_vector_entries(vectorChunks);
-              }
+              element.setRows(std::array{i}, vOff);
+              element.setColumns(std::span(cols, static_cast<size_t>(nc)), uOff);
+              element.evaluate([&](size_t, size_t j) { return vals[j]; });
+              if (doMatrix)
+                element.addTo(A);
+              element.addTo(b);
               ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;

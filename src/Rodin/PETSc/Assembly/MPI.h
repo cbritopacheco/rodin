@@ -24,6 +24,8 @@
  */
 
 #include <algorithm>
+#include <array>
+#include <span>
 #include <petsc.h>
 #include <petscmacros.h>
 #include <petscmat.h>
@@ -31,6 +33,7 @@
 
 #include "Rodin/Assembly/AssemblyBase.h"
 #include "Rodin/PETSc/Assembly/ConstraintMap.h"
+#include "Rodin/PETSc/Assembly/ElementMatrix.h"
 #include "Rodin/PETSc/Assembly/FieldLayout.h"
 #include "Rodin/Alert/MemberFunctionException.h"
 #include "Rodin/Alert/Raise.h"
@@ -99,30 +102,22 @@ namespace Rodin::Assembly
         MPIIteration seq(mesh, input.getRegion());
         auto kernel = input.getKernel();
         Math::Matrix<PetscScalar> local;
-        IndexVector rows;
+        PETSc::Assembly::ElementMatrix element;
         for (auto it = seq.getIterator(); it; ++it)
         {
           const size_t d = it->getDimension();
           const Index i = it->getIndex();
           if (!shard.isOwned(d, i))
             continue;
-          const auto& testDOFs = testFES.getDOFs(d, i);
-          rows.assign(testDOFs.begin(), testDOFs.end());
-          const auto& cols = trialFES.getDOFs(d, i);
+          element.setRows(testFES.getDOFs(d, i));
+          element.setColumns(trialFES.getDOFs(d, i));
           const auto attribute = it->getAttribute();
           if (attributes.empty() || (attribute && attributes.count(*attribute)))
             kernel.compute(local, *it);
           else
-            local.setZero(rows.size(), cols.size());
-          for (Index r = 0; r < static_cast<Index>(rows.size()); ++r)
-          {
-            for (Index c = 0; c < static_cast<Index>(cols.size()); ++c)
-            {
-              ierr = MatSetValue(out, static_cast<PetscInt>(rows[r]),
-                static_cast<PetscInt>(cols[c]), local(r, c), ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-            }
-          }
+            local.setZero(element.getRowCount(), element.getColumnCount());
+          element.evaluate([&](size_t r, size_t c) { return local(r, c); });
+          element.addTo(out);
         }
         ierr = MatAssemblyBegin(out, MAT_FINAL_ASSEMBLY);
         assert(ierr == PETSC_SUCCESS);
@@ -325,7 +320,7 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        IndexVector rows;
+        PETSc::Assembly::ElementMatrix element;
         for (auto& bfi : input.getLocalBFIs())
         {
           const auto& attrs = bfi.getAttributes();
@@ -346,24 +341,12 @@ namespace Rodin::Assembly
             }
 
             bfi.setPolytope(*it);
-            const auto& testDOFs = bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
-                                                           : testFES.getDOFs(d, idx);
-            rows.assign(testDOFs.begin(), testDOFs.end());
-            const auto& cols = bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
-                                                        : trialFES.getDOFs(d, idx);
-
-            for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-            {
-              const PetscInt r = static_cast<PetscInt>(rows[i]);
-              for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-              {
-                const PetscInt c = static_cast<PetscInt>(cols[j]);
-                const PetscScalar v = bfi.integrate(j, i);
-                ierr = MatSetValue(res, r, c, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
+            element.setRows(bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
+                                                    : testFES.getDOFs(d, idx));
+            element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
+                                                        : trialFES.getDOFs(d, idx));
+            element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+            element.addTo(res);
           }
         }
 
@@ -387,8 +370,7 @@ namespace Rodin::Assembly
               if (!attribute || !testAttrs.count(*attribute))
                 continue;
             }
-            // Preserve test indices across scratch-buffer reuse by the trial lookup.
-            const auto rows = testFES.getDOFs(testDimension, testIndex);
+            element.setRows(testFES.getDOFs(testDimension, testIndex));
             for (auto trial = trialSequence.getIterator(); trial; ++trial)
             {
               const size_t trialDimension = trial->getDimension();
@@ -399,19 +381,10 @@ namespace Rodin::Assembly
                 if (!attribute || !trialAttrs.count(*attribute))
                   continue;
               }
-              const auto& cols = trialFES.getDOFs(trialDimension, trialIndex);
+              element.setColumns(trialFES.getDOFs(trialDimension, trialIndex));
               bfi.setPolytope(*trial, *test);
-              for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-              {
-                const PetscInt row = static_cast<PetscInt>(rows[i]);
-                for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-                {
-                  const PetscInt col = static_cast<PetscInt>(cols[j]);
-                  ierr = MatSetValue(res, row, col, bfi.integrate(j, i), ADD_VALUES);
-                  assert(ierr == PETSC_SUCCESS);
-                  (void)ierr;
-                }
-              }
+              element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+              element.addTo(res);
             }
           }
         }
@@ -673,48 +646,11 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        auto matrix_entry = [&](Index row, Index col, PetscScalar val) {
-          if (!doMatrix)
-          {
-            if (!constraints.isFixed(row) && constraints.isFixed(col))
-            {
-              const PetscScalar shift = -val * constraints.getFixedValue(col);
-              ierr = VecSetValue(b, static_cast<PetscInt>(row), shift, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-            }
-            return;
-          }
-          const PetscScalar colValue = constraints.isIdentified(col)
-            ? constraints.getIdentificationValue(col)
-            : PetscScalar(0);
-          for (const auto& r : constraints.expand(row))
-          {
-            const PetscInt I = static_cast<PetscInt>(r.index);
-            if (colValue != PetscScalar(0))
-            {
-              const PetscScalar rhsShift = -Math::conj(r.coefficient) * val * colValue;
-              if (doVector)
-              {
-                ierr = VecSetValue(b, I, rhsShift, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
-            if (doMatrix)
-            {
-              for (const auto& c : constraints.expand(col))
-              {
-                const PetscInt J = static_cast<PetscInt>(c.index);
-                const PetscScalar v = Math::conj(r.coefficient) * val * c.coefficient;
-                // Insert unconditionally. PETSc decides whether zero-valued
-                // insertions affect the pattern according to its current
-                // matrix options.
-                ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
-          }
+        PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
+        const auto insert = [&]() {
+          if (doMatrix)
+            element.addTo(A);
+          element.addTo(b);
         };
 
         auto vector_entry = [&](Index row, PetscScalar val) {
@@ -735,7 +671,6 @@ namespace Rodin::Assembly
         // ------------------------
         if (doMatrix || liftBoundary)
         {
-          IndexVector rowsDOF;
           for (auto& bfi : pb.getLocalBFIs())
           {
             const auto& attrs = bfi.getAttributes();
@@ -770,22 +705,12 @@ namespace Rodin::Assembly
               }
               bfi.setPolytope(*it);
 
-              const auto& testDOFs = bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
-                                                             : testFES.getDOFs(d, idx);
-              rowsDOF.assign(testDOFs.begin(), testDOFs.end());
-              const auto& colsDOF = bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
-                                                             : trialFES.getDOFs(d, idx);
-
-              for (Index i = 0; i < static_cast<Index>(rowsDOF.size()); ++i)
-              {
-                const PetscInt I = rowsDOF[i];
-                for (Index j = 0; j < static_cast<Index>(colsDOF.size()); ++j)
-                {
-                  const PetscInt J = colsDOF[j];
-                  const PetscScalar val = bfi.integrate(j, i);
-                  matrix_entry(I, J, val);
-                }
-              }
+              element.setRows(bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
+                                                      : testFES.getDOFs(d, idx));
+              element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
+                                                          : trialFES.getDOFs(d, idx));
+              element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+              insert();
             }
           }
 
@@ -817,8 +742,7 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              // Preserve test indices: getDOFs may reuse scratch storage on the next call.
-              const auto rowsDOF = testFES.getDOFs(td, tidx);
+              element.setRows(testFES.getDOFs(td, tidx));
 
               for (auto trIt = trialseq.getIterator(); trIt; ++trIt)
               {
@@ -834,20 +758,10 @@ namespace Rodin::Assembly
 
                 // NOTE: do NOT skip ghost trial entities here: they still contribute to
                 // owned test rows, producing off-process columns in MatSetValue.
-                const auto& colsDOF = trialFES.getDOFs(rd, ridx);
-
+                element.setColumns(trialFES.getDOFs(rd, ridx));
                 bfi.setPolytope(*trIt, *teIt);
-
-                for (Index i = 0; i < static_cast<Index>(rowsDOF.size()); ++i)
-                {
-                  const PetscInt I = rowsDOF[i];
-                  for (Index j = 0; j < static_cast<Index>(colsDOF.size()); ++j)
-                  {
-                    const PetscInt J = colsDOF[j];
-                    const PetscScalar val = bfi.integrate(j, i);
-                    matrix_entry(I, J, val);
-                  }
-                }
+                element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+                insert();
               }
             }
           }
@@ -868,8 +782,10 @@ namespace Rodin::Assembly
               ierr = MatGetRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;
-              for (PetscInt j = 0; j < nc; ++j)
-                matrix_entry(static_cast<Index>(i), static_cast<Index>(cols[j]), vals[j]);
+              element.setRows(std::array{i});
+              element.setColumns(std::span(cols, static_cast<size_t>(nc)));
+              element.evaluate([&](size_t, size_t j) { return vals[j]; });
+              insert();
               ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;
@@ -1470,42 +1386,11 @@ namespace Rodin::Assembly
           return owned;
         };
 
-        auto matrix_entry = [&](Index row, Index col, PetscScalar val) {
-          if (!doMatrix)
-          {
-            if (!constraints.isFixed(row) && constraints.isFixed(col))
-            {
-              const PetscScalar shift = -val * constraints.getFixedValue(col);
-              ierr = VecSetValue(b, rowOf(static_cast<PetscInt>(row)), shift, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-            }
-            return;
-          }
-          const PetscScalar colValue = constraints.isIdentified(col)
-            ? constraints.getIdentificationValue(col)
-            : PetscScalar(0);
-          for (const auto& r : constraints.expand(row))
-          {
-            const PetscInt I = rowOf(static_cast<PetscInt>(r.index));
-            if (colValue != PetscScalar(0))
-            {
-              const PetscScalar rhsShift = -Math::conj(r.coefficient) * val * colValue;
-              ierr = VecSetValue(b, I, rhsShift, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-            for (const auto& c : constraints.expand(col))
-            {
-              const PetscInt J = colOf(static_cast<PetscInt>(c.index));
-              const PetscScalar v = Math::conj(r.coefficient) * val * c.coefficient;
-              // Insert unconditionally. PETSc decides whether zero-valued
-              // insertions affect the pattern according to its current
-              // matrix options.
-              ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-          }
+        PETSc::Assembly::ElementMatrix element(constraints, doMatrix, rowOf, colOf);
+        const auto insert = [&]() {
+          if (doMatrix)
+            element.addTo(A);
+          element.addTo(b);
         };
 
         auto vector_entry = [&](Index row, PetscScalar val) {
@@ -1530,7 +1415,6 @@ namespace Rodin::Assembly
 
         if (doMatrix || liftBoundary)
         {
-          IndexVector rows;
           for (auto& bfi : pb.getLocalBFIs())
           {
             const auto uUUID = bfi.getTrialFunction().getUUID();
@@ -1577,22 +1461,14 @@ namespace Rodin::Assembly
               }
               bfi.setPolytope(*it);
 
-              const auto& testDOFs =
-                bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices() : vFES.getDOFs(d, idx);
-              rows.assign(testDOFs.begin(), testDOFs.end());
-              const auto& cols = bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
-                                                          : uFES.getDOFs(d, idx);
-
-              for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-              {
-                const PetscInt I = vOff + rows[i];
-                for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-                {
-                  const PetscInt J = uOff + cols[j];
-                  const PetscScalar val = bfi.integrate(j, i);
-                  matrix_entry(I, J, val);
-                }
-              }
+              element.setRows(
+                bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices() : vFES.getDOFs(d, idx),
+                vOff);
+              element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
+                                                          : uFES.getDOFs(d, idx),
+                uOff);
+              element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+              insert();
             }
           }
 
@@ -1631,7 +1507,7 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              const auto rows = vFES.getDOFs(td, tidx);
+              element.setRows(vFES.getDOFs(td, tidx), vOff);
 
               for (auto trIt = trialseq.getIterator(); trIt; ++trIt)
               {
@@ -1646,20 +1522,10 @@ namespace Rodin::Assembly
                 }
 
                 // do not skip ghost trial entity: off-proc columns are fine
-                const auto& cols = uFES.getDOFs(rd, ridx);
-
+                element.setColumns(uFES.getDOFs(rd, ridx), uOff);
                 bfi.setPolytope(*trIt, *teIt);
-
-                for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-                {
-                  const PetscInt I = vOff + rows[i];
-                  for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-                  {
-                    const PetscInt J = uOff + cols[j];
-                    const PetscScalar val = bfi.integrate(j, i);
-                    matrix_entry(I, J, val);
-                  }
-                }
+                element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+                insert();
               }
             }
           }
@@ -1690,11 +1556,10 @@ namespace Rodin::Assembly
               ierr = MatGetRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;
-              for (PetscInt j = 0; j < nc; ++j)
-              {
-                matrix_entry(static_cast<Index>(vOff) + static_cast<Index>(i),
-                  static_cast<Index>(uOff) + static_cast<Index>(cols[j]), vals[j]);
-              }
+              element.setRows(std::array{i}, vOff);
+              element.setColumns(std::span(cols, static_cast<size_t>(nc)), uOff);
+              element.evaluate([&](size_t, size_t j) { return vals[j]; });
+              insert();
               ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
               assert(ierr == PETSC_SUCCESS);
               (void)ierr;

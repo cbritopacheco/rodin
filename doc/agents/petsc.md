@@ -39,6 +39,15 @@ Pattern-stability regression tests:
 `tests/manufactured/Rodin/PETSc/TargetedAssemblyTest.cpp` (reuse keeps the
 sparsity pattern with 0 mallocs; structural zeros stay allocated).
 
+## Insertion of element matrices
+
+`PETSc::Assembly::ElementMatrix` writes an element matrix in the rows and
+columns of the system: it applies the constraints and the field layout once per
+degree of freedom and inserts the whole element with one call. The OpenMP
+backend collects the entries of each thread in `MatrixEntries`, and one thread
+inserts them by rows. Do not insert the entries one by one: each call checks the
+state of the matrix and searches its row again.
+
 ## Named bilinear forms
 
 `Rodin::Variational::MassForm`, `DiffusionForm`, `HelmholtzForm`, and
