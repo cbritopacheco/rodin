@@ -43,6 +43,8 @@ copos_benchmark(ScalarTransportTest SUBJECT transport SOURCES
   transport/ScalarTransportTest.cpp)
 copos_benchmark(ResidenceTimeTest SUBJECT transport
   SOURCES transport/ResidenceTimeTest.cpp)
+copos_benchmark(KaplanMeierTest SUBJECT transport
+  SOURCES transport/KaplanMeierTest.cpp)
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
 

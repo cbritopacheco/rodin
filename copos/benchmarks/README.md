@@ -142,6 +142,7 @@ Solo el operador, con reacciones lineales genéricas. Las cinéticas están cong
 |---|---|---|
 | `ScalarTransportTest` | orden 2 en espacio (2D y 3D) y 1 en tiempo; norma que no crece; coeficientes comparados por valor | término antisimétrico fuera del residuo de SUPG con $\nabla\cdot a\ne0$: orden 1; sin él: la norma crece; historia integrada con un punto: un escalar uniforme deja de serlo |
 | `ResidenceTimeTest` | la edad exacta de una corriente uniforme se conserva a redondeo | historia integrada con un punto: la edad deja de ser exacta |
+| `KaplanMeierTest` | la fracción que queda tras un tiempo cuando algunas salidas no se ven, frente a una tabla publicada | contar como salidas las que no se ven: vida media 16 en lugar de 23 |
 
 ## Ventrículo 0D
 
@@ -171,4 +172,5 @@ leyéndolo.
 | `ArterialLesion3D` | `LogConformationTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
 | `Atrium`, CPU y dispositivo | las de flujo; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía, el modo Newton y la comparación de los dos caminos se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
-| `ProteinTest`, `Pathlines3D`, `KokkosAtriumRemesh` | — | sin prueba propia |
+| `Pathlines3D` | `KaplanMeierTest` | las trayectorias; su trazador, `Variational::Flow`, tiene pruebas en `tests/unit` |
+| `ProteinTest`, `KokkosAtriumRemesh` | — | sin prueba propia |

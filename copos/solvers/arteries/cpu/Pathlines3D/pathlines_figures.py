@@ -236,7 +236,7 @@ def inflow_shape(folder, n=400):
 def kaplan_meier(t, event):
     """Survival S(t) right after each sorted time, and Greenwood variance."""
     import numpy as np
-    o = np.argsort(t, kind="stable")
+    o = np.lexsort((~event, t))     # at equal times the exits come first
     t, e = t[o], event[o].astype(float)
     n = len(t)
     risk = n - np.arange(n, dtype=float)

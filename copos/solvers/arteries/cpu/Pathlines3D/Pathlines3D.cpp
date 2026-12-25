@@ -23,7 +23,7 @@
  *   -pl_out       <stem>       output stem (default <dir>/pathlines)
  *   -pl_seeds     200          seeds over the inlet (Fibonacci disc)
  *   -pl_releases  8            release phases, equally spaced in the cycle
- *   -pl_substeps  4            tracing sub-steps per snapshot interval
+ *   -pl_substeps  4            tracing sub-steps per (median) snapshot interval
  *   -pl_transits  3            stop after this many mean transit times L/U
  *   -pl_horizon   6            ... but never before this many cycles (washout)
  *   -pl_period    <s>          cycle period (default: read from run.log)
@@ -52,9 +52,10 @@
  * trajectory, the time spent in the slab and in the sac, and the time from
  * the first entry to the last exit. Over the trajectories that entered, the
  * washout curve (the fraction still to leave for good, against the time
- * since entry, in cycles) and its median, p90 and half-life. Trajectories
- * stopped while still able to return (trapped, horizon) are censored: their
- * times are lower bounds, and the censored fraction is reported.
+ * since entry, in cycles), its half-life and the time when 90 % have left.
+ * Trajectories stopped while still able to return (trapped, horizon) are
+ * censored: their times are lower bounds, the curve is the Kaplan-Meier
+ * estimate, and the censored fraction is reported.
  *
  * Time: the snapshots of the last cycle are a periodic field, u(t + T) = u(t).
  * Each sub-step of length dtau freezes the field at the sub-step midpoint
@@ -98,6 +99,8 @@
 #include <Rodin/Math/RungeKutta/RK4.h>
 #include <Rodin/Variational.h>
 #include <Rodin/Variational/Flow.h>
+
+#include "Copos/Transport/KaplanMeier.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
@@ -686,11 +689,16 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         const Real transit = m_axialExtent / m_meanSpeed;
         const Real tMax = std::max(m_cfg.transits * transit, m_cfg.horizon * m_period);
-        // Sub-step: a fraction of the (smallest) snapshot interval.
-        Real snapDt = m_span;
+        // Sub-step: a fraction of the median snapshot interval. The solver also
+        // writes one step after each output at a cycle boundary, so the shortest
+        // interval is that of its time step.
+        std::vector<Real> intervals;
         for (size_t s = 0; s + 1 < m_times.size(); ++s)
-          snapDt = std::min(snapDt, m_times[s + 1] - m_times[s]);
-        const Real dtau = snapDt / static_cast<Real>(std::max<size_t>(1, m_cfg.substeps));
+          intervals.push_back(m_times[s + 1] - m_times[s]);
+        const auto median = intervals.begin() + intervals.size() / 2;
+        std::nth_element(intervals.begin(), median, intervals.end());
+        const Real dtau =
+          *median / static_cast<Real>(std::max<size_t>(1, m_cfg.substeps));
         const Real stagnation = StagnationFraction * m_axialExtent;
         const size_t stagnationSteps = static_cast<size_t>(std::ceil(m_period / dtau));
         Alert::Info() << "[integrate] mean transit L/U = " << transit << " s, t_max = " << tMax
@@ -796,15 +804,17 @@ namespace Rodin::Examples::ViscoelasticFluids
             for (size_t i = 1; i < tr.samples.size(); ++i)
             {
               const bool cur = inRegion(tr.samples[i].x, k);
-              const Real dt = tr.samples[i].t - tr.samples[i - 1].t;
-              // Trapezoid of the indicator: half a step at a crossing.
-              tr.inside[k] += 0.5 * dt * (Real(prev) + Real(cur));
+              const Real t0 = tr.samples[i - 1].t;
+              const Real t1 = tr.samples[i].t;
+              // Trapezoid of the indicator: half a step at a crossing, so a
+              // crossing happens at the middle of its step.
+              tr.inside[k] += 0.5 * (t1 - t0) * (Real(prev) + Real(cur));
+              if (cur && tr.firstIn[k] < 0.0)
+                tr.firstIn[k] = 0.5 * (t0 + t1);
               if (cur)
-              {
-                if (tr.firstIn[k] < 0.0)
-                  tr.firstIn[k] = tr.samples[i].t;
-                tr.lastIn[k] = tr.samples[i].t;
-              }
+                tr.lastIn[k] = t1;
+              else if (prev)
+                tr.lastIn[k] = 0.5 * (t0 + t1);
               prev = cur;
             }
           }
@@ -937,16 +947,18 @@ namespace Rodin::Examples::ViscoelasticFluids
         const char* names[2] = { "lesion", "sac" };
         std::ofstream sum(stem.string() + "_lesion.csv");
         sum << "region,period,released,entered,censored,timeMedian_T,timeP90_T,timeMean_T,"
-               "spanMedian_T,spanP90_T,washoutHalf_T,remaining1T,remaining2T,remaining4T\n";
+             "washoutP90_T,washoutHalf_T,remaining1T,remaining2T,remaining4T\n";
         std::ofstream wash(stem.string() + "_washout.csv");
         wash << "region,tau_T,remaining\n";
         for (size_t k = 0; k < 2; ++k)
         {
           if (k == 1 && !m_dilation)
             continue;
-          // span: time from the first entry to the last exit, in cycles;
-          // censored: stopped while able to return (not at the outlet).
-          std::vector<Real> time, span;
+          // span: time from the first entry to the last exit, in cycles, and
+          // whether it is censored: stopped while able to return (not at the
+          // outlet), so that the last exit may come later.
+          std::vector<Real> time;
+          std::vector<Copos::Transport::KaplanMeier::Member> span;
           size_t released = 0, censored = 0;
           for (const auto& tr : m_trajectories)
           {
@@ -958,36 +970,30 @@ namespace Rodin::Examples::ViscoelasticFluids
             time.push_back(tr.inside[k] / m_period);
             const bool cens = tr.exit != "outlet";
             censored += cens;
-            const Real last = cens ? tr.samples.back().t : tr.lastIn[k];
-            span.push_back((last - tr.firstIn[k]) / m_period);
+            span.emplace_back((tr.lastIn[k] - tr.firstIn[k]) / m_period, cens);
           }
           if (time.empty())
             continue;
           std::sort(time.begin(), time.end());
-          std::sort(span.begin(), span.end());
-          const auto q = [](const std::vector<Real>& v, Real f) {
-            return v[std::min(v.size() - 1, static_cast<size_t>(f * v.size()))];
-          };
-          const auto remaining = [&span](Real tau) {
-            return static_cast<Real>(span.end() - std::upper_bound(span.begin(), span.end(), tau))
-              / static_cast<Real>(span.size());
+          const auto q = [&time](Real f) {
+            return time[std::min(time.size() - 1, static_cast<size_t>(f * time.size()))];
           };
           const Real mean = std::accumulate(time.begin(), time.end(), 0.0) / time.size();
-          // Half-life: the first tau at which half of the entered are gone
-          // for good (nan if the horizon is reached first).
-          const Real half = remaining(span.back()) <= 0.5 ? q(span, 0.5) : std::numeric_limits<Real>::quiet_NaN();
-          sum << names[k] << ',' << m_period << ',' << released << ',' << time.size() << ','
-              << static_cast<Real>(censored) / time.size() << ',' << q(time, 0.5) << ',' << q(time, 0.9) << ','
-              << mean << ',' << q(span, 0.5) << ',' << q(span, 0.9) << ',' << half << ','
-              << remaining(1.0) << ',' << remaining(2.0) << ',' << remaining(4.0) << '\n';
-          const Real tauMax = span.back();
-          for (Real tau = 0.0; tau <= tauMax + 1.0e-12; tau += WashoutStep)
+          const Copos::Transport::KaplanMeier remaining(std::move(span));
+          const Real half = remaining.getQuantile(0.5);
+          sum << names[k] << ',' << m_period << ',' << released << ',' << time.size()
+              << ',' << static_cast<Real>(censored) / time.size() << ',' << q(0.5) << ','
+              << q(0.9) << ',' << mean << ',' << remaining.getQuantile(0.9) << ',' << half
+              << ',' << remaining(1.0) << ',' << remaining(2.0) << ',' << remaining(4.0)
+              << '\n';
+          for (Real tau = 0.0; tau <= remaining.getLastTime() + 1.0e-12;
+               tau += WashoutStep)
             wash << names[k] << ',' << tau << ',' << remaining(tau) << '\n';
           Alert::Info() << "[" << names[k] << "] " << time.size() << " of " << released
                         << " trajectories entered (" << 100.0 * censored / time.size()
-                        << " % censored); time inside: median " << q(time, 0.5) << " T, p90 " << q(time, 0.9)
-                        << " T; washout half-life " << half << " T, remaining after 1 T "
-                        << remaining(1.0) << Alert::Raise;
+                        << " % censored); time inside: median " << q(0.5) << " T, p90 "
+                        << q(0.9) << " T; washout half-life " << half
+                        << " T, remaining after 1 T " << remaining(1.0) << Alert::Raise;
         }
       }
 
