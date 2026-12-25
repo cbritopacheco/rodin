@@ -700,7 +700,6 @@ namespace Rodin::Solver
             m_report.iterations = it;
             m_report.initialResidual = r0;
             m_report.finalResidual = r;
-            m_report.finalStepNorm = 0.0;
             m_report.reason = ConvergedReason::ResidualNormIsNotFinite;
             m_report.converged = false;
             notify();
@@ -713,7 +712,6 @@ namespace Rodin::Solver
           m_report.iterations = it;
           m_report.initialResidual = r0;
           m_report.finalResidual = r;
-          m_report.finalStepNorm = 0.0;
 
           if (r <= m_atol)
           {

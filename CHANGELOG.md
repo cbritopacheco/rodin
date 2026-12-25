@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `NewtonSolver` reports the norm of the last correction when the residual
+  converges, instead of zero.
 - The Phan-Thien-Tanner factor of the viscoelastic atrial solvers follows the
   trace of the conformation within a time step (`ptt` greater than zero).
 - The developed inflow of the viscoelastic atrial solvers accounts for the
