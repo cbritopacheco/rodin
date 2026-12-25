@@ -137,6 +137,8 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
 | `test_kolmogorov_viscoelastic` | flujo de Kolmogorov; se corre a mano | — |
+| `AxisymmetricWomersley*` | `ArterialLesionAxi` da el flujo pulsátil exacto de un tubo newtoniano; con BDF2 la mitad del paso baja el error de 1,6 % a 0,7 %. No llega a dividirlo entre 4, porque las proyecciones del paso anterior dejan un error de orden 1 que baja con la malla | BDF1: de 3,1 % a 1,8 % |
+| `AxisymmetricOldroyd*` | lo mismo con un fluido de Oldroyd-B, con la mitad de la viscosidad en el polímero y λ = 0,3 períodos: de 11,5 % a 4,7 % con 8 celdas en el radio | la solución newtoniana: de 12,5 % a 7,9 % |
 | `AxisymmetricWallViscosity*` | con Carreau–Yasuda y BDF2, el esfuerzo de pared que escribe `ArterialLesionAxi` es η(g) g con la velocidad del propio paso (al 5 %, por la malla), y una presión de salida de 10 kPa no mueve la sangre | la viscosidad de 2uⁿ⁺¹ − uⁿ, la velocidad que advecta el paso siguiente: entre 0,50 y 1,36 veces |
 | `PlaneAtrium*Channel` | los tres solvers viscoelásticos planos dan el esfuerzo exacto de un canal desarrollado, con error que baja a la mitad al refinar (del 10 a 16 % al 5 a 7 %); la salida, también por las venas, no crea esfuerzo | λ exacto de 0,04 s en lugar de 0,06; ψ = 0 impuesto donde el fluido sale: 2,7 veces el esfuerzo de la pared |
 
@@ -173,8 +175,8 @@ leyéndolo.
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real |
-| `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `AxisymmetricWallViscosity*`, `ViscoelasticEnergyTest`, `lesion_energy.py` | la forma axisimétrica y BDF2 solo se midieron a mano |
-| `ArterialLesion3D` | `LogConformationTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
+| `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `AxisymmetricWallViscosity*`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
+| `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
 | `Atrium`, CPU y dispositivo | las de flujo; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía, el modo Newton y la comparación de los dos caminos se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
 | `ProteinTest`, `Pathlines3D`, `KokkosAtriumRemesh` | — | sin prueba propia |

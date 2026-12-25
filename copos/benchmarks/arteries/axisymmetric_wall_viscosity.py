@@ -17,44 +17,14 @@ quadrature of its traction is not exact, the fluid moves and the solver stops.
 """
 
 import argparse
-import glob
 import os
-import shutil
-import subprocess
 import sys
 
-import h5py
 import numpy as np
 
-LENGTH, RADIUS = 3.0, 0.5  # in diameters
-CELLS_Z, CELLS_R = 18, 16
-INLET, OUTLET, WALL, AXIS = 1, 2, 3, 4
+import pipe
+
 TOLERANCE = 0.1  # of the stress; the mesh gives half of it
-
-
-def write_mesh(name):
-    """The meridian half plane of the pipe, with the axis at r = 0."""
-    def node(i, j):
-        return j * (CELLS_Z + 1) + i + 1
-
-    vertices = [(LENGTH * i / CELLS_Z, RADIUS * j / CELLS_R, 0)
-                for j in range(CELLS_R + 1) for i in range(CELLS_Z + 1)]
-    edges = [(node(i, 0), node(i + 1, 0), AXIS) for i in range(CELLS_Z)]
-    edges += [(node(i + 1, CELLS_R), node(i, CELLS_R), WALL) for i in range(CELLS_Z)]
-    edges += [(node(0, j + 1), node(0, j), INLET) for j in range(CELLS_R)]
-    edges += [(node(CELLS_Z, j), node(CELLS_Z, j + 1), OUTLET) for j in range(CELLS_R)]
-    triangles = []
-    for j in range(CELLS_R):
-        for i in range(CELLS_Z):
-            a, b, c, d = node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1)
-            triangles += [(a, b, d, 1), (b, c, d, 1)]
-    with open(name, "w", encoding="ascii") as mesh:
-        mesh.write("MeshVersionFormatted 2\nDimension 2\n")
-        for title, rows in (("Vertices", vertices), ("Edges", edges),
-                            ("Triangles", triangles)):
-            mesh.write(f"{title}\n{len(rows)}\n")
-            mesh.writelines(" ".join(map(repr, row)) + "\n" for row in rows)
-        mesh.write("End\n")
 
 
 def get_viscosity(shear):
@@ -82,40 +52,20 @@ def main():
     parser.add_argument("--extrapolated", action="store_true",
                         help="compare with the viscosity of 2 u^{n+1} - u^n")
     args, options = parser.parse_known_args()
-    program = os.path.abspath(args.program)
     directory = os.path.join(args.directory, "run")
-    shutil.rmtree(directory, ignore_errors=True)
-    os.makedirs(directory)
-    write_mesh(os.path.join(directory, "pipe.mesh"))
-    log = os.path.join(directory, "run.log")
-    with open(log, "w", encoding="utf-8") as output:
-        code = subprocess.run(
-            [program, "-al_mesh", "pipe.mesh", "-al_fluid", "cy", "-al_time_order", "2",
-             "-al_re", "20", "-al_wo", "2", "-al_amplitude", "0.9", "-al_cycles", "1",
-             "-al_steps_per_cycle", "10", "-al_output_every", "1",
-             "-al_outlet_pressure", "10000",
-             *options],
-            cwd=directory, stdin=subprocess.DEVNULL, stdout=output,
-            stderr=subprocess.STDOUT, check=False).returncode
-    if code != 0:
-        sys.exit(f"the solver stopped with code {code}: see {log}")
+    pipe.run(args.program, directory, [
+        "-al_fluid", "cy", "-al_time_order", "2", "-al_re", "20", "-al_wo", "2",
+        "-al_amplitude", "0.9", "-al_cycles", "1", "-al_steps_per_cycle", "10",
+        "-al_outlet_pressure", "10000", *options])
+    points, cells = pipe.read_mesh(directory)
 
-    def read(field):
-        steps = []
-        for name in sorted(glob.glob(os.path.join(directory, f"*.{field}.r0.*.h5"))):
-            with h5py.File(name) as file:
-                steps.append(file["GridFunction/Values/Data"][:])
-        return np.array(steps)
-
-    with h5py.File(glob.glob(os.path.join(directory, "*.r0.mesh.h5"))[0]) as file:
-        points = file["Mesh/Geometry/Vertices"][:]
-        cells = file["Mesh/XDMF/Topology"][:].reshape(-1, 4)[:, 1:].astype(int)
     # The cells with an edge on the wall, away from the two ends.
     z, r = points[:, 0] / points[:, 0].max(), points[:, 1]
     on_wall = (r > r.max() * (1 - 1e-9)) & (z > 0.3) & (z < 0.9)
     cells = cells[on_wall[cells].sum(axis=1) == 2]
-    stress = np.linalg.norm(read("shearStress")[:, on_wall], axis=2).mean(axis=1)
-    velocity = read("velocity")
+    stress = pipe.read_field(directory, "shearStress")[:, on_wall]
+    stress = np.linalg.norm(stress, axis=2).mean(axis=1)
+    velocity = pipe.read_field(directory, "velocity")
 
     worst = 0.0
     for step in range(1, len(velocity)):

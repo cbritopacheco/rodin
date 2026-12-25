@@ -175,6 +175,22 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
       PROPERTIES PASS_REGULAR_EXPRESSION "THE STRESS IS WRONG")
   endif()
 
+  # The exact pulsatile flow of a pipe with BDF2, of a Newtonian fluid and of an
+  # Oldroyd-B one. The controls run with BDF1 and compare the second fluid with the
+  # solution of the first one.
+  function(copos_solver_womersley name)
+    copos_solver_test(${name} arteries axisymmetric_womersley
+      ArterialLesionAxi_viscous_logarithmic_implicit ${ARGN})
+  endfunction()
+  copos_solver_womersley(AxisymmetricWomersleyTest)
+  copos_solver_womersley(AxisymmetricWomersleyControl -al_time_order 1)
+  copos_solver_womersley(AxisymmetricOldroydTest --deborah 0.3)
+  copos_solver_womersley(AxisymmetricOldroydControl --deborah 0.3 --exact-deborah 0)
+  if (TEST AxisymmetricWomersleyControl)
+    set_tests_properties(AxisymmetricWomersleyControl AxisymmetricOldroydControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE FLOW IS WRONG")
+  endif()
+
   # The wall stress of the axisymmetric arteries with BDF2 and a viscosity that
   # depends on the shear rate. The control takes the viscosity of the velocity that
   # advects the next step.
