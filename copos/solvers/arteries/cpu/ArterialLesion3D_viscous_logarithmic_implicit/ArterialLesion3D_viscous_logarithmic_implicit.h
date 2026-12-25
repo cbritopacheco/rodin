@@ -367,9 +367,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         std::string formulation = "psi_rb";
 
         /// @brief Stabilisation constants of "psi_rb" and "exp" (tau_psi =
-        ///        (lambda/(2 eta_p)) alpha3), linear
-        ///        elements (Moreno et al. 2019): alpha1 = [c1 eta_0/h1^2 + c2
-        ///        rho |u|/h2]^-1, alpha2 = h1^2/(c1 alpha1), alpha3 = [c3 f/(2
+        ///        (lambda/(2 eta_p)) alpha3), linear elements (Moreno et al.
+        ///        2019): alpha1 = [c1 eta_0/h1^2 + c2 rho |u|/h2]^-1,
+        ///        alpha2 = h1^2/(c1 alpha1), alpha3 = [c3 f/(2
         ///        eta_p) + c4 (lambda |u|/(2 eta_p h2) + lambda |grad u|/eta_p)]^-1,
         ///        h1 = |K|^(1/3), h2 the length of K along u.
         Real c1 = 4.0;
@@ -394,31 +394,25 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        as in the stress adjoint of Moreno et al.); off (default):
         ///        the convective part only. JN carries the deformation terms
         ///        of N, of size |grad u| and of either sign, and tau |JN| =
-        ///        O(1) in the stenosis throat: with it, Newton failed at t =
-        ///        0.046 s in the S75 test (dt cut by 8), without it no step
-        ///        was rejected to t = 0.115 s. In the sPTT pipe both give the
-        ///        same errors.
+        ///        O(1) in the throat of a stenosis: with it, Newton fails at
+        ///        t = 0.046 s in the S75 test; without it no step is rejected
+        ///        up to t = 0.115 s. In the sPTT pipe both give the same
+        ///        errors.
         bool adjointReaction = false;
 
-        /// @brief "psi_rb" and "exp": keep d_t of the FE field (BDF) in the
-        ///        residual that drives the stress subscale (on, default);
-        ///        off: without it, as in the OSS, where P^perp[d_t psi_h] = 0,
-        ///        and as in the term-by-term form of Castillo, Moreno, Baiges,
-        ///        Codina, ACME. Off was tried as the fix of the analysis
-        ///        below and refuted (S75 R Re 600, xcoarse, 200 steps/cycle):
-        ///        on ran the ramp cycle without a rejected step, off cut dt
-        ///        to 2e-5 s with max|sigma| ~ 2.5e4 Pa from t = 0.157 s. "exp": s~ = alpha3' (memS s~^n - R + Pi), R ~
-        ///        k_a (E - E_hist)/dtM, alpha3' -> 2 eta_p dt/lambda where
-        ///        alpha3 >> that: the stress s (E - I) + s~ seen by the
-        ///        momentum responds to E^{n+1} with s (1 - dt/dtM), -s/2 in
-        ///        BDF2. "psi_rb": With it, psi~^{n+1} contains
-        ///        -(tau'/dtM) psi_h^{n+1}, tau' = (1/dt + 1/tau)^-1 (BDF1 in
-        ///        the subscale) and dtM = 2 dt/3 (BDF2): the stress seen by
-        ///        the momentum, s Dexp[psi_h + psi~], responds to psi_h^{n+1}
-        ///        with the factor 1 - tau'/dtM, which is -1/2 wherever tau >>
-        ///        dt (slow flow, flow reversal, and everywhere as dt -> 0):
-        ///        the u-psi coupling changes sign. The S75 Re 600 test grew
-        ///        at ~8000 1/s from t = 0.135 s (deceleration) whatever dt.
+        /**
+         * @brief "psi_rb" and "exp": the residual that drives the stress
+         *        subscale keeps d_t of the FE field (BDF).
+         *
+         * Off, it leaves it out, as the term-by-term form of Castillo, Moreno,
+         * Baiges and Codina, where P^perp[d_t psi_h] = 0. On, psi~^{n+1} holds
+         * -(tau'/dtM) psi_h^{n+1}, tau' = (1/dt + 1/tau)^-1, and the stress of the
+         * momentum, s Dexp[psi_h + psi~], answers to psi_h^{n+1} with the factor
+         * 1 - tau'/dtM: -1/2 for BDF2 (dtM = 2 dt/3) where tau >> dt. In "exp"
+         * the same factor multiplies s E^{n+1}. In the S75 test (Re 600, 200 steps
+         * per cycle) no step of the ramp cycle is rejected with it; without it dt
+         * falls to 2e-5 s and max|sigma| reaches 2.5e4 Pa from t = 0.157 s.
+         */
         bool subscaleTimeResidual = true;
 
         /// @brief "sptt", "gsptt", "cy", "newtonian" or "owens" (file
@@ -551,11 +545,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         /// @brief BDF2 with "psi": the projections taken at the extrapolation
         ///        (u*, p*, psi*) instead of step n, as a bit mask: Pi[div u] 1,
         ///        Pi[grad p] 2, Pi[div sigma] 4, Pi[eps(u)] 8,
-        ///        Pi[(u^n . grad) psi] 16, Pi[u^n . grad psi_t] 32
-        ///        (axisymmetric). A projection lagged at step n leaves an
-        ///        O(dt) error times its weight. The default 8 extrapolates
+        ///        Pi[(u^n . grad) psi] 16. A projection lagged at step n leaves
+        ///        an O(dt) error times its weight. The default 8 extrapolates
         ///        Pi[eps(u)], whose weight alpha3 ~ eta_p/2 does not vanish with
-        ///        h. Extrapolating the others diverged: Pi[grad p], Pi[div u]
+        ///        h. Extrapolating the others diverges: Pi[grad p], Pi[div u]
         ///        and Pi[div sigma] (masks 2, 3, 6) in the axisymmetric
         ///        pulsatile Oldroyd-B test after 2 to 3 periods, and the psi
         ///        advection projection (16) with the "gsptt" blood model within
@@ -579,7 +572,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         Real conformationTolerance = 1.0e-6;
         Real newtonMaxStep = 2.0;
 
-        /// @brief Impose psi = 0 (relaxed fluid) on the inlet.
+        /// @brief Impose psi on the inlet: 0 (relaxed fluid), or that of
+        ///        inletDevelopedConformation.
         bool inletConformation = true;
 
         /// @brief Print the Newton history at every step, not only the first three.
@@ -587,9 +581,10 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         /// @brief Keep the D2exp parts of the linearisation, of the S1 div
         ///        sigma term and of the subscale stress Dexp_psi[psi~] of
-        ///        "psi_rb" (quadratic Newton). Without them the converged solution is the
-        ///        same, Newton converges linearly, and each iteration costs
-        ///        less (four bilinear and two linear integrals fewer).
+        ///        "psi_rb" (quadratic Newton). Without them the converged
+        ///        solution is the same, Newton converges linearly, and each
+        ///        iteration costs less (four bilinear and two linear integrals
+        ///        fewer).
         bool newtonD2 = true;
 
         /// @brief Quadrature degree of the integrals that read the pointwise
@@ -617,10 +612,10 @@ namespace Rodin::Examples::ViscoelasticFluids
         /// @brief No-slip kinematics in the psi equation. At a no-slip wall
         ///        grad u = a n^T with a . n = 0 (pure shear), but a P1 velocity
         ///        on a faceted curved wall gives the first element layer a
-        ///        spurious normal extension n n^T, which stretched psi along
-        ///        the wall normal at wall nodes (u = 0, nothing advects it
-        ///        away): psi ~ 12, |sigma| ~ 2e4 Pa on the distal flank of S75,
-        ///        stretch within 3-7 deg of the normal (runs 13-14). With it,
+        ///        spurious normal extension n n^T. It stretches psi along the
+        ///        wall normal at the wall nodes, where u = 0 and nothing advects
+        ///        it away: psi ~ 12, |sigma| ~ 2e4 Pa on the distal flank of
+        ///        S75, within 3 to 7 degrees of the normal. With this option
         ///        the gradient read by the psi equation (and its residual) is
         ///        L' = (1 - w) L + w (I - n n^T) L n n^T, w the P1 interpolant
         ///        of the wall-node indicator (1 on the wall, 0 from the first
@@ -639,9 +634,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        T/stepsPerCycle; a step of newtonHard or more iterations
         ///        shrinks the next one. Steps are clipped to end on the cycle
         ///        boundaries; BDF2 is then variable-step. Iterations count
-        ///        undamped ones only. Without it, a step
-        ///        whose Newton does not converge is accepted with a warning and
-        ///        any other failure stops the run.
+        ///        undamped ones only. Without it, a step whose Newton does not
+        ///        converge is accepted with a warning and any other failure
+        ///        stops the run.
         bool adaptiveTimeStep = true;
 
         /// @brief Retries of one step; the smallest dt is dt0 dtShrink^maxStepRetries.
@@ -687,7 +682,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        backflow on the outlet enters with no data.
         bool outletConformationInflow = true;
 
-        /// @brief Skew-symmetric psi advection, + (1/2)(div u*) psi : chi: the
+        /// @brief "psi": skew-symmetric advection, + (1/2)(div u*) psi : chi: the
         ///        discrete div u is not zero for P1/P1, and this restores the
         ///        L2 stability of the advection of psi (Temam's term of the
         ///        momentum equation, applied to psi). Weakly consistent.

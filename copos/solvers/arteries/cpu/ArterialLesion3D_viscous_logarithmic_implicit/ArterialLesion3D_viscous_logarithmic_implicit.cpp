@@ -3924,7 +3924,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     // Newton starts from x^n (BDF1) or from the extrapolation (1 + w) x^n - w
     // x^{n-1} (BDF2). The extrapolation of psi is skipped on the second step:
     // the start from rest with a non-zero inlet conformation makes psi^1 -
-    // psi^0 a jump, and 2 psi^1 a poor guess (Newton diverged for the "gsptt"
+    // psi^0 a jump, and 2 psi^1 a poor guess (Newton diverges for the "gsptt"
     // fluid). The iterates are set explicitly, since a rejected attempt may
     // have left them anywhere.
     const Real w = bdfRatio();
