@@ -39,13 +39,21 @@ endforeach()
 
 # ---- Arteries, viscoelastic flow -------------------------------------------
 # The same log-conformation formulation in the plane, in a pipe and on the
-# meridian half-plane.
+# meridian half-plane. The two on a plane mesh share a library.
 copos_program(ArterialLesion2D_viscous_logarithmic_implicit PETSC MPI SOURCES
   arteries/cpu/ArterialLesion2D_viscous_logarithmic_implicit.cpp)
 foreach(geometry 3D Axi)
   set(name ArterialLesion${geometry}_viscous_logarithmic_implicit)
   copos_program(${name} PETSC MPI SOURCES arteries/cpu/${name}/${name}.cpp)
 endforeach()
+if (TARGET ArterialLesion2D_viscous_logarithmic_implicit)
+  add_library(PlaneArtery STATIC arteries/cpu/PlaneArtery.cpp)
+  copos_link(PlaneArtery PETSC MPI)
+  foreach(geometry 2D Axi)
+    target_link_libraries(ArterialLesion${geometry}_viscous_logarithmic_implicit
+      PRIVATE PlaneArtery)
+  endforeach()
+endif()
 copos_program(Pathlines3D SOURCES arteries/cpu/Pathlines3D/Pathlines3D.cpp)
 target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
 
@@ -53,13 +61,23 @@ target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
 copos_program(ProteinTest PETSC SOURCES species/cpu/ProteinTest.cpp)
 
 # ---- Atrium ----------------------------------------------------------------
+# In the plane, with one program for each fluid: Carreau-Yasuda, and viscoelastic
+# blood with the stress as the unknown (viscous), with the exponential of the
+# logarithm of the conformation (viscous_logarithmic), and with the logarithm itself
+# and Newton (viscous_logarithmic_implicit). They share everything but the fluid.
 copos_program(LeftAtrium2D PETSC MPI SOURCES atrium/cpu/LeftAtrium2D.cpp)
-# Viscoelastic blood on the same section: stress as an unknown, conformation
-# as an exponential, and the logarithm itself as the unknown (Newton).
-foreach(variant viscous viscous_logarithmic viscous_logarithmic_implicit)
-  copos_program(LeftAtrium2D_${variant} PETSC MPI SOURCES
-    atrium/cpu/viscoelastic/LeftAtrium2D_${variant}.cpp)
-endforeach()
+if (TARGET LeftAtrium2D)
+  add_library(PlaneAtrium STATIC atrium/cpu/PlaneAtrium.cpp
+    atrium/cpu/viscoelastic/ViscoelasticPlaneAtrium.cpp
+    atrium/cpu/viscoelastic/LogarithmicPlaneAtrium.cpp)
+  copos_link(PlaneAtrium PETSC MPI)
+  target_link_libraries(LeftAtrium2D PRIVATE PlaneAtrium)
+  foreach(variant viscous viscous_logarithmic viscous_logarithmic_implicit)
+    copos_program(LeftAtrium2D_${variant} PETSC MPI SOURCES
+      atrium/cpu/viscoelastic/LeftAtrium2D_${variant}.cpp)
+    target_link_libraries(LeftAtrium2D_${variant} PRIVATE PlaneAtrium)
+  endforeach()
+endif()
 
 # Atrium in three dimensions. Its flow step also runs on the device, under
 # -atrium_device.

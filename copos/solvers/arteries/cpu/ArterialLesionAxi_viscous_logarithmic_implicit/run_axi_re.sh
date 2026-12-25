@@ -2,13 +2,13 @@
 # =============================================================================
 #  run_axi_re.sh -- pulsatile cases of ArterialLesionAxi at ONE Reynolds
 #  number, for the fluids of the study, several geometries. One terminal per
-#  Re (and, if wanted, one per fluid group: see run_axi_extra.sh).
+#  Re (and, if wanted, one per fluid group: FLUIDS="N CY").
 #
 #     ./run_axi_re.sh 100          # terminal 1   (Wo 2.5: coronary)
 #     ./run_axi_re.sh 300          # terminal 2   (Wo 4:   carotid / femoral)
 #     ./run_axi_re.sh 600          # terminal 3   (Wo 5.5: iliac)
 #
-#  Fluids (FLUIDS="D R" by default; run_axi_extra.sh does "N CY"):
+#  Fluids (FLUIDS="D R" by default):
 #     N    Newtonian: the sPTT at Wi = 0.01                         -> <geo>/N/
 #     D    weak-elasticity sPTT (beta 0.889, eps 0.1), Wi in WI_LIST -> <geo>/Wi<wi>/
 #     CY   Carreau-Yasuda of whole blood (Cho & Kensey 1991), no psi -> <geo>/CY/
@@ -57,7 +57,7 @@
 set -u
 
 if [[ $# -lt 1 ]]; then
-  sed -n '2,40p' "$0"; exit 1
+  sed -n '2,56p' "$0"; exit 1
 fi
 RE="$1"; shift
 

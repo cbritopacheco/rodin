@@ -33,6 +33,8 @@ copos_benchmark(OrthogonalProjectionTest SUBJECT flow PETSC SOURCES
 copos_benchmark(ConvectiveSubscaleTest SUBJECT flow SOURCES
   flow/ConvectiveSubscaleTest.cpp)
 copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
+copos_benchmark(PlanarWallShearTest SUBJECT flow PETSC MPI PROCESSES 2
+  SOURCES flow/PlanarWallShearTest.cpp)
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
@@ -48,6 +50,7 @@ copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereT
 copos_benchmark(TerminalCompartmentTest SUBJECT ventricle
   SOURCES ventricle/TerminalCompartmentTest.cpp)
 
+copos_benchmark(TimeSeriesTest SUBJECT run SOURCES run/TimeSeriesTest.cpp)
 # How the programs read their options and how they end. With an error in one
 # process the others must not wait for it.
 copos_benchmark(OptionsTest SUBJECT run PETSC SOURCES run/OptionsTest.cpp)
@@ -71,6 +74,8 @@ add_test(NAME LogConformationTest COMMAND LogConformationTest)
 set_tests_properties(LogConformationTest PROPERTIES LABELS "copos;arteries")
 copos_benchmark(PlanarLogConformationTest SUBJECT arteries
   SOURCES arteries/PlanarLogConformationTest.cpp)
+copos_benchmark(PulsatileInflowTest SUBJECT arteries
+  SOURCES arteries/PulsatileInflowTest.cpp)
 
 # Convergence studies of the log-conformation solver in the plane: channel flow
 # in space and time, and the Kolmogorov flow. Their headers give the options.
@@ -137,23 +142,30 @@ if (TARGET test_kolmogorov_viscoelastic)
     PROPERTIES PASS_REGULAR_EXPRESSION "the distance is above")
 endif()
 
-# The energy of the plane atrium solvers themselves, under a pressure that
-# reverses. In the control the fluid that enters is not damped.
+# The plane atrium solvers themselves: their energy under a pressure that reverses,
+# and the stress of a developed channel. In the first control the fluid that enters
+# is not damped, and the second one compares with another relaxation time.
 find_package(Python3 COMPONENTS Interpreter)
 if (Python3_FOUND)
   execute_process(COMMAND ${Python3_EXECUTABLE} -c "import h5py, numpy"
     RESULT_VARIABLE COPOS_H5PY_MISSING OUTPUT_QUIET ERROR_QUIET)
 endif()
 if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
-  # copos_solver_energy(<name> <solver> [<option>...])
-  function(copos_solver_energy name solver)
+  # copos_solver_test(<name> <subject> <script> <solver> [<option>...])
+  function(copos_solver_test name subject script solver)
     if (TARGET ${solver})
       add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/energy/plane_atrium_energy.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/${subject}/${script}.py
         $<TARGET_FILE:${solver}> ${CMAKE_CURRENT_BINARY_DIR}/${name} ${ARGN})
-      set_tests_properties(${name} PROPERTIES LABELS "copos;energy"
+      set_tests_properties(${name} PROPERTIES LABELS "copos;${subject}"
         ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
     endif()
+  endfunction()
+  function(copos_solver_energy name)
+    copos_solver_test(${name} energy plane_atrium_energy ${ARGN})
+  endfunction()
+  function(copos_solver_channel name)
+    copos_solver_test(${name} atrium plane_atrium_channel ${ARGN})
   endfunction()
   copos_solver_energy(PlaneAtriumEnergy LeftAtrium2D)
   copos_solver_energy(PlaneAtriumViscousEnergy LeftAtrium2D_viscous)
@@ -165,8 +177,51 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(PlaneAtriumEnergyControl
       PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
   endif()
+  # A negative drop makes the fluid leave through the veins.
+  copos_solver_channel(PlaneAtriumViscousChannel LeftAtrium2D_viscous
+    --lambda 0.004 --epsilon 0)
+  copos_solver_channel(PlaneAtriumLogarithmicChannel LeftAtrium2D_viscous_logarithmic)
+  copos_solver_channel(PlaneAtriumImplicitChannel
+    LeftAtrium2D_viscous_logarithmic_implicit)
+  copos_solver_channel(PlaneAtriumImplicitReversedChannel
+    LeftAtrium2D_viscous_logarithmic_implicit --drop -2.4)
+  copos_solver_channel(PlaneAtriumChannelControl
+    LeftAtrium2D_viscous_logarithmic_implicit --exact-lambda 0.04)
+  if (TEST PlaneAtriumChannelControl)
+    set_tests_properties(PlaneAtriumChannelControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE STRESS IS WRONG")
+  endif()
+
+  # The exact pulsatile flow of a pipe with BDF2, of a Newtonian fluid and of an
+  # Oldroyd-B one. The controls run with BDF1 and compare the second fluid with the
+  # solution of the first one.
+  function(copos_solver_womersley name)
+    copos_solver_test(${name} arteries axisymmetric_womersley
+      ArterialLesionAxi_viscous_logarithmic_implicit ${ARGN})
+  endfunction()
+  copos_solver_womersley(AxisymmetricWomersleyTest)
+  copos_solver_womersley(AxisymmetricWomersleyControl -al_time_order 1)
+  copos_solver_womersley(AxisymmetricOldroydTest --deborah 0.3)
+  copos_solver_womersley(AxisymmetricOldroydControl --deborah 0.3 --exact-deborah 0)
+  if (TEST AxisymmetricWomersleyControl)
+    set_tests_properties(AxisymmetricWomersleyControl AxisymmetricOldroydControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE FLOW IS WRONG")
+  endif()
+
+  # The wall stress of the axisymmetric arteries with BDF2 and a viscosity that
+  # depends on the shear rate. The control takes the viscosity of the velocity that
+  # advects the next step.
+  copos_solver_test(AxisymmetricWallViscosityTest arteries axisymmetric_wall_viscosity
+    ArterialLesionAxi_viscous_logarithmic_implicit)
+  copos_solver_test(AxisymmetricWallViscosityControl arteries
+    axisymmetric_wall_viscosity ArterialLesionAxi_viscous_logarithmic_implicit
+    --extrapolated)
+  if (TEST AxisymmetricWallViscosityControl)
+    set_tests_properties(AxisymmetricWallViscosityControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE VISCOSITY OF THE WALL IS WRONG")
+  endif()
 else()
-  message(STATUS "COPOS: no h5py, so the energy of whole solvers is not tested")
+  message(STATUS "COPOS: no h5py, so no whole solver is tested")
 endif()
 
 # These programs are small too.

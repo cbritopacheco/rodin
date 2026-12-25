@@ -10,7 +10,7 @@ boundary normal would not be the in-plane normal the formulation needs.
 Dropping the third coordinate is all that is required; nothing else changes.
 
 Triangles are reoriented to positive area, and the attributes are reported so
-the labels used by LeftAtrium2D.h can be checked against the file rather than
+the labels used by PlaneAtrium.h can be checked against the file rather than
 assumed:
 
     PV inlets : 6, 8, 10, 12

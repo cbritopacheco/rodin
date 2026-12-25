@@ -1,0 +1,41 @@
+/*
+ *          Copyright Oscar RUZ NUNES 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
+/**
+ * @file GhostedVector.h
+ * @brief Operations on the vectors of the distributed fields, which keep copies
+ *        of the values of their neighbours.
+ */
+#ifndef COPOS_RUN_GHOSTEDVECTOR_H
+#define COPOS_RUN_GHOSTEDVECTOR_H
+
+#include <cassert>
+
+#include <petscvec.h>
+
+#include <Rodin/Types.h>
+
+namespace Copos::Run
+{
+  /**
+   * @brief y <- y + a x, with the copies of y refreshed.
+   * @param[in] a Factor of x.
+   * @param[in] x Vector to add.
+   * @param[in,out] y Vector that changes.
+   */
+  inline void axpy(Rodin::Real a, const ::Vec& x, ::Vec& y)
+  {
+    PetscErrorCode ierr = VecAXPY(y, a, x);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecGhostUpdateBegin(y, INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    ierr = VecGhostUpdateEnd(y, INSERT_VALUES, SCATTER_FORWARD);
+    assert(ierr == PETSC_SUCCESS);
+    (void)ierr;
+  }
+}
+
+#endif
