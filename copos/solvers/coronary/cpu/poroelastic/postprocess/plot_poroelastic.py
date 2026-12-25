@@ -87,13 +87,14 @@ def shade_systole(ax, c):
         ax.axvspan(tau[a], tau[b - 1], color="0.92", lw=0, zorder=0)
 
 
-def mean_over(tau, y, mask=None):
-    if mask is None:
-        mask = np.ones_like(tau, bool)
-    if mask.sum() < 2:
-        return float(np.mean(y[mask])) if mask.any() else np.nan
-    integrate = getattr(np, "trapezoid", None) or np.trapz
-    return float(integrate(y[mask], tau[mask]) / (tau[mask][-1] - tau[mask][0]))
+def mean_over(t, y, mask=True):
+    """Time mean of y over the steps whose two ends are in the mask (trapezoidal rule).
+
+    The mask can have several pieces: diastole lies before and after systole.
+    """
+    inside = np.broadcast_to(mask, t.shape)
+    dt = np.diff(t) * (inside[1:] & inside[:-1])
+    return float(dt @ (y[1:] + y[:-1]) / (2 * dt.sum()))
 
 
 # ---------------------------------------------------------------------------
@@ -257,14 +258,13 @@ def cycle_rows(d, period, k_from_end):
 
 def diagnostics(d, period):
     """Checks one should look at before trusting a run."""
-    integrate = getattr(np, "trapezoid", None) or np.trapz
     t = d["t"]
     out = {}
     m1, m2 = cycle_rows(d, period, 1), cycle_rows(d, period, 2)
     m = m1 if m1 is not None else np.ones_like(t, bool)
 
     def avg(y, mask):
-        return float(integrate(y[mask], t[mask]) / (t[mask][-1] - t[mask][0]))
+        return mean_over(t, y, mask)
 
     qar = d["lv_q_ar"]
     qven = d["lv_q_ven"]
