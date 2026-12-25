@@ -1,6 +1,6 @@
 # ArterialLesionAxi: fluidos y verificación
 
-Flujo pulsátil en un tubo con una lesión, en el medio plano (x, r). Las ecuaciones y las opciones están en los comentarios del `.h` y del `.cpp`.
+Flujo pulsátil en un tubo con una lesión, en el medio plano (x, r). Las ecuaciones y las opciones están en los comentarios de `../PlaneArtery.h` y del `.cpp`.
 
 ## Fluidos (`-al_fluid`)
 

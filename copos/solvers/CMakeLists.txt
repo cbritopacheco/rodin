@@ -39,13 +39,21 @@ endforeach()
 
 # ---- Arteries, viscoelastic flow -------------------------------------------
 # The same log-conformation formulation in the plane, in a pipe and on the
-# meridian half-plane.
+# meridian half-plane. The two on a plane mesh share a library.
 copos_program(ArterialLesion2D_viscous_logarithmic_implicit PETSC MPI SOURCES
   arteries/cpu/ArterialLesion2D_viscous_logarithmic_implicit.cpp)
 foreach(geometry 3D Axi)
   set(name ArterialLesion${geometry}_viscous_logarithmic_implicit)
   copos_program(${name} PETSC MPI SOURCES arteries/cpu/${name}/${name}.cpp)
 endforeach()
+if (TARGET ArterialLesion2D_viscous_logarithmic_implicit)
+  add_library(PlaneArtery STATIC arteries/cpu/PlaneArtery.cpp)
+  copos_link(PlaneArtery PETSC MPI)
+  foreach(geometry 2D Axi)
+    target_link_libraries(ArterialLesion${geometry}_viscous_logarithmic_implicit
+      PRIVATE PlaneArtery)
+  endforeach()
+endif()
 copos_program(Pathlines3D SOURCES arteries/cpu/Pathlines3D/Pathlines3D.cpp)
 target_link_libraries(Pathlines3D PUBLIC Rodin::Location)
 
