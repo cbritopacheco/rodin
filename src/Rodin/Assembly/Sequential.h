@@ -1769,21 +1769,10 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells)
+              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
+                !constraints.hasPrescribedValue(trialFES.getDOFs(d, p)))
               {
-                const auto& boundaryDOFs = trialFES.getDOFs(d, p);
-                bool affected = false;
-                for (const Index column : boundaryDOFs)
-                {
-                  if (constraints.isFixed(column) &&
-                    constraints.getFixedValue(column) != ScalarType(0))
-                  {
-                    affected = true;
-                    break;
-                  }
-                }
-                if (!affected)
-                  continue;
+                continue;
               }
               const auto polytope = seq.getPolytope(p);
               bfi.setPolytope(polytope);
