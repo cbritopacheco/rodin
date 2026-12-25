@@ -112,10 +112,13 @@ RANKS_PER_CASE=30 CYCLES=4 copos/solvers/coronary/cpu/poroelastic/run_poroelasti
 ## Post-processing (CMAME figures)
 
 ```sh
-python3 -m pip install numpy matplotlib h5py pyvista pillow   # once
-copos/solvers/coronary/cpu/poroelastic/postprocess/compare_poroelastic_results.sh \
-  results/coronary_poroelastic_mpi results/coronary_poroelastic_mpi/figures
+python3 -m pip install numpy scipy matplotlib h5py pyvista pillow   # once
+copos/solvers/coronary/cpu/poroelastic/postprocess/compare_poroelastic_results.sh results/coronary_poroelastic_mpi
 ```
+
+The same script reads the runs of `run_poroelastic_scenarios.sh` (`results/coronary_poroelastic`) and of the
+monolithic solver, `run_fsi3d_cases.sh` (`results/coronary_fsi3d`). The figures go to `<results>/figures`;
+`SKIP_3D=1` leaves out those of the 3D fields.
 
 The last complete cycle of every `<geometry>/<scenario>` case is analysed.
 0D / coupling (`plot_poroelastic.py`): `fig_lv_poroelastic` (p_v, h, Φ, p̃,
@@ -126,7 +129,9 @@ distal volume), `fig_phase_loops` (Φ–p̃ and Q_ar–p̃), `fig_scenario_chang
 (log scale), `fig3d_osi`, `fig3d_streamlines`, `fig3d_wall_motion` (cyclic wall
 displacement amplitude, exaggerated), `fig3d_lesion_{tawss,osi,streamlines}`
 (close-up located where the stenotic wall departs from the stenosis-free one),
-`metrics_3d.csv` (area-weighted TAWSS, low-TAWSS area, OSI, ...). PDF (vector,
+`metrics_3d.csv` (area-weighted TAWSS, low-TAWSS area, OSI, ...).
+Sections (`sections_3d.py`): `fig3d_sections_<geometry>_<scenario>` (velocity on cuts
+along the main vessel and its branches). PDF (vector,
 colour bars drawn by matplotlib) and 600 dpi PNG, widths 90/140/190 mm.
 
 XDMF wedges: Rodin now writes the middle nodes of quadratic wedges in the order of

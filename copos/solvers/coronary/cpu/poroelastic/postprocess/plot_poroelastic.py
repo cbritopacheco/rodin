@@ -8,9 +8,13 @@ for every case found, keeps the last complete cardiac cycle and writes
   fig_coronary_coupling.pdf  coronary inflow, outlet pressure, microcirculation
   fig_phase_loops.pdf        Phi - p~ and Q_ar - p~ loops (poroelastic hysteresis)
   fig_scenario_changes.pdf   relative change of the cycle metrics vs. healthy
+  fig_numerics.pdf           iterations of the coupling and interface leakage
   metrics_poroelastic.csv / .tex
+  diagnostics.csv / .txt     periodicity, 3D-0D balance and leakage
 
-Usage: plot_poroelastic.py RESULTS_DIR FIGURE_DIR [--period 0.85] [--metrics3d CSV]
+The table takes in FIGURE_DIR/metrics_3d.csv when render_3d.py has written it.
+
+Usage: plot_poroelastic.py RESULTS_DIR FIGURE_DIR [--period 0.85]
 """
 import argparse
 import glob
@@ -481,8 +485,6 @@ def main():
     ap.add_argument("results")
     ap.add_argument("figures")
     ap.add_argument("--period", type=float, default=0.85)
-    ap.add_argument("--metrics3d", default=None,
-                    help="metrics_3d.csv from render_3d.py, merged into the table")
     args = ap.parse_args()
     st.apply()
     os.makedirs(args.figures, exist_ok=True)
@@ -511,8 +513,9 @@ def main():
     names = [n for n, _, _ in METRICS]
     labels = {n: l for n, l, _ in METRICS}
     extra = {}
-    if args.metrics3d and os.path.exists(args.metrics3d):
-        m3 = np.genfromtxt(args.metrics3d, delimiter=",", names=True, dtype=None,
+    metrics3d = os.path.join(args.figures, "metrics_3d.csv")
+    if os.path.exists(metrics3d):
+        m3 = np.genfromtxt(metrics3d, delimiter=",", names=True, dtype=None,
                            encoding="utf-8")
         m3 = np.atleast_1d(m3)
         cols3 = [n for n in m3.dtype.names if n not in ("geometry", "scenario")]
