@@ -10,7 +10,7 @@
 \endhead
 un ciclo cardiaco completo en segundos, sin geometría & \code{PoroelasticSphere\_0D} o \code{CCMLC2014\_0D} & 1 \\
 flujo en una coronaria con pared rígida & \code{CoronaryArtery} & MPI \\
-flujo en una coronaria con pared que se mueve & \code{CoronaryArtery\_FSI\_Explicit\_P1P1\_PETSc\_Seq} para empezar;
+flujo en una coronaria con pared que se mueve & \code{CoronaryArtery\_FSI\_Theta\_PETSc\_Seq} para empezar;
   \code{CoronaryArtery\_FSI\_PETSc\_MPI} si el acoplamiento explícito no basta & 1; MPI \\
 coronaria y ventrículo en lazo cerrado, con la pared porosa & \code{CoronaryArtery\_Explicit\_PoroElastic\_MPI} o el
   \code{Monolithic} & MPI \\
@@ -21,6 +21,7 @@ lo mismo en un canal plano & \code{ArterialLesion2D\_…} & MPI \\
 lo mismo en una geometría 3D & \code{ArterialLesion3D\_…} & MPI \\
 trayectorias de partículas en un campo ya calculado & \code{Pathlines3D} & 1 \\
 aurícula izquierda en 3D & \code{Atrium} & MPI \\
+aurícula 3D con pared gruesa que se mueve & \code{AtriumFSI\_Theta\_PETSc\_MPI} & MPI \\
 aurícula 3D en GPU & \code{Atrium -atrium\_device 1}, o los programas \code{KokkosAtrium*} & GPU \\
 corte plano de la aurícula, newtoniano generalizado & \code{LeftAtrium2D} & MPI \\
 corte plano de la aurícula, viscoelástico & \code{LeftAtrium2D\_viscous\_logarithmic\_implicit} & MPI \\
@@ -53,6 +54,30 @@ El acoplamiento explícito resuelve fluido y pared por separado, una o pocas vec
 demostrada con la pared de los solvers. El monolítico resuelve todo junto con Newton: cuesta más por paso y es más robusto.
 En el tubo de prueba los dos difieren un 0{,}03\,\% en desplazamiento. Se empieza con el explícito y se compara
 algún paso con el monolítico antes de una campaña larga.
+
+\section{Robin-Robin o $\theta$}\label{sec:metodos}
+
+Son los dos métodos de \code{Copos/Coupling/ExplicitCoupling.h}. Cualquier programa particionado acepta los dos, con
+\code{-coronary\_coupling robin} o \code{theta} (\code{-atrium\_coupling} en la aurícula). Cuestan lo mismo. La tabla da la
+sangre que cruza la pared por error, sobre el caudal, en el tubo de prueba P1/P1:
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\cabecera{Correcciones por paso} & \cabecera{1} & \cabecera{2} & \cabecera{4} & \cabecera{6} \\
+\midrule
+Robin-Robin & 0{,}51 & 0{,}37 & 0{,}20 & 0{,}10 \\
+$\theta$ & 0{,}44 & 0{,}21 & 0{,}05 & 0{,}015 \\
+\midrule
+Robin-Robin, coeficiente $\times3$ & 0{,}32 & 0{,}14 & 0{,}04 & 0{,}011 \\
+$\theta$, coeficiente $\times3$ & 0{,}23 & 0{,}011 & 0{,}006 & 0{,}004 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Con $\theta$ la pared usa Newmark con $\gamma=1$, que amortigua más las vibraciones rápidas. El programa rechaza un
+$\gamma$ menor, porque explota. En la versión con relajación de Aitken, Robin-Robin queda mejor (0{,}3\,\% frente a
+1{,}6\,\% con seis correcciones), porque $\theta$ no usa esa relajación.
 
 \section{CPU o GPU}
 

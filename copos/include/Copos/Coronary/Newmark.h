@@ -15,6 +15,23 @@
 
 namespace Copos::Coronary
 {
+  /// @brief Parameters of the Newmark scheme.
+  struct NewmarkParameters
+  {
+    Rodin::Real beta = 0.25;
+    Rodin::Real gamma = 0.5; ///< One half keeps the energy, and more damps vibrations.
+  };
+
+  /**
+   * @brief Chooses the parameters that damp the fast vibrations the most.
+   * @param[in] gamma Parameter @f$ \gamma @f$, at least one half.
+   * @return Parameters of a scheme that is stable for any time step.
+   */
+  constexpr NewmarkParameters getNewmarkParameters(Rodin::Real gamma)
+  {
+    return {0.25 * (gamma + 0.5) * (gamma + 0.5), gamma};
+  }
+
   /**
    * @brief Velocity and acceleration of the wall.
    *
@@ -42,13 +59,12 @@ namespace Copos::Coronary
        * @brief Prepares a wall at rest.
        * @param[in] displacement Field in the space of the displacement.
        * @param[in] dt Time step (s).
-       * @param[in] beta Parameter @f$ \beta @f$.
-       * @param[in] gamma Parameter @f$ \gamma @f$.
+       * @param[in] parameters Parameters of the scheme.
        */
-      Newmark(const Field& displacement, Real dt, Real beta, Real gamma)
+      Newmark(const Field& displacement, Real dt, const NewmarkParameters& parameters)
         : m_dt(dt),
-          m_beta(beta),
-          m_gamma(gamma),
+          m_beta(parameters.beta),
+          m_gamma(parameters.gamma),
           m_velocity(displacement.getFiniteElementSpace()),
           m_acceleration(m_velocity),
           m_displacementPredictor(m_velocity),

@@ -32,7 +32,9 @@
  *   T <- T + alpha (u_f - v),
  * with v = (d^{n+1} - d^n) / dt the velocity of the interface, T the traction per
  * reference area and J = dS / dS_0. When the iterations converge, u_f = v and
- * P n_s = -J sigma n_f for any alpha. IQN-ILS accelerates them.
+ * P n_s = -J sigma n_f for any alpha. IQN-ILS accelerates them. With -coronary_coupling
+ * theta the fluid takes the traction that the wall has just had, see
+ * Copos/Coupling/ExplicitCoupling.h.
  *
  * The meshes of the fluid and of the wall are divided on their own, and their nodes on
  * the interface coincide. Each linear problem has a prefix for its options:
@@ -79,9 +81,12 @@
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/MeshLift.h"
 #include "Copos/Coronary/Newmark.h"
+#include "Copos/Coronary/NewmarkOptions.h"
 #include "Copos/Coronary/PoroelasticArtery.h"
 #include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/WallStress.h"
+#include "Copos/Coupling/ExplicitCoupling.h"
+#include "Copos/Coupling/Options.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/MeshTransport.h"
@@ -115,11 +120,10 @@ namespace
     /// Steps between two outputs of the fields. The CSV has all the steps.
     size_t outputEvery = 10;
 
-    size_t couplingIterations = 1;
-
-    /// Relative residual of the interface fixed point (T, g) that ends the coupling
-    /// iterations of a step (see the IQN-ILS loop).
-    Real couplingTolerance = 1.0e-4;
+    /// Exchange between the wall and the blood. The tolerance is the relative residual of
+    /// the interface fixed point (T, g) that ends the coupling iterations of a step (see
+    /// the IQN-ILS loop).
+    Copos::Coupling::Parameters coupling{.tolerance = 1.0e-4};
 
     /// IQN-ILS acceleration of the Robin-Robin iterations (0: plain sweeps).
     size_t couplingIQN = 1;
@@ -129,10 +133,6 @@ namespace
 
     /// Maximum number of IQN-ILS columns kept (oldest dropped first).
     size_t couplingIQNColumns = 40;
-
-    // Parameter of the Robin coupling, or its factor when it is zero.
-    Real robinAlpha = 0.0;
-    Real robinGamma = 1.0;
   };
 
   /**
@@ -143,13 +143,12 @@ namespace
   {
     Copos::Coronary::readOptions(cfg);
     readOption("-coronary_output_every", cfg.outputEvery, 1);
-    readOption("-coronary_coupling_iterations", cfg.couplingIterations, 1);
-    readOption("-coronary_coupling_tolerance", cfg.couplingTolerance, 0.0);
+    Copos::Coupling::readOptions(cfg.coupling, "coronary_");
+    readNewmarkOptions(
+      cfg.newmark, "coronary_", getSmallestNewmarkGamma(cfg.coupling.scheme));
     readOption("-coronary_coupling_iqn", cfg.couplingIQN);
     readOption("-coronary_coupling_iqn_reuse", cfg.couplingIQNReuse);
     readOption("-coronary_coupling_iqn_columns", cfg.couplingIQNColumns, 1);
-    readOption("-coronary_robin_alpha", cfg.robinAlpha);
-    readOption("-coronary_robin_gamma", cfg.robinGamma);
   }
 } // namespace
 
@@ -288,9 +287,11 @@ int main(int argc, char** argv)
     PETSc::Variational::GridFunction dHandoff(dh);
 
     // tractionTransfer: Robin traction T per reference area.
+    // bloodTraction: the one that the coupling chooses for the blood.
     // wallDisplacementFluid: solid displacement on the fluid interface nodes.
     // robinDataSolid: solid Robin datum T + alpha u_f on the solid nodes.
     PETSc::Variational::GridFunction tractionTransfer(uh);
+    PETSc::Variational::GridFunction bloodTraction(uh);
     PETSc::Variational::GridFunction wallDisplacementFluid(uh);
     PETSc::Variational::GridFunction robinDataSolid(dh);
 
@@ -299,7 +300,7 @@ int main(int argc, char** argv)
 
     const VectorFunction zero(0.0, 0.0, 0.0);
 
-    Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
+    Newmark newmark(dState, dt, cfg.newmark);
     const auto& dPred = newmark.getDisplacementPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
@@ -354,13 +355,17 @@ int main(int argc, char** argv)
     // arterioles times the area, which acts on the new velocity.
     std::map<Attribute, Real> facePressure, faceResistance;
 
-    const Real solidMass = cfg.solidDensity / (cfg.newmarkBeta * dt * dt);
-    const Real solidVelocityCoeff = cfg.newmarkGamma / (cfg.newmarkBeta * dt);
+    const Real solidMass = cfg.solidDensity / (cfg.newmark.beta * dt * dt);
+    const Real solidVelocityCoeff = cfg.newmark.gamma / (cfg.newmark.beta * dt);
 
-    const Real robinAlpha =
-      cfg.robinAlpha > 0.0 ? cfg.robinAlpha : cfg.robinGamma * cfg.getWallImpedance();
+    const Copos::Coupling::ExplicitCoupling coupling(
+      cfg.coupling, cfg.getWallImpedance());
+    const Real robinAlpha = coupling.getCoefficient();
     if (isRoot)
-      Alert::Info() << "Robin parameter: " << robinAlpha << " Pa s/m" << Alert::Raise;
+    {
+      Alert::Info() << "Coupling " << Copos::Coupling::getName(cfg.coupling.scheme)
+                    << " with coefficient " << robinAlpha << " Pa s/m" << Alert::Raise;
+    }
     // BDF1 interface rate v_G = (d - d^n)/dt on both sides of the Robin pair.
     const Real robinRateCoeff = robinAlpha / dt;
 
@@ -436,8 +441,8 @@ int main(int argc, char** argv)
     const auto interfaceCoefficient = robinAlpha * inverseStretchFn -
       0.5 * cfg.fluidDensity * Dot(transport, normalFluid);
     auto interfaceReaction = BoundaryIntegral(interfaceCoefficient * Dot(u, v));
-    auto interfaceLoad = BoundaryIntegral(
-      inverseStretchFn * (robinAlpha * meshVelocity - tractionTransfer), v);
+    auto interfaceLoad =
+      BoundaryIntegral(inverseStretchFn * (robinAlpha * meshVelocity - bloodTraction), v);
     interfaceReaction.over(BoundaryFluid::FSI).setOrder(3);
     interfaceLoad.over(BoundaryFluid::FSI).setOrder(3);
 
@@ -622,7 +627,7 @@ int main(int argc, char** argv)
       if (isRoot)
       {
         Alert::Info() << "Coronary explicit ALE FSI step " << step << " / " << cfg.nsteps
-                      << "  (coupling iterations: " << cfg.couplingIterations << ")"
+                      << "  (coupling iterations: " << cfg.coupling.iterations << ")"
                       << Alert::Raise;
         printState(ventricle, heartMotion);
       }
@@ -632,12 +637,13 @@ int main(int argc, char** argv)
 
       // Interface fixed point x = (T, g) on the fluid interface nodes:
       // T the variational fluid reaction, g = T + alpha u_f the Robin datum
-      // of the solid. One sweep x -> H(x): solid(g) -> ALE -> fluid(T) ->
-      //   T~ = T + alpha (u_f - v_G),   g~ = T~ + alpha u_f   (masked to Gamma).
+      // of the solid. One sweep x -> H(x): solid(g) -> ALE -> fluid(T*) ->
+      //   T~ = T* + alpha (u_f - v_G),   g~ = T~ + alpha u_f   (masked to Gamma),
+      // with T* the traction that the coupling chooses for the fluid.
       // At the fixed point u_f = v_G (kinematic) and the solid receives the
       // fluid traction (dynamic), whatever alpha. IQN-ILS (Degroote et al.
       // 2009) accelerates the sweeps; the step ends when
-      // |H(x) - x| <= tol |H(x)| or after couplingIterations sweeps.
+      // |H(x) - x| <= tol |H(x)| or after coupling.iterations sweeps.
       std::array<::Vec, 2> iqnPrevR{nullptr, nullptr}, iqnPrevH{nullptr, nullptr};
       const auto vecOf = [](auto& gf) -> ::Vec {
         std::as_const(gf).flush();
@@ -671,7 +677,7 @@ int main(int argc, char** argv)
         iqnColumns.pop_back();
       }
 
-      for (size_t couple = 1; couple <= cfg.couplingIterations; ++couple)
+      for (size_t couple = 1; couple <= cfg.coupling.iterations; ++couple)
       {
         snes.solve();
         if (!snes.converged())
@@ -695,12 +701,24 @@ int main(int argc, char** argv)
 
         if (isRoot)
           Alert::Info() << "  coupling iterate " << couple << " / "
-                        << cfg.couplingIterations
+                        << cfg.coupling.iterations
                         << "  relative displacement change = " << rel << Alert::Raise;
 
         interfaceScatter.copyToFluid(dIter, wallDisplacementFluid);
         lift.move(dt);
         updateInterfaceStretch();
+
+        if (coupling.updatesBeforeFluid())
+        {
+          // Traction that the wall has just had. It comes from g, and not from T and u_f,
+          // which do not correspond to each other after an IQN-ILS update.
+          bloodTraction = meshVelocity;
+          bloodTraction *= -robinAlpha;
+          bloodTraction += robinDataFluid;
+          bloodTraction *= interfaceMask;
+        }
+        else
+          bloodTraction = tractionTransfer;
 
         subscales.setTransport(uOld, meshVelocity);
         flow.assemble().setFieldSplits();
@@ -714,7 +732,7 @@ int main(int argc, char** argv)
         interfaceTraction -= meshVelocity;
         interfaceTraction *= interfaceMask;
         interfaceTraction *= robinAlpha;
-        interfaceTraction += tractionTransfer; // T~
+        interfaceTraction += bloodTraction; // T~
         interfaceTmp = uCur;
         interfaceTmp *= robinAlpha;
         interfaceTmp += interfaceTraction;
@@ -734,7 +752,7 @@ int main(int argc, char** argv)
                         << Alert::Raise;
 
         const bool done =
-          (lastRel <= cfg.couplingTolerance) || (couple == cfg.couplingIterations);
+          (lastRel <= cfg.coupling.tolerance) || (couple == cfg.coupling.iterations);
 
         // Next interface data: plain sweep x <- H(x) in the last sweep of the step,
         // without IQN and while there are no secant columns; otherwise the IQN-ILS
@@ -840,7 +858,7 @@ int main(int argc, char** argv)
                         << "  slip(RMS|u_f-v_G|) = " << slipRms << " m/s"
                         << "  int(u_f-v_G).n = " << qInterfaceSlip << " m^3/s"
                         << "  | coupling: iters = " << couplesDone << "/"
-                        << cfg.couplingIterations << "  interface change = " << lastRel
+                        << cfg.coupling.iterations << "  interface change = " << lastRel
                         << Alert::Raise;
       }
 

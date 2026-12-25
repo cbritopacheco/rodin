@@ -49,6 +49,9 @@ if (TARGET AtriumRunTest)
 endif()
 copos_benchmark(TubeViscosityTest SUBJECT flow SOURCES flow/TubeViscosityTest.cpp)
 copos_benchmark(InterfaceTest SUBJECT fsi SOURCES fsi/InterfaceTest.cpp)
+copos_benchmark(ExplicitCouplingTest SUBJECT fsi SOURCES fsi/ExplicitCouplingTest.cpp)
+copos_benchmark(CouplingConvergenceTest SUBJECT fsi SOURCES fsi/CouplingConvergenceTest.cpp)
+copos_benchmark(ThickWallTest SUBJECT fsi PETSC SOURCES fsi/ThickWallTest.cpp)
 copos_benchmark(WindkesselTest SUBJECT fsi SOURCES fsi/WindkesselTest.cpp)
 copos_benchmark(WallStressTest SUBJECT fsi PETSC SOURCES fsi/WallStressTest.cpp)
 copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
@@ -333,6 +336,14 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   copos_coronary_tube(CoronaryTubeP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq p1p1)
   copos_coronary_tube(CoronaryTubeP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1)
   copos_coronary_tube(CoronaryTubeAitken CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1)
+  # Without relaxation and with six exchanges in each step, several times less blood goes
+  # through the wall with Theta than with Robin, which is the control of the limit.
+  copos_coronary_tube(CoronaryTubeTheta CoronaryArtery_FSI_Theta_PETSc_Seq p1p1
+    --volume 0.05)
+  copos_coronary_tube(CoronaryTubeThetaP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
+    --volume 0.05 -coronary_coupling theta)
+  copos_coronary_tube(CoronaryTubeThetaAitken CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1
+    --volume 0.05 -coronary_coupling theta)
   # With the two sides in agreement, the error of the volume is small.
   copos_coronary_tube(CoronaryTubeVolume CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq p1p1
     --steps 3 --volume 1e-2 -coronary_coupling_iterations 40 -coronary_coupling_tolerance 0)
@@ -344,11 +355,17 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40)
   copos_coronary_tube(CoronaryTubePoroelastic CoronaryArtery_Explicit_PoroElastic_MPI
     ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40)
+  copos_coronary_tube(CoronaryTubePoroelasticSerialTheta CoronaryArtery_Explicit_PoroElastic
+    ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40 -coronary_coupling theta)
+  copos_coronary_tube(CoronaryTubePoroelasticTheta CoronaryArtery_Explicit_PoroElastic_MPI
+    ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40 -coronary_coupling theta)
   copos_coronary_tube(CoronaryTubeMonolithic CoronaryArtery_Monolithic_PoroElastic_MPI
     ${COPOS_POROELASTIC_TUBE} --gap 1e-3 -coronary_geometry_iterations 8
     -coronary_geometry_rtol 1e-6)
-  # Controls: one exchange of data per step, a heart that pulls, outlets without implicit
+  # Controls: Robin with the limit of Theta, one exchange of data per step, a heart that pulls, outlets without implicit
   # resistance and a Newton iteration that is not enough.
+  copos_coronary_tube(CoronaryTubeThetaControl CoronaryArtery_FSI_Theta_PETSc_Seq p1p1
+    --volume 0.05 -coronary_coupling robin)
   copos_coronary_tube(CoronaryTubeVolumeControl CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
     p1p1 -coronary_coupling_iterations 1)
   copos_coronary_tube(CoronaryTubeHeartControl CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
@@ -357,8 +374,33 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     p2p1 -coronary_coupling_iterations 1 -coronary_outlet_resistance_scale 0)
   copos_coronary_tube(CoronaryTubeNewtonControl CoronaryArtery_FSI_Explicit_PETSc_Seq
     p2p1 -snes_max_it 1)
+  # Atrium with a wall extruded from its surface, in a small chamber. The control has a
+  # coefficient so small that the two velocities stay apart.
+  if (TARGET AtriumFSI_Theta_PETSc_MPI)
+    foreach(case "" Beat Parallel Robin Control)
+      set(options "")
+      if (case STREQUAL Parallel)
+        set(options --launcher
+          "${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}")
+      elseif (case STREQUAL Beat)
+        set(options --steps 170 --volume 0.1 -atrium_dt 5e-3)
+      elseif (case STREQUAL Robin)
+        set(options --volume 0.1 -atrium_coupling robin)
+      elseif (case STREQUAL Control)
+        set(options -atrium_robin_gamma 0.05)
+      endif()
+      add_test(NAME AtriumChamber${case} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/fsi/atrium_chamber.py
+        $<TARGET_FILE:AtriumFSI_Theta_PETSc_MPI>
+        ${CMAKE_CURRENT_BINARY_DIR}/AtriumChamber${case} ${options})
+      set_tests_properties(AtriumChamber${case} PROPERTIES LABELS "copos;fsi"
+        ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    endforeach()
+    set_tests_properties(AtriumChamberControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL error of the volume")
+  endif()
   if (TEST CoronaryTubeVolumeControl)
-    set_tests_properties(CoronaryTubeVolumeControl
+    set_tests_properties(CoronaryTubeVolumeControl CoronaryTubeThetaControl
       PROPERTIES PASS_REGULAR_EXPRESSION "FAIL error of the volume")
     set_tests_properties(CoronaryTubeHeartControl
       PROPERTIES PASS_REGULAR_EXPRESSION "FAIL approach of the wall")

@@ -68,11 +68,30 @@ La malla del fluido sigue a la pared. Dos reglas evitan los errores más caros:
   $t^{n+1}$, no $\nabla\cdot w$ en la malla nueva. Así un flujo uniforme sigue siendo uniforme.
 \end{itemize}
 
-En el acoplamiento explícito los dos lados se pasan una condición de Robin y la reacción de la interfaz,
+\subsection*{Acoplamiento explícito}\label{sec:acoplamiento}
+
+Los dos lados se pasan una condición de Robin y la reacción de la interfaz,
 \[
 \lambda^{k}=\lambda^{k-1}+\alpha\,\big(u^k-\dot d^{\,k}\big),
 \]
-y no una tracción proyectada, que cambia la carga.
+y no una tracción proyectada, que cambia la carga. Cada corrección resuelve la pared con el dato
+$\lambda^{k-1}+\alpha u^{k-1}$, mueve la malla y resuelve la sangre con $\sigma n+\alpha u^k=\alpha\dot d^{\,k}-\lambda^*$. Hay dos
+métodos:
+
+\begin{itemize}
+\item \textbf{Robin-Robin}: $\lambda^*=\lambda^{k-1}$.
+\item \textbf{$\theta$} (He, Wick, Yue y Zheng, arXiv:2612.16745): $\lambda^*=\lambda^{k-1}+\alpha(u^{k-1}-\dot d^{\,k})$. La sangre
+  recibe la reacción que la pared acaba de sentir, y no la anterior. No cuesta ningún sistema más.
+\end{itemize}
+
+Con la pared en Newmark, $\theta$ pide $\gamma\ge1$. El artículo no lo dice, porque integra la pared de otra forma: se midió
+aquí, con un modelo de un modo y con \code{CouplingEnergyTest}.
+
+\subsection*{La pared de una imagen}
+
+Una imagen médica muestra la pared ya estirada por la presión. \code{Copos/Solid/Prestressed.h} le da una tensión inicial
+$S_0$, y el esfuerzo pasa a ser $P(F)+F\,S_0$. $S_0$ sale de resolver una vez la elasticidad lineal con la presión media, así que
+equilibra esa carga con desplazamiento cero. Sin ella una pared fina se pandea cuando la presión baja de la media.
 
 \section{Ventrículo de cero dimensiones}
 

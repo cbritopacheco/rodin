@@ -20,10 +20,19 @@ foreach(variant PETSc_MPI Explicit_PETSc_MPI)
   copos_program(CoronaryArtery_FSI_${variant} PETSC MPI SOURCES
     coronary/cpu/fsi/CoronaryArtery_FSI_${variant}.cpp)
 endforeach()
-foreach(variant Explicit_PETSc_Seq Explicit_P1P1_PETSc_Seq)
-  copos_program(CoronaryArtery_FSI_${variant} PETSC SOURCES
-    coronary/cpu/fsi/CoronaryArtery_FSI_${variant}.cpp)
-endforeach()
+copos_program(CoronaryArtery_FSI_Explicit_PETSc_Seq PETSC SOURCES
+  coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_Seq.cpp)
+# The same tree with P1/P1 blood, with one program for each coupling.
+if (RODIN_USE_PETSC)
+  add_library(ExplicitCoronaryArtery STATIC
+    coronary/cpu/fsi/ExplicitCoronaryArtery.cpp)
+  copos_link(ExplicitCoronaryArtery PETSC)
+  foreach(coupling Explicit_P1P1 Theta)
+    set(name CoronaryArtery_FSI_${coupling}_PETSc_Seq)
+    copos_program(${name} PETSC SOURCES coronary/cpu/fsi/${name}.cpp)
+    target_link_libraries(${name} PRIVATE ExplicitCoronaryArtery)
+  endforeach()
+endif()
 
 # Poroelastic wall in closed loop with the 0D ventricle, and its radial models.
 copos_program(PoroelasticWall_Radial SOURCES
@@ -80,6 +89,10 @@ if (TARGET LeftAtrium2D)
     target_link_libraries(LeftAtrium2D_${variant} PRIVATE PlaneAtrium)
   endforeach()
 endif()
+
+# Atrium in three dimensions with a thick wall, coupled step by step.
+copos_program(AtriumFSI_Theta_PETSc_MPI PETSC MPI SOURCES
+  atrium/cpu/fsi/AtriumFSI_Theta_PETSc_MPI.cpp)
 
 # Atrium in three dimensions. Its flow step also runs on the device, under
 # -atrium_device.

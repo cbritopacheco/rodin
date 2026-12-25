@@ -3,7 +3,9 @@
   {
    "name": "CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq",
    "files": [
-    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq.cpp"
+    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq.cpp",
+    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.h",
+    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.cpp"
    ],
    "one_line": "Coronaria con pared deformable por capas: flujo P1/P1 y pared P1, resueltos por separado y acoplados con condiciones de Robin.",
    "when_to_use": "Para simular la interacción sangre-pared en la geometría con estenosis cuando interesan el esfuerzo de pared, la circulación intramiocárdica y un coste por paso bajo. Trabaja con un solo proceso. Si la pared debe ser poroelástica, use los programas de `poroelastic`. Si quiere velocidad cuadrática, use `CoronaryArtery_FSI_Explicit_PETSc_Seq`.",
@@ -65,6 +67,16 @@
      "option": "-coronary_coupling_iterations",
      "default_value": "1",
      "meaning": "Correcciones pared-fluido por paso. Con 1 el acoplamiento es débil."
+    },
+    {
+     "option": "-coronary_coupling",
+     "default_value": "robin",
+     "meaning": "Método de acoplamiento: `robin` o `theta`. Ver la sección \"Robin-Robin o θ\" del capítulo de elegir un programa."
+    },
+    {
+     "option": "-coronary_newmark_gamma",
+     "default_value": "0.5; 1 con `theta`",
+     "meaning": "Amortiguación de Newmark en la pared. Al cambiarlo cambia también `-coronary_newmark_beta`. Con `theta` un valor menor que 1 detiene el programa."
     },
     {
      "option": "-coronary_robin_gamma",
@@ -283,6 +295,96 @@
    ]
   },
   {
+   "name": "CoronaryArtery_FSI_Theta_PETSc_Seq",
+   "files": [
+    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Theta_PETSc_Seq.cpp",
+    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.h",
+    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.cpp"
+   ],
+   "one_line": "Coronaria con pared deformable, con el método θ: la sangre recibe la reacción que la pared acaba de sentir. Cuesta lo mismo que Robin-Robin y las dos caras se separan menos.",
+   "when_to_use": "Es el programa explícito recomendado para empezar. El modelo, las mallas y las salidas son los de `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`: solo cambia el método. Los dos programas comparten el código, así que `-coronary_coupling` pasa de uno a otro.",
+   "equations": [
+    "P(d)\\,n_s+\\alpha\\,\\dot d=\\lambda^{n}+\\alpha\\,u^{n}\\quad\\text{(pared)}",
+    "\\lambda^{*}=\\lambda^{n}+\\alpha\\,(u^{n}-\\dot d),\\qquad \\sigma_f n+\\alpha\\,u^{n+1}=\\alpha\\,\\dot d-\\lambda^{*}\\quad\\text{(sangre)}",
+    "\\lambda^{n+1}=\\lambda^{*}+\\alpha\\,(u^{n+1}-\\dot d)"
+   ],
+   "method": "Método de He, Wick, Yue y Zheng (arXiv:2612.16745). Cada paso resuelve la pared una vez y la sangre una vez; con `-coronary_coupling_iterations` se repite. La pared usa Newmark con $\\gamma=1$ y $\\beta=0.5625$, porque con $\\gamma=\\frac12$ el método explota cuando la sangre pesa mucho más que la pared. El resto es igual al programa P1/P1 de Robin-Robin.",
+   "inputs": "Las mismas dos mallas que `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`, con las mismas etiquetas.",
+   "options": [
+    {
+     "option": "-coronary_coupling",
+     "default_value": "theta",
+     "meaning": "Método de acoplamiento: `theta` o `robin`."
+    },
+    {
+     "option": "-coronary_coupling_iterations",
+     "default_value": "1",
+     "meaning": "Correcciones pared-sangre por paso."
+    },
+    {
+     "option": "-coronary_coupling_tolerance",
+     "default_value": "1e-6 (sin unidad)",
+     "meaning": "Deja de corregir cuando el cambio relativo de la pared baja de este valor. Con 0 hace todas las correcciones."
+    },
+    {
+     "option": "-coronary_robin_gamma",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor del coeficiente $\\alpha=\\gamma\\sqrt{\\rho_s E}$. En el tubo de prueba 3 da menos error."
+    },
+    {
+     "option": "-coronary_newmark_gamma",
+     "default_value": "1",
+     "meaning": "Amortiguación de Newmark. No puede ser menor que 1."
+    },
+    {
+     "option": "Las demás",
+     "default_value": "",
+     "meaning": "Las de `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "results_p1p1_laplacian/CoronaryArtery_FSI_Theta.csv",
+     "content": "Las mismas columnas que el programa de Robin-Robin."
+    },
+    {
+     "file": "…_Thetafluid.xdmf",
+     "content": "Los mismos campos, en la misma carpeta. `…_Thetasolid.xdmf` y `…_Thetalaplacian.xdmf`, igual."
+    }
+   ],
+   "example": "./CoronaryArtery_FSI_Theta_PETSc_Seq -coronary_nsteps 5 -coronary_output_every 1",
+   "expected": "En el tubo de prueba, con seis correcciones, el volumen que gana la luz y la sangre que entra difieren un 1,5 % del caudal; con Robin-Robin, un 10 %. Es la prueba `CoronaryTubeTheta`.",
+   "limits": "Los de `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`. Newmark con $\\gamma=1$ es de orden 1 en el tiempo y amortigua las vibraciones rápidas de la pared. El artículo demuestra la estabilidad con otra pared y otro esquema de tiempo: aquí se comprueba con `CouplingEnergyTest`.",
+   "problems": [
+    {
+     "symptom": "Se detiene porque `-coronary_newmark_gamma` es menor que 1.",
+     "cause": "θ explota con una pared que no amortigua.",
+     "remedy": "Quitar la opción, o usar `-coronary_coupling robin`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`main`",
+     "role": "Elige el método y llama a `runExplicitCoronaryArtery`."
+    },
+    {
+     "part": "`ExplicitCoronaryArtery.cpp`",
+     "role": "El programa entero, compartido con la versión de Robin-Robin."
+    },
+    {
+     "part": "`ExplicitCoupling::advance` (`Copos/Coupling/ExplicitCoupling.h`)",
+     "role": "Orden de las piezas del paso: pared, malla, reacción y sangre."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Correr un latido en la geometría real y compararlo con el monolítico.",
+     "why": "Las medidas son del tubo de prueba.",
+     "priority": "alta"
+    }
+   ]
+  },
+  {
    "name": "CoronaryArtery_FSI_Explicit_PETSc_Seq",
    "files": [
     "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_Seq.cpp"
@@ -354,6 +456,11 @@
      "meaning": "Correcciones pared-fluido por paso. Con 1 el acoplamiento es débil."
     },
     {
+     "option": "-coronary_coupling",
+     "default_value": "robin",
+     "meaning": "Método de acoplamiento: `robin` o `theta`. Ver la sección \"Robin-Robin o θ\" del capítulo de elegir un programa."
+    },
+    {
      "option": "-coronary_robin_gamma",
      "default_value": "1 (sin unidad)",
      "meaning": "Factor $\\gamma$ del coeficiente de Robin. `-coronary_robin_alpha` fija $\\alpha$ directamente, en Pa s/m."
@@ -365,8 +472,8 @@
     },
     {
      "option": "-coronary_newmark_gamma",
-     "default_value": "0.6 (sin unidad)",
-     "meaning": "Amortiguación numérica de la pared. Con 0.5 no hay. $\\beta$ se ajusta sola salvo que se dé `-coronary_newmark_beta`."
+     "default_value": "0.6; 1 con `theta`",
+     "meaning": "Amortiguación de Newmark en la pared. Al cambiarlo cambia también `-coronary_newmark_beta`. Con `theta` un valor menor que 1 detiene el programa."
     },
     {
      "option": "-coronary_lca_flow",
@@ -603,9 +710,19 @@
      "meaning": "Correcciones pared-fluido por paso como máximo."
     },
     {
+     "option": "-coronary_coupling",
+     "default_value": "robin",
+     "meaning": "Método de acoplamiento: `robin` o `theta`. Ver la sección \"Robin-Robin o θ\" del capítulo de elegir un programa."
+    },
+    {
+     "option": "-coronary_newmark_gamma",
+     "default_value": "0.6; 1 con `theta`",
+     "meaning": "Amortiguación de Newmark en la pared. Al cambiarlo cambia también `-coronary_newmark_beta`. Con `theta` un valor menor que 1 detiene el programa."
+    },
+    {
      "option": "-coronary_coupling_relaxation",
      "default_value": "0.5 (sin unidad)",
-     "meaning": "Parte del cambio de la pared que se acepta en la primera corrección. Aitken la adapta en las siguientes. Con una sola corrección por paso no se usa."
+     "meaning": "Parte del cambio de la pared que se acepta en la primera corrección. Aitken la adapta en las siguientes. Con una sola corrección por paso no se usa. Con `theta` no se usa."
     },
     {
      "option": "-coronary_coupling_tolerance",
@@ -654,7 +771,7 @@
    ],
    "example": "./CoronaryArtery_FSI_Explicit_PETSc_MPI -coronary_nsteps 20 -coronary_output_every 1",
    "expected": "El ejemplo se lanza desde `build/copos/bin`, con las mallas del tubo sintético en `../resources/examples/Heart/CoronaryArtery`. Tarda unos 12 s de CPU. Escribe una línea por paso. En el primer paso la pared se infla desde cero: la presión está entre 9140 y 10177 Pa, entran 2e-6 m³/s y el último cambio es 0,95. En el quinto paso la presión está entre 10201 y 10280 Pa y el último cambio es 0,0015. Las presiones de las salidas varían de forma suave de un paso a otro.",
-   "limits": "Un solo proceso: con más de uno se detiene con un mensaje claro. No tiene subescalas, movimiento del corazón, calibración de salidas ni opciones para la pared. Las etiquetas están fijas en el código. Con tres correcciones el acoplamiento mejora pero no llega a la tolerancia de 1e-6. Con las mallas reales un paso con tres correcciones tarda unos 3 minutos de CPU.",
+   "limits": "Un solo proceso: con más de uno se detiene con un mensaje claro. No tiene subescalas, movimiento del corazón, calibración de salidas ni opciones para la pared, salvo las de Newmark. Las etiquetas están fijas en el código. Con tres correcciones el acoplamiento mejora pero no llega a la tolerancia de 1e-6. Con las mallas reales un paso con tres correcciones tarda unos 3 minutos de CPU.",
    "problems": [
     {
      "symptom": "Se detiene con `Failed to open \"../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh\"`.",
@@ -757,13 +874,13 @@
   {
    "file": "dev/fsi/coronary_tube.py",
    "role": "Escribe un tubo sintético (luz de 1,5 mm de radio, pared de 0,5 mm, 12 mm de largo) en formato MEDIT, con las etiquetas que espera cada programa coronario de fluido-estructura.",
-   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` y `CoronaryArtery_FSI_Explicit_PETSc_MPI` (variante `p2p1`), `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas poroelásticos (variante `p1p1`) y `CoronaryArtery_FSI_PETSc_MPI` (variante `merged`). También lo usa la prueba `copos/benchmarks/fsi/coronary_tube.py`.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` y `CoronaryArtery_FSI_Explicit_PETSc_MPI` (variante `p2p1`), `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`, `CoronaryArtery_FSI_Theta_PETSc_Seq` y los tres programas poroelásticos (variante `p1p1`) y `CoronaryArtery_FSI_PETSc_MPI` (variante `merged`). También lo usa las pruebas `copos/benchmarks/fsi/coronary_tube.py` y `atrium_chamber.py`.",
    "notes": "Uso desde la raíz del repositorio: `python3 dev/fsi/coronary_tube.py build/copos/resources/examples/Heart/CoronaryArtery p1p1`. La carpeta debe existir. Cuatro números opcionales fijan las divisiones: radiales de la luz, en la vuelta, a lo largo y radiales de la pared (por defecto 2 8 6 1, que dan 119 vértices y 432 tetraedros en la luz)."
   },
   {
    "file": "copos/benchmarks/fsi/coronary_tube.py",
-   "role": "Prueba de los tres programas explícitos y de los tres poroelásticos en el tubo sintético: seis pasos, o tres cuando las dos caras se repiten hasta el acuerdo.",
-   "used_by": "`ctest -L fsi`: `CoronaryTubeP1P1`, `CoronaryTubeP2P1`, `CoronaryTubeAitken`, `CoronaryTubeVolume`, `CoronaryTubePoroelasticSerial`, `CoronaryTubePoroelastic`, `CoronaryTubeMonolithic` y cuatro controles.",
+   "role": "Prueba de los cuatro programas explícitos y de los tres poroelásticos en el tubo sintético: seis pasos, o tres cuando las dos caras se repiten hasta el acuerdo.",
+   "used_by": "`ctest -L fsi`: `CoronaryTubeP1P1`, `CoronaryTubeP2P1`, `CoronaryTubeAitken`, `CoronaryTubeVolume`, `CoronaryTubePoroelasticSerial`, `CoronaryTubePoroelastic`, `CoronaryTubeMonolithic` los cinco de θ (`CoronaryTubeTheta`, `…ThetaP2P1`, `…ThetaAitken`, `…PoroelasticTheta`, `…PoroelasticSerialTheta`) y cinco controles.",
    "notes": "Comprueba que las mallas siguen juntas, que el volumen de la luz cumple el balance con el caudal, que las presiones de salida no oscilan y que el corazón empuja la pared. Cada caso tarda de 3 a 10 s de CPU."
   },
   {

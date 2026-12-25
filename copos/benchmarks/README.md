@@ -35,6 +35,9 @@ una prueba que lo exige.
 |---|---|
 | Robin-Robin, pared con punto medio | $E$ baja en cada paso: es el teorema |
 | Robin-Robin, pared con Newmark (los solvers) | $E$ nunca supera la inicial; de 9 a 81 de los 200 pasos ganan, un 5 % como mucho |
+| θ, pared con punto medio | $E$ baja en cada paso |
+| θ, pared con Newmark γ = 1 (los solvers) | $E$ nunca supera la inicial |
+| control: θ, pared con Newmark γ = ½ y sangre pesada | explota |
 | control: carga de interfaz con un punto de cuadratura | $E$ llega a 1,8 (Newmark) y 2,3 (punto medio) veces la inicial |
 | control: Dirichlet-Neumann explícito | 10¹² en unos 20 pasos |
 
@@ -128,6 +131,12 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos |
 | `WindkesselTest` | la salida de dos tubos y una capacidad da el paso exacto con sangre newtoniana (1e-6), la resistencia de Poiseuille, y se detiene sin solución | sin la presión del músculo la presión cambia más de un 10 % |
 | `InterfaceTest` | parejas de caras y de vértices entre las mallas de sangre y pared, con otra numeración; un punto conserva su posición al cambiar de malla, y su partícula cuando los vértices de una se deslizan (1e-12) | una malla desplazada una milésima: se rechaza; el punto más cercano en el espacio se aleja 0,1 |
+| `ExplicitCouplingTest` | los dos métodos en un modo de un tubo con 50 veces más masa de sangre que de pared: la energía no crece, error de orden 1, θ es el del artículo y deja la mitad de diferencia entre las velocidades, y al iterar se llega a la solución acoplada | θ con una pared sin amortiguar; Dirichlet-Neumann |
+| `CouplingConvergenceTest` | los dos métodos con la solución manufacturada de He, Wick, Yue y Zheng: el error baja de 4 a 7 veces con h/2 y Δt/4 | sin actualizar la reacción el error no baja |
+| `ThickWallTest` | la pared extruida es exacta sobre una cara plana y no se pliega sobre un surco; la ley con tensión previa es la derivada de su energía; la carga de la imagen no mueve la pared (1e-9) | la misma carga sin la tensión previa |
+| `CoronaryTubeTheta`, `…ThetaP2P1`, `…ThetaAitken`, `…PoroelasticTheta`, `…PoroelasticSerialTheta` | los mismos programas del tubo con el método θ: límite de 0,05 para el volumen con seis correcciones, y en los poroelásticos el de Robin-Robin, 0,01 con 40 | Robin-Robin en P1/P1 no cumple 0,05 |
+| `AtriumChamber`, `…Parallel`, `…Robin` | `AtriumFSI_Theta_PETSc_MPI` en una cámara pequeña, 40 pasos: el volumen que gana la luz es la sangre que entra (4 % del caudal con una corrección), y lo que falta es lo que cruza la pared (a un 0,6 %) | coeficiente de Robin 20 veces menor: 38 % |
+| `AtriumChamberBeat` | el mismo programa, un latido entero con pasos de 5 ms: la pared no se pandea cuando la presión baja de la media (se mueve menos de un 10 % del radio) | sin la tensión previa se movía 5 cm (medido a mano) |
 | `CoronaryTubeP1P1`, `…P2P1`, `…Aitken` | los programas explícitos de `solvers/coronary/cpu/fsi`, seis pasos en un tubo: las mallas de sangre y pared siguen juntas (2·10⁻¹⁶ del desplazamiento); el volumen que gana la luz es la sangre que entra (10, 9 y 0,3 % del caudal con seis correcciones); la presión de las salidas no oscila; el corazón que crece empuja la pared | una corrección por paso: 51 % en P1/P1; salida sin resistencia implícita: cada paso deshace el 74 % del cambio anterior; corazón con el signo contrario; Newton con una iteración: el programa se detiene con error |
 | `CoronaryTubeVolume`, `…Poroelastic`, `…PoroelasticSerial`, `…Monolithic` | el mismo tubo con las dos caras de acuerdo (40 correcciones, u ocho pasadas de geometría): el volumen que gana la luz es la sangre que entra menos la que cruza las salidas, que se mueven con la pared (0,006 a 0,3 % del caudal) | con el flujo ∫u·n y el área de referencia en las salidas el error es del 8 al 22 % (medido a mano) |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
@@ -196,6 +205,7 @@ leyéndolo.
 | `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TubeViscosityTest`, `TerminalCompartmentTest`, `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
 | fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*`; su energía, a mano | la geometría real |
+| `AtriumFSI_Theta_PETSc_MPI` | las de flujo y malla móvil, `CouplingEnergyTest`, `CouplingConvergenceTest`, `ThickWallTest`, `AtriumChamber*` | un latido en la geometría real |
 | poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |

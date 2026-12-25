@@ -140,6 +140,17 @@ acompañado de V3.
 
 - Los dos lados de la interfaz usan una sola velocidad, $(d^{n+1}-d^n)/\Delta t$.
 - Se intercambia la reacción variacional, $\lambda^k=\lambda^{k-1}+\alpha(u^k-\dot d^k)$, no una tracción proyectada.
+- El orden de un paso particionado está en un solo lugar, `Coupling/ExplicitCoupling.h`: pared, malla, sangre y
+  reacción. Un programa da sus cuatro piezas y no escribe el lazo. La excepción es
+  `CoronaryArtery_Explicit_PoroElastic_MPI`, por la aceleración IQN: un cambio del orden se repite allí. El método θ actualiza la reacción una vez más, antes
+  de la sangre.
+- θ pide una pared con Newmark γ ≥ 1. Con γ = ½ explota cuando la sangre pesa mucho más que la pared: radio espectral
+  de hasta 1,41 por paso. El artículo no lo dice, porque su pared usa otro esquema. Robin-Robin admite cualquier γ ≥ ½.
+- θ no se relaja: su reacción es la de la velocidad que la pared acaba de tener. Con Aitken explotaba.
+- Con aceleración de la interfaz (IQN) la reacción y la velocidad extrapoladas ya no corresponden. θ usa entonces el dato
+  que recibió la pared, $\lambda^*=g-\alpha\dot d$.
+- Una pared que sale de una imagen ya está bajo presión. Se le da la tensión que equilibra esa presión
+  (`Solid/Prestressed.h`): si solo se resta la carga, la pared se pandea en cuanto la presión baja de la media.
 - Una tracción que se vuelve a integrar se obtiene de su carga con la matriz de masa de la interfaz. Dividir por el área de
   cada nodo cambia la carga: los acoplamientos explícito y monolítico diferían un 11 % en desplazamiento y ahora un 0,03 %.
 - Fluido y pared arrancan en equilibrio: el primer caudal tiene que ser cero.
@@ -272,6 +283,9 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | En las salidas de la arteria el caudal era ∫u·n y la resistencia usaba el área de referencia, aunque la malla se mueve con la pared | el volumen de la luz frente al caudal, con la interfaz convergida: 20 % de error que no bajaba con más correcciones | en una frontera que se mueve el caudal es ∫(u−w)·n con el área actual; un error que no baja al converger está en las ecuaciones |
 | Un solver lineal que terminaba con un código de error se daba por bueno: PETSc deja la razón en 0 | provocar el fallo del precondicionador | converger es una razón mayor que cero, y se mira también el código que devuelve `KSPSolve` |
 | Los ensambladores de PETSc no aplicaban `PeriodicBC`, y no lo decían | el mismo problema con Eigen y con PETSc | un ensamblador aplica cada condición o la rechaza con un error |
+| El método θ, estable en su artículo, explotaba con la pared de los solvers | la prueba de energía, no la de convergencia ni el tubo | un teorema vale para su esquema de tiempo: se repite la prueba de energía con el propio |
+| Un solver P1/P1 nuevo corría sin estabilizar la presión: su factor vale 0 si no se pide, y ninguna prueba lo vio | leer el programa junto a otro que usa las mismas piezas | un programa nuevo se compara parámetro a parámetro con el anterior; la presión de cada nodo se mira contra la de sus vecinos |
+| La aurícula con pared gruesa se deformaba 5 cm al bajar la presión; 40 pasos no lo mostraban | un latido entero | una prueba corta no ve un pandeo: la corrida pasa por la presión más baja del ciclo |
 | Dos ramas que quitaban copias a la vez crearon tres pares de cabeceras iguales | buscar repeticiones otra vez después de unirlas | la limpieza se repite sobre el código ya unido |
 
 ## 9. Congelado

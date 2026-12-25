@@ -30,18 +30,20 @@ copos/
   README.md               mapa corto y comandos
   CMakeLists.txt          funciones copos_link y copos_program
   include/Copos/
+    Coupling/             acoplamiento explícito de sangre y pared: Robin-Robin y theta
     Flow/                 estabilización, flujo que entra, log-conformación, corte
     Coronary/             interfaz sangre-pared, preesfuerzo, malla móvil, capas, salidas
-    Solid/                pared graduada de Yeoh
+    Solid/                pared graduada de Yeoh, pared extruida, tensión previa
     Transport/            advección-difusión, tiempo de residencia, Kaplan-Meier
     Ventricle/            ventrículo poroelástico y pared esférica
     Run/                  opciones, lectura y reparto de mallas, avisos, series de tiempo
     Species/              [congelado]
+  run/                    saludo de los programas
   solvers/
     ventricle/cpu/        ventrículo 0D
     coronary/cpu/         flow/  solid/  fsi/  poroelastic/
     arteries/cpu/         lesiones 2D, 3D y axisimétrica; trayectorias
-    atrium/cpu/           aurícula 3D y plana; viscoelastic/
+    atrium/cpu/           aurícula 3D y plana; fsi/  viscoelastic/
     atrium/gpu/           lo que corre en el dispositivo
     species/cpu/          [congelado]
   benchmarks/             pruebas por tema: energy, flow, fsi, arteries, atrium,
@@ -88,6 +90,7 @@ función que llegó y se comprueba que está en \code{copos/}. Un merge sin conf
 \code{\_0D} & sin malla: un sistema de ecuaciones en el tiempo \\
 \code{\_FSI} & fluido y pared a la vez (\emph{fluid-structure interaction}) \\
 \code{\_Explicit} & fluido y pared se resuelven por separado, una o pocas veces por paso (\code{-coronary\_coupling\_iterations}), con condición de Robin \\
+\code{\_Theta} & como \code{\_Explicit}, con el método $\theta$ (sección~\ref{sec:acoplamiento}) \\
 \code{\_Monolithic} & fluido y pared en un solo sistema, con Newton \\
 \code{\_PoroElastic} & la pared es un medio poroso con sangre dentro \\
 \code{\_Seq}, \code{\_MPI} & con un proceso; pensado para varios (lee la ficha: no todos lo admiten) \\

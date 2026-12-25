@@ -14,26 +14,29 @@
  * only decrease. A light wall is where a partitioned scheme fails: the fluid
  * acts on it as an added mass larger than its own.
  *
- * The step is the loose Robin-Robin coupling of the coronary solvers, on a
- * fixed domain and with a linear wall:
+ * The step is the explicit coupling of the coronary solvers, on a fixed domain
+ * and with a linear wall (see Copos/Coupling/ExplicitCoupling.h):
  *
  *   wall:   sigma_s n_s + alpha d'^{n+1} = alpha u^n + lambda^n,
- *   fluid:  sigma_f n_f + alpha u^{n+1}  = alpha d'^{n+1} - lambda^n,
- *   lambda^{n+1} = lambda^n + alpha (u^{n+1} - d'^{n+1}),
+ *   fluid:  sigma_f n_f + alpha u^{n+1}  = alpha d'^{n+1} - lambda*,
+ *   lambda^{n+1} = lambda* + alpha (u^{n+1} - d'^{n+1}),
  *
  * with d'^{n+1} = (d^{n+1} - d^n) / dt. For a wall integrated by the midpoint
  * rule, the sum of the three balances gives, for every alpha and dt,
  *
- *   E = rho_f/2 |u|^2 + rho_s/2 |d'|^2 + a(d, d)/2
- *     + dt/(2 alpha) |lambda|^2 + alpha dt/2 |u|^2  (the last two on the wall),
+ *   E = rho_f/2 |u|^2 + rho_s/2 |d'|^2 + a(d, d)/2 + E_wall,
  *
- *   E^{n+1} - E^n = -dt (viscous + alpha/2 |d'^{n+1} - u^n|^2) <= 0.
+ * - Robin, lambda* = lambda^n: E_wall = dt/(2 alpha) |lambda|^2 + alpha dt/2 |u|^2,
+ *   E^{n+1} - E^n = -dt (viscous + alpha/2 |d'^{n+1} - u^n|^2) <= 0;
+ * - Theta, lambda* = lambda^n + alpha (u^n - d'^{n+1}), the traction of the wall:
+ *   E_wall = dt/(4 alpha) |alpha u + lambda|^2, E^{n+1} - E^n = -dt viscous <= 0.
  *
  * The solvers integrate the wall with Newmark, whose balance is not that sum,
  * so for them the same energy is measured and required to stay below the initial
- * one.
+ * one. The parameters are those that each coupling needs.
  *
- * Controls: interface loads integrated with fewer points than the matrices give
+ * Controls: Theta blows up with the Newmark scheme that keeps the energy of the
+ * wall, interface loads integrated with fewer points than the matrices give
  * energy, and the explicit Dirichlet-Neumann exchange blows up.
  */
 
@@ -51,6 +54,9 @@
 #include <Rodin/Solid.h>
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
+
+#include "Copos/Coronary/Newmark.h"
+#include "Copos/Coupling/ExplicitCoupling.h"
 
 #include "../Maximum.h"
 
@@ -89,9 +95,20 @@ namespace
 
   enum class Coupling
   {
-    RobinRobin,
+    Robin,
+    Theta,
     DirichletNeumann
   };
+
+  constexpr std::array RobinCouplings{Coupling::Robin, Coupling::Theta};
+
+  /// @brief Returns the parameter gamma that the solvers take with a coupling.
+  constexpr Real getNewmarkGamma(Coupling coupling)
+  {
+    using namespace Copos::Coupling;
+    return getSmallestNewmarkGamma(
+      coupling == ::Coupling::Theta ? Scheme::Theta : Scheme::Robin);
+  }
 
   enum class WallScheme
   {
@@ -107,8 +124,11 @@ namespace
     /// @brief Multiplier of alpha = sqrt(rho_s (lambda + 2 mu)).
     Real robinScale = 1;
 
-    Coupling coupling = Coupling::RobinRobin;
+    Coupling coupling = Coupling::Robin;
     WallScheme scheme = WallScheme::Newmark;
+
+    /// @brief Parameter gamma of Newmark. It also gives the other one.
+    Real newmarkGamma = 0.5;
 
     /// @brief Gives the fluid the Newmark velocity instead of (d - d_old)/dt.
     bool newmarkVelocity = false;
@@ -202,10 +222,10 @@ namespace
     const Real dt = data.timeStep;
     const Real alpha =
       data.robinScale * std::sqrt(WallDensity * (LameLambda + 2 * LameMu));
-    const bool robin = data.coupling == Coupling::RobinRobin;
+    const bool robin = data.coupling != Coupling::DirichletNeumann;
+    const bool theta = data.coupling == Coupling::Theta;
     const bool midpoint = data.scheme == WallScheme::Midpoint;
-    const Real gamma = 0.5;
-    const Real beta = 0.25;
+    const auto [beta, gamma] = Copos::Coronary::getNewmarkParameters(data.newmarkGamma);
 
     const auto fluidMesh = getRectangle(FluidRows, 0, 1, 1);
     const auto wallMesh = getRectangle(WallRows, 1, WallThickness, 1);
@@ -325,7 +345,17 @@ namespace
       fluidPart.assemble();
       wallPart.assemble();
       Real energy = fluidPart.getVector().sum() + wallPart.getVector().sum();
-      if (robin)
+      if (theta)
+      {
+        Trace datum;
+        for (size_t i = 0; i <= Columns; ++i)
+        {
+          for (int c = 0; c < 2; ++c)
+            datum[i][c] = alpha * fluidVelocity[i][c] + lambda[i][c];
+        }
+        energy += dt / (4 * alpha) * datum.getSquaredNorm();
+      }
+      else if (robin)
       {
         energy += 0.5 * dt / alpha * lambda.getSquaredNorm() +
           0.5 * dt * alpha * fluidVelocity.getSquaredNorm();
@@ -381,6 +411,8 @@ namespace
         {
           wallVelocity[i][c] =
             newmarkVelocity ? reached[i][c] : (moved[i][c] - old[i][c]) / dt;
+          if (theta)
+            lambda[i][c] += alpha * (fluidVelocity[i][c] - wallVelocity[i][c]);
           load[i][c] = alpha * wallVelocity[i][c] - lambda[i][c];
         }
       }
@@ -434,13 +466,18 @@ namespace
 
   TEST(Copos_CouplingEnergy, MidpointWallLosesEnergyAtEveryStep)
   {
-    for (const Real dt : TimeSteps)
+    for (const Coupling coupling : RobinCouplings)
     {
-      for (const Real scale : RobinScales)
+      for (const Real dt : TimeSteps)
       {
-        const auto energy =
-          run({.timeStep = dt, .robinScale = scale, .scheme = WallScheme::Midpoint});
-        EXPECT_LT(getLargestGrowth(energy), 0) << "dt " << dt << ", scale " << scale;
+        for (const Real scale : RobinScales)
+        {
+          const auto energy = run({.timeStep = dt,
+            .robinScale = scale,
+            .coupling = coupling,
+            .scheme = WallScheme::Midpoint});
+          EXPECT_LT(getLargestGrowth(energy), 0) << "dt " << dt << ", scale " << scale;
+        }
       }
     }
   }
@@ -449,30 +486,49 @@ namespace
   // five percent of the initial energy, which is never exceeded.
   TEST(Copos_CouplingEnergy, NewmarkWallNeverExceedsTheInitialEnergy)
   {
-    for (const Real dt : TimeSteps)
+    for (const Coupling coupling : RobinCouplings)
     {
-      for (const Real scale : RobinScales)
+      for (const Real dt : TimeSteps)
       {
-        for (const bool newmarkVelocity : {false, true})
+        for (const Real scale : RobinScales)
         {
-          const auto energy = run(
-            {.timeStep = dt, .robinScale = scale, .newmarkVelocity = newmarkVelocity});
-          EXPECT_LE(getPeak(energy), 1) << "dt " << dt << ", scale " << scale;
-          EXPECT_LT(energy.back(), 0.2 * energy.front());
+          for (const bool newmarkVelocity : {false, true})
+          {
+            const auto energy = run({.timeStep = dt,
+              .robinScale = scale,
+              .coupling = coupling,
+              .newmarkGamma = getNewmarkGamma(coupling),
+              .newmarkVelocity = newmarkVelocity});
+            EXPECT_LE(getPeak(energy), 1) << "dt " << dt << ", scale " << scale;
+            EXPECT_LT(energy.back(), 0.2 * energy.front())
+              << "dt " << dt << ", scale " << scale;
+          }
         }
       }
     }
+  }
+
+  TEST(Copos_CouplingEnergy, ThetaBlowsUpWithoutDampingInTheWall)
+  {
+    EXPECT_GT(getPeak(run({.timeStep = 0.01, .coupling = Coupling::Theta})), 1e6);
   }
 
   // The lagged data are callables without a declared degree. Integrated with one
   // point against matrices that use two, they no longer cancel and give energy.
   TEST(Copos_CouplingEnergy, LoadsOfLowerOrderGiveEnergy)
   {
-    for (const auto scheme : {WallScheme::Midpoint, WallScheme::Newmark})
+    for (const Coupling coupling : RobinCouplings)
     {
-      const auto energy =
-        run({.timeStep = 0.01, .robinScale = 10, .scheme = scheme, .loadOrder = 1});
-      EXPECT_GT(getPeak(energy), 1.5);
+      for (const auto scheme : {WallScheme::Midpoint, WallScheme::Newmark})
+      {
+        const auto energy = run({.timeStep = 0.01,
+          .robinScale = 10,
+          .coupling = coupling,
+          .scheme = scheme,
+          .newmarkGamma = getNewmarkGamma(coupling),
+          .loadOrder = 1});
+        EXPECT_GT(getPeak(energy), 1.5);
+      }
     }
   }
 

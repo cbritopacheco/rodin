@@ -636,20 +636,21 @@
    "files": [
     "copos/benchmarks/energy/CouplingEnergyTest.cpp"
    ],
-   "one_line": "Comprueba la energía del acoplamiento Robin-Robin entre un fluido y una pared ligera durante muchos pasos.",
+   "one_line": "Comprueba la energía de los acoplamientos Robin-Robin y θ entre un fluido y una pared ligera durante muchos pasos.",
    "when_to_use": "Úsalo para saber qué garantiza el acoplamiento débil de los solvers coronarios. Construye sus propios operadores: no ejecuta el código de un solver.",
    "equations": [
     "\\sigma_s n_s+\\alpha\\,\\dot d^{n+1}=\\alpha u^n+\\lambda^n",
-    "\\sigma_f n_f+\\alpha u^{n+1}=\\alpha\\,\\dot d^{n+1}-\\lambda^n",
-    "\\lambda^{n+1}=\\lambda^n+\\alpha(u^{n+1}-\\dot d^{n+1})",
-    "E^{n+1}-E^n=-\\Delta t\\left(\\text{viscosa}+\\frac{\\alpha}{2}\\|\\dot d^{n+1}-u^n\\|^2\\right)\\le 0"
+    "\\lambda^*=\\lambda^n\\ \\text{(Robin-Robin)},\\qquad\\lambda^*=\\lambda^n+\\alpha(u^n-\\dot d^{n+1})\\ \\text{(}\\theta\\text{)}",
+    "\\sigma_f n_f+\\alpha u^{n+1}=\\alpha\\,\\dot d^{n+1}-\\lambda^*",
+    "\\lambda^{n+1}=\\lambda^*+\\alpha(u^{n+1}-\\dot d^{n+1})",
+    "E^{n+1}-E^n=-\\Delta t\\left(\\text{viscosa}+\\frac{\\alpha}{2}\\|\\dot d^{n+1}-u^n\\|^2\\right)\\le 0\\quad\\text{(Robin-Robin)}"
    ],
-   "method": "Un canal de fluido queda bajo una pared elástica de la misma densidad, que parte deformada. Con la regla del punto medio en la pared, la energía total baja en cada paso para todo $\\alpha$ y todo $\\Delta t$. Con Newmark, como en los solvers, se exige que nunca supere el valor inicial. Los controles integran las cargas con menos puntos o usan el intercambio explícito Dirichlet-Neumann.",
+   "method": "Un canal de fluido queda bajo una pared elástica de la misma densidad, que parte deformada. Con la regla del punto medio en la pared, la energía total baja en cada paso para todo $\\alpha$ y todo $\\Delta t$. Con Newmark, como en los solvers, se exige que nunca supere el valor inicial: con $\\gamma=\\frac12$ en Robin-Robin y con $\\gamma=1$ en θ. Los controles integran las cargas con menos puntos o usan el intercambio explícito Dirichlet-Neumann.",
    "inputs": "Ninguna.",
    "options": [],
    "outputs": [],
    "example": "./copos/bin/CouplingEnergyTest",
-   "expected": "5 casos correctos para tres pasos (0.2, 0.05, 0.01) y tres valores de Robin (0.1, 1 y 10 veces). Con cargas de orden menor la energía llega a 1.8 y 2.3 veces la inicial; el intercambio explícito crece más de $10^{12}$ veces. Unos 19 s de CPU y 16 MB. Nombre en ctest: `CouplingEnergyTest`.",
+   "expected": "6 casos correctos para tres pasos (0.2, 0.05, 0.01) y tres valores de Robin (0.1, 1 y 10 veces). Con cargas de orden menor la energía llega a 1.8 y 2.3 veces la inicial; el intercambio explícito crece más de $10^{12}$ veces. θ con $\\gamma=\\frac12$ y sangre pesada explota. Unos 50 s de CPU y 16 MB. Nombre en ctest: `CouplingEnergyTest`.",
    "limits": "Dominio fijo, pared lineal y dos dimensiones.",
    "problems": [],
    "structure": [
@@ -670,7 +671,7 @@
      "role": "Esquema de los solvers."
     },
     {
-     "part": "`LoadsOfLowerOrderGiveEnergy`, `ExplicitDirichletNeumannBlowsUp`, `RunThatIsNotANumberFails`",
+     "part": "`ThetaBlowsUpWithoutDampingInTheWall`, `LoadsOfLowerOrderGiveEnergy`, `ExplicitDirichletNeumannBlowsUp`, `RunThatIsNotANumberFails`",
      "role": "Controles."
     }
    ],
@@ -1101,6 +1102,18 @@
  ],
  "support": [
   {
+   "file": "copos/include/Copos/Coupling/ExplicitCoupling.h",
+   "role": "El paso de los programas particionados, salvo `CoronaryArtery_Explicit_PoroElastic_MPI`, que solo toma de aquí el método y el coeficiente: `advance` ordena la pared, la malla, la reacción y la sangre, con el método Robin-Robin o θ.",
+   "used_by": "`CoronaryArtery_FSI_Theta_PETSc_Seq`, los `CoronaryArtery_*Explicit*` y `AtriumFSI_Theta_PETSc_MPI`; `ExplicitCouplingTest`, `CouplingConvergenceTest`, `CouplingEnergyTest`.",
+   "notes": "Con θ la pared necesita Newmark $\\gamma\\ge1$: `getSmallestNewmarkGamma`."
+  },
+  {
+   "file": "copos/include/Copos/Coupling/Options.h",
+   "role": "Lee el método, las correcciones, la tolerancia y el coeficiente, con el prefijo de cada programa.",
+   "used_by": "`CoronaryArtery_FSI_Theta_PETSc_Seq`, los `CoronaryArtery_*Explicit*` y `AtriumFSI_Theta_PETSc_MPI`.",
+   "notes": ""
+  },
+  {
    "file": "copos/include/Copos/Flow/Backflow.h",
    "role": "Funciones de frontera para presiones impuestas. `entering` da la velocidad con que entra el fluido, `enters` indica dónde entra y `enteringTangent` da la derivada para Newton.",
    "used_by": "Los solvers de flujo de aurícula, salvo los `KokkosAtrium*`, y los de arterias y coronarias; `BackflowTest`, `ResidenceTimeTest`, `StabilizedFlowEnergyTest` y `test_viscoelastic_implicit`.",
@@ -1127,7 +1140,7 @@
   {
    "file": "copos/include/Copos/Flow/SplitSubscales.h",
    "role": "Parámetros de estabilización, proyecciones retrasadas y subescala dinámica, y las clases `GalerkinStep` y `OseenStep` que dan los coeficientes de un paso. Incluye `addPressureStabilization`.",
-   "used_by": "`Atrium`, `LeftAtrium2D`, los seis drivers coronarios con subescalas separadas, `StabilizedFlowTest`, `ExactFlow.h`, `MovingMeshTest`, `SubscaleRecursionTest` y `StabilizedFlowEnergyTest`.",
+   "used_by": "`Atrium`, `LeftAtrium2D`, `AtriumFSI_Theta_PETSc_MPI`, los seis drivers coronarios con subescalas separadas, `StabilizedFlowTest`, `ExactFlow.h`, `MovingMeshTest`, `SubscaleRecursionTest` y `StabilizedFlowEnergyTest`.",
    "notes": "Orden de uso en cada paso: mover la malla, `setTransport`, resolver y `advance`. `advance` debe usar los parámetros del paso recién resuelto. Con P2/P1 no agregues el término de presión."
   },
   {
@@ -1151,13 +1164,13 @@
   {
    "file": "copos/include/Copos/Flow/MeshTransport.h",
    "role": "Velocidad de malla promediada en el paso, cuya divergencia es el cambio exacto de volumen.",
-   "used_by": "Los seis drivers coronarios con malla móvil, `BackflowTest` y `MovingMeshTest`.",
+   "used_by": "Los seis drivers coronarios con malla móvil, `AtriumFSI_Theta_PETSc_MPI`, `BackflowTest` y `MovingMeshTest`.",
    "notes": "Úsala en los términos de frontera que equilibran la convección. La velocidad nodal deja un error de primer orden en $\\Delta t$."
   },
   {
    "file": "copos/include/Copos/Flow/PressureTraction.h",
    "role": "Calcula la tracción inicial de la interfaz que equivale a una presión uniforme.",
-   "used_by": "Los cinco drivers coronarios explícitos y `MovingMeshTest`.",
+   "used_by": "Los cinco drivers coronarios explícitos, `AtriumFSI_Theta_PETSc_MPI` y `MovingMeshTest`.",
    "notes": "Promediar $p\\,n$ en los nodos no es equivalente: la normal salta entre caras."
   },
   {
@@ -1189,6 +1202,18 @@
    "role": "Ley hiperelástica de Yeoh multiplicada por un factor que depende de la posición, para paredes con capas o placas.",
    "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres drivers poroelásticos; `BindingTest` en `tests/unit/Rodin/Solid`.",
    "notes": "El factor se evalúa en `setConstitutivePoint`. Sin punto geométrico vale 1. `BindingTest` comprueba que la energía, la tensión y la tangente llevan el mismo factor."
+  },
+  {
+   "file": "copos/include/Copos/Solid/ExtrudedWall.h",
+   "role": "`extrudeWall` construye la malla de una pared de espesor constante a partir de las caras del borde de la sangre.",
+   "used_by": "`AtriumFSI_Theta_PETSc_MPI`; `ThickWallTest`.",
+   "notes": "Cada prisma se corta en tres tetraedros según el número de sus vértices, así que dos vecinos comparten la diagonal. En un pliegue la pared se adelgaza."
+  },
+  {
+   "file": "copos/include/Copos/Solid/Prestressed.h",
+   "role": "`Prestressed` suma a cualquier ley la tensión que el cuerpo ya tiene en la posición de referencia. `getLinearStress` la calcula desde una elasticidad lineal.",
+   "used_by": "`AtriumFSI_Theta_PETSc_MPI`; `ThickWallTest`.",
+   "notes": "La tensión equilibra la carga solo si se calculó en el mismo espacio de elementos finitos."
   },
   {
    "file": "copos/include/Copos/Transport/AdvectionDiffusion.h",
@@ -1245,6 +1270,12 @@
    "notes": "Agrega una prueba con `copos_benchmark(nombre SUBJECT tema [PETSC] [MPI] [PROCESSES n] SOURCES archivo)`. Corre un tema con `ctest --test-dir copos -L energy`. Las entradas `PlaneAtriumEnergy`, `PlaneAtriumViscousEnergy`, `PlaneAtriumLogarithmicEnergy`, `PlaneAtriumImplicitEnergy` y `PlaneAtriumEnergyControl` ejecutan los solvers completos con `energy/plane_atrium_energy.py`, y solo existen si Python tiene `h5py`."
   },
   {
+   "file": "copos/run/Banner.cpp",
+   "role": "Saludo de COPOS con nieve, antes de `main`. CMake lo añade a cada programa.",
+   "used_by": "Todos los programas y pruebas.",
+   "notes": "Sale por la salida de errores y solo del primer proceso. `NO_COLOR` quita los colores."
+  },
+  {
    "file": "copos/CMakeLists.txt",
    "role": "Define la biblioteca de cabeceras `Copos`, las funciones `copos_link` y `copos_program`, y la carpeta de ejecutables.",
    "used_by": "Todos los programas de COPOS.",
@@ -1265,7 +1296,7 @@
   {
    "file": "copos/include/Copos/Coronary/InterfaceScatter.h",
    "role": "Copia valores nodales entre las dos caras de la interfaz con vectores de PETSc.",
-   "used_by": "Los dos programas poroelásticos con MPI.",
+   "used_by": "Los dos programas poroelásticos con MPI y `AtriumFSI_Theta_PETSc_MPI`.",
    "notes": "Cada malla puede estar repartida de otra forma."
   },
   {
@@ -1337,7 +1368,7 @@
   {
    "file": "copos/include/Copos/Flow/BoundaryFunctional.h",
    "role": "Integral de una función sobre las marcas del borde que se pidan, sumada entre los procesos.",
-   "used_by": "`CoronaryArtery`, los seis programas planos, los cuatro de `fsi/`, los tres poroelásticos con malla y `PlanarWallShearTest`, para caudales, longitudes y presiones medias.",
+   "used_by": "`CoronaryArtery`, los seis programas planos, los cuatro de `fsi/`, los tres poroelásticos con malla, `AtriumFSI_Theta_PETSc_MPI` y `PlanarWallShearTest`, para caudales, longitudes y presiones medias.",
    "notes": "La integral es exacta con la cuadratura que declara la función."
   },
   {
@@ -1355,19 +1386,25 @@
   {
    "file": "copos/include/Copos/Coronary/Newmark.h",
    "role": "Velocidad y aceleración de la pared a partir de su desplazamiento.",
-   "used_by": "Los tres programas explícitos de `fsi/` y los tres de `poroelastic/`.",
+   "used_by": "Los programas explícitos de `fsi/`, los tres de `poroelastic/` y `AtriumFSI_Theta_PETSc_MPI`.",
    "notes": "Con gamma 0,5 y beta 0,25 conserva la energía de una pared lineal. Un gamma mayor amortigua las vibraciones rápidas."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/NewmarkOptions.h",
+   "role": "Lee los parámetros de Newmark y rechaza un $\\gamma$ menor que el que pide el acoplamiento.",
+   "used_by": "`CoronaryArtery_FSI_Theta_PETSc_Seq`, los `CoronaryArtery_*Explicit*` y `AtriumFSI_Theta_PETSc_MPI` y el monolítico poroelástico.",
+   "notes": ""
   },
   {
    "file": "copos/include/Copos/Coronary/MeshLift.h",
    "role": "Movimiento de la malla de la sangre: una extensión armónica del desplazamiento de la interfaz.",
-   "used_by": "Los tres programas explícitos de `fsi/` y los tres de `poroelastic/`.",
+   "used_by": "Los programas explícitos de `fsi/`, los tres de `poroelastic/` y `AtriumFSI_Theta_PETSc_MPI`.",
    "notes": "Las celdas pequeñas son más rígidas. La matriz se factoriza una vez, porque la extensión se resuelve en la malla de referencia. La velocidad de la malla es el cambio del desplazamiento entre el paso de tiempo."
   },
   {
    "file": "copos/include/Copos/Coronary/WallStress.h",
    "role": "Tracción y esfuerzo cortante de la sangre en la pared, con el gradiente recuperado en los vértices.",
-   "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y los tres programas de `poroelastic/`.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`, `CoronaryArtery_FSI_Theta_PETSc_Seq`, los tres programas de `poroelastic/` y `AtriumFSI_Theta_PETSc_MPI`.",
    "notes": "Solo admite velocidad P1. Usa la viscosidad del mismo gradiente."
   },
   {

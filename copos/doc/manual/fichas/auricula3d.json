@@ -200,6 +200,160 @@
    ]
   },
   {
+   "name": "AtriumFSI_Theta_PETSc_MPI",
+   "files": [
+    "copos/solvers/atrium/cpu/fsi/AtriumFSI_Theta_PETSc_MPI.cpp",
+    "copos/solvers/atrium/ventricle.inc"
+   ],
+   "one_line": "Aurícula izquierda 3D con una pared gruesa y elástica que se mueve con la sangre, acoplada con el método θ, en CPU con MPI.",
+   "when_to_use": "Para ver cómo se mueve la pared y qué volumen gana la aurícula. Si la pared puede quedar quieta, `Atrium` es mucho más barato y da TAWSS y OSI. Los programas de dispositivo tienen otro modelo, una membrana sin espesor.",
+   "equations": [
+    "\\rho\\left(\\partial_t u+(u-w)\\cdot\\nabla u\\right)-\\nabla\\cdot(2\\mu(\\dot\\gamma)\\varepsilon(u))+\\nabla p=0,\\quad\\nabla\\cdot u=0",
+    "\\rho_s\\ddot d-\\nabla\\cdot\\left(P(F)+F S_0+\\eta_s\\nabla\\dot d\\right)=0,\\qquad F=I+\\nabla d",
+    "\\int_{\\Omega_s} S_0:\\nabla v=\\int_\\Gamma \\bar p\\,n\\cdot v\\quad\\text{(tensión que ya tiene la imagen)}",
+    "\\lambda^{*}=\\lambda^{n}+\\alpha(u^n-\\dot d),\\quad \\sigma_f n+\\alpha u^{n+1}=\\alpha\\dot d-\\lambda^{*},\\quad \\lambda^{n+1}=\\lambda^{*}+\\alpha(u^{n+1}-\\dot d)"
+   ],
+   "method": "No hace falta una malla de la pared: el programa extruye hacia fuera la superficie de la aurícula y la corta en tetraedros. En un pliegue más estrecho que el espesor la pared queda más fina, para que las celdas no se inviertan. La imagen muestra la aurícula ya bajo presión: la pared parte con la tensión que equilibra la presión media y sin desplazamiento. La sangre usa P1/P1 con subescalas ortogonales en una malla móvil. La pared es neo-Hookeana, con Newmark $\\gamma=1$ (½ con `-atrium_coupling robin`). Los anillos de las aberturas están fijos y la cara exterior, libre.",
+   "inputs": "La misma malla que `Atrium` (`Coarse.mesh`, en milímetros), con las mismas etiquetas: 1, 2, 3 y 5 venas, 4 pared, 6 mitral.",
+   "options": [
+    {
+     "option": "-atrium_mesh",
+     "default_value": "../resources/examples/Heart/Atrium/Coarse.mesh",
+     "meaning": "Archivo de malla."
+    },
+    {
+     "option": "-atrium_mesh_scale",
+     "default_value": "1e-3",
+     "meaning": "Factor que lleva la malla a metros."
+    },
+    {
+     "option": "-atrium_dt",
+     "default_value": "1e-3 s",
+     "meaning": "Paso de tiempo."
+    },
+    {
+     "option": "-atrium_steps",
+     "default_value": "850",
+     "meaning": "Número de pasos: un latido."
+    },
+    {
+     "option": "-atrium_output_every",
+     "default_value": "10",
+     "meaning": "Pasos entre dos escrituras de los campos."
+    },
+    {
+     "option": "-atrium_results_dir",
+     "default_value": "results",
+     "meaning": "Carpeta de los resultados."
+    },
+    {
+     "option": "-atrium_coupling",
+     "default_value": "theta",
+     "meaning": "Método de acoplamiento: `theta` o `robin`."
+    },
+    {
+     "option": "-atrium_coupling_iterations",
+     "default_value": "1",
+     "meaning": "Correcciones pared-sangre por paso."
+    },
+    {
+     "option": "-atrium_robin_gamma",
+     "default_value": "1 (sin unidad)",
+     "meaning": "Factor del coeficiente $\\alpha=\\gamma\\sqrt{\\rho_s E}$. `-atrium_robin_alpha` da el coeficiente directamente, en Pa s/m."
+    },
+    {
+     "option": "-atrium_coupling_tolerance",
+     "default_value": "1e-6 (sin unidad)",
+     "meaning": "Cambio relativo de la pared por debajo del cual terminan las correcciones del paso."
+    },
+    {
+     "option": "-atrium_newmark_gamma",
+     "default_value": "1; 0.5 con `robin`",
+     "meaning": "Amortiguación de Newmark en la pared. El programa rechaza un valor menor que el de fábrica."
+    },
+    {
+     "option": "-atrium_wall_thickness",
+     "default_value": "1e-3 m",
+     "meaning": "Espesor de la pared."
+    },
+    {
+     "option": "-atrium_wall_layers",
+     "default_value": "2",
+     "meaning": "Capas de celdas en el espesor."
+    },
+    {
+     "option": "-atrium_wall_shear_modulus",
+     "default_value": "6e3 Pa",
+     "meaning": "Rigidez de la pared."
+    },
+    {
+     "option": "-atrium_wall_viscosity",
+     "default_value": "1e3 Pa s",
+     "meaning": "Amortiguación viscosa de la pared."
+    },
+    {
+     "option": "-atrium_vein_impedance",
+     "default_value": "1e3 Pa s/m",
+     "meaning": "Impedancia de las venas."
+    },
+    {
+     "option": "-atrium_mitral_resistance",
+     "default_value": "5e6 Pa s/m³",
+     "meaning": "Resistencia de la válvula abierta."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "results/AtriumFSI_Theta.csv",
+     "content": "Una fila por paso: presiones de las venas, del ventrículo y de la mitral, válvula abierta o cerrada, caudales, volumen de la luz, caudal que cruza la pared por error (`q_slip`), su potencia (`e_interface`), mayor desplazamiento y correcciones. Unidades del SI. El caudal es positivo cuando sale."
+    },
+    {
+     "file": "results/AtriumFSI_Theta{fluid,solid}.xdmf",
+     "content": "Velocidad, presión, desplazamiento de la malla y esfuerzo cortante de la sangre; desplazamiento de la pared."
+    }
+   ],
+   "example": "mpirun -n 16 ./AtriumFSI_Theta_PETSc_MPI -atrium_mesh Coarse.mesh",
+   "expected": "En una cámara pequeña (333 vértices de sangre y 324 de pared, prueba `AtriumChamber`), 40 pasos tardan 6 s. Con una corrección por paso, el volumen que gana la luz y la sangre que entra difieren un 4,2 % del caudal (5,3 % con Robin-Robin); con diez, un 0,5 %. En un latido entero la pared se mueve como mucho un 7 % del radio, igual con pasos de 1 ms y de 5 ms. En la malla real (140 259 vértices de sangre y 144 621 de pared) corrieron los primeros pasos con 4 procesos: 24 a 34 iteraciones del solver de la sangre, unas 330 del de la pared, cerca de 25 s por paso y 13 GB de memoria en total.",
+   "limits": "El modelo es sencillo: la pared no tiene fibras ni contracción, la cara exterior está libre (no hay pericardio) y los anillos no se mueven. El espesor y la rigidez son iguales en toda la pared y no salen de una medida del paciente. La tensión inicial es la de una elasticidad lineal: equilibra la presión media, pero no es la única que lo hace. El balance de energía no tiene una cota demostrada. Nada se comparó con una medida.",
+   "problems": [
+    {
+     "symptom": "El sistema mata el programa sin mensaje.",
+     "cause": "Falta memoria.",
+     "remedy": "Repartir en más máquinas, o usar `-atrium_wall_layers 1`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Copos/Solid/ExtrudedWall.h`",
+     "role": "Malla de la pared."
+    },
+    {
+     "part": "`Copos/Solid/Prestressed.h`",
+     "role": "Tensión de la imagen y su suma a la ley de la pared."
+    },
+    {
+     "part": "`Copos/Coronary/InterfaceScatter.h`, `MeshLift.h`, `Newmark.h`, `WallStress.h`",
+     "role": "Paso de datos entre las mallas, movimiento de la malla, tiempo de la pared y esfuerzo cortante, los mismos de las coronarias."
+    },
+    {
+     "part": "`solveWall`, `moveMesh`, `updateTraction`, `solveBlood`",
+     "role": "Las cuatro piezas que ordena `ExplicitCoupling::advance`."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Correr un latido en la geometría real en un equipo con más memoria, y repetirlo con medio paso.",
+     "why": "En la malla real solo se corrieron unos pasos.",
+     "priority": "alta"
+    },
+    {
+     "what": "Apoyo del pericardio en la cara exterior: hoy está libre.",
+     "why": "Limita el movimiento de la aurícula real.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
    "name": "KokkosAtriumFlow",
    "files": [
     "copos/solvers/atrium/gpu/AtriumFlow.cpp",
@@ -1006,7 +1160,7 @@
   {
    "file": "copos/solvers/atrium/ventricle.inc",
    "role": "Ventrículo reducido que cierra el plano mitral: onda de activación, parámetros y estado inicial.",
-   "used_by": "`AtriumHost.cpp`, `AtriumFlow.cpp` y, a través de `rheology/flow.inc`, los programas de reología y de pared móvil.",
+   "used_by": "`AtriumHost.cpp`, `AtriumFlow.cpp`, `AtriumFSI_Theta_PETSc_MPI` y, a través de `rheology/flow.inc`, los programas de reología y de pared móvil.",
    "notes": "Se incluye dentro del espacio de nombres anónimo de cada programa, que declara antes el alias `Ventricle`. Los valores son parámetros cardíacos: un cambio aquí afecta a todos los programas de la aurícula 3D."
   },
   {

@@ -52,9 +52,12 @@
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/MeshLift.h"
 #include "Copos/Coronary/Newmark.h"
+#include "Copos/Coronary/NewmarkOptions.h"
 #include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coronary/Windkessel.h"
+#include "Copos/Coupling/ExplicitCoupling.h"
+#include "Copos/Coupling/Options.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/MeshTransport.h"
@@ -154,16 +157,10 @@ namespace
     Real solidViscosity = 0.0; ///< Viscosity of the wall (Pa s).
 
     /// Newmark: with gamma above 1/2 the scheme damps the fast vibrations of the wall.
-    Real newmarkBeta = 0.3025;
-    Real newmarkGamma = 0.6;
+    NewmarkParameters newmark{.beta = 0.3025, .gamma = 0.6};
 
-    std::size_t couplingIterations = 1; ///< Solves of the wall and the blood per step.
-    Real couplingTolerance = 1.0e-6; ///< Relative change of the wall that ends them.
-
-    /// Coefficient of the Robin condition (Pa s/m). If it is zero, the program takes
-    /// robinGamma times the root of the density by the Young modulus of the wall.
-    Real robinAlpha = 0.0;
-    Real robinGamma = 1.0;
+    /// Exchange between the wall and the blood.
+    Copos::Coupling::Parameters coupling;
 
     /// Stiffness of the contact with the heart (Pa/m).
     Real heartDisplacementPenalty = 1.0e6;
@@ -186,8 +183,7 @@ namespace
     cfg.start.readOptions();
     readOption("-coronary_dt", cfg.dt, 1.0e-9);
     readOption("-coronary_nsteps", cfg.nsteps);
-    readOption("-coronary_coupling_iterations", cfg.couplingIterations, 1);
-    readOption("-coronary_coupling_tolerance", cfg.couplingTolerance);
+    Copos::Coupling::readOptions(cfg.coupling, "coronary_");
     readOption("-coronary_vms_scale", cfg.vmsScale, 0.0);
     readOption("-coronary_graddiv_scale", cfg.gradDivScale, 0.0);
     readOption("-coronary_inlet_impedance", cfg.inletImpedance, 0.0);
@@ -202,15 +198,8 @@ namespace
     readOption("-coronary_subtract_heart_offset", cfg.subtractHeartHandoffOffset);
     readOption("-coronary_solid_viscosity", cfg.solidViscosity, 0.0);
     readOption("-coronary_ale_stiff_power", cfg.aleStiffPower, 0.0);
-    readOption("-coronary_robin_alpha", cfg.robinAlpha);
-    readOption("-coronary_robin_gamma", cfg.robinGamma);
-    if (readOption("-coronary_newmark_gamma", cfg.newmarkGamma, 0.5))
-    {
-      // The scheme is stable for any time step with this value.
-      const Real g = cfg.newmarkGamma + 0.5;
-      cfg.newmarkBeta = 0.25 * g * g;
-    }
-    readOption("-coronary_newmark_beta", cfg.newmarkBeta, 1.0e-6);
+    readNewmarkOptions(
+      cfg.newmark, "coronary_", getSmallestNewmarkGamma(cfg.coupling.scheme));
   }
 
   /**
@@ -362,10 +351,13 @@ int main(int argc, char** argv)
     const Real yeohKappa = 1400000.0;
     const Solid::Yeoh law(yeohC1, yeohC2, yeohC3, yeohKappa);
     const auto normalSolid = BoundaryNormal(meshSolid);
-    Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
+    Newmark newmark(dState, dt, cfg.newmark);
 
-    const Real robinAlpha = getRobinCoefficient(cfg.robinAlpha, cfg.robinGamma,
-      cfg.solidDensity, getYoungModulus(2.0 * yeohC1, yeohKappa));
+    const Copos::Coupling::ExplicitCoupling coupling(cfg.coupling,
+      std::sqrt(cfg.solidDensity * getYoungModulus(2.0 * yeohC1, yeohKappa)));
+    const Real robinAlpha = coupling.getCoefficient();
+    Alert::Info() << "Coupling " << Copos::Coupling::getName(cfg.coupling.scheme)
+                  << " with coefficient " << robinAlpha << " Pa s/m" << Alert::Raise;
 
     // ---- Mesh of the blood ----
     const auto wallDisplacement = VectorFunction(dim, [&](const Point& x) -> Vector {
@@ -397,15 +389,16 @@ int main(int argc, char** argv)
     const OseenStep oseenStep(uOld, meshVelocity, subscales);
 
     // Robin condition of the blood, sigma n + alpha u = alpha w - lambda, with the
-    // velocity w of the mesh and the last traction lambda. The other term cancels the
-    // flux of the convection through the interface. The orders are exact on flat faces.
+    // velocity w of the mesh and the traction lambda that the coupling chooses. The other
+    // term cancels the flux of the convection through the interface. The orders are exact
+    // on flat faces.
     auto robinReaction = BoundaryIntegral(
       (robinAlpha - 0.5 * cfg.fluidDensity * Dot(transport, normalFluid)) * Dot(u, v));
     auto robinLoad = BoundaryIntegral(robinAlpha * meshVelocity - interfaceTraction, v);
     robinReaction.over(BoundaryFluid::FSI).setOrder(6);
     robinLoad.over(BoundaryFluid::FSI).setOrder(4);
-    // New traction. It is the reaction of the blood in the equations that it solves, so
-    // the wall receives the force that the blood loses.
+    // Update of the traction. With the new velocity it is the reaction of the blood in the
+    // equations that it solves, so the wall receives the force that the blood loses.
     const auto newTraction = interfaceTraction + robinAlpha * (uCur - meshVelocity);
 
     // Resistance of the outlets on the change of the flow.
@@ -456,7 +449,7 @@ int main(int argc, char** argv)
     contactResidual.over(contactFaces).setOrder(2);
 
     Problem wall(d, w);
-    wall = cfg.solidDensity / (cfg.newmarkBeta * dt * dt) * Integral(d, w) +
+    wall = cfg.solidDensity / (cfg.newmark.beta * dt * dt) * Integral(d, w) +
       Solid::InternalVirtualWorkTangent(law, d, w, dState) +
       cfg.solidDensity * Integral(newmark.getAcceleration(), w) +
       Solid::InternalVirtualWorkResidual(law, w, dState) +
@@ -466,7 +459,7 @@ int main(int argc, char** argv)
       robinResidual + DirichletBC(d, zero).on(clampedFaces);
     if (cfg.solidViscosity > 0.0)
     {
-      wall += cfg.solidViscosity * cfg.newmarkGamma / (cfg.newmarkBeta * dt) *
+      wall += cfg.solidViscosity * cfg.newmark.gamma / (cfg.newmark.beta * dt) *
         Integral(Jacobian(d), Jacobian(w));
       wall += cfg.solidViscosity * Integral(Jacobian(newmark.getVelocity()), Jacobian(w));
     }
@@ -480,6 +473,19 @@ int main(int argc, char** argv)
       dState += dOld;
       newmark.update(dState);
     });
+
+    // ---- Pieces of a coupling iteration ----
+    const auto moveMesh = [&] { lift.move(dt); };
+    const auto updateTraction = [&] {
+      VelocityField traction(uh);
+      traction.project(Region::Faces, newTraction, BoundaryFluid::FSI);
+      interfaceTraction = traction;
+    };
+    const auto solveBlood = [&] {
+      subscales.setTransport(uOld, meshVelocity);
+      flow.assemble().setFieldSplits();
+      Copos::Run::solve(flowSolver);
+    };
 
     // ---- Output ----
     DisplacementField fluidTraction(dfh);
@@ -549,10 +555,8 @@ int main(int argc, char** argv)
 
       newmark.predict(dOld);
       dIter = newmark.getDisplacementPredictor();
-      Real change = 0.0;
       std::size_t iteration = 0;
-      while (iteration < cfg.couplingIterations)
-      {
+      const auto solveWall = [&] {
         ++iteration;
         newton.solve();
         if (!newton.converged())
@@ -562,19 +566,12 @@ int main(int argc, char** argv)
         }
         dIter -= dState;
         const Real size = dState.norm();
-        change = size > 0.0 ? dIter.norm() / size : 0.0;
+        const Real change = size > 0.0 ? dIter.norm() / size : 0.0;
         dIter = dState;
-        if (iteration > 1 && change < cfg.couplingTolerance)
-          break;
-
-        lift.move(dt);
-        subscales.setTransport(uOld, meshVelocity);
-        flow.assemble().setFieldSplits();
-        Copos::Run::solve(flowSolver);
-        VelocityField traction(uh);
-        traction.project(Region::Faces, newTraction, BoundaryFluid::FSI);
-        interfaceTraction = traction;
-      }
+        return change;
+      };
+      const auto [iterations, change] =
+        coupling.advance(solveWall, moveMesh, updateTraction, solveBlood);
 
       const auto flux = Dot(uCur, normalFluid);
       const Real inflow = boundary.integrate(flux, BoundaryFluid::Inlet);
@@ -594,7 +591,7 @@ int main(int argc, char** argv)
                     << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "
                     << inflow + outflow << " m^3/s, power of the slip " << slipPower
                     << " W, displacement of the heart " << heartMotion << " m, "
-                    << iteration << " coupling iterations, last change " << change
+                    << iterations << " coupling iterations, last change " << change
                     << Alert::Raise;
 
       subscales.advance(uOld, uCur, pCur, meshVelocity);

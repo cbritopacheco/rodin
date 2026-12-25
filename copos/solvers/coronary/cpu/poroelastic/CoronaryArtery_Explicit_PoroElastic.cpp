@@ -12,7 +12,7 @@
  * The model is the one of CoronaryArtery_Explicit_PoroElastic_MPI.cpp, whose header
  * gives the equations. The differences are:
  *   - each linear system but the masses is solved with MUMPS;
- *   - the Robin iterations are plain, without IQN-ILS, and end when the displacement
+ *   - the coupling iterations are plain, without IQN-ILS, and end when the displacement
  *     of the wall changes less than -coronary_coupling_tolerance. The last column of
  *     the CSV, coupling_change, is this relative change;
  *   - the fields are written in each step.
@@ -46,9 +46,12 @@
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/MeshLift.h"
 #include "Copos/Coronary/Newmark.h"
+#include "Copos/Coronary/NewmarkOptions.h"
 #include "Copos/Coronary/PoroelasticArtery.h"
 #include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/WallStress.h"
+#include "Copos/Coupling/ExplicitCoupling.h"
+#include "Copos/Coupling/Options.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/MeshTransport.h"
@@ -76,12 +79,7 @@ namespace
   /// @brief Parameters of the coupling.
   struct Config : PoroelasticArtery
   {
-    size_t couplingIterations = 1;
-    Real couplingTolerance = 1.0e-6;
-
-    // Parameter of the Robin coupling, or its factor when it is zero.
-    Real robinAlpha = 0.0;
-    Real robinGamma = 1.0;
+    Copos::Coupling::Parameters coupling;
   };
 
   /**
@@ -91,10 +89,9 @@ namespace
   static void readOptions(Config& cfg)
   {
     Copos::Coronary::readOptions(cfg);
-    readOption("-coronary_coupling_iterations", cfg.couplingIterations, 1);
-    readOption("-coronary_coupling_tolerance", cfg.couplingTolerance, 0.0);
-    readOption("-coronary_robin_alpha", cfg.robinAlpha);
-    readOption("-coronary_robin_gamma", cfg.robinGamma);
+    Copos::Coupling::readOptions(cfg.coupling, "coronary_");
+    readNewmarkOptions(
+      cfg.newmark, "coronary_", getSmallestNewmarkGamma(cfg.coupling.scheme));
   }
 } // namespace
 
@@ -211,7 +208,7 @@ int main(int argc, char** argv)
 
     const VectorFunction zero(0.0, 0.0, 0.0);
 
-    Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
+    Newmark newmark(dState, dt, cfg.newmark);
     const auto& dPred = newmark.getDisplacementPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
@@ -263,12 +260,14 @@ int main(int argc, char** argv)
     // arterioles times the area, which acts on the new velocity.
     std::map<Attribute, Real> facePressure, faceResistance;
 
-    const Real solidMass = cfg.solidDensity / (cfg.newmarkBeta * dt * dt);
-    const Real solidVelocityCoeff = cfg.newmarkGamma / (cfg.newmarkBeta * dt);
+    const Real solidMass = cfg.solidDensity / (cfg.newmark.beta * dt * dt);
+    const Real solidVelocityCoeff = cfg.newmark.gamma / (cfg.newmark.beta * dt);
 
-    const Real robinAlpha =
-      cfg.robinAlpha > 0.0 ? cfg.robinAlpha : cfg.robinGamma * cfg.getWallImpedance();
-    Alert::Info() << "Robin parameter: " << robinAlpha << " Pa s/m" << Alert::Raise;
+    const Copos::Coupling::ExplicitCoupling coupling(
+      cfg.coupling, cfg.getWallImpedance());
+    const Real robinAlpha = coupling.getCoefficient();
+    Alert::Info() << "Coupling " << Copos::Coupling::getName(cfg.coupling.scheme)
+                  << " with coefficient " << robinAlpha << " Pa s/m" << Alert::Raise;
     // BDF1 interface rate v_G = (d - d^n)/dt on both sides of the Robin pair.
     const Real robinRateCoeff = robinAlpha / dt;
 
@@ -539,15 +538,13 @@ int main(int argc, char** argv)
       dIter = dPred;
 
       Alert::Info() << "Coronary explicit ALE FSI step " << step << " / " << cfg.nsteps
-                    << "  (coupling iterations: " << cfg.couplingIterations << ")"
+                    << "  (coupling iterations: " << cfg.coupling.iterations << ")"
                     << Alert::Raise;
       printState(ventricle, heartMotion);
 
-      Real lastRel = 0.0;
-      size_t couplesDone = 0;
-
-      for (size_t couple = 1; couple <= cfg.couplingIterations; ++couple)
-      {
+      size_t couple = 0;
+      const auto solveWall = [&] {
+        ++couple;
         snes.solve();
         if (!snes.converged())
         {
@@ -565,32 +562,28 @@ int main(int argc, char** argv)
         const Real rel = (stateNorm > 0.0)
           ? (static_cast<Real>(deltaNorm) / static_cast<Real>(stateNorm))
           : static_cast<Real>(deltaNorm);
-        lastRel = rel;
-        couplesDone = couple;
         dIter = dState;
 
         Alert::Info() << "  coupling iterate " << couple << " / "
-                      << cfg.couplingIterations << "  relative interface change = " << rel
+                      << cfg.coupling.iterations
+                      << "  relative interface change = " << rel
                       << "  |d - dPrev| = " << deltaNorm << Alert::Raise;
-
-        if (couple > 1 && rel < cfg.couplingTolerance)
-          break;
-
+        return rel;
+      };
+      const auto moveMesh = [&] {
         copyWallDisplacement();
         lift.move(dt);
         updateInterfaceStretch();
-
+      };
+      const auto solveBlood = [&] {
         subscales.setTransport(uOld, meshVelocity);
         flow.assemble().setFieldSplits();
-
         Copos::Run::solve(flow, "");
         uCur.setData(u.getSolution().getData());
         pCur.setData(p.getSolution().getData());
-
-        // Variational Robin reaction of the new iterate and the solid datum
-        // of the next solid solve.
-        updateInterfaceTraction();
-      }
+      };
+      const auto [couplesDone, lastRel] =
+        coupling.advance(solveWall, moveMesh, updateInterfaceTraction, solveBlood);
 
       const Real qIn = boundary.integrate(Dot(uCur, normalFluid), BoundaryFluid::Inlet);
       // The outlets move with the wall, and the inlet does not.
@@ -625,7 +618,7 @@ int main(int argc, char** argv)
                       << "  slip(RMS|u_f-v_G|) = " << slipRms << " m/s"
                       << "  int(u_f-v_G).n = " << qInterfaceSlip << " m^3/s"
                       << "  | coupling: iters = " << couplesDone << "/"
-                      << cfg.couplingIterations << "  interface change = " << lastRel
+                      << cfg.coupling.iterations << "  interface change = " << lastRel
                       << Alert::Raise;
       }
 

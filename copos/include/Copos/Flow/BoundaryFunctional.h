@@ -42,12 +42,18 @@ namespace Copos::Flow
        * @tparam Part An attribute or a set of them.
        * @param[in] f Function.
        * @param[in] part Part of the boundary.
+       * @param[in] order Order of the quadrature, for a function that does not declare it.
        * @return Integral of f over that part, in all the processes.
        */
       template <class Function, class Part>
-      Real integrate(const Function& f, const Part& part)
+      Real integrate(
+        const Function& f, const Part& part, Rodin::Optional<std::size_t> order = {})
       {
-        m_form = Rodin::Variational::BoundaryIntegral(f, m_test).over(part);
+        auto integral = Rodin::Variational::BoundaryIntegral(f, m_test);
+        integral.over(part);
+        if (order)
+          integral.setOrder(*order);
+        m_form = integral;
         m_form.assemble();
         return m_form(m_one);
       }

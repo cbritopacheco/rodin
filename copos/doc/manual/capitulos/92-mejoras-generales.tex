@@ -59,8 +59,9 @@ Escala de las mallas coronarias.
 Sentido del movimiento del corazón en \code{CoronarySolid}.
   & Es el contrario que en los programas FSI. \\\addlinespace[2pt]
 Iteraciones de acoplamiento por paso en los programas explícitos.
-  & Con una, el error de volumen de los primeros pasos llega al 21--30\,\% del caudal. Con seis u ocho baja a 0.2--2\,\%,
-  y el tiempo sube en proporción. \\\addlinespace[2pt]
+  & En el tubo de prueba P1/P1, el error de volumen con Robin-Robin es del 51\,\% del caudal con una y del 10\,\% con seis,
+  y el tiempo sube en proporción. Con el método $\theta$ es del 5\,\% con cuatro y del 1.5\,\% con seis; con el coeficiente
+  $\times3$ bastan dos para el 1\,\% (sección~\ref{sec:metodos}). El valor de fábrica es una, y tres en la versión con Aitken. \\\addlinespace[2pt]
 Tolerancia del GMRES del fluido en \code{…Explicit\_PoroElastic\_MPI}.
   & Con $10^{-8}$, uno y dos procesos difieren en $2\times10^{-3}$ en los caudales. Con $10^{-12}$, en $3\times10^{-7}$. \\\addlinespace[2pt]
 Densidad y número de Womersley en los lanzadores de las lesiones.

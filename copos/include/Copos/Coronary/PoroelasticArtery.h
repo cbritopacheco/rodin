@@ -35,6 +35,7 @@
 
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
+#include "Copos/Coronary/NewmarkOptions.h"
 #include "Copos/Coronary/StartLoad.h"
 #include "Copos/Coronary/TissueOutlet.h"
 #include "Copos/Coronary/TubeViscosity.h"
@@ -174,8 +175,7 @@ namespace Copos::Coronary
     Rodin::Solid::Yeoh wallLaw{80000.0, 400000.0, 5000000.0, 12000000.0};
     Real solidDensity = 1060.0;
     Real solidViscosity = 4.e3;
-    Real newmarkBeta = 0.25;
-    Real newmarkGamma = 0.5;
+    NewmarkParameters newmark;
 
     Real heartDisplacementPenalty = 1.e7;
     Real heartDisplacementScale = 1.0;
@@ -241,13 +241,7 @@ namespace Copos::Coronary
     readOption("-coronary_heart_disp_penalty", cfg.heartDisplacementPenalty, 0.0);
     readOption("-coronary_heart_disp_scale", cfg.heartDisplacementScale);
     readOption("-coronary_subtract_heart_offset", cfg.subtractHeartHandoffOffset);
-    if (readOption("-coronary_newmark_gamma", cfg.newmarkGamma, 0.5))
-    {
-      // The scheme is stable for any time step with this value.
-      const Rodin::Real g = cfg.newmarkGamma + 0.5;
-      cfg.newmarkBeta = 0.25 * g * g;
-    }
-    readOption("-coronary_newmark_beta", cfg.newmarkBeta, 1.0e-6);
+    readNewmarkOptions(cfg.newmark, "coronary_");
     readOption("-coronary_solid_viscosity", cfg.solidViscosity, 0.0);
     readOption("-coronary_ale_stiff_power", cfg.aleStiffPower, 0.0);
     readOption("-coronary_outlet_resistance_scale", cfg.outletResistanceScale, 0.0);

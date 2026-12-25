@@ -262,7 +262,8 @@ class Manual:
             "explícito resuelve primero un lado y luego el otro, con una condición de Robin que "
             "mezcla velocidad y esfuerzo. El monolítico resuelve todo a la vez.",
             self.cards("Coronarias: sangre y pared",
-                       ["CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq",
+                       ["CoronaryArtery_FSI_Theta_PETSc_Seq",
+                        "CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq",
                         "CoronaryArtery_FSI_Explicit_PETSc_Seq",
                         "CoronaryArtery_FSI_Explicit_PETSc_MPI", "CoronaryArtery_FSI_PETSc_MPI"]))
         self.write(
@@ -301,14 +302,15 @@ class Manual:
             "\\code{Atrium} es el programa principal y tiene dos caminos, uno para CPU y otro para "
             "el dispositivo. Los programas \\code{Kokkos…} corren enteros en el dispositivo.",
             self.cards("Aurícula 3D",
-                       ["Atrium", "KokkosAtriumFlow", "KokkosAtriumFlowPETSc", "KokkosAtriumRemesh",
+                       ["Atrium", "AtriumFSI_Theta_PETSc_MPI", "KokkosAtriumFlow",
+                        "KokkosAtriumFlowPETSc", "KokkosAtriumRemesh",
                         "TestAtriumFSI_membrane", "TestAtriumFSI_wall", "TestAtriumFSI_ale"]),
             files("Archivos de apoyo", "auricula-archivos", self.support("auricula3d", "")))
 
     def write_headers(self):
         """Chapter of the shared headers."""
         folders = {
-            "Flow": "Flujo", "Coronary": "Coronarias", "Solid": "Paredes", "Transport": "Escalares",
+            "Coupling": "Acoplamiento", "Flow": "Flujo", "Coronary": "Coronarias", "Solid": "Paredes", "Transport": "Escalares",
             "Ventricle": "Ventrículo", "Run": "Programas"}
         self.write(
             "18-cabeceras", "Las cabeceras compartidas", "cabeceras",

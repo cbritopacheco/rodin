@@ -26,7 +26,6 @@
 #include <utility>
 #include <vector>
 
-#include <Rodin/Alert.h>
 #include <Rodin/Geometry.h>
 #include <Rodin/Types.h>
 
@@ -257,24 +256,6 @@ namespace Copos::Coronary
     }
     const Real area = areaOf(before);
     return (area > 0.0) ? areaOf(after) / area : 1.0;
-  }
-
-  /**
-   * @brief Coefficient of the Robin condition on the two sides of the interface.
-   * @param[in] coefficient Value that the user asks for, or zero (Pa s/m).
-   * @param[in] scale Factor of the impedance of the wall, when the value is zero.
-   * @param[in] density Density of the wall (kg/m^3).
-   * @param[in] youngModulus Young modulus of the wall at small strains (Pa).
-   * @return Coefficient (Pa s/m).
-   */
-  inline Rodin::Real getRobinCoefficient(Rodin::Real coefficient, Rodin::Real scale,
-    Rodin::Real density, Rodin::Real youngModulus)
-  {
-    const Rodin::Real alpha =
-      coefficient > 0.0 ? coefficient : scale * std::sqrt(density * youngModulus);
-    Rodin::Alert::Info() << "Coefficient of the Robin condition: " << alpha << " Pa s/m"
-                         << Rodin::Alert::Raise;
-    return alpha;
   }
 
   /**

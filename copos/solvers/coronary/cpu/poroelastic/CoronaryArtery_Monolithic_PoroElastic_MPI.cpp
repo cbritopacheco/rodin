@@ -270,7 +270,7 @@ int main(int argc, char** argv)
 
     const VectorFunction zero(0.0, 0.0, 0.0);
 
-    Newmark newmark(dState, dt, cfg.newmarkBeta, cfg.newmarkGamma);
+    Newmark newmark(dState, dt, cfg.newmark);
     const auto& dPred = newmark.getDisplacementPredictor();
 
     // The blood mesh follows the wall. Its outlets are free, so they follow the ends.
@@ -327,8 +327,8 @@ int main(int argc, char** argv)
       facePressure[label] = faceResistance[label] = 0.0;
     facePressure[BoundaryFluid::Inlet] = 0.0;
 
-    const Real solidMass = cfg.solidDensity / (cfg.newmarkBeta * dt * dt);
-    const Real solidVelocityCoeff = cfg.newmarkGamma / (cfg.newmarkBeta * dt);
+    const Real solidMass = cfg.solidDensity / (cfg.newmark.beta * dt * dt);
+    const Real solidVelocityCoeff = cfg.newmark.gamma / (cfg.newmark.beta * dt);
 
     const auto& cy = cfg.viscosity;
     const Real gammaReg = cy.gammaRegularization;

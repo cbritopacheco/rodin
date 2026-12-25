@@ -52,6 +52,14 @@ mkdir -p /tmp/prueba && cd /tmp/prueba
 head -2 poroelastic_sphere_0d_healthy.csv
 \end{orden}
 
+Todo programa de COPOS saluda con su nombre bajo la nieve. En una terminal los copos caen cerca de un segundo y se
+posan en las letras; en un archivo queda solo el último cuadro, y en una terminal estrecha una línea. Sale por la salida de
+errores, así que no se mezcla con los datos, y solo del primer proceso.
+
+\begin{center}
+\includegraphics[width=.72\textwidth]{figuras/banner.png}
+\end{center}
+
 La última línea que imprime resume el ciclo: volúmenes, presiones y caudal coronario medio.
 
 \section{La primera corrida con flujo}
@@ -108,7 +116,7 @@ Todos los programas con PETSc leen sus opciones de la línea de comandos, \code{
 \toprule
 \cabecera{Prefijo} & \cabecera{Programas} \\
 \midrule
-\code{-atrium\_} & \code{Atrium} \\
+\code{-atrium\_} & \code{Atrium} y \code{AtriumFSI\_Theta\_PETSc\_MPI} \\
 \code{-la2d\_} & los cuatro \code{LeftAtrium2D*} \\
 \code{-al\_} & \code{ArterialLesion2D/3D/Axi\_viscous\_logarithmic\_implicit} \\
 \code{-coronary\_} & todos los de \code{solvers/coronary/cpu}, menos los dos de pared radial \\

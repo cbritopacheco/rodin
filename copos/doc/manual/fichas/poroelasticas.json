@@ -52,6 +52,16 @@
      "meaning": "Pasadas fluido-pared por paso. Con 1 el esquema es explícito; con 10 la interfaz converge."
     },
     {
+     "option": "-coronary_coupling",
+     "default_value": "robin",
+     "meaning": "Método de acoplamiento: `robin` o `theta`. Ver la sección \"Robin-Robin o θ\" del capítulo de elegir un programa."
+    },
+    {
+     "option": "-coronary_newmark_gamma",
+     "default_value": "0.5; 1 con `theta`",
+     "meaning": "Amortiguación de Newmark en la pared. Al cambiarlo cambia también `-coronary_newmark_beta`. Con `theta` un valor menor que 1 detiene el programa."
+    },
+    {
      "option": "-coronary_coupling_tolerance",
      "default_value": "1e-4",
      "meaning": "Tolerancia relativa de la condición de interfaz cuando hay varias pasadas."
@@ -448,6 +458,16 @@
      "option": "-coronary_coupling_iterations",
      "default_value": "1",
      "meaning": "Pasadas fluido-pared por paso."
+    },
+    {
+     "option": "-coronary_coupling",
+     "default_value": "robin",
+     "meaning": "Método de acoplamiento: `robin` o `theta`. Ver la sección \"Robin-Robin o θ\" del capítulo de elegir un programa."
+    },
+    {
+     "option": "-coronary_newmark_gamma",
+     "default_value": "0.5; 1 con `theta`",
+     "meaning": "Amortiguación de Newmark en la pared. Al cambiarlo cambia también `-coronary_newmark_beta`. Con `theta` un valor menor que 1 detiene el programa."
     },
     {
      "option": "-coronary_coupling_tolerance",

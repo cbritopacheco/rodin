@@ -1,13 +1,16 @@
 # COPOS
 
+![COPOS bajo la nieve](doc/copos.gif)
+
 Solvers cardiovasculares sobre Rodin: **co**razón, **p**robabilidad, **o**ptimización, va**s**cular. Antes de cambiar
 algo, lee [PROTOCOLO.md](PROTOCOLO.md). Si es tu primera vez, empieza por el [manual](doc/manual/manual.pdf): cómo se usa
 cada programa, qué se espera de él, sus límites y qué se puede mejorar.
 
 ```
 copos/
-  include/Copos/   cabeceras compartidas: Flow, Solid, Ventricle, Coronary, Transport, Species, Run
+  include/Copos/   cabeceras compartidas: Coupling, Flow, Solid, Ventricle, Coronary, Transport, Species, Run
   solvers/         un solver por programa: <aplicación>/<cpu|gpu>
+  run/             saludo que da cada programa al arrancar
   benchmarks/      pruebas manufacturadas de cada formulación, con su control
   doc/manual/      manual de uso en PDF, con su fuente
 ```
@@ -33,6 +36,7 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 | coronaria, flujo | `CoronaryArtery` | P2/P1, viscosidad dependiente del corte, acoplado al ventrículo 0D | MPI |
 | coronaria, pared | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | hiperelástico, incompresible (u-p) y compresible (nu = 0,3), Newmark | 1, MPI |
 | coronaria, fluido-estructura | `CoronaryArtery_FSI_PETSc_MPI` | monolítico sobre la configuración de referencia | MPI |
+| | `CoronaryArtery_FSI_Theta_PETSc_Seq` | particionado θ (He, Wick, Yue y Zheng, 2026), P1/P1, subescalas ortogonales | 1 |
 | | `CoronaryArtery_FSI_Explicit_PETSc_Seq`, `…_P1P1_PETSc_Seq` | particionado Robin-Robin, subescalas ortogonales | 1 |
 | | `CoronaryArtery_FSI_Explicit_PETSc_MPI` | particionado Robin-Robin con relajación de Aitken, P2/P1 sin subescalas; el completo es `…_PETSc_Seq` | 1 |
 | coronaria, pared poroelástica | `CoronaryArtery_Explicit_PoroElastic[_MPI]`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `PoroelasticWall_{Radial,Layers}` | lazo cerrado con el ventrículo 0D; pared independiente, radial o por capas | 1, MPI |
@@ -40,7 +44,11 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 | | `Pathlines3D` | posproceso: trayectorias en un campo de velocidad guardado | 1 |
 | aurícula | `Atrium` | P1 o P2/P1, paso de Oseen o Newton; con `-atrium_device` el paso de flujo va al dispositivo | MPI |
 | | `LeftAtrium2D`, `LeftAtrium2D_viscous`, `…_logarithmic`, `…_logarithmic_implicit` | sección plana: newtoniano generalizado y viscoelástico. Con flujo fuerte, el `…_implicit`: `…_viscous` solo sirve con λ·max\|u\|/H pequeño y `…_logarithmic` pide Courant menor que 4 | MPI |
+| aurícula, fluido-estructura | `AtriumFSI_Theta_PETSc_MPI` | particionado θ, P1/P1, pared neo-Hookeana gruesa extruida desde la superficie, con la tensión de la imagen; ventrículo 0D | MPI |
 | transporte | `ProteinTest` | escalares transportados con SUPG y difusión transversal | 1 |
+
+Todos los programas particionados usan `Copos/Coupling/ExplicitCoupling.h` y eligen el método con una opción:
+`-coronary_coupling robin` o `theta` (`-atrium_coupling` en la aurícula).
 
 ### Figuras y estudios
 
