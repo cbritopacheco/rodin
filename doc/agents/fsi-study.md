@@ -211,10 +211,14 @@ The controls restore one of the old formulas.
 - The programs converge with order one in time. The error of the flows of P2/P1 after
   0.02 s, against a run with 1.25e-4 s, is 7.4e-2, 3.1e-2 and 1.0e-2 of the flow of the
   inlet with 1, 0.5 and 0.25 ms. A scheme of order one gives the ratios 2.33 and 3.
-- On `Prismatic80.mesh` the prestress of P1/P1 has no solution with 25 or 50 increments:
-  the springs of the outlets of the wall, 1e5 Pa/m, hardly hold it. With 1e9 Pa/m, the
-  value of the poroelastic programs, Newton converges with 10 increments. With
-  `-coronary_prestress_steps 0 -coronary_ramp_steps 200` the program runs.
+- On `Prismatic80.mesh` the prestress of P1/P1 does not converge with 25 increments.
+  With the default 50 the residual fell only 0.6 % per iteration in the two that were
+  seen. The springs of the outlets of the wall, 1e5 Pa/m, hardly hold it. With 1e9 Pa/m, the
+  value of the poroelastic programs, Newton converges with 10 increments. Without
+  prestress and with `-coronary_ramp_steps 40` the program reaches the whole pressure,
+  but the wall has moved 3.3 mm after 60 steps and still moves.
+- On `FSISolid.mesh` the prestress of P2/P1 stops at 4826 Pa with 60 increments. With
+  the default 80 it reached 8445 of 10725 Pa in 25 minutes, the end of the test.
 - `copos/benchmarks/fsi/coronary_tube.py` checks these points in a few seconds. The
   controls are options of the programs.
 
