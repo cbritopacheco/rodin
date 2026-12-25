@@ -42,19 +42,19 @@
  *          + (lambda/(2 lambda0)) [d_t E + (u.grad) E - (L E + E L^T) + 2 eps(u)] = 0,
  *
  *    the sigma equation over 2 eta_p, tested with chi; BDF on E. The
- *    constitutive equation
- *    carries the OSS of its full residual, sum_K <s~, A(chi) + eps(v)>,
+ *    constitutive equation carries the OSS of its full residual,
+ *    sum_K <s~, A(chi) + eps(v)>,
  *      A(chi) = f chi/(2 eta_p) - (lambda/(2 eta_p))((u.grad) chi + chi L + L^T chi),
  *      (lambda/(2 eta_p)) d_t s~ + s~/alpha3 = -P^perp[R],
  *    because its terms are large where they balance (stress layers) while R
  *    is small: projecting each term separately fails there (Moreno et al.
  *    2020, Table 1) and adds dissipation where the equation is satisfied.
  *    The subscales live at the quadrature points; P^perp[R] = R - Pi[R^n].
- *  - "psi": the former scheme, the psi equation with the split OSS of the
- *    former driver (S1 dynamic convection, pressure and div sigma; S2
- *    grad-div; S3 u-psi compatibility Pi[eps(u)] and psi advection). S3 acts
- *    on eps(u) - Pi[eps(u)] with a weight ~eta_p/2 whether or not the
- *    equation is resolved: an artificial viscosity of several eta_s for blood.
+ *  - "psi": the psi equation with a term-by-term (split) OSS (S1 dynamic
+ *    convection, pressure and div sigma; S2 grad-div; S3 u-psi compatibility
+ *    Pi[eps(u)] and psi advection). S3 acts on eps(u) - Pi[eps(u)] with a
+ *    weight ~eta_p/2 whether or not the equation is resolved: an artificial
+ *    viscosity of several eta_s for blood.
  *
  * The only changes from the planar driver are those of the dimension:
  *
@@ -97,12 +97,13 @@
  *  - "gsptt" one sPTT mode plus the shear-thinning solvent eta_s(gd) =
  *            eta_CY(gd) - eta_p/f(gd), whose steady shear viscosity is exactly
  *            the Carreau-Yasuda eta_CY; eta_s at u^n (u* with BDF2);
- *  - "cy"    Carreau-Yasuda: here the "gsptt" system with a vanishing polymer
- *            (eta_p = 1e-6 eta_inf, De = 1e-5, epsilon 0.5: passive, psi ~ 0),
- *            so eta_s = eta_CY to 1e-6; the
- *            psi unknowns are kept (same cost as "gsptt").
- * For "cy" and "gsptt" the inlet mean mode is the developed steady
- * Carreau-Yasuda profile and Re, Wo use eta_ref (default eta_inf).
+ *  - "cy"    Carreau-Yasuda, sigma = 0: (u, p) only, with one linear solve per
+ *            step (Config::twoField);
+ *  - "newtonian" constant viscosity eta_ref, solved as "cy";
+ *  - "owens" the aggregating blood of Owens (2006), Config::Owens.
+ * For "cy", "gsptt" and "owens" the inlet mean mode is the developed steady
+ * Carreau-Yasuda profile. Re and Wo use eta_ref: by default eta_s + eta_p for
+ * "sptt" and eta_inf for the others.
  *
  * Dimensionless groups, with eta_0 = eta_s + eta_p:
  *   Re = rho Ubar D/eta_0,  Wo = (D/2) sqrt(omega rho/eta_0),
@@ -111,14 +112,15 @@
 #ifndef EXAMPLES_VISCOELASTICFLUIDS_ARTERIALLESION3D_VISCOUS_LOGARITHMIC_IMPLICIT_H
 #define EXAMPLES_VISCOELASTICFLUIDS_ARTERIALLESION3D_VISCOUS_LOGARITHMIC_IMPLICIT_H
 
-#include <limits>
 #include <array>
 #include <complex>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <Rodin/Geometry.h>
@@ -130,6 +132,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/ConvectiveSubscale.h"
+#include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -358,7 +361,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///    the OSS of its full residual, tested with the adjoint operator
         ///    A(chi, v), with a dynamic stress subscale. Newton is exact in
         ///    (u, p, psi): Dexp and D2exp by Daleckii-Krein.
-        ///  - "psi": the former scheme, the psi equation d_t psi + u.grad psi
+        ///  - "psi": the psi equation d_t psi + u.grad psi
         ///    - Dexp^{-1}[L T + T L^T] + (f/lambda)(I - exp(-psi)) = 0 with the
         ///    term-by-term OSS of eps(u) and (u.grad) psi.
         std::string formulation = "psi_rb";
@@ -427,8 +430,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         /// @brief "cy" and "newtonian" solve (u, p) only (twoField()): the
         ///        same momentum, continuity and split OSS as the three-field
         ///        system with sigma = 0, without the psi unknowns, their
-        ///        equation and their projections. Off: the former passive
-        ///        polymer (psi kept, same cost as "gsptt").
+        ///        equation and their projections. Off: the "gsptt"
+        ///        system with a passive polymer, at its cost.
         bool twoField = true;
 
         /// @brief Eulerian residence time (age) of the blood, solved after
@@ -455,7 +458,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         Owens owens;
 
         /// @brief Viscosity defining Re and Wo (Pa s); 0 means eta_s + eta_p
-        ///        for "sptt" and eta_inf for "cy" and "gsptt".
+        ///        for "sptt" and eta_inf for the other fluids.
         Real etaRef = 0.0;
 
         /// @brief Impose on the inlet the steady simple-shear conformation of
@@ -545,8 +548,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        with the (1 - cos) ramp.
         int timeOrder = 1;
 
-        /// @brief BDF2 with "psi": the projections taken at the extrapolation (u*, p*,
-        ///        psi*) instead of step n, as a bit mask: Pi[div u] 1,
+        /// @brief BDF2 with "psi": the projections taken at the extrapolation
+        ///        (u*, p*, psi*) instead of step n, as a bit mask: Pi[div u] 1,
         ///        Pi[grad p] 2, Pi[div sigma] 4, Pi[eps(u)] 8,
         ///        Pi[(u^n . grad) psi] 16, Pi[u^n . grad psi_t] 32
         ///        (axisymmetric). A projection lagged at step n leaves an
@@ -591,7 +594,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         /// @brief Quadrature degree of the integrals that read the pointwise
         ///        log-conformation data (tetrahedra: 2 -> 4 points, 4 -> 11).
-        int psiQuadratureOrder = 4;
+        size_t psiQuadratureOrder = 4;
 
         /// @brief Seed for non-axisymmetric instabilities: the inlet profile
         ///        is multiplied by 1 + delta y/R during the first
@@ -638,7 +641,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         ///        boundaries; BDF2 is then variable-step. Iterations count
         ///        undamped ones only. Without it, a step
         ///        whose Newton does not converge is accepted with a warning and
-        ///        any other failure stops the run (the former behaviour).
+        ///        any other failure stops the run.
         bool adaptiveTimeStep = true;
 
         /// @brief Retries of one step; the smallest dt is dt0 dtShrink^maxStepRetries.
@@ -762,6 +765,26 @@ namespace Rodin::Examples::ViscoelasticFluids
       ///        Pi[R_psi^{n+1}].
       void updateSubscalesPsiRB();
 
+      /**
+       * @brief The velocity subscales of step n+1 at a quadrature point.
+       * @tparam Entry Entry of the store of subscales.
+       * @param[in] p Point.
+       * @param[in] old Subscales of step n there.
+       * @param[in] divSigma Divergence of the elastic stress at step n+1.
+       * @return Their next values. The other parts are zero.
+       */
+      template <class Entry>
+      Entry nextVelocitySubscales(const Rodin::Geometry::Point& p, const Entry& old,
+        const Eigen::Vector3d& divSigma) const;
+
+      /**
+       * @brief Moves the stored subscales to step n+1.
+       * @param[in] next Callable of a quadrature point and its subscales of step n
+       *            that returns those of step n+1.
+       */
+      template <class Next>
+      void sweepSubscales(const Next& next);
+
       /// @brief The length of the cell of p along the direction of u (h1 if
       ///        |u| vanishes).
       static Real streamlineLength(
@@ -787,6 +810,18 @@ namespace Rodin::Examples::ViscoelasticFluids
       ///          x_hist = ((1 + w)^2 x^n - w^2 x^{n-1})/(1 + 2 w)  (BDF2),
       ///        and the extrapolation u* = (1 + w) u^n - w u^{n-1}.
       void prepareStep();
+
+      /// @brief The factors of x^n and x^{n-1} in x_hist: (1, 0) for BDF1.
+      std::pair<Real, Real> bdfHistory() const;
+
+      /**
+       * @brief The history x_hist of a field.
+       * @param[in] now Field at step n.
+       * @param[in] before Field at step n - 1.
+       * @param[out] history Its history.
+       */
+      template <class Field>
+      void setHistory(const Field& now, const Field& before, Field& history) const;
 
       /// @brief After a step is accepted (m_uIt, the psi iterates and the
       ///        pressure solution hold x^{n+1}): shifts x^n, x^{n-1}.
@@ -859,8 +894,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief eta_s(gd): eta_s ("sptt"), eta_CY ("cy"), eta_CY - eta_p/f ("gsptt").
       Real solventViscosity(Real gammaDot) const;
 
-      /// @brief gd = sqrt(2 eps:eps) of u^n (BDF1) or u* (BDF2).
-      Real shearRateAt(const Rodin::Geometry::Point& p) const;
+      /// @brief gd = sqrt(2 eps:eps) of a velocity.
+      static Real shearRateOf(
+        const VectorGridFunctionType& u, const Rodin::Geometry::Point& p);
+
+      /// @brief eta_s at the shear rate of u^n (BDF1) or u* (BDF2).
       Real solventViscosityAt(const Rodin::Geometry::Point& p) const;
       Real referenceViscosity() const;
 
@@ -905,8 +943,6 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real owensB(Real gammaDot) const;
       Real owensNst(Real gammaDot) const;
       Real owensLambda(Real n, Real gammaDot) const;
-      Real shearRateOf(
-        const VectorGridFunctionType& u, const Rodin::Geometry::Point& p) const;
 
       /// @brief Owens: n_st at the shear rate of the developed inlet profile.
       Real inletAggregateSize(const Rodin::Geometry::Point& p) const;
@@ -930,6 +966,23 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Linear interpolation of a table on m_inletR.
       Real interpolateInlet(const std::vector<Real>& table, Real r) const;
 
+      /// @brief The ramped pulsatile profile at an inlet point, with its seed
+      ///        (Config::inletPerturbation).
+      Rodin::Math::SpatialVector<Real> inletVelocity(
+        const Rodin::Geometry::Point& p) const;
+
+      /**
+       * @brief Assigns the flow problem, with psi imposed on the inlet
+       *        (Config::inletConformation).
+       *
+       * The psi equation is hyperbolic, so it needs the state of the fluid that
+       * enters.
+       *
+       * @param[in] form The other terms and conditions.
+       */
+      template <class Form>
+      void assignFlow(const Form& form);
+
       /// @brief log c of steady simple shear at the inlet point p (radial shear
       ///        du_x/dr of the developed mean profile), D and O blocks.
       Rodin::Math::SpatialVector<Real> inletLogConformation(
@@ -944,8 +997,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief lambda0 = max(k lambda, lambda0_min).
       Real lambda0() const;
 
-      /// @brief PTT factor f = 1 + epsilon (lambda/lambda0)(tr exp(psi) - 3).
-      Real pttFactor(Real traceExp) const;
+      /// @brief The constitutive parameters, and the history of the step for "exp".
+      Copos::Flow::LogModel logModel() const;
 
       /// @brief sigma at the nodes, from (m_psiItD, m_psiItO).
       void updateConformation();
