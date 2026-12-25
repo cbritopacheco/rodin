@@ -810,10 +810,8 @@ int main(int argc, char** argv)
         iqnPrevH = H;
 
         // x <- X: fluid reaction T and solid datum g.
-        VecCopy(X[0], vecOf(tractionTransfer));
-        tractionTransfer *= Real(1.0);
-        VecCopy(X[1], vecOf(robinDataFluid));
-        robinDataFluid *= Real(1.0);
+        tractionTransfer.setData(X[0]);
+        robinDataFluid.setData(X[1]);
         freePair(X);
         interfaceScatter.copyToSolid(robinDataFluid, robinDataSolid);
 
