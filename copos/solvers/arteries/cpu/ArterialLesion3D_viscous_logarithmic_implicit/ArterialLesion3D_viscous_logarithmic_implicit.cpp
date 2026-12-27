@@ -91,6 +91,7 @@
 #include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/GhostedVector.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Run/Progress.h"
@@ -1946,7 +1947,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   {
     setHistory(m_nOld, m_nNm1, m_nHist);
     m_structure.assemble();
-    m_structure.solve(m_structureKSP);
+    Copos::Run::solve(m_structure, m_structureKSP);
 
     // SUPG is not monotone: n stays within [1, n_st(0)], the single cell and
     // the rest state.
@@ -1958,7 +1959,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Copos::Run::checkPETSc(VecGetArray(v, &data));
       const Real nMax = owensNst(0.0);
       for (PetscInt i = 0; i < size; ++i)
-        data[i] = std::isfinite(data[i]) ? std::clamp<Real>(data[i], 1.0, nMax) : 1.0;
+        data[i] = std::clamp<Real>(data[i], 1.0, nMax);
       Copos::Run::checkPETSc(VecRestoreArray(v, &data));
     }
     m_nNm1.setData(m_nOld.getData());
@@ -3295,7 +3296,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   {
     setHistory(m_ageOld, m_ageNm1, m_ageHist);
     m_ageProblem.assemble();
-    m_ageProblem.solve(m_ageKSP);
+    Copos::Run::solve(m_ageProblem, m_ageKSP);
     // SUPG is not monotone: 0 <= a <= t.
     {
       ::Vec v = m_age.getSolution().getData();
@@ -3304,7 +3305,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Copos::Run::checkPETSc(VecGetLocalSize(v, &size));
       Copos::Run::checkPETSc(VecGetArray(v, &data));
       for (PetscInt i = 0; i < size; ++i)
-        data[i] = std::isfinite(data[i]) ? std::clamp<Real>(data[i], 0.0, m_t) : 0.0;
+        data[i] = std::clamp<Real>(data[i], 0.0, m_t);
       Copos::Run::checkPETSc(VecRestoreArray(v, &data));
     }
     m_ageNm1.setData(m_ageOld.getData());
@@ -4249,7 +4250,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     // Its matrix is that of setupWallShear.
     m_wssProjection.assemble(AssemblyTarget::RHS);
-    m_wssProjection.solve(m_wssKSP);
+    Copos::Run::solve(m_wssProjection, m_wssKSP);
 
     // Keep only the wall: off it the regularised projection carries a
     // sign-alternating tail.

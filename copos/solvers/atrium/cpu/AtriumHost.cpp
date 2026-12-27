@@ -38,6 +38,7 @@
 #include "Copos/Run/CoronaryArteryTiming.h"
 #include "Copos/Run/DistributedMesh.h"
 #include "Copos/Run/GhostedVector.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
@@ -836,7 +837,7 @@ namespace Rodin::Examples::Heart
     }
 
     m_wssProjection.assemble(AssemblyTarget::RHS);
-    m_wssProjection.solve(m_wssKSP);
+    Copos::Run::solve(m_wssProjection, m_wssKSP);
     Copos::Run::checkPETSc(VecPointwiseMult(
       m_wss.getData(), m_wssTrial.getSolution().getData(), m_wallNodes.getData()));
     Copos::Run::checkPETSc(
@@ -924,7 +925,7 @@ namespace Rodin::Examples::Heart
     }
 
     m_species.assemble();
-    m_species.solve(m_speciesKSP);
+    Copos::Run::solve(m_species, m_speciesKSP);
 
     // History rotates before the current level is overwritten: the crosswind
     // residual needs both c^n and c^{n-1}.

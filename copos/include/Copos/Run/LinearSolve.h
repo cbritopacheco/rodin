@@ -84,7 +84,24 @@ namespace Copos::Run
   }
 
   /**
+   * @brief Solves an assembled problem and checks that the solver converged.
+   * @tparam Problem Type of the problem.
+   * @param[in,out] problem Assembled problem.
+   * @param[in,out] solver Its linear solver.
+   */
+  template <class Problem>
+  void solve(Problem& problem, Rodin::Solver::KSP& solver)
+  {
+    problem.solve(solver);
+    checkConverged(solver.getHandle());
+  }
+
+  /**
    * @brief Solves an assembled problem once, with a solver of its own.
+   *
+   * It is for the systems of the start. The solver, its factors and its starting guess
+   * die with the call, so a system of the time loop needs one that lives outside.
+   *
    * @tparam Problem Type of the problem.
    * @param[in,out] problem Assembled problem.
    * @param[in] prefix Prefix of the options of the solver.

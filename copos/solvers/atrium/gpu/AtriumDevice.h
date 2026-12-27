@@ -19,6 +19,7 @@
 
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MassSolver.h"
+#include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 
 namespace Rodin::Kokkos::Variational
@@ -562,7 +563,7 @@ namespace Rodin::Examples::Heart
           m_vectorProjection =
             Integral(m_wTrial, m_wTest) - Integral(rows * direction(i), m_wTest);
           m_vectorProjection.assemble(AssemblyTarget::RHS);
-          m_vectorProjection.solve(m_vectorProjectionKSP);
+          Copos::Run::solve(m_vectorProjection, m_vectorProjectionKSP);
           copy(m_wTrial.getSolution().getData(), m_gradientRows[i]);
         }
 
@@ -571,7 +572,7 @@ namespace Rodin::Examples::Heart
         Copos::Run::checkPETSc(
           VecCopy(wss.getData(), m_wss.getLinearSystem().getSolution()));
         m_wss.assemble(AssemblyTarget::RHS);
-        m_wss.solve(m_wssKSP);
+        Copos::Run::solve(m_wss, m_wssKSP);
         Copos::Run::checkPETSc(
           VecPointwiseMult(wss.getData(), wss.getData(), m_wallNodes.getData()));
         refresh(wss);
@@ -1006,7 +1007,7 @@ namespace Rodin::Examples::Heart
         Copos::Run::checkPETSc(VecCopy(m_projectionLoad.getVector(), system.getVector()));
         // The solution of another load is no starting guess, see SplitSubscales.
         Copos::Run::checkPETSc(VecZeroEntries(system.getSolution()));
-        m_scalarProjection.solve(m_scalarProjectionKSP);
+        Copos::Run::solve(m_scalarProjection, m_scalarProjectionKSP);
         copy(m_sTrial.getSolution().getData(), out);
       }
 

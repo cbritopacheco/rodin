@@ -22,7 +22,8 @@
  *
  * **Small fields.** Each solve starts from the last projection. The control
  * restores the divergence test of PETSc, which takes a load a million times
- * smaller for a divergence, stops at iteration 0 and leaves the old values.
+ * smaller for a divergence and stops at iteration 0. The projection then stops the
+ * program instead of leaving the old values.
  *
  * **Kept matrix.** The matrix of the last product is used again. A projection
  * after another one, and after a change of product, has to be that of a new
@@ -30,6 +31,7 @@
  */
 
 #include <cmath>
+#include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -192,7 +194,7 @@ namespace
     EXPECT_LT(getError("small_"), RoundOff);
 
     Copos::Run::setDefaultOption("-control_ksp_divtol", "1e4");
-    EXPECT_GT(getError("control_"), 1);
+    EXPECT_THROW(getError("control_"), std::runtime_error);
   }
 }
 

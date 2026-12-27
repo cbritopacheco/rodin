@@ -27,6 +27,7 @@
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Run/GhostedVector.h"
+#include "Copos/Run/LinearSolve.h"
 
 namespace Copos::Flow
 {
@@ -139,7 +140,7 @@ namespace Copos::Flow
         // Outside the wall the projection leaves a small tail that changes its sign
         // from node to node. Only the nodes of the wall are taken.
         m_projection.assemble(AssemblyTarget::RHS);
-        m_projection.solve(m_solver);
+        Run::solve(m_projection, m_solver);
         m_stress.project(
           Rodin::Geometry::Region::Boundary, m_trial.getSolution(), m_wall);
         m_magnitude.project(Sqrt(Dot(m_stress, m_stress)));

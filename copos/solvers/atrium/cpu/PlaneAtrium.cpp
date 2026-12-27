@@ -302,7 +302,7 @@ namespace Rodin::Examples::Heart
     const auto speciesStart = CoronaryClock::now();
 
     m_species.assemble();
-    m_species.solve(m_speciesKSP);
+    Copos::Run::solve(m_species, m_speciesKSP);
 
     // History rotates before the current level is overwritten: the crosswind
     // residual needs both c^n and c^{n-1}.

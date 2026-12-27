@@ -28,6 +28,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/MassSolver.h"
+#include "Copos/Run/LinearSolve.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -131,7 +132,7 @@ namespace Rodin::Examples::Heart
           m_problem.assemble();
         m_hasMatrix = true;
         m_weightedOrder = weightedOrder;
-        m_problem.solve(m_ksp);
+        Copos::Run::solve(m_problem, m_ksp);
         m_projection.setData(m_trial.getSolution().getData());
         return *this;
       }
