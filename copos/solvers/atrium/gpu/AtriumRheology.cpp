@@ -830,22 +830,7 @@ int main(int argc, char** argv)
     Real atrialPressure = P.rampCycles > 0 ? Real(0) : P.inletPressureMean;
     Ventricle::Input input = ventricleInput(P.period, &atrialPressure);
     Ventricle ventricle(input);
-    {
-      Ventricle::State s0;
-      s0.t = 0.0;
-      s0.y = 0.0;
-      s0.v = 0.0;
-      s0.pv = atrialPressure - 100.0;
-      s0.par = 11000.0;
-      s0.pd = 10000.0;
-      s0.w = input.m0(s0.ec);
-      ventricle.setMaxIterations(200)
-        .setAbsoluteTolerance(1.0e-8)
-        .setRelativeTolerance(1.0e-8)
-        .setStepTolerance(1.0e-10)
-        .setDampingFactor(1.0);
-      ventricle.initialize(s0);
-    }
+    startVentricle(ventricle, input);
 
     // Restart: flow, history, ventricle and, for the same fluid, psi and n.
     const Real dt = P.period / static_cast<Real>(P.steps);
