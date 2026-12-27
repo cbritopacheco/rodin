@@ -1153,9 +1153,9 @@
   },
   {
    "file": "copos/solvers/atrium/gpu/fsi/wallblock.inc",
-   "role": "Precondicionador de PETSc de la velocidad con pared móvil: bloque 3 por 3 por vértice y, en la pared, un polinomio de Chebyshev de su matriz.",
-   "used_by": "El programa con pared móvil, con `solver=schur`, y `TestAtriumFSI_ale`.",
-   "notes": "Se elige con `-fieldsplit_u_pc_type wall`. Busca solo los vértices de la pared: los que unen componentes distintas de la velocidad con otro vértice. Es un operador lineal fijo y corre entero en el dispositivo. `solver=schur` usa `tolerance=1e-10` de fábrica, porque mide el residuo sin precondicionar; con 1e-8 el error de los caudales era cien veces mayor que con Jacobi."
+   "role": "Precondicionador de PETSc de la velocidad: bloque 3 por 3 por vértice y, en la válvula cerrada y la pared móvil, gradientes conjugados sobre su matriz.",
+   "used_by": "`KokkosAtriumRheologyPETSc` y `KokkosAtriumThrombosisPETSc`, con `solver=schur`, y `TestAtriumFSI_ale`.",
+   "notes": "Se elige con `-fieldsplit_u_pc_type wall`. Busca solo los vértices que unen componentes distintas de la velocidad con otro vértice: el plano mitral con la válvula cerrada y la pared móvil. Los resuelve a una tolerancia gruesa (0.03), así que el método exterior debe ser flexible, como FGMRES. Corre entero en el dispositivo. `solver=schur` usa `tolerance=1e-10` de fábrica, porque mide el residuo sin precondicionar; con 1e-8 el error de los caudales era cien veces mayor que con Jacobi."
   },
   {
    "file": "copos/solvers/atrium/gpu/CMakeLists.txt",

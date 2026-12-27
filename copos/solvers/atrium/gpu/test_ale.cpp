@@ -21,7 +21,8 @@
 //      wall; one vertex of the wall out of place breaks it.
 //   5. The vertex Jacobi inverts a matrix that is block diagonal by vertex.
 //   6. The preconditioner of the wall gathers the vertices of the wall alone and
-//      is, on each eigenvector of their matrix, the Chebyshev polynomial.
+//      solves the load of each eigenvector of their matrix, and any load to
+//      its tolerance.
 // Target TestAtriumFSI_ale; any Kokkos backend, the host ones included.
 #define main solver_main
 #include "AtriumThrombosis.cpp"
@@ -911,9 +912,9 @@ int main(int argc, char** argv)
 
     // 6. A mesh of springs: inside, each component on its own; between the
     //    vertices of the boundary, stiff springs along their edges, which couple
-    //    the components. On an eigenvector, A v = lambda D v with D the blocks by
-    //    vertex, the polynomial gives (1 - p(lambda)) v from A v, with
-    //    p(lambda) = T_n((c - lambda) / h) / T_n(c / h).
+    //    the components. With D the blocks by vertex, the gradients solve the load
+    //    of an eigenvector, A v = lambda D v, in one iteration, and any other one
+    //    until (r . D^-1 r)^(1/2) falls to the tolerance.
     {
       std::vector<std::vector<int>> groups;
       for (int c = 0; c < m.cells; ++c)
@@ -1006,24 +1007,8 @@ int main(int argc, char** argv)
       }
       const Eigen::GeneralizedSelfAdjointEigenSolver<Rodin::Math::Matrix<Real>> eigen(
         K, D);
-      const auto& lambda = eigen.eigenvalues();
-      const Real largest = lambda(3 * n - 1), upper = wallUpperFraction * wall->upper;
-      check(wall->upper < largest * (1 + 1e-12) && upper > largest,
-        "the interval of the polynomial covers the largest eigenvalue", upper / largest,
-        wallUpperFraction);
-
-      const Real centre = (wallUpperFraction + wallLowerFraction) / 2 * wall->upper,
-                 half = (wallUpperFraction - wallLowerFraction) / 2 * wall->upper;
-      // T_n(x), inside and above [-1, 1].
-      const auto chebyshev = [](int degree, Real x) {
-        return std::fabs(x) <= 1 ? std::cos(degree * std::acos(x))
-                                 : std::cosh(degree * std::acosh(x));
-      };
-      Real defect = 0, control = 1, stiffest = 0;
-      for (int mode = 0; mode < 3 * n; ++mode)
-      {
-        const Rodin::Math::Vector<Real> v = eigen.eigenvectors().col(mode);
-        const Rodin::Math::Vector<Real> load = K * v;
+      // The solution of the preconditioner on the wall for a load on it.
+      const auto apply = [&](const Rodin::Math::Vector<Real>& load) {
         PetscScalar* data = nullptr;
         PetscCallAbort(PETSC_COMM_SELF, VecSet(in, 0));
         PetscCallAbort(PETSC_COMM_SELF, VecGetArray(in, &data));
@@ -1033,31 +1018,34 @@ int main(int argc, char** argv)
         PetscCallAbort(PETSC_COMM_SELF, PCApply(pc, in, out));
         const PetscScalar* result = nullptr;
         PetscCallAbort(PETSC_COMM_SELF, VecGetArrayRead(out, &result));
-        const auto distance = [&](int degree) {
-          const Real left = chebyshev(degree, (centre - lambda(mode)) / half) /
-            chebyshev(degree, centre / half);
-          Real d = 0;
-          for (int a = 0; a < 3 * n; ++a)
-            d = larger(
-              d, std::fabs(result[boundary[a / 3] + a % 3 * N] - (1 - left) * v(a)));
-          return d / v.lpNorm<Eigen::Infinity>();
-        };
-        defect = larger(defect, distance(wallSteps));
-        if (mode == 0)
-          control = distance(wallSteps - 1);
-        if (lambda(mode) > wallLowerFraction * wall->upper)
-        {
-          stiffest = larger(stiffest,
-            std::fabs(chebyshev(wallSteps, (centre - lambda(mode)) / half)) /
-              chebyshev(wallSteps, centre / half));
-        }
+        Rodin::Math::Vector<Real> x(3 * n);
+        for (int a = 0; a < 3 * n; ++a)
+          x(a) = result[boundary[a / 3] + a % 3 * N];
         PetscCallAbort(PETSC_COMM_SELF, VecRestoreArrayRead(out, &result));
+        return x;
+      };
+      // One iteration solves the load of an eigenvector.
+      Real defect = 0;
+      Rodin::Math::Vector<Real> mixture = Rodin::Math::Vector<Real>::Zero(3 * n);
+      for (int mode = 0; mode < 3 * n; ++mode)
+      {
+        const Rodin::Math::Vector<Real> v = eigen.eigenvectors().col(mode);
+        defect = larger(defect,
+          (apply(K * v) - v).lpNorm<Eigen::Infinity>() / v.lpNorm<Eigen::Infinity>());
+        mixture += v;
       }
-      check(
-        defect < 1e-11, "it is the Chebyshev polynomial on every eigenvector", defect, 0);
-      check(
-        control > 1e-6, "control: the polynomial of one degree less is not", control, 0);
-      check(stiffest < 1e-3, "what it leaves of the modes in the interval", stiffest, 0);
+      check(defect < 1e-9, "it is exact on every eigenvector", defect, 0);
+      // The load of all of them together is solved to the tolerance.
+      const auto size = [&](const Rodin::Math::Vector<Real>& r) {
+        return std::sqrt(r.dot(D.ldlt().solve(r)));
+      };
+      const Rodin::Math::Vector<Real> load = K * mixture;
+      const Real left = size(load - K * apply(load)) / size(load);
+      const Real blocks = size(load - K * D.ldlt().solve(load)) / size(load);
+      check(left <= wallTolerance * (1 + 1e-9), "what it leaves of any load", left,
+        wallTolerance);
+      check(blocks > wallTolerance, "control: the blocks of the vertices leave more",
+        blocks, wallTolerance);
       PetscCallAbort(PETSC_COMM_SELF, PCDestroy(&pc));
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&in));
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&out));

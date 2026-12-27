@@ -181,22 +181,26 @@ factor that is not part of Owens' model.
 **Linear solver.** BiCGStab(4) with Jacobi by default (by vertex with a
 moving wall). `solver=schur`, in `AtriumRheology` and `AtriumThrombosis`, is
 FGMRES with an upper Schur factorisation and algebraic multigrid on the
-pressure (`Copos/Run/SchurSolver.h`); with a moving wall the velocity block
-takes a Chebyshev polynomial of the matrix of the wall
-(`fsi/wallblock.inc`). It starts each step from the projection on the last
-four solutions, keeps the preconditioner for up to `pc_lag=50` steps, and
-renews it when the valve switches or the iterations grow by half. Its
-residual is not preconditioned, so its tolerance is 1e-10: at 1e-8 the flow
-rates carried a hundred times the error of Jacobi at 1e-8. With one CPU
-thread, at the same error of the flow rates:
+pressure (`Copos/Run/SchurSolver.h`). The velocity block takes Jacobi by vertex
+and, on the vertices that the closed mitral valve or a moving wall couple with
+each other, conjugate gradients on their matrix (`fsi/wallblock.inc`). It starts
+each step from the projection on the last four solutions, keeps the
+preconditioner for up to `pc_lag=50` steps, and renews it when the valve
+switches or the iterations grow by half. Its residual is not preconditioned, so
+its tolerance is 1e-10: at 1e-8 the flow rates carried a hundred times the error
+of Jacobi at 1e-8. With one CPU thread, at the same error of the flow rates:
 
 | case | iterations, jacobi | iterations, schur | s per solve, jacobi | s per solve, schur |
 | --- | --- | --- | --- | --- |
 | rigid wall, 16 665 vertices, 30 steps | 206 | 27 | 1.03 | 0.36 |
-| moving wall, 16 665 vertices, 20 steps | 144 | 21 | 0.80 | 0.30 |
+| moving wall, 16 665 vertices, 20 steps | 144 | 16 | 0.75 | 0.18 |
 | moving wall, 2 261 vertices, one cycle | 95 | 15 | 0.077 | 0.022 |
+| rigid wall, 140 259 vertices, valve open | 565 | 43 | 33.6 | 7.0 |
+| rigid wall, 140 259 vertices, valve closed | 1736 | 36 | 102 | 6.9 |
+| moving wall, 140 259 vertices, steps 2 to 4 | 1461 | 21 | 118 | 7.8 |
 
-Not measured on a GPU yet, so Jacobi stays the default.
+Not measured on a GPU yet, so Jacobi stays the default there;
+`run_surrogado_pared.sh` tries both and keeps the faster one.
 
 ## Not ported
 

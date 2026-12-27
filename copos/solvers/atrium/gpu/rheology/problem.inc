@@ -125,16 +125,13 @@ struct Cycle
 
 /**
  * @brief solver=schur: the solver of Copos/Run/SchurSolver.h with an upper
- *        factorisation.
+ *        factorisation and the velocity block of fsi/wallblock.inc.
  *
  * The key is a choice of the run, and PETSC_OPTIONS often carries the method of
  * another one: -ksp_type and -pc_type are replaced, and the program says so,
  * unless -pc_type is fieldsplit. The other options that are already set stand.
- *
- * @param velocity Preconditioner of the velocity block: jacobi, or wall
- *        (fsi/wallblock.inc) with a moving wall.
  */
-inline void setSchurOptions(const char* velocity)
+inline void setSchurOptions()
 {
   std::string preconditioner;
   Copos::Run::readOption("-pc_type", preconditioner);
@@ -149,8 +146,9 @@ inline void setSchurOptions(const char* velocity)
       Copos::Run::checkPETSc(PetscOptionsClearValue(PETSC_NULLPTR, option.c_str()));
     }
   }
+  Copos::Run::checkPETSc(PCRegister("wall", createWallBlock));
   Copos::Run::setSchurSolver("",
-    {.velocity = "u", .pressure = "p", .factorization = "upper", .velocityPC = velocity});
+    {.velocity = "u", .pressure = "p", .factorization = "upper", .velocityPC = "wall"});
   Copos::Run::setDefaultOption("-ksp_gmres_restart", "100");
 }
 

@@ -305,8 +305,8 @@
  * wall_geometric (tensile; full, none: the geometric stiffness of the step),
  * wall_pc (vertex; jacobi: Jacobi by vertex blocks, see fsi/blockjacobi.inc),
  * solver (jacobi; schur: FGMRES with a Schur factorisation, multigrid on the
- * pressure and, with a moving wall, a Chebyshev polynomial of the matrix of the
- * wall, see fsi/wallblock.inc),
+ * pressure and conjugate gradients on the closed valve and the moving wall,
+ * see fsi/wallblock.inc),
  * mesh_tolerance (1e-5), cycle_out and cycle (none). The wall moves with
  * restart too: the checkpoint carries it. The CSV gains
  * cavityVolume, maxDisplacement, minCellRatio and meshIterations; the XDMF,
@@ -423,8 +423,8 @@ namespace
 #include "fsi/prestress.inc"
 #include "fsi/mesh.inc"
 #include "fsi/wall.inc"
-#include "fsi/blockjacobi.inc"
 #include "fsi/wallblock.inc"
+#include "fsi/blockjacobi.inc"
 #include "rheology/indices.inc"
 
   /// @brief Run parameters, set by key=value arguments.
@@ -2361,10 +2361,7 @@ int main(int argc, char** argv)
     if (lag == 0)
       lag = P.schur ? KeptPreconditioner::schurLag : 1;
     if (P.schur)
-    {
-      PetscCallAbort(PETSC_COMM_SELF, PCRegister("wall", createWallBlock));
-      setSchurOptions(P.membrane ? "wall" : PCJACOBI);
-    }
+      setSchurOptions();
     PETSc::Solver::KSP solver(flow);
     configureSolver(solver, tolerance, P.maxIterations);
     KeptPreconditioner kept(lag);
@@ -2372,8 +2369,8 @@ int main(int argc, char** argv)
     VertexJacobi vertexJacobi;
     if (P.schur)
     {
-      std::cout << "[solver] schur" << (P.membrane ? ", Chebyshev on the wall" : "")
-                << ", tolerance " << tolerance << ", pc_lag " << lag << std::endl;
+      std::cout << "[solver] schur, tolerance " << tolerance << ", pc_lag " << lag
+                << std::endl;
     }
     else if (P.membrane && P.vertexJacobi)
     {

@@ -1,23 +1,50 @@
-  // Preconditioner of the velocity block of the flow with a moving wall, for
-  // solver=schur (-fieldsplit_u_pc_type wall). Away from the wall the block is
-  // close to its diagonal, and the inverse of the 3x3 block of each vertex does.
-  // The stiffness of the wall, dt K_T, couples its vertices with each other
-  // much more than with the fluid: the vertices whose velocity components are
-  // coupled with those of another vertex (the wall, and the mitral plane when
-  // the impedance of the valve acts on it) are gathered in one matrix, and a
-  // Chebyshev polynomial of that matrix replaces the inverse by vertex on them.
-  // The polynomial is a fixed linear operator with no inner product, so any
-  // Krylov method takes it and it runs whole on the device.
-  // Included inside the anonymous namespace of AtriumThrombosis.cpp, after
-  // fsi/blockjacobi.inc.
+  // Preconditioner of the velocity block of the flow for solver=schur
+  // (-fieldsplit_u_pc_type wall). Over most of the mesh the block is close to
+  // its diagonal, and the inverse of the 3x3 block of each vertex does. Two
+  // terms couple the vertices of a surface with each other much more than with
+  // the rest of the fluid: the impedance of the closed mitral valve and, when
+  // the wall moves, its stiffness dt K_T. Those vertices, the ones whose
+  // velocity components are coupled with those of another vertex, are gathered
+  // in one matrix, called of the wall below, and conjugate gradients solve it
+  // to a coarse tolerance.
+  // The matrix of a real wall has a condition number of 4e4: it is stiff in its
+  // plane and soft across it, and its triangles are uneven. The iterations of
+  // the flow follow the error on it: 647 with a polynomial of 16 products, 49
+  // with these gradients, 43 with the exact inverse. The preconditioner is not a
+  // fixed operator, so the method must be a flexible one, as FGMRES is.
+  // Included inside the anonymous namespace of the programs, after
+  // rheology/fused.inc.
 
-  /// Steps of the Chebyshev polynomial, one product with the matrix each.
-  constexpr int wallSteps = 16;
-  /// Products of the power iteration that estimates the largest eigenvalue.
-  constexpr int wallPowerSteps = 20;
-  /// The interval of the polynomial, as fractions of that estimate: the ones of
-  /// the smoothers of PETSc. The power iteration estimates from below.
-  constexpr Real wallLowerFraction = 0.1, wallUpperFraction = 1.1;
+  /// Reduction of the residual of the wall, in the norm of its preconditioner.
+  constexpr Real wallTolerance = 0.03;
+  /// Most products with the matrix of the wall in one application.
+  constexpr int wallProducts = 1000;
+
+  /// @brief Inverse of the 3x3 block of the velocity of a vertex.
+  /// @param offsets, columns, values The CSR matrix, by components: entry
+  ///        (i + r nodes, j + c nodes) couples vertices i and j.
+  /// @param nodes Vertices. @param i Vertex. @param out The inverse.
+  template <class Values>
+  KOKKOS_INLINE_FUNCTION void invertVertexBlock(const PetscInt* offsets,
+    const PetscInt* columns, const Values& values, int nodes, int i, Real (&out)[3][3])
+  {
+    Real B[3][3];
+    for (int r = 0; r < 3; ++r)
+    {
+      for (int c = 0; c < 3; ++c)
+      {
+        const PetscInt e = locate(offsets, columns, i + r * nodes, i + c * nodes);
+        B[r][c] = e < 0 ? Real(0) : values(e);
+      }
+    }
+    const Real det = determinant(B);
+    adjugate(B, out);
+    for (int r = 0; r < 3; ++r)
+    {
+      for (int c = 0; c < 3; ++c)
+        out[r][c] /= det;
+    }
+  }
 
   /// @brief The preconditioner of the velocity block (file header).
   struct WallBlock
@@ -30,104 +57,101 @@
       IntView offsets;  ///< Of the blocks of a row of the wall matrix.
       IntView columns;  ///< Positions in the wall.
       RealView blocks;  ///< Nine per block, by rows.
-      RealView residual, direction, solution;
-      Real upper = 0;   ///< Estimate of the largest eigenvalue of D^-1 A.
+      RealView residual, solution;
+      RealView descent;   ///< z = D^-1 r, with D the blocks of the vertices.
+      RealView product;   ///< A z.
+      RealView direction; ///< p.
+      RealView image;     ///< A p.
 
-      /// @brief out = scale in + sign A d on the wall; out may be in.
-      void combine(const RealView& in, const RealView& d, const RealView& out, Real scale,
-        Real sign) const
+      /// @brief The scalar products of an iteration.
+      struct Products
+      {
+          Real residual = 0;  ///< r . z
+          Real curvature = 0; ///< z . A z
+      };
+
+      /// @brief Computes A z and, in the same pass, the scalar products.
+      Products multiply() const
       {
         const auto rows = offsets, neighbours = columns;
-        const auto matrix = blocks;
-        ::Kokkos::parallel_for(
-          "WallBlock::combine", ::Kokkos::RangePolicy<Exec>(0, coupled),
-          KOKKOS_LAMBDA(const int w) {
+        const auto matrix = blocks, r = residual, z = descent, out = product;
+        Products products;
+        ::Kokkos::parallel_reduce(
+          "WallBlock::multiply", ::Kokkos::RangePolicy<Exec>(0, coupled),
+          KOKKOS_LAMBDA(const int w, Real& rz, Real& zAz) {
             Real y[3] = {0, 0, 0};
             for (int e = rows(w); e < rows(w + 1); ++e)
             {
               const int j = neighbours(e);
-              for (int r = 0; r < 3; ++r)
+              for (int k = 0; k < 3; ++k)
               {
                 for (int c = 0; c < 3; ++c)
-                  y[r] += matrix(9 * e + 3 * r + c) * d(3 * j + c);
+                  y[k] += matrix(9 * e + 3 * k + c) * z(3 * j + c);
               }
             }
-            for (int r = 0; r < 3; ++r)
-              out(3 * w + r) = scale * in(3 * w + r) + sign * y[r];
-          });
+            for (int k = 0; k < 3; ++k)
+            {
+              out(3 * w + k) = y[k];
+              rz += r(3 * w + k) * z(3 * w + k);
+              zAz += z(3 * w + k) * y[k];
+            }
+          },
+          products.residual, products.curvature);
+        return products;
       }
 
-      /// @brief d = a d + b D^-1 r and, in the same pass, z = z + d.
-      void advance(Real a, Real b) const
+      /// @brief p = z + b p, then x = x + a p, r = r - a A p and z = D^-1 r. It
+      ///        starts the iteration if first: from zero, with p = 0.
+      void advance(Real a, Real b, bool first = false) const
       {
-        const auto D = inverse, r = residual, d = direction, z = solution;
+        const auto D = inverse, r = residual, x = solution;
+        const auto z = descent, Az = product, p = direction, Ap = image;
         const auto vertices = vertex;
         ::Kokkos::parallel_for(
           "WallBlock::advance", ::Kokkos::RangePolicy<Exec>(0, coupled),
           KOKKOS_LAMBDA(const int w) {
+            for (int k = 3 * w; k < 3 * w + 3; ++k)
+            {
+              p(k) = first ? Real(0) : z(k) + b * p(k);
+              Ap(k) = first ? Real(0) : Az(k) + b * Ap(k);
+              x(k) = first ? Real(0) : x(k) + a * p(k);
+              r(k) -= a * Ap(k);
+            }
             const int i = vertices(w);
             for (int k = 0; k < 3; ++k)
             {
-              const Real y = D(9 * i + 3 * k) * r(3 * w) + D(9 * i + 3 * k + 1) * r(3 * w + 1) +
-                D(9 * i + 3 * k + 2) * r(3 * w + 2);
-              d(3 * w + k) = a * d(3 * w + k) + b * y;
-              z(3 * w + k) += d(3 * w + k);
+              z(3 * w + k) = D(9 * i + 3 * k) * r(3 * w) +
+                D(9 * i + 3 * k + 1) * r(3 * w + 1) + D(9 * i + 3 * k + 2) * r(3 * w + 2);
             }
           });
       }
 
-      /// @brief Largest entry of a field of the wall.
-      Real largest(const RealView& field) const
+      /**
+       * @brief Leaves in solution that of the wall for the load in residual.
+       *
+       * Conjugate gradients with one reduction per iteration (Chronopoulos and
+       * Gear 1989): each one waits for the device.
+       * @return Products with the matrix.
+       */
+      int solve() const
       {
-        Real value = 0;
-        ::Kokkos::parallel_reduce(
-          "WallBlock::largest", ::Kokkos::RangePolicy<Exec>(0, 3 * coupled),
-          KOKKOS_LAMBDA(const int k, Real& m) {
-            m = ::Kokkos::max(m, ::Kokkos::abs(field(k)));
-          },
-          ::Kokkos::Max<Real>(value));
-        return value;
-      }
-
-      /// @brief Power iteration on D^-1 A for the interval of the polynomial.
-      void estimate()
-      {
-        // A start with no symmetry: a smooth one hides the largest eigenvalue.
-        const auto d = direction;
-        ::Kokkos::parallel_for(
-          "WallBlock::start", ::Kokkos::RangePolicy<Exec>(0, 3 * coupled),
-          KOKKOS_LAMBDA(const int k) {
-            d(k) = ((k * 7919L) % 1009) / Real(504.5) - 1;
-          });
-        upper = 1;
-        for (int step = 0; step < wallPowerSteps; ++step)
+        advance(0, 0, true);
+        Real target = 0, previous = 0, step = 0;
+        for (int k = 0; k < wallProducts; ++k)
         {
-          combine(residual, direction, residual, 0, 1);
-          advance(0, 1);
-          upper = largest(direction);
-          const Real scale = 1 / upper;
-          ::Kokkos::parallel_for(
-            "WallBlock::scale", ::Kokkos::RangePolicy<Exec>(0, 3 * coupled),
-            KOKKOS_LAMBDA(const int k) { d(k) *= scale; });
+          const auto [rz, zAz] = multiply();
+          if (k == 0)
+            target = wallTolerance * wallTolerance * rz;
+          const Real b = k == 0 ? 0 : rz / previous;
+          const Real curvature = k == 0 ? zAz : zAz - b * rz / step;
+          // Written so that a NaN stops too.
+          if (!(rz > target && curvature > 0))
+            return k + 1;
+          step = rz / curvature;
+          previous = rz;
+          advance(step, b);
         }
-      }
-
-      /// @brief Leaves in solution the polynomial applied to residual.
-      void solve() const
-      {
-        const Real a = wallLowerFraction * upper, b = wallUpperFraction * upper;
-        const Real centre = (b + a) / 2, half = (b - a) / 2;
-        const Real sigma = centre / half;
-        Real rho = 1 / sigma;
-        ::Kokkos::deep_copy(solution, 0);
-        advance(0, 1 / centre);
-        for (int step = 1; step < wallSteps; ++step)
-        {
-          combine(residual, direction, residual, 1, -1);
-          const Real next = 1 / (2 * sigma - rho);
-          advance(next * rho, 2 * next / half);
-          rho = next;
-        }
+        return wallProducts;
       }
   };
 
@@ -201,8 +225,9 @@
     wall.columns = neighbours;
     wall.blocks = RealView("WallBlock::blocks", 9 * static_cast<size_t>(size));
     wall.residual = RealView("WallBlock::residual", 3 * static_cast<size_t>(n));
-    wall.direction = RealView("WallBlock::direction", 3 * static_cast<size_t>(n));
-    wall.solution = RealView("WallBlock::solution", 3 * static_cast<size_t>(n));
+    for (RealView* field : {&wall.solution, &wall.descent, &wall.product,
+           &wall.direction, &wall.image})
+      *field = RealView("WallBlock::field", 3 * static_cast<size_t>(n));
   }
 
   /// @brief Copies the values of the wall and the inverses of the vertices.
@@ -278,8 +303,6 @@
       gatherWall(*wall, offsets, columns, values);
     }
     fillWall(*wall, offsets, columns, values);
-    if (wall->coupled > 0)
-      wall->estimate();
     PetscCall(MatSeqAIJRestoreKokkosView(P, &values));
     PetscFunctionReturn(PETSC_SUCCESS);
   }

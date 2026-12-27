@@ -209,7 +209,8 @@
  * that number of steps; it is also renewed when the valve switches and when the
  * iterations grow by half.
  * solver=schur sets FGMRES with an upper Schur factorisation, Jacobi on the
- * velocity and algebraic multigrid on the pressure Schur complement.
+ * velocity with conjugate gradients on the closed valve (fsi/wallblock.inc),
+ * and algebraic multigrid on the pressure Schur complement.
  * Output: <output>.xdmf, <output>.csv (one row per step) and <output>.params.
  * The elastic fluids also write tau_p (polymer_stress_*) and
  * effective_viscosity = eta_plasma + tau_p:D/gd^2. The CSV ends with the
@@ -287,6 +288,7 @@ namespace
 #include "rheology/statistics.inc"
 #include "rheology/verify.inc"
 #include "rheology/fused.inc"
+#include "fsi/wallblock.inc"
 
   /// @brief Run parameters, set by key=value arguments.
   struct Parameters
@@ -1137,7 +1139,7 @@ int main(int argc, char** argv)
     if (lag == 0)
       lag = P.solver == "schur" ? KeptPreconditioner::schurLag : 1;
     if (P.solver == "schur")
-      setSchurOptions(PCJACOBI);
+      setSchurOptions();
     std::cout << "[solver] " << P.solver << "  tolerance " << tolerance << "  pc_lag "
               << lag << std::endl;
     PETSc::Solver::KSP solver(flow);
