@@ -983,6 +983,21 @@
   constexpr Rodin::Geometry::Attribute mitral = 6;
   constexpr std::array<Rodin::Geometry::Attribute, 4> veins{1, 2, 3, 5};
 
+  /**
+   * @brief Computes the incidences that the programs read: a cell to its faces,
+   *        a face to its edges and an edge to its vertices, which the P1 spaces
+   *        ask for, and a face to its cells, which tells the boundary. All the
+   *        pairs of dimensions would take most of the memory of a run.
+   * @param host Mesh on the host.
+   */
+  template <class Mesh>
+  void computeIncidences(Mesh& host)
+  {
+    for (size_t d = 1; d <= 3; ++d)
+      host.getConnectivity().compute(d, d - 1);
+    host.getConnectivity().compute(2, 3);
+  }
+
   /// @brief Host data of the mesh kept by the drivers.
   struct FlowMesh
   {

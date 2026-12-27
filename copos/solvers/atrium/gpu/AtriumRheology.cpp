@@ -681,16 +681,7 @@ int main(int argc, char** argv)
     host.scale(P.scale);
     if (renumbered)
       host = host.renumber(Ordering::Morton{});
-    // Face to cell incidence for the boundary; the remaining incidences for the
-    // host space of the XDMF output.
-    for (size_t d = 1; d <= 3; ++d)
-    {
-      for (size_t e = 0; e < d; ++e)
-      {
-        host.getConnectivity().compute(d, e);
-        host.getConnectivity().compute(e, d);
-      }
-    }
+    computeIncidences(host);
     const Mesh<DeviceContext> mesh(DeviceContext{}, host);
 
     H1 vh(std::integral_constant<size_t, 1>{}, mesh, 3);
