@@ -173,6 +173,9 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
   con pared rígida y con la membrana, que aquí apenas se mueve: TAWSS al 0,3 % (11 % con el gradiente). Con la malla en
   movimiento, `AtriumFSI_ale` compara el esfuerzo con el exacto sobre una placa que avanza y acelera: coincide a
   4·10⁻¹⁴, y sin la velocidad de la malla no. Falta una pared que se deforme mucho frente a un flujo exacto.
+- Los programas planos y axisimétricos de CPU proyectan el gradiente en $L^2$ y también quedan bajos, con orden 1 pero
+  menos: en `ArterialLesionAxi`, con Carreau-Yasuda estacionario, 1,8, 0,9 y 0,35 % con 5, 10 y 20 celdas en el radio
+  (medido a mano). `Atrium`, `ArterialLesion3D` y `CoupledLV0DCoronary3D` hacen lo mismo en 3D y no se han medido.
 - Los casos estacionarios usan densidad 1, de la que el flujo exacto no depende. Con la de la sangre, el caudal de
   Carreau-Yasuda a Reynolds 8,5 difiere un 2,2 y un 1,8 % con 3 y 5 celdas, sin bajar como
   el error de la malla: los extremos fijan $p+\frac12\rho w^2$, no $p$.

@@ -27,6 +27,8 @@ el esfuerzo en la pared & \code{WallRecoveryTest}, \code{WallStressTest}, \code{
   \code{ArteryWallShearTest}, \code{AtriumRunTest} y \code{AxisymmetricWallViscosityTest} \\
 el fluido viscoelástico & \code{LogConformationTest}, \code{PlanarLogConformationTest}, las \code{Viscoelastic*} y las del
   canal, \code{PlaneAtrium*Channel} \\
+los solvers de flujo en GPU (\code{KokkosAtrium*}) & \code{AtriumFlow\_*}, \code{AtriumRheology\_*}, \code{AtriumFSI\_*} y
+  \code{PTAGX\_*}; las que llevan \code{tube} los comparan con el flujo exacto de un tubo \\
 el caudal que entra en una arteria & \code{PulsatileInflowTest} y las de Womersley \\
 el transporte de un escalar o la edad de la sangre & \code{ScalarTransportTest}, \code{ResidenceTimeTest},
   \code{KaplanMeierTest} \\
