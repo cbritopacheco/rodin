@@ -78,7 +78,7 @@
 #                     saving the confirming iteration (-al_newton_predict)
 #     PC_REUSE=20     lagged preconditioner: reuse the ASM/ILU (or LU) factors
 #                     for up to PC_REUSE solves; rebuilt when a solve needs
-#                     more than PC_REUSE_GROWTH=2 times the iterations of the
+#                     more than 15 iterations and PC_REUSE_GROWTH=2 times those of the
 #                     first one after the build, when one fails (repeated
 #                     fresh), or when dt changes; 1 rebuilds at every solve
 #     OUTLET_PSI=1    weak inflow condition for psi where the outlet has
@@ -89,7 +89,7 @@
 #     SOLVER=gmres    linear solver of each Newton iteration:
 #                       gmres  GMRES + additive Schwarz (overlap 1) + ILU(1)
 #                       lulag  GMRES + MUMPS LU, lagged over PC_REUSE solves
-#                       mumps  direct LU (MUMPS), the driver's default
+#                       mumps  the driver's default: GMRES with kept factors of MUMPS
 #     RETRY=1         a failed case is re-run: with gmres, first with mumps
 #                     (<case>_lu); then with mumps and 2x STEPS (<case>_dt2)
 #     OUT3D=<dir>     default $OUT/3D (OUT as for run_axi_re.sh: $HOME/Results/axi_jfm)

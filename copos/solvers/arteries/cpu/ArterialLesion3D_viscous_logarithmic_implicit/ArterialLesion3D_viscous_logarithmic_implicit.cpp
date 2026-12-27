@@ -96,6 +96,7 @@
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Run/Progress.h"
+#include "Copos/Run/ReusedSolve.h"
 #include "Copos/Transport/ResidenceTime.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -3821,8 +3822,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
 
       // Lagged preconditioner (Config::pcReuseSolves): reused while the Krylov
-      // solver needs at most pcReuseGrowth times the iterations it needed
-      // with a fresh one; a solve that fails with it is repeated, from the
+      // solver needs few iterations, or at most pcReuseGrowth times those it
+      // needed with a fresh one; a solve that fails with it is repeated, from the
       // same guess, with a fresh one.
       const auto solveStart = CoronaryClock::now();
       ::KSP ksp = two ? m_flow2KSP.getHandle() : m_flowKSP.getHandle();
@@ -3873,7 +3874,8 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_pcReferenceIts = static_cast<int>(its);
       else if (m_pcReferenceIts >= 0 &&
         static_cast<Real>(its) >
-          m_cfg.pcReuseGrowth * static_cast<Real>(m_pcReferenceIts))
+          std::max<Real>(Copos::Run::ReusedFactors::DefaultLimit,
+            m_cfg.pcReuseGrowth * static_cast<Real>(m_pcReferenceIts)))
         m_pcStale = true; // this solve is kept; the next one rebuilds
       ++m_pcSolves;
       m_timing.kspIterations += static_cast<int>(its);
@@ -4629,7 +4631,7 @@ int main(int argc, char** argv)
     Rodin::Examples::ViscoelasticFluids::ArterialLesion3DViscousLogImplicit;
 
   return Copos::Run::program(argc, argv, [&] {
-    Copos::Run::setDirectSolver();
+    Copos::Run::setFactorizedSolver();
     boost::mpi::environment env(argc, argv);
     boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
     Rodin::Context::MPI context(env, world);

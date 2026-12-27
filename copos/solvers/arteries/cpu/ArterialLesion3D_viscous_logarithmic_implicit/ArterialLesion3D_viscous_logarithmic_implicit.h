@@ -595,14 +595,15 @@ namespace Rodin::Examples::ViscoelasticFluids
         /// @brief Lagged preconditioner of the flow solve: the preconditioner
         ///        (ILU blocks or LU factors) of an earlier matrix is reused for
         ///        up to pcReuseSolves solves, across Newton iterations and
-        ///        steps. A solve with it that needs more than pcReuseGrowth
-        ///        times the iterations of the first Newton solve after the
-        ///        last build is kept, and the preconditioner is rebuilt for the
+        ///        steps. A solve with it that needs more iterations than
+        ///        Run::ReusedFactors::DefaultLimit, and than pcReuseGrowth
+        ///        times those of the first Newton solve after the last build,
+        ///        is kept, and the preconditioner is rebuilt for the
         ///        next solve; one that fails is repeated, from the same guess,
         ///        with a fresh preconditioner. A change of dt rebuilds it too.
         ///        1 rebuilds it at every solve. Only meaningful with a Krylov
         ///        method (-ksp_type gmres); with preonly it is ignored.
-        int pcReuseSolves = 1;
+        int pcReuseSolves = 20;
         Real pcReuseGrowth = 2.0;
 
         /// @brief Weak inflow condition of the psi equation on the outlet:
