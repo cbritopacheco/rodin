@@ -24,10 +24,50 @@ struct StressEntry
     }
 };
 
+/**
+ * @brief The first eight bytes of the files that a run reads back: the kind of
+ *        file and the numbering of its vertices.
+ *
+ * A run numbers the vertices and the cells of its mesh along a Morton curve, so
+ * that those near in space are near in memory. A file holds them as the run that
+ * wrote it did: 1 as in the mesh file, 2 along the curve. The run that reads it
+ * takes its numbering, and so do the files that it writes.
+ */
+struct Signature
+{
+    /// @brief The bytes of a file. @param kind Seven letters.
+    static std::string of(const std::string& kind, bool renumbered)
+    {
+      return kind + (renumbered ? '2' : '1');
+    }
+
+    /// @brief Whether the stream starts with the bytes of such a file.
+    static bool check(std::ifstream& f, const std::string& kind, bool renumbered)
+    {
+      std::string bytes(kind.size() + 1, ' ');
+      f.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+      return f && bytes == of(kind, renumbered);
+    }
+
+    /// @brief Numbering of a file. @param otherwise That of a run with no such
+    ///        file, or with one that is of another kind.
+    static bool numbering(
+      const std::string& path, const std::string& kind, bool otherwise)
+    {
+      for (const bool renumbered : {false, true})
+      {
+        std::ifstream f(path, std::ios::binary);
+        if (check(f, kind, renumbered))
+          return renumbered;
+      }
+      return otherwise;
+    }
+};
+
 /// @brief Writes and reads the checkpoint of a run (see the file header).
 struct Checkpoint
 {
-    static constexpr char magic[8] = {'A', 'T', 'R', 'C', 'K', 'P', 'T', '1'};
+    static constexpr const char* kind = "ATRCKPT";
 
     template <class T>
     static void put(std::ofstream& f, const T& x)
@@ -80,7 +120,7 @@ struct Checkpoint
 ///        mean wall shear rate and the snapshots of the velocity.
 struct Cycle
 {
-    static constexpr char magic[8] = {'A', 'T', 'R', 'C', 'Y', 'C', 'L', '1'};
+    static constexpr const char* kind = "ATRCYCL";
 };
 
 /**

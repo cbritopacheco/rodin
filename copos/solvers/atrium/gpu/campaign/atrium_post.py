@@ -58,8 +58,9 @@ try:
     import matplotlib.pyplot as plt
     from matplotlib import colors as mcolors
     import pyvista as pv
+    from run_vertices import run_vertices
 except ImportError as e:
-    sys.exit(f"Falta un paquete ({e.name}): pip install pyvista matplotlib h5py")
+    sys.exit(f"Falta un paquete ({e.name}): pip install pyvista matplotlib h5py scipy")
 
 RHO = 1060.0
 # Sangre de referencia (los mismos valores que el driver).
@@ -659,7 +660,7 @@ def frames_in(run, cycles, period):
 def wall_setup(mesh, st):
     """Triángulos de pared, su tetraedro vecino y los gradientes de base de ese tetraedro."""
     T, X = tets(mesh), np.asarray(mesh.points)
-    F = st.F[st.F[:, 3] == 4, :3] - 1
+    F = run_vertices(st.V, X)[st.F[st.F[:, 3] == 4, :3] - 1]
     nv = len(X)
     if nv >= 2 ** 21:
         sys.exit("Malla demasiado grande para la codificación de caras.")
@@ -742,7 +743,8 @@ def fig_wall(out, runs, mesh, st, cycles, period):
             print(f"    {r_[0]:>4s} orejuela: TAWSS {r_[2]:.3g} Pa, OSI {r_[3]:.3f}, ECAP {r_[4]:.3g} 1/Pa, "
                   f"área con TAWSS<0.1 Pa {100 * r_[5]:.0f}%")
     # Mapas en la pared de la orejuela.
-    near = np.linalg.norm(st.V[W["F"]].mean(axis=1) - st.laa_c, axis=1) < 1.7 * st.laa_r
+    centre = np.asarray(mesh.points)[W["F"]].mean(axis=1)
+    near = np.linalg.norm(centre - st.laa_c, axis=1) < 1.7 * st.laa_r
     tri = W["F"][near]
     faces = np.hstack([np.full((len(tri), 1), 3), tri]).ravel()
     surf = pv.PolyData(np.asarray(mesh.points), faces).clean()

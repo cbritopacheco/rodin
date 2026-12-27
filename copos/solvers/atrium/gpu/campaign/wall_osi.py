@@ -28,6 +28,7 @@ import numpy as np
 try:
     import h5py
     import scipy.sparse as sp
+    from run_vertices import run_vertices
 except ImportError as e:
     sys.exit(f"falta {e.name}: python3 -m pip install --user --break-system-packages h5py scipy")
 
@@ -55,18 +56,20 @@ def parts(p):
     return open(p + ".parts").read().split() if os.path.exists(p + ".parts") else [p]
 
 
-def wall_triangles(path):
+def read_wall(path):
+    """Vértices del archivo y sus triángulos de pared."""
+    V = None
     with open(path) as f:
         for line in f:
             key = line.strip()
             if key in ("Vertices", "Tetrahedra", "Edges", "Triangles"):
                 n = int(next(f).split()[0])
-                rows = [next(f) for _ in range(n)] if key == "Triangles" else None
-                if rows is not None:
+                rows = [next(f) for _ in range(n)]
+                if key == "Vertices":
+                    V = np.array(" ".join(rows).split(), dtype=float).reshape(n, -1)[:, :3]
+                elif key == "Triangles":
                     F = np.array(" ".join(rows).split(), dtype=np.int64).reshape(n, -1)
-                    return F[F[:, 3] == WALL, :3] - 1
-                for _ in range(n):
-                    next(f)
+                    return V, F[F[:, 3] == WALL, :3] - 1
     sys.exit(f"{path}: sin triángulos")
 
 
@@ -100,9 +103,8 @@ def setup(prefix):
         tet = h["Mesh/XDMF/Topology"][:].reshape(-1, 5)[:, 1:].astype(np.int64)
     if np.ptp(X, axis=0).max() > 1:
         X = X * 1e-3
-    F = wall_triangles("Atrium.mesh")
-    if F.max() >= len(X):
-        sys.exit("Atrium.mesh no es la malla de la corrida")
+    V, F = read_wall("Atrium.mesh")
+    F = run_vertices(V, X)[F]
     fn = 0.5 * np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
     area = np.zeros(len(X))
     np.add.at(area, F.ravel(), np.repeat(np.linalg.norm(fn, axis=1) / 3, 3))

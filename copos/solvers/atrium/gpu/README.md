@@ -151,6 +151,16 @@ they start from $c=I$ and `n_init`, so that the four fluids can start from
 one developed Newtonian flow. A run split at a checkpoint reproduces the
 continuous run to the last digit (test mesh, N and TVE, 100 steps).
 
+**Numbering of the mesh.** The programs number the vertices and the cells along
+a Morton curve, so that those near in space are near in memory: the mesher
+leaves them in an order that has little to do with their positions. The fields
+follow the mesh that the run writes, not the `.mesh` file;
+`campaign/run_vertices.py` takes the labelled triangles of the file to the
+vertices of the run. `renumber=0` keeps the order of the file. The first bytes
+of a checkpoint and of a stored cycle say which order they hold (`…1`: the
+file, `…2`: the curve), and a run takes that of the file that it reads, so the
+old ones are still good.
+
 **Stabilisation parameters.** $\tau$ has no $(2/\Delta t)^2$ term: with it
 the stabilised problem changes with the time step and the time
 discretisation does not converge on a mesh that needs the stabilisation

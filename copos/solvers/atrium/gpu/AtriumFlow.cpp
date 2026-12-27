@@ -250,6 +250,8 @@ namespace
         "or a combined fluid-solid mesh?).");
     }
     host.scale(P.scale);
+    // Vertices and cells near in space, near in memory.
+    host = host.renumber(Ordering::Morton{});
     // Face to cell incidence for the boundary; the remaining incidences for the
     // host space of the XDMF output.
     for (size_t d = 1; d <= 3; ++d)

@@ -333,7 +333,9 @@
  * checkpoint_every (steps per cycle), tracers (0), region (none),
  * age_threshold (3 periods), assembly (fused; generic), check_assembly (0: the
  * step whose fused system is compared with the generic one), tau_order (2:
- * the rule of the convective terms of tau, that of the generic assembly).
+ * the rule of the convective terms of tau, that of the generic assembly),
+ * renumber (1: vertices and cells along a Morton curve; 0: as in the mesh file.
+ * A run takes the numbering of the restart or of the cycle that it reads).
  *
  * Checkpoints: every checkpoint_every steps (by default, at the end of every
  * cycle) and at its last step, the run writes <output>.restart
@@ -465,6 +467,7 @@ namespace
       size_t preconditionerLag = 0; ///< 0: 1, or KeptPreconditioner::schurLag.
       bool schur = false; ///< solver=schur
       bool fused = true;        ///< assembly=fused
+      bool renumber = true; ///< Mesh along a Morton curve.
       size_t checkAssembly = 0; ///< Step whose fused system is compared, 0: none.
       size_t tauOrder = 2;      ///< Rule of the convective terms of tau, as the generic assembly.
       bool tracers = false;
@@ -1275,6 +1278,7 @@ namespace
     }
     choice("stab", "asgs", "split", P.residual);
     choice("assembly", "fused", "generic", P.fused);
+    choice("renumber", "1", "0", P.renumber);
     choice("wall", "membrane", "rigid", P.membrane);
     choice("wall_pc", "vertex", "jacobi", P.vertexJacobi);
     choice("solver", "schur", "jacobi", P.schur);
@@ -1775,6 +1779,9 @@ int main(int argc, char** argv)
     }
     std::cout << std::endl;
 
+    // Numbered along space, unless a file that the run reads is not.
+    const bool renumbered = Signature::numbering(P.restart, Checkpoint::kind,
+      Signature::numbering(P.cycleIn, Cycle::kind, P.renumber));
     Mesh host;
     host.load(argv[1], IO::FileFormat::MEDIT);
     if (host.getDimension() != 3 || host.getCellCount() == 0 ||
@@ -1786,6 +1793,8 @@ int main(int argc, char** argv)
       return EXIT_FAILURE;
     }
     host.scale(P.scale);
+    if (renumbered)
+      host = host.renumber(Ordering::Morton{});
     // Face to cell incidence for the boundary; the remaining incidences for the
     // host space of the XDMF output.
     for (size_t d = 1; d <= 3; ++d)
@@ -2027,8 +2036,7 @@ int main(int argc, char** argv)
     if (!P.restart.empty())
     {
       std::ifstream f(P.restart, std::ios::binary);
-      char magic[8] = {};
-      f.read(magic, 8);
+      const bool known = Signature::check(f, Checkpoint::kind, renumbered);
       std::uint64_t savedNodes = 0, savedStep = 0;
       std::int32_t savedFluid = -1;
       Real savedDt = 0, savedPressure = 0;
@@ -2037,7 +2045,7 @@ int main(int argc, char** argv)
       Checkpoint::get(f, savedFluid);
       Checkpoint::get(f, savedDt);
       Checkpoint::get(f, savedPressure);
-      if (!f || std::string(magic, 8) != std::string(Checkpoint::magic, 8))
+      if (!f || !known)
       {
         std::cerr << "Cannot read the checkpoint " << P.restart << std::endl;
         return EXIT_FAILURE;
@@ -2168,7 +2176,7 @@ int main(int argc, char** argv)
       const std::string name = P.output + ".restart";
       {
         std::ofstream f(name + ".tmp", std::ios::binary);
-        f.write(Checkpoint::magic, 8);
+        f << Signature::of(Checkpoint::kind, renumbered);
         Checkpoint::put(f, static_cast<std::uint64_t>(nodes));
         Checkpoint::put(f, static_cast<std::uint64_t>(step));
         Checkpoint::put(f, static_cast<std::int32_t>(fluid));
@@ -2400,8 +2408,7 @@ int main(int argc, char** argv)
     {
       // The cycle of another run (cycle_out): no flow stage in this one.
       std::ifstream f(P.cycleIn, std::ios::binary);
-      char magic[8] = {};
-      f.read(magic, 8);
+      const bool known = Signature::check(f, Cycle::kind, renumbered);
       std::uint64_t savedNodes = 0, savedSnapshots = 0;
       Real savedPeriod = 0;
       std::uint8_t savedMoving = 0;
@@ -2409,9 +2416,10 @@ int main(int argc, char** argv)
       Checkpoint::get(f, savedSnapshots);
       Checkpoint::get(f, savedPeriod);
       Checkpoint::get(f, savedMoving);
-      if (!f || std::string(magic, 8) != std::string(Cycle::magic, 8))
+      if (!f || !known)
       {
-        std::cerr << "Cannot read the cycle " << P.cycleIn << std::endl;
+        std::cerr << "Cannot read the cycle " << P.cycleIn
+                  << ", or its numbering is not that of " << P.restart << std::endl;
         return EXIT_FAILURE;
       }
       if (savedNodes != nodes || std::abs(savedPeriod - P.period) > 1e-12 * P.period)
@@ -2819,7 +2827,7 @@ int main(int argc, char** argv)
                        wallShear = toHost(nodal.wallShear);
       {
         std::ofstream f(P.cycleOut + ".tmp", std::ios::binary);
-        f.write(Cycle::magic, 8);
+        f << Signature::of(Cycle::kind, renumbered);
         Checkpoint::put(f, static_cast<std::uint64_t>(nodes));
         Checkpoint::put(f, static_cast<std::uint64_t>(snapshots));
         Checkpoint::put(f, P.period);

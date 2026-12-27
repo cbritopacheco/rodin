@@ -1441,7 +1441,7 @@
    "file": "copos/include/Copos/Run/Mesh.h",
    "role": "Lee una malla MEDIT, la pasa a metros y calcula sus conexiones.",
    "used_by": "Los programas de CPU con malla, salvo `ProteinTest`.",
-   "notes": "`loadMesh(path, scale, dimension)` se detiene si la dimensión no es la pedida."
+   "notes": "`loadMesh(path, scale, dimension)` se detiene si la dimensión no es la pedida. Numera los vértices y las celdas a lo largo de una curva de Morton, así que los campos de salida siguen la malla de la corrida y no la del archivo."
   },
   {
    "file": "copos/include/Copos/Run/DistributedMesh.h",
