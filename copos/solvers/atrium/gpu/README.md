@@ -123,6 +123,9 @@ cells in the radius, and TAWSS with it. `wall_shear=balance` takes the stress th
 balances the momentum of those cells (`rheology/walltraction.inc`). It is of
 second order: 0.3 to 0.7 % on the same mesh, for the four fluids tested. The flow
 is the same. Compare runs only if they use the same option.
+`KokkosAtriumThrombosisPETSc` has it too, with a rigid or a moving wall; there
+it changes TAWSS, OSI, ECAP and RRT, and the activation of the wall, which depends
+on TAWSS. In the campaign scripts it is `EXTRA="wall_shear=balance"`.
 
 **Built-in checks.** `verify=rheology` compares the steady shear of every mode
 with its closed form; `verify=transport transport=2` carries a Gaussian one turn

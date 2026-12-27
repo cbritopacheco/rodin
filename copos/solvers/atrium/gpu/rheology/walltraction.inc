@@ -12,7 +12,9 @@
    *
    * with A_i a third of the area of its faces, T = eta grad u + E the stress of
    * the momentum equation without the pressure, as momentumStress() leaves it for
-   * the solver, and a the acceleration. This is the equation that the no-slip
+   * the solver, and a the acceleration. On a moving mesh a is that of its vertices
+   * plus the convection by u* - w, w the velocity of the mesh, and the area is
+   * that of the mesh of the step. This is the equation that the no-slip
    * condition takes the place of. The part along n is removed.
    *
    * updateTracers() takes the gradient of the velocity at the vertex as the mean
@@ -25,24 +27,26 @@
    * @param d Vertex data; wallStress is written, zero off the wall.
    * @param f Coefficients of the last system of the momentum equation.
    * @param u Velocity of the step. @param p Pressure of the step.
-   * @param area Area of the wall at a vertex, a third of its faces.
    * @param rho Density. @param dtEff Time step of the scheme, as FlowCoefficients.
+   * @param meshVelocity Velocity of the mesh; empty if it is fixed.
    */
   void balanceWallStress(const FlowData& d, const FusedFields& f, const RealView& u,
-    const RealView& p, const RealView& area, Real rho, Real dtEff)
+    const RealView& p, Real rho, Real dtEff, const RealView& meshVelocity = {})
   {
     const int nodes = d.nodes;
     const auto cv = d.cellVertices;
     const auto x = d.coordinates;
     const auto offsets = d.nodeOffsets;
     const auto incident = d.nodeCells;
+    const auto neighbours = d.cellNeighbours;
     const auto wall = d.wallNormal;
+    const bool moving = meshVelocity.extent(0) > 0;
     const auto traction = d.wallStress;
     ::Kokkos::parallel_for(
       "Flow::balanceWallStress", ::Kokkos::RangePolicy<Exec>(0, nodes),
       KOKKOS_LAMBDA(const int i) {
-        Real force[3] = {0, 0, 0};
-        if (area(i) > 0)
+        Real force[3] = {0, 0, 0}, area = 0;
+        if (onWall(wall, i, nodes))
         {
           for (int k = offsets(i); k < offsets(i + 1); ++k)
           {
@@ -61,6 +65,13 @@
                 J[r][a - 1] = x(v[a] + r * nodes) - x(v[0] + r * nodes);
             }
             const Real volume = ::Kokkos::fabs(barycentricGradients(J, g)) / 6;
+            for (int a = 0; a < 4; ++a)
+            {
+              // The face across the vertex a, of the wall, has the area 3 |K| |g_a|.
+              if (a != own && neighbours(4 * incident(k) + a) == -1)
+                area += volume *
+                  ::Kokkos::sqrt(g[a][0] * g[a][0] + g[a][1] * g[a][1] + g[a][2] * g[a][2]);
+            }
             Real eta = 0, etaD = 0;
             for (int a = 0; a < 4; ++a)
             {
@@ -70,11 +81,13 @@
             Real mass[4]; // int phi_i phi_a = volume (1 + delta_ia)/20.
             for (int a = 0; a < 4; ++a)
               mass[a] = volume * (a == own ? 2 : 1) / 20;
-            Real carried[3] = {0, 0, 0}; // int u* phi_i.
+            Real carried[3] = {0, 0, 0}; // int (u* - w) phi_i.
             for (int c = 0; c < 3; ++c)
             {
               for (int a = 0; a < 4; ++a)
-                carried[c] += mass[a] * f.advecting(v[a] + c * nodes);
+                carried[c] += mass[a] *
+                  (f.advecting(v[a] + c * nodes) -
+                    (moving ? meshVelocity(v[a] + c * nodes) : Real(0)));
             }
             Real E[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
             for (int b = 0; b < 3; ++b)
@@ -111,6 +124,6 @@
         const Real normal = force[0] * n[0] + force[1] * n[1] + force[2] * n[2];
         for (int c = 0; c < 3; ++c)
           traction(i + c * nodes) =
-            area(i) > 0 ? (force[c] - normal * n[c]) / area(i) : Real(0);
+            area > 0 ? (force[c] - normal * n[c]) / area : Real(0);
       });
   }

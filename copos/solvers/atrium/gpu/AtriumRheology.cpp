@@ -784,9 +784,6 @@ int main(int argc, char** argv)
       regionCode[i] = interiorMask[i] ? (regionMask[i] ? 2 : 1) : 0;
     const IntView statisticsMask =
       upload("AtriumRheology::statisticsMask", regionCode.data(), nodes);
-    RealView wallArea;
-    if (P.wallBalance)
-      wallArea = upload("AtriumRheology::wallArea", meshData->wallArea.data(), nodes);
     std::optional<FusedFlow> fused;
     if (P.fused)
       fused = makeFusedFlow(nodal, host, qh, P.tauOrder);
@@ -1270,8 +1267,7 @@ int main(int argc, char** argv)
       if (P.tracers)
         wallTracers(nodal);
       if (P.wallBalance)
-        balanceWallStress(
-          nodal, fields, nodal.next, coefficients(pressure), wallArea, rho, dtEff);
+        balanceWallStress(nodal, fields, nodal.next, coefficients(pressure), rho, dtEff);
       accumulateWallStress(nodal, dt);
       ++wallSteps;
       ::Kokkos::fence("AtriumRheology::rheology");

@@ -266,6 +266,10 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     set_tests_properties(AtriumRheology_tubeWallControl
       PROPERTIES PASS_REGULAR_EXPRESSION "FAIL wall shear")
   endif()
+  copos_device_tube(PTAGX_tubeCY KokkosAtriumThrombosisPETSc carreau_yasuda
+    species=0 cycle_out=run.cycle replay_every=1)
+  copos_device_tube(PTAGX_tubeMembrane KokkosAtriumThrombosisPETSc carreau_yasuda
+    species=0 cycle_out=run.cycle replay_every=1 wall=membrane order=1 wall_support=1e7)
   copos_device_tube(AtriumRheology_tubeOldroyd KokkosAtriumRheologyPETSc oldroyd)
   copos_device_tube(AtriumRheology_tubeWomersley KokkosAtriumRheologyPETSc womersley_bdf2)
   copos_device_tube(AtriumRheology_tubeOldroydWomersley KokkosAtriumRheologyPETSc

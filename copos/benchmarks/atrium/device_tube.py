@@ -47,7 +47,9 @@ twice as long.
 
 The wall shear stress of these three steady cases is that of wall_shear=balance, the
 momentum of the cells at the wall. With wall_shear=gradient, the default of the program, it
-is low by about h/(2 R), 11 % with five rings, and the test fails.
+is low by about h/(2 R), 11 % with five rings, and the test fails. AtriumThrombosis has the
+same option; it averages the stress when it records its last cycle: cycle_out=<file>
+species=0 replay_every=1. With wall=membrane order=1 and a stiff wall_support its mesh moves too.
 
 The mesh has rings of triangles in the section, and its inner vertices are moved at random
 by up to a fifth of a cell. Without that they are in rows along the flow, and the error of
@@ -275,8 +277,10 @@ def compare_steady(run, fluid):
     gradient = run.get_gradient(fluid)[-1]
     speed, shear = get_steady_flow(fluid, gradient, run.r, run.radius)
     errors = {"velocity": get_distance(run.read("velocity")[-1, :, 2], speed)}
-    wall = run.read("wall.tawss")
-    if len(wall):  # AtriumFlow does not write it
+    wall = run.read("wall.tawss")  # AtriumRheology
+    if not len(wall):
+        wall = run.read("tawss")  # AtriumThrombosis with cycle_out; AtriumFlow has none
+    if len(wall):
         exact = gradient * run.radius / 2
         errors["wall shear"] = abs(wall[-1, run.wall, 0].mean() / exact - 1)
     if fluid.modulus > 0:

@@ -23,6 +23,9 @@
 //   6. The preconditioner of the wall gathers the vertices of the wall alone and
 //      solves the load of each eigenvector of their matrix, and any load to
 //      its tolerance.
+//   7. The wall shear stress from the balance of momentum is exact for a sheared
+//      flow with a pressure gradient over a plate that moves and accelerates; it
+//      is not without the velocity of the mesh.
 // Target TestAtriumFSI_ale; any Kokkos backend, the host ones included.
 #define main solver_main
 #include "AtriumThrombosis.cpp"
@@ -1053,6 +1056,82 @@ int main(int argc, char** argv)
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&in));
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&out));
       PetscCallAbort(PETSC_COMM_SELF, MatDestroy(&matrix));
+    }
+
+    // 7. A plate at z = h(t) that rises with the speed W and accelerates along x, and
+    //    over it u = (V(t) + S zeta - q zeta^2/2, 0, W), zeta = z - h, which solves
+    //    the equations with p = -(rho V' + eta q) x and has the shear stress eta S on
+    //    the plate. The mesh rises with it. The interpolant gives that value exactly
+    //    at the vertices of the plate away from its edges.
+    {
+      constexpr Real stretch = 1.3; // The area is that of the deformed mesh.
+      constexpr Real rho = 1060, dt = 2e-3, eta = 3.5e-3;
+      constexpr Real rise = 0.05, speed = 0.1, acceleration = 2, shear = 40;
+      const Real curvature = shear / m.L;
+      std::vector<Real> x(m.X), u(3 * N, 0), past(3 * N, 0), p(N), up(3 * N, 0),
+        normal(3 * N, 0), nothing(3 * N, 0), viscosity(N, eta);
+      std::vector<int> neighbours(4 * m.cells, 0);
+      for (int v = 0; v < N; ++v)
+      {
+        const Real height = m.X[v + 2 * N];
+        x[v] = stretch * m.X[v];
+        x[v + 2 * N] = height + 0.004;
+        const Real profile = shear * height - curvature * height * height / 2;
+        u[v] = speed + profile;
+        past[v] = speed - dt * acceleration + profile;
+        u[v + 2 * N] = past[v + 2 * N] = up[v + 2 * N] = rise;
+        p[v] = -(rho * acceleration + eta * curvature) * x[v];
+        normal[v + 2 * N] = height == 0 ? 1 : 0;
+      }
+      for (int c = 0; c < m.cells; ++c)
+      {
+        for (int a = 0; a < 4; ++a)
+        {
+          bool plate = true;
+          for (int b = 1; b < 4; ++b)
+            plate = plate && m.X[m.cv[4 * c + (a + b) % 4] + 2 * N] == 0;
+          neighbours[4 * c + a] = plate ? -1 : 0;
+        }
+      }
+      FlowData d;
+      d.nodes = N;
+      d.cells = m.cells;
+      d.cellVertices = ::upload("cv", m.cv.data(), m.cv.size());
+      d.coordinates = ::upload("x", x.data(), x.size());
+      d.nodeOffsets = ::upload("offsets", m.offsets.data(), m.offsets.size());
+      d.nodeCells = ::upload("incident", m.incident.data(), m.incident.size());
+      d.cellNeighbours = ::upload("neighbours", neighbours.data(), neighbours.size());
+      d.wallNormal = ::upload("normal", normal.data(), normal.size());
+      d.wallStress = RealView("stress", 3 * N);
+      const RealView zero = ::upload("zero", nothing.data(), nothing.size());
+      const RealView velocity = ::upload("u", u.data(), u.size());
+      const RealView pressure = ::upload("p", p.data(), p.size());
+      const FusedFields fields{velocity, ::upload("past", past.data(), past.size()), zero,
+        ::upload("eta", viscosity.data(), viscosity.size()), RealView("increment", N),
+        zero, zero, zero};
+      const RealView meshVelocity = ::upload("w", up.data(), up.size());
+      // Largest error at the inner vertices of the plate, over eta S.
+      const auto getError = [&] {
+        const auto stress = A::down(d.wallStress);
+        Real worst = 0;
+        for (int v = 0; v < N; ++v)
+        {
+          const Real a = m.X[v], b = m.X[v + N];
+          if (m.X[v + 2 * N] != 0 || a == 0 || b == 0 || a == m.L || b == m.L)
+            continue;
+          // The outward normal of the blood is -z.
+          worst = larger(worst, std::fabs(stress[v] + eta * shear));
+          worst = larger(worst, std::fabs(stress[v + N]));
+          worst = larger(worst, std::fabs(stress[v + 2 * N]));
+        }
+        return worst / (eta * shear);
+      };
+      balanceWallStress(d, fields, velocity, pressure, rho, dt, meshVelocity);
+      const Real exact = getError();
+      check(exact < 1e-9, "wall stress over a moving plate, from the balance", exact, 0);
+      balanceWallStress(d, fields, velocity, pressure, rho, dt);
+      const Real fixedMesh = getError();
+      check(fixedMesh > 0.05, "control: without the velocity of the mesh", fixedMesh, 0);
     }
   }
   PetscCallAbort(PETSC_COMM_SELF, PetscFinalize());

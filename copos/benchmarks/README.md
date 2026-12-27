@@ -169,6 +169,10 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
   media, con 3 y 5 celdas: 2,0 → 0,7 % (newtoniano), 1,3 → 0,3 % (Carreau-Yasuda), 1,5 → 0,6 % (sangre VE y Oldroyd-B).
   En el arranque de Womersley con 5 celdas y 70 pasos, el TAWSS difiere un 0,2 % (12 % con el gradiente). Vértice a
   vértice la desviación es de un 2,6 a un 4,8 %: el error es menor, pero el campo es menos liso.
+- `PTAGX_tubeCY` y `PTAGX_tubeMembrane` repiten Carreau-Yasuda con `KokkosAtriumThrombosisPETSc` y `wall_shear=balance`,
+  con pared rígida y con la membrana, que aquí apenas se mueve: TAWSS al 0,3 % (11 % con el gradiente). Con la malla en
+  movimiento, `AtriumFSI_ale` compara el esfuerzo con el exacto sobre una placa que avanza y acelera: coincide a
+  4·10⁻¹⁴, y sin la velocidad de la malla no. Falta una pared que se deforme mucho frente a un flujo exacto.
 - Los casos estacionarios usan densidad 1, de la que el flujo exacto no depende. Con la de la sangre, el caudal de
   Carreau-Yasuda a Reynolds 8,5 difiere un 2,2 y un 1,8 % con 3 y 5 celdas, sin bajar como
   el error de la malla: los extremos fijan $p+\frac12\rho w^2$, no $p$.

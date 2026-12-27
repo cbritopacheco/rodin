@@ -331,7 +331,11 @@
  * with solver=schur: most steps between two set-ups of the preconditioner),
  * restart (none),
  * checkpoint_every (steps per cycle), tracers (0), region (none),
- * age_threshold (3 periods), assembly (fused; generic), check_assembly (0: the
+ * age_threshold (3 periods), wall_shear (gradient: tau_w comes from the mean velocity
+ * gradient of the cells of the vertex, first order and low by h/(2 R) in a tube of
+ * radius R; balance: from the momentum of those cells, second order, see
+ * rheology/walltraction.inc. It changes TAWSS, OSI, ECAP and RRT, and with TAWSS the
+ * activation of the wall, not the flow nor the shear rate), assembly (fused; generic), check_assembly (0: the
  * step whose fused system is compared with the generic one), tau_order (2:
  * the rule of the convective terms of tau, that of the generic assembly),
  * renumber (1: vertices and cells along a Morton curve; 0: as in the mesh file.
@@ -419,6 +423,7 @@ namespace
 #include "rheology/flow.inc"
 #include "rheology/transport.inc"
 #include "rheology/fused.inc"
+#include "rheology/walltraction.inc"
 #include "fsi/membrane.inc"
 #include "fsi/prestress.inc"
 #include "fsi/mesh.inc"
@@ -433,6 +438,7 @@ namespace
       Fluid fluid = Fluid::Thixotropic;
       std::string fluidName = "TVE";
       bool residual = true; ///< stab=asgs
+      bool wallBalance = false; ///< wall_shear=balance
       int order = 2;
       Real scale = 1e-3;
       Real period = 0.85;
@@ -643,15 +649,17 @@ namespace
   /**
    * @brief Adds |tau_w| dt to the mean at the vertices of the wall. tau_s of
    *        updateTracers() is exactly |tau_w| there, because the gradient that
-   *        recoverGradient() leaves on a no-slip wall is a simple shear.
+   *        recoverGradient() leaves on a no-slip wall is a simple shear. With
+   *        wall_shear=balance it is the norm of the vector of balanceWallStress().
    *
    * Where wallMean and speedMean are allocated, the vector tau_w of
    * updateTracers() and its norm, and the speed of @p u, are averaged too.
    * @param d Vertex data; scalarStress is read, tawss is accumulated.
    * @param u Velocity of the step.
    * @param weight dt/period.
+   * @param balance Whether wallStress is that of balanceWallStress().
    */
-  void accumulateTawss(const Nodal& d, const RealView& u, Real weight)
+  void accumulateTawss(const Nodal& d, const RealView& u, Real weight, bool balance)
   {
     const int nodes = d.nodes;
     const auto wall = d.wallNormal;
@@ -668,9 +676,10 @@ namespace
       KOKKOS_LAMBDA(const int i) {
         const bool onTheWall = wall(i) != 0 || wall(i + nodes) != 0 ||
           wall(i + 2 * nodes) != 0;
+        Real t2 = 0;
         if (indices)
         {
-          Real u2 = 0, t2 = 0;
+          Real u2 = 0;
           for (int k = 0; k < 3; ++k)
           {
             u2 += u(i + k * nodes) * u(i + k * nodes);
@@ -682,7 +691,7 @@ namespace
         }
         if (onTheWall)
         {
-          tawss(i) += weight * scalar(i);
+          tawss(i) += weight * (balance ? ::Kokkos::sqrt(t2) : scalar(i));
           // The shear rate of the film (Leveque), not tau_w/eta: with an
           // elastic stress the two differ.
           wallShear(i) += weight * shear(i);
@@ -1277,6 +1286,7 @@ namespace
       }
     }
     choice("stab", "asgs", "split", P.residual);
+    choice("wall_shear", "balance", "gradient", P.wallBalance);
     choice("assembly", "fused", "generic", P.fused);
     choice("renumber", "1", "0", P.renumber);
     choice("wall", "membrane", "rigid", P.membrane);
@@ -2582,6 +2592,12 @@ int main(int argc, char** argv)
         if (P.tracers)
           wallTracers(nodal);
       }
+      if (recording && P.wallBalance)
+      {
+        // On the mesh of the step, before it moves.
+        balanceWallStress(nodal, fields, nodal.next, coefficients(pressure), rho, dtEff,
+          P.membrane ? moving.velocity : RealView());
+      }
       if (P.membrane)
       {
         // The wall follows the velocity of the step and the mesh follows the
@@ -2602,9 +2618,7 @@ int main(int argc, char** argv)
       }
       if (recording)
       {
-        // tau_s at a vertex of the wall is |tau_w|: recoverGradient() leaves a
-        // simple shear there.
-        accumulateTawss(nodal, nodal.next, dt / P.period);
+        accumulateTawss(nodal, nodal.next, dt / P.period, P.wallBalance);
         const size_t local = step - recordFrom;
         if (local % replayEvery == 0)
         {
