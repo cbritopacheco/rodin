@@ -13,7 +13,7 @@
  * P1/P1/P1, BDF1, lagged split-OSS: S1 convection, pressure and div sigma, S2
  * grad-div, S3 u-psi compatibility and psi advection) for an Oldroyd-B fluid:
  * no PTT factor, and lambda0 = lambda. The law of psi, the parameters of the
- * subscales and the update of the iterates are the code of the solver. Two studies
+ * subscales and the update of the iterates are the code of the solver. Three studies
  * run in the channel (0, L) x (-H, H), inlet x = 0 (tag 1), outlet x = L (tag 2),
  * walls y = +-H (tag 3), on meshes built in the code:
  *
@@ -53,7 +53,48 @@
  * traction (2 eta_s eps(u) + sigma - p I) n on the outlet. The backflow term
  * of the solver is inconsistent with an exact solution and is off by default.
  *
- * 3. Energy (-vt_study energy). A vortex decays in a closed box: no force acts,
+ * 3. manufactured: a time-dependent flow with vortices, of any Weissenberg number
+ *    Wi = lambda U/H with U = H = 1, see ManufacturedFlow. psi is chosen and its
+ *    conformation is positive definite by construction, so the force of the momentum
+ *    and the source of psi come from the equations. Both are compared with
+ *    central differences before each run. dt is divided by four when h is halved.
+ *    From 16 to 32 cells across the channel (dt from 1/32 to 1/128, T = 1) the orders
+ *    are
+ *
+ *        Wi  beta    u L2  u H1  p L2  sigma L2  psi L2
+ *       0.1   0.5    2.01  1.01  1.75      1.84    1.83
+ *         1   0.5    2.00  1.02  1.76      1.84    1.87
+ *        10   0.5    1.98  1.03  1.87      1.91    2.03
+ *        30   0.5    1.03  1.00  1.62      1.55    1.55
+ *       100   0.9    1.52  1.01  1.73      1.59    1.55
+ *
+ *    From 24 to 48 cells (dt from 1/72 to 1/288) the orders are
+ *
+ *        Wi  beta    u L2  u H1  p L2  sigma L2  psi L2
+ *        10   0.5    2.03  1.02  1.81      1.84    1.91
+ *        30   0.5    1.03  0.94  0.94      0.97    0.31
+ *       100   0.9    2.17  1.02  1.66      1.57    1.09
+ *
+ *    With beta = 0.5 and Wi = 30 the order falls with the time: at t = 1/4 the error of
+ *    psi is 0.0084 and 0.0037 with 32 and 48 cells, and at t = 1 it is 0.016 and 0.018,
+ *    for a reason not known. No convergence at t = 1 is claimed there.
+ *
+ *    With beta = 0.5 and Wi = 100 the errors grow with the time and with the mesh. The
+ *    flow itself is unstable there: the force holds the gradients of a stress
+ *    of size 100, and the equations linearised at t = 1/4 have a mode that grows at
+ *    a rate of 12.2, against 3.1 with Wi = 30 (Fourier-Legendre
+ *    collocation, periodic in x, computed apart).
+ *
+ *    manufactured_time halves dt on a fixed mesh. The parameter of the pressure
+ *    gradient goes to zero with dt, so the error of the pressure grows as dt falls
+ *    below tau_1: with Wi = 0.1 and 8 cells, from 0.52 with dt = 1/10 to 1.33 with
+ *    dt = 1/320, while that of u goes from 0.056 to 0.057. The orders in time are
+ *    clean only with pressure_inertia 0, whose parameter does not depend on dt: with
+ *    Wi = 100, beta = 0.9, 8 cells and dt from 1/80 to 1/160 they are 1.10 to 1.31. A
+ *    method of order one gives log2(7/3) = 1.22 there, not 1, because the last step is
+ *    only four times that of the reference.
+ *
+ * 4. Energy (-vt_study energy). A vortex decays in a closed box: no force acts,
  *    so the kinetic and elastic energies, that of the convective subscale and the
  *    part that the split terms keep from one step to the next must decrease at
  *    every step, whether the elasticity, the inertia or the relaxation dominates.
@@ -67,11 +108,14 @@
  *   ./copos/bin/test_viscoelastic_implicit                 # all the studies
  *   ./copos/bin/test_viscoelastic_implicit -vt_study space -vt_levels 5
  *   ./copos/bin/test_viscoelastic_implicit -vt_study time  -vt_n 16
+ *   ./copos/bin/test_viscoelastic_implicit -vt_study manufactured -vt_n0 4 -vt_dt0 0.5
+ *       -vt_lambda 100 -vt_beta 0.9
  *   python3 ../copos/solvers/arteries/cpu/plot_test_viscoelastic.py        # -> PNG
  *
- * Options (prefix -vt_): study space|time|energy|all, levels, n (time-study mesh),
- * n0 (space-study coarsest mesh, cells across 2H), dt0 (space study),
- * steps0 (time study, steps per period at the coarsest level),
+ * Options (prefix -vt_): study space|time|manufactured|manufactured_time|energy|all,
+ * levels, n (mesh of the studies in time), n0 (coarsest mesh of those in space,
+ * cells across 2H), dt0 (its step), steps0 (studies in time, steps of the coarsest
+ * level), upper_convected (manufactured studies),
  * lambda, beta, amplitude, wo (time study), conformation_its,
  * conformation_tol, newton_max_step, backflow, vms, and the stabilisation
  * scales vms_scale, graddiv_scale, pressure_scale, stress_div_scale,
@@ -88,7 +132,15 @@
  * pressure_inertia 0, the parameter tau_1/rho of a stationary problem for the
  * gradient of the pressure. Its projection is that of the previous step, and with
  * that parameter the error of the pressure does not decay.
+ *
+ * The manufactured study runs with Wi = 0.1 and 100. The control sets
+ * upper_convected 0: the source lacks grad(u) c + c grad(u)^T, the
+ * differences miss it by its whole size and no error decays. On these meshes the
+ * errors of p, sigma and psi, 5 to 56 %, hide small mistakes: with the coupling of psi
+ * to the new velocity 10 % smaller both runs fail, but with lambda or d(psi)/dt 10 %
+ * larger both pass.
  */
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -102,6 +154,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <boost/mpi/collectives.hpp>
@@ -151,6 +205,9 @@ namespace Rodin::Examples::ViscoelasticFluids
   /// @brief Degree of the rule of the errors and the energies.
   constexpr size_t ErrorOrder = 5;
 
+  /// @brief Degree of the force and the source, which multiply a P1 function.
+  constexpr size_t SourceOrder = 4;
+
   // ==========================================================================
   // Exact solutions of the Oldroyd-B channel problem
   // ==========================================================================
@@ -164,6 +221,18 @@ namespace Rodin::Examples::ViscoelasticFluids
       virtual Eigen::Matrix2d velocityGradient(Real x, Real y, Real t) const = 0;
       virtual Real pressure(Real x, Real y, Real t) const = 0;
       virtual Eigen::Matrix2d stress(Real x, Real y, Real t) const = 0;
+
+      /// @brief Force of the momentum equation, zero for a flow that needs none.
+      virtual Eigen::Vector2d force(Real, Real, Real) const
+      {
+        return Eigen::Vector2d::Zero();
+      }
+
+      /// @brief Source of the equation of psi, zero as well.
+      virtual Eigen::Matrix2d source(Real, Real, Real) const
+      {
+        return Eigen::Matrix2d::Zero();
+      }
   };
 
   /**
@@ -382,6 +451,294 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real m_G0 = 0.0;
   };
 
+  /**
+   * @brief A smooth flow in (0, L) x (-1, 1), of any Weissenberg number, that
+   *        solves the equations with a force and a source of psi.
+   *
+   * With k = 2 pi / L, g = (1 - y^2)^2, f = 1 + sin(t)/2 and r = (4 + cos(t))/5,
+   *
+   *   u     = f (3/2 (1 - y^2) + (a/k) g' sin kx,  -a g cos kx),
+   *   p     = r (L - x + sin(pi y) cos(kx)/2),
+   *   psi   = r M (3/4 + sin(kx + y)/4, sin(kx - 2y)/4, -1/4 + cos(kx - y)/4)
+   *
+   * in the order (xx, xy, yy). The velocity is solenoidal, vanishes on the walls and
+   * leaves through all the outlet. exp(psi) is positive definite for any psi. exp(M) is
+   * the largest eigenvalue of the conformation in a steady shear flow of rate one,
+   * exp(M) = 1 + w^2 + w sqrt(1 + w^2) with w = lambda, so the stress grows with
+   * the Weissenberg number as in that flow.
+   *
+   * The conformation c = exp(psi) obeys, with G = grad u,
+   *
+   *   dc/dt + (u . grad) c - G c - c G^T + (c - I)/lambda = Dexp_psi[source].
+   *
+   * Dexp_psi has the divided differences of the exponential in the basis of psi
+   * (Daleckii and Krein). The solver uses another closed form, so the source does not
+   * repeat an error of it.
+   */
+  class ManufacturedFlow final : public ExactSolution
+  {
+    public:
+      /**
+       * @brief Sets the fluid.
+       * @param[in] length Length L of the channel.
+       * @param[in] rho Density.
+       * @param[in] etaS Viscosity of the solvent.
+       * @param[in] etaP Viscosity of the polymer.
+       * @param[in] lambda Relaxation time, equal to the Weissenberg number.
+       * @param[in] upperConvected Off, the source lacks G c + c G^T: the control.
+       */
+      ManufacturedFlow(
+        Real length, Real rho, Real etaS, Real etaP, Real lambda, bool upperConvected)
+        : m_length(length),
+          m_k(2.0 * M_PI / length),
+          m_rho(rho),
+          m_etaS(etaS),
+          m_etaP(etaP),
+          m_lambda(lambda),
+          m_stretch(std::log(1.0 + lambda * (lambda + std::hypot(1.0, lambda)))),
+          m_upperConvected(upperConvected)
+      {}
+
+      Eigen::Vector2d velocity(Real x, Real y, Real t) const override
+      {
+        return speed(t) * profile(x, y);
+      }
+
+      Eigen::Matrix2d velocityGradient(Real x, Real y, Real t) const override
+      {
+        const Real s = std::sin(m_k * x), c = std::cos(m_k * x), w = 1.0 - y * y;
+        const Real g = w * w, g1 = -4.0 * y * w, g2 = 12.0 * y * y - 4.0;
+        Eigen::Matrix2d G;
+        G << Vortex * g1 * c, -3.0 * y + Vortex / m_k * g2 * s, Vortex * m_k * g * s,
+          -Vortex * g1 * c;
+        return speed(t) * G;
+      }
+
+      Real pressure(Real x, Real y, Real t) const override
+      {
+        return size(t) * (m_length - x + 0.5 * std::sin(M_PI * y) * std::cos(m_k * x));
+      }
+
+      Eigen::Matrix2d stress(Real x, Real y, Real t) const override
+      {
+        return m_etaP / m_lambda *
+          (planarExp(psi(x, y, t)) - Eigen::Matrix2d::Identity());
+      }
+
+      Eigen::Vector2d force(Real x, Real y, Real t) const override
+      {
+        const Real s = std::sin(m_k * x), c = std::cos(m_k * x), w = 1.0 - y * y;
+        const Real g = w * w, g1 = -4.0 * y * w, g2 = 12.0 * y * y - 4.0, g3 = 24.0 * y;
+        const Eigen::Vector2d laplacian(
+          -3.0 + Vortex * (g3 / m_k - m_k * g1) * s, Vortex * (m_k * m_k * g - g2) * c);
+        const Eigen::Vector2d gradP = size(t) *
+          Eigen::Vector2d(-1.0 - 0.5 * m_k * std::sin(M_PI * y) * s,
+            0.5 * M_PI * std::cos(M_PI * y) * c);
+        const Exponential exponential(psi(x, y, t));
+        const Eigen::Vector2d divStress = m_etaP / m_lambda *
+          (exponential.derive(size(t) * shapeX(x, y)).col(0) +
+            exponential.derive(size(t) * shapeY(x, y)).col(1));
+        return m_rho *
+          (0.5 * std::cos(t) * profile(x, y) +
+            velocityGradient(x, y, t) * velocity(x, y, t)) +
+          gradP - m_etaS * speed(t) * laplacian - divStress;
+      }
+
+      Eigen::Matrix2d source(Real x, Real y, Real t) const override
+      {
+        const Eigen::Vector2d u = velocity(x, y, t);
+        const Exponential exponential(psi(x, y, t));
+        const Eigen::Matrix2d c = exponential.getValue();
+        Eigen::Matrix2d gain = (Eigen::Matrix2d::Identity() - c) / m_lambda;
+        if (m_upperConvected)
+        {
+          const Eigen::Matrix2d stretched = velocityGradient(x, y, t) * c;
+          gain += stretched + stretched.transpose();
+        }
+        return -0.2 * std::sin(t) * shape(x, y) +
+          size(t) * (u(0) * shapeX(x, y) + u(1) * shapeY(x, y)) -
+          exponential.invert(gain);
+      }
+
+      /**
+       * @brief Compares the force and the source with central differences of the
+       *        equations of the momentum and of the conformation.
+       *
+       * They use the velocity, its gradient, the pressure and the stress alone. The
+       * gradient is compared with the velocity too.
+       *
+       * @return Largest error over the largest term of its equation.
+       */
+      Real getSourceError() const
+      {
+        constexpr int Points = 7;
+        const Eigen::Matrix2d I = Eigen::Matrix2d::Identity();
+        Real error = 0.0;
+        for (int n = 0; n < Points * Points * Points; ++n)
+        {
+          const Real x = m_length * (n % Points + 0.5) / Points;
+          const Real y = 2.0 * (n / Points % Points + 0.5) / Points - 1.0;
+          const Real t = (n / (Points * Points) + 0.5) / Points;
+          const Eigen::Vector2d u = velocity(x, y, t);
+          const Eigen::Matrix2d G = velocityGradient(x, y, t);
+          const auto total = [&](Real a, Real b) -> Eigen::Matrix2d {
+            const Eigen::Matrix2d D = velocityGradient(a, b, t);
+            return m_etaS * (D + D.transpose()) + stress(a, b, t) - pressure(a, b, t) * I;
+          };
+          const auto conformation = [&](Real a, Real b, Real c) -> Eigen::Matrix2d {
+            return I + m_lambda / m_etaP * stress(a, b, c);
+          };
+          const auto compare = [&](const auto& value, const auto& exact, Real scale) {
+            error = Maximum{}(error, (value - exact).norm() / scale);
+          };
+
+          Eigen::Matrix2d gradient;
+          gradient << differentiate([&](Real e) { return velocity(x + e, y, t); }),
+            differentiate([&](Real e) { return velocity(x, y + e, t); });
+          compare(G, gradient, u.norm() + G.norm());
+
+          const Eigen::Vector2d inertia = m_rho *
+            (differentiate([&](Real e) { return velocity(x, y, t + e); }) + G * u);
+          const Eigen::Matrix2d dx =
+            differentiate([&](Real e) { return total(x + e, y); });
+          const Eigen::Matrix2d dy =
+            differentiate([&](Real e) { return total(x, y + e); });
+          compare(force(x, y, t), inertia - dx.col(0) - dy.col(1),
+            inertia.norm() + dx.norm() + dy.norm());
+
+          const Eigen::Matrix2d c = conformation(x, y, t);
+          const Eigen::Matrix2d rate =
+            differentiate([&](Real e) { return conformation(x, y, t + e); }) +
+            u(0) * differentiate([&](Real e) { return conformation(x + e, y, t); }) +
+            u(1) * differentiate([&](Real e) { return conformation(x, y + e, t); });
+          const Eigen::Matrix2d stretched = G * c + c * G.transpose();
+          const Eigen::Matrix2d g = source(x, y, t);
+          compare(differentiate([&](Real e) { return planarExp(psi(x, y, t) + e * g); }),
+            rate - stretched + (c - I) / m_lambda, rate.norm() + stretched.norm());
+        }
+        return error;
+      }
+
+    private:
+      /// @brief Size a of the vortices that the parabola carries.
+      static constexpr Real Vortex = 0.8;
+
+      /// @brief The exponential of a symmetric tensor and its derivative.
+      class Exponential
+      {
+        public:
+          /// @param[in] psi Symmetric tensor.
+          explicit Exponential(const Eigen::Matrix2d& psi)
+            : m_eig(psi)
+          {
+            const Eigen::Vector2d l = m_eig.eigenvalues();
+            const Real gap = l(1) - l(0);
+            const Real mixed = std::exp(l(0)) * (gap > 0.0 ? std::expm1(gap) / gap : 1.0);
+            m_difference << std::exp(l(0)), mixed, mixed, std::exp(l(1));
+          }
+
+          /// @return exp(psi).
+          Eigen::Matrix2d getValue() const
+          {
+            return rotate(m_difference.diagonal().asDiagonal());
+          }
+
+          /// @return The derivative of exp(psi) along a symmetric tensor.
+          Eigen::Matrix2d derive(const Eigen::Matrix2d& direction) const
+          {
+            return rotate(m_difference.cwiseProduct(project(direction)));
+          }
+
+          /// @return The direction with the given derivative.
+          Eigen::Matrix2d invert(const Eigen::Matrix2d& derivative) const
+          {
+            return rotate(project(derivative).cwiseQuotient(m_difference));
+          }
+
+        private:
+          /// @brief Components in the basis of psi.
+          Eigen::Matrix2d project(const Eigen::Matrix2d& m) const
+          {
+            return m_eig.eigenvectors().transpose() * m * m_eig.eigenvectors();
+          }
+
+          /// @brief The tensor with the given components in that basis.
+          Eigen::Matrix2d rotate(const Eigen::Matrix2d& m) const
+          {
+            return m_eig.eigenvectors() * m * m_eig.eigenvectors().transpose();
+          }
+
+          Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> m_eig;
+          Eigen::Matrix2d m_difference; ///< Divided differences.
+      };
+
+      /**
+       * @brief Derivative at zero, with an error of the fourth power of the step.
+       * @param[in] f Function of a real number.
+       * @return The central difference.
+       */
+      template <class F>
+      static std::invoke_result_t<F, Real> differentiate(const F& f)
+      {
+        constexpr Real Step = 1.0e-3;
+        return (8.0 * (f(Step) - f(-Step)) - (f(2.0 * Step) - f(-2.0 * Step))) /
+          (12.0 * Step);
+      }
+
+      /// @brief Factor f of the velocity.
+      static Real speed(Real t)
+      {
+        return 1.0 + 0.5 * std::sin(t);
+      }
+
+      /// @brief Factor r of the pressure and of psi.
+      static Real size(Real t)
+      {
+        return 0.8 + 0.2 * std::cos(t);
+      }
+
+      /// @brief Velocity over f.
+      Eigen::Vector2d profile(Real x, Real y) const
+      {
+        const Real w = 1.0 - y * y;
+        return {w * (1.5 - 4.0 * Vortex / m_k * y * std::sin(m_k * x)),
+          -Vortex * w * w * std::cos(m_k * x)};
+      }
+
+      /// @brief The exact psi.
+      Eigen::Matrix2d psi(Real x, Real y, Real t) const
+      {
+        return size(t) * shape(x, y);
+      }
+
+      /// @brief psi over r.
+      Eigen::Matrix2d shape(Real x, Real y) const
+      {
+        return 0.25 * m_stretch *
+          unpack(Eigen::Vector3d(3.0 + std::sin(m_k * x + y), std::sin(m_k * x - 2.0 * y),
+            -1.0 + std::cos(m_k * x - y)));
+      }
+
+      /// @brief Derivative of @ref shape along x.
+      Eigen::Matrix2d shapeX(Real x, Real y) const
+      {
+        return 0.25 * m_stretch * m_k *
+          unpack(Eigen::Vector3d(
+            std::cos(m_k * x + y), std::cos(m_k * x - 2.0 * y), -std::sin(m_k * x - y)));
+      }
+
+      /// @brief Derivative of @ref shape along y.
+      Eigen::Matrix2d shapeY(Real x, Real y) const
+      {
+        return 0.25 * m_stretch *
+          unpack(Eigen::Vector3d(std::cos(m_k * x + y),
+            -2.0 * std::cos(m_k * x - 2.0 * y), std::sin(m_k * x - y)));
+      }
+
+      Real m_length, m_k, m_rho, m_etaS, m_etaP, m_lambda, m_stretch;
+      bool m_upperConvected;
+  };
+
   /// @brief psi = log(I + (lambda/eta_p) sigma), the log-conformation of an
   ///        exact stress sigma = (eta_p/lambda)(exp(psi) - I).
   Eigen::Matrix2d logConformation(const Eigen::Matrix2d& sigma, Real lambda, Real etaP)
@@ -393,6 +750,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     return eig.eigenvectors() * eig.eigenvalues().array().log().matrix().asDiagonal() *
       eig.eigenvectors().transpose();
   }
+
+  /// @brief The errors of a run.
+  constexpr std::array ErrorName{"u L2", "u H1", "p L2", "sigma L2", "psi L2"};
+
+  /// @brief One value per error.
+  using ErrorArray = std::array<Real, ErrorName.size()>;
 
   // ==========================================================================
   // The solver under test
@@ -492,24 +855,14 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief Squared L2 norms of the errors and of the reference field.
       struct Errors
       {
-        Real u = 0, gradU = 0, p = 0, sigma = 0;
-        Real uRef = 0, gradURef = 0, pRef = 0, sigmaRef = 0;
+        Real u = 0, gradU = 0, p = 0, sigma = 0, psi = 0;
+        Real uRef = 0, gradURef = 0, pRef = 0, sigmaRef = 0, psiRef = 0;
 
-        Real relU() const
+        /// @return Relative errors, in the order of @ref ErrorName.
+        ErrorArray getRelative() const
         {
-          return std::sqrt(u / uRef);
-        }
-        Real relH1() const
-        {
-          return std::sqrt((u + gradU) / (uRef + gradURef));
-        }
-        Real relP() const
-        {
-          return std::sqrt(p / pRef);
-        }
-        Real relSigma() const
-        {
-          return std::sqrt(sigma / sigmaRef);
+          return {std::sqrt(u / uRef), std::sqrt((u + gradU) / (uRef + gradURef)),
+            std::sqrt(p / pRef), std::sqrt(sigma / sigmaRef), std::sqrt(psi / psiRef)};
         }
       };
 
@@ -752,14 +1105,18 @@ namespace Rodin::Examples::ViscoelasticFluids
           Eigen::Matrix2d gh;
           gh << Jh(0, 0), Jh(0, 1), Jh(1, 0), Jh(1, 1);
           const Real ph = pSol.getValue(pt);
-          const Eigen::Matrix2d sh =
-            s * (planarExp(unpack(psiSol.getValue(pt))) - Eigen::Matrix2d::Identity());
+          const Eigen::Matrix2d psih = unpack(psiSol.getValue(pt));
+          const Eigen::Matrix2d sh = s * (planarExp(psih) - Eigen::Matrix2d::Identity());
 
           const Eigen::Vector2d ue = m_exact->velocity(x(0), x(1), t);
           const Eigen::Matrix2d ge = m_exact->velocityGradient(x(0), x(1), t);
           const Real pe = m_exact->pressure(x(0), x(1), t);
           const Eigen::Matrix2d se = m_exact->stress(x(0), x(1), t);
+          const Eigen::Matrix2d psie =
+            logConformation(se, m_cfg.oldroydB.lambda, m_cfg.oldroydB.etaP);
           accumulate(e, w, uh - ue, gh - ge, ph - pe, sh - se, ue, ge, pe, se);
+          e.psi += w * (psih - psie).squaredNorm();
+          e.psiRef += w * psie.squaredNorm();
         });
       }
 
@@ -785,9 +1142,13 @@ namespace Rodin::Examples::ViscoelasticFluids
           const Real ph = pSol.getValue(pt);
           const Real pr = ref.p.getValue(pt);
           const Eigen::Matrix2d I = Eigen::Matrix2d::Identity();
-          const Eigen::Matrix2d sh = s * (planarExp(unpack(psiSol.getValue(pt))) - I);
-          const Eigen::Matrix2d sr = s * (planarExp(unpack(ref.psi.getValue(pt))) - I);
+          const Eigen::Matrix2d psih = unpack(psiSol.getValue(pt));
+          const Eigen::Matrix2d psir = unpack(ref.psi.getValue(pt));
+          const Eigen::Matrix2d sh = s * (planarExp(psih) - I);
+          const Eigen::Matrix2d sr = s * (planarExp(psir) - I);
           accumulate(e, w, uh - ur, gh - gr, ph - pr, sh - sr, ur, gr, pr, sr);
+          e.psi += w * (psih - psir).squaredNorm();
+          e.psiRef += w * psir.squaredNorm();
         });
       }
 
@@ -836,10 +1197,12 @@ namespace Rodin::Examples::ViscoelasticFluids
         out.gradU = sum(local.gradU);
         out.p = sum(local.p);
         out.sigma = sum(local.sigma);
+        out.psi = sum(local.psi);
         out.uRef = sum(local.uRef);
         out.gradURef = sum(local.gradURef);
         out.pRef = sum(local.pRef);
         out.sigmaRef = sum(local.sigmaRef);
+        out.psiRef = sum(local.psiRef);
         return out;
       }
 
@@ -958,6 +1321,20 @@ namespace Rodin::Examples::ViscoelasticFluids
             return Math::SpatialVector<Real>{{T(0, 0), T(1, 0)}};
           });
 
+        // Force and source of psi, zero except for a manufactured flow.
+        const PointwiseVector force(
+          [this](const Point& p) {
+            const auto& x = p.getPhysicalCoordinates();
+            return m_exact->force(x(0), x(1), m_t);
+          },
+          SourceOrder);
+        const PointwiseTensor source(
+          [this](const Point& p) {
+            const auto& x = p.getPhysicalCoordinates();
+            return m_exact->source(x(0), x(1), m_t);
+          },
+          SourceOrder);
+
         const auto streamV = Mult(Jacobian(m_v), m_uOld);
         const SubscaleFunction subscale(m_subscale, dim);
         const auto X = tensor(m_chi);
@@ -976,8 +1353,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           (rho / dt) * Integral(m_u, m_v) - (rho / dt) * Integral(m_uOld, m_v) +
           rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam) +
           2.0 * etaS * Integral(symU, symV) + s * Integral(T, symV) +
-          s * Integral(C, symV) - s * Integral(I, symV) -
-          Integral(m_p, Div(m_v))
+          s * Integral(C, symV) - s * Integral(I, symV) - Integral(m_p, Div(m_v)) -
+          Integral(Dot(force, m_v))
           // ---- Continuity -----------------------------------------------------
           + Integral(Div(m_u), m_q) +
           m_cfg.pressurePenalty * Integral(m_p, m_q)
@@ -986,7 +1363,8 @@ namespace Rodin::Examples::ViscoelasticFluids
               (1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt),
               X) +
           Integral(advection(m_psiIt, m_u) + law.velocityMap(m_u), X) +
-          Integral(known, X)
+          Integral(known, X) -
+          Integral(source, X)
           // ---- S1 ---------------------------------------------------------------
           + rho * rho * Integral(m_tauK * convU, streamV) -
           rho * rho *
@@ -1176,6 +1554,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     Real amplitude = 0.5;
     Real womersley = std::sqrt(2.0 * M_PI);
     Real orderSlack = -1.0; ///< >= 0 checks the orders, see checkOrders
+    bool upperConvected = true; ///< manufactured studies: off is the control
     ViscoelasticChannelTest::Config solver;
   };
 
@@ -1196,17 +1575,83 @@ namespace Rodin::Examples::ViscoelasticFluids
     return os.str();
   }
 
-  /// @brief Orders of equal-order P1 elements: u in L2 and H1, p, sigma in L2.
-  constexpr std::array<Real, 4> SpaceOrder{2.0, 1.0, 1.0, 1.0};
+  /// @brief Orders of equal-order P1 elements, see @ref ErrorName.
+  constexpr ErrorArray SpaceOrder{2.0, 1.0, 1.0, 1.0, 1.0};
 
   /// @brief The same errors for backward Euler.
-  constexpr std::array<Real, 4> TimeOrder{1.0, 1.0, 1.0, 1.0};
-  constexpr std::array<const char*, 4> ErrorName{"u L2", "u H1", "p L2", "sigma L2"};
+  constexpr ErrorArray TimeOrder{1.0, 1.0, 1.0, 1.0, 1.0};
 
-  /// @brief Whether each observed order reaches the expected one less `slack`.
-  bool checkOrders(
-    const std::array<Real, 4>& observed, const std::array<Real, 4>& expected, Real slack)
+  /// @brief Errors of the runs of a refinement, with the step or the size of each.
+  using ErrorTable = std::vector<std::pair<Real, ErrorArray>>;
+
+  /// @brief Observed orders of the run `i` with respect to the previous one.
+  ErrorArray getObservedOrders(const ErrorTable& table, size_t i)
   {
+    ErrorArray orders;
+    orders.fill(std::numeric_limits<Real>::quiet_NaN());
+    for (size_t k = 0; i > 0 && k < orders.size(); ++k)
+      orders[k] = order(
+        table[i - 1].second[k], table[i].second[k], table[i - 1].first / table[i].first);
+    return orders;
+  }
+
+  /// @brief Prints the errors and their orders.
+  void print(const ErrorTable& table, const std::string& refined)
+  {
+    std::cout << "   " << std::left << std::setw(8) << refined;
+    for (const char* name : ErrorName)
+      std::cout << "  " << std::setw(8) << name << "   ord";
+    std::cout << std::right << '\n';
+    for (size_t i = 0; i < table.size(); ++i)
+    {
+      const auto& [size, errors] = table[i];
+      const ErrorArray orders = getObservedOrders(table, i);
+      std::cout << "   " << std::scientific << std::setprecision(2) << size;
+      for (size_t k = 0; k < errors.size(); ++k)
+        std::cout << "  " << errors[k] << ' ' << ord(orders[k]);
+      std::cout << '\n';
+    }
+    std::cout << std::defaultfloat << std::setprecision(6) << std::flush;
+  }
+
+  /**
+   * @brief Writes tables of the same runs side by side.
+   * @param[in] file File.
+   * @param[in] refined Name of the first column.
+   * @param[in] tables Prefix of the columns of each table, and the table.
+   */
+  void write(const std::string& file, const std::string& refined,
+    const std::vector<std::pair<std::string, ErrorTable>>& tables)
+  {
+    std::ofstream csv(file);
+    csv << refined;
+    for (const auto& [prefix, table] : tables)
+    {
+      for (const char* name : {"u_L2", "u_H1", "p_L2", "sigma_L2", "psi_L2"})
+        csv << ',' << prefix << name;
+    }
+    csv << '\n';
+    for (size_t i = 0; i < tables.front().second.size(); ++i)
+    {
+      csv << tables.front().second[i].first;
+      for (const auto& [prefix, table] : tables)
+      {
+        for (const Real e : table[i].second)
+          csv << ',' << e;
+      }
+      csv << '\n';
+    }
+    std::cout << "Written " << file << std::endl;
+  }
+
+  /// @brief Whether the last orders reach the expected ones less `slack`, if it is set.
+  bool checkOrders(const ErrorTable& table, const ErrorArray& expected, Real slack)
+  {
+    if (slack < 0.0)
+      return true;
+    if (table.size() < 2)
+      throw std::runtime_error("-vt_order_slack needs two levels.");
+    const ErrorArray observed = getObservedOrders(table, table.size() - 1);
     bool ok = true;
     for (size_t k = 0; k < observed.size(); ++k)
     {
@@ -1218,6 +1663,96 @@ namespace Rodin::Examples::ViscoelasticFluids
                 << ", expected " << ord(expected[k]) << std::endl;
     }
     return ok;
+  }
+
+  /**
+   * @brief Halves h and compares each run with the exact solution at the end.
+   * @param[in] context Processes.
+   * @param[in] opt Options: coarsest mesh and step, levels and slack.
+   * @param[in] cfg Fluid and channel. The mesh is that of each level.
+   * @param[in] exact Exact solution.
+   * @param[in] T Final time.
+   * @param[in] stepRatio Division of dt when h is halved.
+   * @param[in] file File of the errors.
+   * @param[in] root Whether this process prints.
+   * @return Zero if the runs end and the orders are the expected ones.
+   */
+  int refineMesh(const Context::MPI& context, const Options& opt,
+    ViscoelasticChannelTest::Config cfg,
+    const std::shared_ptr<const ExactSolution>& exact, Real T, int stepRatio,
+    const std::string& file, bool root)
+  {
+    ErrorTable table;
+    Real dt = opt.dt0;
+    for (int l = 0; l < opt.levels; ++l, dt /= stepRatio)
+    {
+      const int n = opt.n0 << l;
+      cfg.ny = static_cast<size_t>(n);
+      cfg.nx = static_cast<size_t>(std::lround(n * cfg.length / (2.0 * cfg.halfHeight)));
+      ViscoelasticChannelTest test(context, cfg, exact);
+      if (root)
+        std::cout << "  level " << l << ": " << cfg.nx << "x" << cfg.ny
+                  << " squares, h=" << test.getMeshSize() << ", dt=" << dt << ", "
+                  << std::lround(T / dt) << " steps ..." << std::endl;
+      if (!test.run(dt, T))
+        return 1;
+      table.emplace_back(test.getMeshSize(), test.errorToExact(T).getRelative());
+    }
+    if (root)
+    {
+      std::cout << "\n  relative errors at t = T\n";
+      print(table, "h");
+      write(file, "h", {{"e_", table}});
+    }
+    return checkOrders(table, SpaceOrder, opt.orderSlack) ? 0 : 1;
+  }
+
+  /**
+   * @brief Halves dt on the mesh opt.n and compares each run with one of a step four
+   *        times shorter than the last, which leaves the error of the time alone.
+   *
+   * The parameters are those of @ref refineMesh.
+   */
+  int refineStep(const Context::MPI& context, const Options& opt,
+    ViscoelasticChannelTest::Config cfg,
+    const std::shared_ptr<const ExactSolution>& exact, Real T, const std::string& file,
+    bool root)
+  {
+    cfg.ny = static_cast<size_t>(opt.n);
+    cfg.nx =
+      static_cast<size_t>(std::lround(opt.n * cfg.length / (2.0 * cfg.halfHeight)));
+    ViscoelasticChannelTest test(context, cfg, exact);
+    const Real dtRef = T / static_cast<Real>(4 * (opt.steps0 << (opt.levels - 1)));
+    if (root)
+      std::cout << "  mesh " << cfg.nx << "x" << cfg.ny << " (h=" << test.getMeshSize()
+                << "), reference: dt = " << dtRef << " ..." << std::endl;
+    if (!test.run(dtRef, T))
+      return 1;
+    const auto reference = test.snapshot();
+
+    ErrorTable total, temporal;
+    for (int l = 0; l < opt.levels; ++l)
+    {
+      const int steps = opt.steps0 << l;
+      const Real dt = T / static_cast<Real>(steps);
+      if (root)
+        std::cout << "  level " << l << ": dt=" << dt << " (" << steps << " steps) ..."
+                  << std::endl;
+      if (!test.run(dt, T))
+        return 1;
+      total.emplace_back(dt, test.errorToExact(T).getRelative());
+      temporal.emplace_back(dt, test.errorTo(reference).getRelative());
+    }
+
+    if (root)
+    {
+      std::cout << "\n  relative errors at t = T against the reference\n";
+      print(temporal, "dt");
+      std::cout << "\n  the same against the exact solution, with those of the mesh\n";
+      print(total, "dt");
+      write(file, "dt", {{"ex_", total}, {"ref_", temporal}});
+    }
+    return checkOrders(temporal, TimeOrder, opt.orderSlack) ? 0 : 1;
   }
 
   /// @brief Pacheco & Castillo, Sec. 5.1.4: h and dt halved together.
@@ -1232,10 +1767,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     cfg.length = L;
     cfg.halfHeight = H;
     cfg.rho = 1.0;
-    cfg.oldroydB.etaS = beta * nu0;
-    cfg.oldroydB.etaP = (1.0 - beta) * nu0;
-    cfg.oldroydB.lambda = lambda;
-    auto exact = std::make_shared<RampedChannel>(
+    cfg.oldroydB = {beta * nu0, (1.0 - beta) * nu0, lambda};
+    const auto exact = std::make_shared<RampedChannel>(
       U, H, L, cfg.oldroydB.etaS, cfg.oldroydB.etaP, lambda, tStar);
 
     if (root)
@@ -1243,59 +1776,7 @@ namespace Rodin::Examples::ViscoelasticFluids
                 << nu0 << " beta=" << beta << " lambda=" << lambda << " U=" << U
                 << " H=" << H << " L=" << L << " t*=" << tStar << " T=" << T
                 << "  We=lambda U/H=" << lambda * U / H << "\n";
-
-    std::vector<std::array<Real, 7>> rows; // n, h, dt, eU, eH1, eP, eS
-    for (int l = 0; l < opt.levels; ++l)
-    {
-      const int n = opt.n0 << l;
-      cfg.ny = static_cast<size_t>(n);
-      cfg.nx = static_cast<size_t>(std::lround(n * L / (2.0 * H)));
-      const Real dt = opt.dt0 / static_cast<Real>(1 << l);
-      ViscoelasticChannelTest test(context, cfg, exact);
-      if (root)
-        std::cout << "  level " << l << ": " << cfg.nx << "x" << cfg.ny
-                  << " squares, h=" << test.getMeshSize() << ", dt=" << dt << ", "
-                  << std::lround(T / dt) << " steps ..." << std::endl;
-      if (!test.run(dt, T))
-        return 1;
-      const auto e = test.errorToExact(T);
-      rows.push_back(
-        {Real(n), test.getMeshSize(), dt, e.relU(), e.relH1(), e.relP(), e.relSigma()});
-    }
-
-    if (root)
-    {
-      std::ofstream csv("vt_space.csv");
-      csv << "n,h,dt,e_u_L2,e_u_H1,e_p_L2,e_sigma_L2\n";
-      std::cout
-        << "\n   n      h         dt        u L2      ord   u H1      ord   p L2      ord"
-           "   sigma L2  ord   (relative, t = T)\n";
-      for (size_t i = 0; i < rows.size(); ++i)
-      {
-        const auto& r = rows[i];
-        const auto o = [&](size_t k) {
-          return i == 0 ? ord(std::numeric_limits<Real>::quiet_NaN())
-                        : ord(order(rows[i - 1][k], r[k], rows[i - 1][1] / r[1]));
-        };
-        std::cout << std::setw(4) << int(r[0]) << "  " << std::scientific
-                  << std::setprecision(2) << r[1] << "  " << r[2] << "  " << r[3] << ' '
-                  << o(3) << "  " << r[4] << ' ' << o(4) << "  " << r[5] << ' ' << o(5)
-                  << "  " << r[6] << ' ' << o(6) << '\n';
-        csv << r[0] << ',' << r[1] << ',' << r[2] << ',' << r[3] << ',' << r[4] << ','
-            << r[5] << ',' << r[6] << '\n';
-      }
-      std::cout << "Written vt_space.csv" << std::endl;
-    }
-    if (opt.orderSlack < 0.0)
-      return 0;
-    if (rows.size() < 2)
-      throw std::runtime_error("-vt_order_slack needs two levels.");
-    const auto& coarse = rows[rows.size() - 2];
-    const auto& fine = rows.back();
-    std::array<Real, 4> observed;
-    for (size_t k = 0; k < observed.size(); ++k)
-      observed[k] = order(coarse[3 + k], fine[3 + k], coarse[1] / fine[1]);
-    return checkOrders(observed, SpaceOrder, opt.orderSlack) ? 0 : 1;
+    return refineMesh(context, opt, cfg, exact, T, 2, "vt_space.csv", root);
   }
 
   /// @brief Exact pulsatile Oldroyd-B channel flow: dt halved on a fixed mesh.
@@ -1312,95 +1793,57 @@ namespace Rodin::Examples::ViscoelasticFluids
     cfg.length = L;
     cfg.halfHeight = h;
     cfg.rho = rho;
-    cfg.oldroydB.etaS = beta * eta0;
-    cfg.oldroydB.etaP = (1.0 - beta) * eta0;
-    cfg.oldroydB.lambda = lambda;
-    cfg.ny = static_cast<size_t>(opt.n);
-    cfg.nx = static_cast<size_t>(std::lround(opt.n * L / (2.0 * h)));
-    auto exact = std::make_shared<MaxwellWomersley>(
+    cfg.oldroydB = {beta * eta0, (1.0 - beta) * eta0, lambda};
+    const auto exact = std::make_shared<MaxwellWomersley>(
       U, opt.amplitude, h, L, omega, rho, cfg.oldroydB.etaS, cfg.oldroydB.etaP, lambda);
     const Real T = exact->getPeriod();
-
-    ViscoelasticChannelTest test(context, cfg, exact);
     if (root)
       std::cout << "\n[time] pulsatile Oldroyd-B channel (exact): beta=" << beta
                 << " lambda=" << lambda << " Wo=" << opt.womersley
                 << " A=" << opt.amplitude << "  period T=" << T
-                << "  De=lambda/T=" << lambda / T << "  mesh " << cfg.nx << "x" << cfg.ny
-                << " (h=" << test.getMeshSize() << "), one period from the exact state\n";
+                << "  De=lambda/T=" << lambda / T
+                << ", one period from the exact state\n";
+    return refineStep(context, opt, cfg, exact, T, "vt_time.csv", root);
+  }
 
-    const int finest = opt.steps0 << (opt.levels - 1);
-    const Real dtRef = T / static_cast<Real>(4 * finest);
+  /**
+   * @brief The manufactured flow at the Weissenberg number -vt_lambda, from its exact
+   *        state to t = 1.
+   * @param[in] context Processes.
+   * @param[in] opt Options.
+   * @param[in] inTime Halves dt on a fixed mesh. Otherwise halves h and divides dt by
+   *            four.
+   * @param[in] root Whether this process prints.
+   * @return Zero if the sources are right and the orders are the expected ones.
+   */
+  int manufacturedStudy(
+    const Context::MPI& context, const Options& opt, bool inTime, bool root)
+  {
+    // The differences leave 3e-11 with Wi = 0.1 and 4e-8 with Wi = 100.
+    constexpr Real SourceTolerance = 1.0e-6;
+    constexpr Real T = 1.0;
+    Real beta = 0.5, lambda = 1.0;
+    readOption("-vt_beta", beta, 0, 1);
+    readOption("-vt_lambda", lambda, 0);
+
+    auto cfg = opt.solver;
+    cfg.length = 2.0;
+    cfg.halfHeight = 1.0;
+    cfg.rho = 1.0;
+    cfg.oldroydB = {beta, 1.0 - beta, lambda};
+    const auto exact = std::make_shared<ManufacturedFlow>(cfg.length, cfg.rho,
+      cfg.oldroydB.etaS, cfg.oldroydB.etaP, lambda, opt.upperConvected);
+
+    const Real sourceError = exact->getSourceError();
+    const bool wrong = !(sourceError < SourceTolerance);
     if (root)
-      std::cout << "  reference: dt = " << dtRef << " ..." << std::endl;
-    if (!test.run(dtRef, T))
-      return 1;
-    const auto reference = test.snapshot();
-    const auto refExact = test.errorToExact(T);
-
-    // dt, steps, exact (u, H1, p, sigma), reference (u, H1, p, sigma)
-    std::vector<std::array<Real, 10>> rows;
-    for (int l = 0; l < opt.levels; ++l)
-    {
-      const int steps = opt.steps0 << l;
-      const Real dt = T / static_cast<Real>(steps);
-      if (root)
-        std::cout << "  level " << l << ": dt=" << dt << " (" << steps << " steps) ..."
-                  << std::endl;
-      if (!test.run(dt, T))
-        return 1;
-      const auto ex = test.errorToExact(T);
-      const auto rf = test.errorTo(reference);
-      rows.push_back({dt, Real(steps), ex.relU(), ex.relH1(), ex.relP(), ex.relSigma(),
-        rf.relU(), rf.relH1(), rf.relP(), rf.relSigma()});
-    }
-
-    if (root)
-    {
-      std::ofstream csv("vt_time.csv");
-      csv << "dt,steps,ex_u_L2,ex_u_H1,ex_p_L2,ex_sigma_L2,ref_u_L2,ref_u_H1,ref_p_L2,"
-             "ref_sigma_L2\n";
-      std::cout
-        << "\n  errors against the reference (temporal error alone), relative, t = T\n"
-        << "   dt        u L2      ord   u H1      ord   p L2      ord   sigma L2  ord\n";
-      for (size_t i = 0; i < rows.size(); ++i)
-      {
-        const auto& r = rows[i];
-        const auto o = [&](size_t k) {
-          return i == 0 ? ord(std::numeric_limits<Real>::quiet_NaN())
-                        : ord(order(rows[i - 1][k], r[k], rows[i - 1][0] / r[0]));
-        };
-        std::cout << "  " << std::scientific << std::setprecision(2) << r[0] << "  "
-                  << r[6] << ' ' << o(6) << "  " << r[7] << ' ' << o(7) << "  " << r[8]
-                  << ' ' << o(8) << "  " << r[9] << ' ' << o(9) << '\n';
-      }
-      std::cout
-        << "\n  errors against the exact solution (temporal + spatial), relative, t = T\n"
-        << "   dt        u L2      u H1      p L2      sigma L2\n";
-      for (const auto& r : rows)
-        std::cout << "  " << std::scientific << std::setprecision(2) << r[0] << "  "
-                  << r[2] << "  " << r[3] << "  " << r[4] << "  " << r[5] << '\n';
-      std::cout << "  spatial floor (reference vs exact): " << refExact.relU() << "  "
-                << refExact.relH1() << "  " << refExact.relP() << "  "
-                << refExact.relSigma() << '\n';
-      for (const auto& r : rows)
-      {
-        for (size_t k = 0; k < r.size(); ++k)
-          csv << (k ? "," : "") << r[k];
-        csv << '\n';
-      }
-      std::cout << "Written vt_time.csv" << std::endl;
-    }
-    if (opt.orderSlack < 0.0)
-      return 0;
-    if (rows.size() < 2)
-      throw std::runtime_error("-vt_order_slack needs two levels.");
-    const auto& coarse = rows[rows.size() - 2];
-    const auto& fine = rows.back();
-    std::array<Real, 4> observed;
-    for (size_t k = 0; k < observed.size(); ++k)
-      observed[k] = order(coarse[6 + k], fine[6 + k], coarse[0] / fine[0]);
-    return checkOrders(observed, TimeOrder, opt.orderSlack) ? 0 : 1;
+      std::cout << "\n[manufactured] beta=" << beta << " Wi=" << lambda
+                << "; sources against differences of the equations: " << sourceError
+                << (wrong ? "  WRONG SOURCE" : "") << '\n';
+    const int status = inTime
+      ? refineStep(context, opt, cfg, exact, T, "vt_manufactured_time.csv", root)
+      : refineMesh(context, opt, cfg, exact, T, 4, "vt_manufactured.csv", root);
+    return wrong ? 1 : status;
   }
 
   /**
@@ -1529,10 +1972,21 @@ int main(int argc, char** argv)
     readOption("-vt_own_parameters", opt.solver.ownParameters);
     readOption("-vt_own_velocity", opt.solver.ownVelocity);
     readOption("-vt_pressure_inertia", opt.solver.pressureInertia);
+    readOption("-vt_upper_convected", opt.upperConvected);
 
+    const std::array<std::pair<std::string, std::function<int()>>, 5> studies{
+      {{"space", [&] { return spaceStudy(context, opt, root); }},
+        {"time", [&] { return timeStudy(context, opt, root); }},
+        {"manufactured", [&] { return manufacturedStudy(context, opt, false, root); }},
+        {"manufactured_time",
+          [&] { return manufacturedStudy(context, opt, true, root); }},
+        {"energy", [&] { return energyStudy(context, opt, root); }}}};
     const bool all = opt.study == "all";
-    if (!all && opt.study != "space" && opt.study != "time" && opt.study != "energy")
-      throw std::runtime_error("-vt_study must be space, time, energy or all.");
+    if (!all && std::ranges::find(studies, opt.study, [](const auto& s) {
+          return s.first;
+        }) == studies.end())
+      throw std::runtime_error(
+        "-vt_study must be space, time, manufactured, manufactured_time, energy or all.");
     if (root)
       std::cout
         << "Log-conformation Oldroyd-B (psi form, Newton, P1/P1/P1, BDF1, split OSS): "
@@ -1540,12 +1994,11 @@ int main(int argc, char** argv)
         << std::endl;
 
     int status = 0;
-    if (all || opt.study == "space")
-      status = spaceStudy(context, opt, root);
-    if (status == 0 && (all || opt.study == "time"))
-      status = timeStudy(context, opt, root);
-    if (status == 0 && (all || opt.study == "energy"))
-      status = energyStudy(context, opt, root);
+    for (const auto& [name, run] : studies)
+    {
+      if (status == 0 && (all || opt.study == name))
+        status = run();
+    }
     return status;
   });
 }

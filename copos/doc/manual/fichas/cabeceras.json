@@ -828,23 +828,23 @@
     "u=\\tfrac32U\\left(1-\\frac{y^2}{H^2}\\right),\\quad p=\\frac{3U\\eta_0(L-x)}{H^2}",
     "\\sigma_{12}=\\eta_p\\dot\\gamma,\\quad\\sigma_{11}=2\\lambda\\eta_p\\dot\\gamma^2,\\quad\\dot\\gamma=-\\frac{3Uy}{H^2}"
    ],
-   "method": "Usa P1/P1/P1 con Euler implícito, Newton para $\\psi$ y subescalas ortogonales. El estudio `space` refina malla y paso en un canal con solución estacionaria conocida. El estudio `time` refina el paso en un canal pulsátil con solución exacta. El estudio `energy` deja decaer un vórtice en una caja cerrada con seis combinaciones de parámetros. Los sistemas se resuelven con LU de MUMPS.",
+   "method": "Usa P1/P1/P1 con Euler implícito, Newton para $\\psi$ y subescalas ortogonales. El estudio `space` refina malla y paso en un canal con solución estacionaria conocida. El estudio `time` refina el paso en un canal pulsátil con solución exacta. Los estudios `manufactured` y `manufactured_time` usan un flujo con vórtices, con fuentes calculadas, para cualquier número de Weissenberg. El estudio `energy` deja decaer un vórtice en una caja cerrada con seis combinaciones de parámetros. Los sistemas se resuelven con LU de MUMPS.",
    "inputs": "Ninguna. Las mallas se construyen en el código.",
    "options": [
     {
      "option": "-vt_study",
      "default_value": "all",
-     "meaning": "Estudio: `space`, `time`, `energy` o `all`."
+     "meaning": "Estudio: `space`, `time`, `manufactured`, `manufactured_time`, `energy` o `all`."
     },
     {
      "option": "-vt_levels",
      "default_value": "4",
-     "meaning": "Número de niveles, contando el más grueso. Cada nivel divide entre dos la malla y el paso del anterior; en `time`, solo el paso."
+     "meaning": "Número de niveles, contando el más grueso. Cada nivel divide entre dos la malla y el paso del anterior; en `time` y `manufactured_time`, solo el paso; en `manufactured`, el paso entre cuatro."
     },
     {
      "option": "-vt_n0",
      "default_value": "2",
-     "meaning": "Celdas a lo alto en la malla más gruesa de `space`."
+     "meaning": "Celdas a lo alto en la malla más gruesa de `space` y `manufactured`."
     },
     {
      "option": "-vt_dt0",
@@ -854,16 +854,16 @@
     {
      "option": "-vt_n",
      "default_value": "16",
-     "meaning": "Celdas a lo alto en el estudio `time`."
+     "meaning": "Celdas a lo alto en los estudios `time` y `manufactured_time`."
     },
     {
      "option": "-vt_steps0",
      "default_value": "20",
-     "meaning": "Pasos por periodo en el nivel más grueso de `time`."
+     "meaning": "Pasos en el nivel más grueso de `time`, en un periodo, y de `manufactured_time`, hasta t = 1."
     },
     {
      "option": "-vt_lambda",
-     "default_value": "0.1 en space, 0.5 en time",
+     "default_value": "0.1 en space, 0.5 en time, 1 en los manufacturados",
      "meaning": "Tiempo de relajación."
     },
     {
@@ -927,6 +927,11 @@
      "meaning": "Inercia en el parámetro de la presión; 0 es un control."
     },
     {
+     "option": "-vt_upper_convected",
+     "default_value": "1",
+     "meaning": "Términos convectivos superiores en la fuente manufacturada; 0 es un control."
+    },
+    {
      "option": "-vt_own_parameters, -vt_own_velocity",
      "default_value": "1",
      "meaning": "Proyección con los parámetros y la velocidad de su propio paso; 0 es un control."
@@ -935,15 +940,15 @@
    "outputs": [
     {
      "file": "vt_space.csv",
-     "content": "`n`, `h`, `dt` y los errores relativos de velocidad, presión y tensión."
+     "content": "`h` y los errores relativos de velocidad, presión, tensión y $\\psi$. El estudio `manufactured` escribe lo mismo en `vt_manufactured.csv`."
     },
     {
      "file": "vt_time.csv",
-     "content": "`dt`, número de pasos y errores contra la solución exacta (`ex_`) y contra la de referencia (`ref_`)."
+     "content": "`dt` y los errores contra la solución exacta (`ex_`) y contra la de referencia (`ref_`). El estudio `manufactured_time` escribe lo mismo en `vt_manufactured_time.csv`."
     }
    ],
    "example": "./copos/bin/test_viscoelastic_implicit -vt_study space -vt_n0 4 -vt_levels 2 -vt_dt0 1 -vt_order_slack 0.1",
-   "expected": "Ese comando da órdenes 2.00 (velocidad en $L^2$), 1.01 (velocidad en $H^1$), 1.98 (presión) y 1.56 (tensión) en unos 3 s de CPU y 50 MB. En el estudio de energía, esta no crece en ninguno de los seis casos. Nombres en ctest: `ViscoelasticChannelTest`, `ViscoelasticPressureTest`, `ViscoelasticEnergyTest`, y los controles `ViscoelasticChannelControl`, `ViscoelasticPressureControl`, `ViscoelasticEnergyControl` y `ViscoelasticEnergyVelocityControl`.",
+   "expected": "Ese comando da órdenes 2.00 (velocidad en $L^2$), 1.01 (velocidad en $H^1$), 1.98 (presión) y 1.56 (tensión) en unos 3 s de CPU y 50 MB. En el estudio de energía, esta no crece en ninguno de los seis casos. Nombres en ctest: `ViscoelasticChannelTest`, `ViscoelasticPressureTest`, `ViscoelasticLowWeissenbergTest`, `ViscoelasticHighWeissenbergTest`, `ViscoelasticEnergyTest`, y los controles `ViscoelasticChannelControl`, `ViscoelasticPressureControl`, `ViscoelasticLowWeissenbergControl`, `ViscoelasticHighWeissenbergControl`, `ViscoelasticEnergyControl` y `ViscoelasticEnergyVelocityControl`.",
    "limits": "Dos dimensiones y Oldroyd-B, sin el término PTT. Usa $\\lambda_0=\\lambda$. Un error que solo esté en el solver no se detecta aquí.",
    "problems": [
     {
@@ -959,7 +964,7 @@
    ],
    "structure": [
     {
-     "part": "`ClosedVortex`, `RampedChannel`, `MaxwellWomersley`",
+     "part": "`ClosedVortex`, `RampedChannel`, `MaxwellWomersley`, `ManufacturedFlow`",
      "role": "Soluciones y datos de cada estudio."
     },
     {
@@ -979,7 +984,7 @@
      "role": "Integrales con una regla de grado alto."
     },
     {
-     "part": "Estudios `space`, `time` y `energy`",
+     "part": "Estudios `space`, `time`, `manufactured`, `manufactured_time` y `energy`",
      "role": "Refinamientos, tablas y comprobación de órdenes."
     },
     {

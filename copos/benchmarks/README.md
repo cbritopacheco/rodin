@@ -186,11 +186,43 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `ArteryWallShearTest` | `TAWSS` de `ArterialLesion3D` con dos procesos = con uno, en cada vértice de cada proceso | la segunda ejecución con otro número de Reynolds |
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
+| `Viscoelastic{Low,High}WeissenbergTest` | solución manufacturada transitoria con vórtices y conformación positiva por construcción, Wi = 0,1 (β = 0,5) y 100 (β = 0,9): el error de $u$ baja con orden 1,9 a 2,1 y los de $\nabla u$, $p$, $\sigma$ y $\psi$ con 1,0 a 1,8, con h/2 y Δt/4. Las fuentes coinciden con diferencias finitas de las ecuaciones | fuente sin los términos convectivos superiores: ningún error baja (órdenes de −0,4 a 0,2) |
 | `ViscoelasticKolmogorovTest` | el flujo de Kolmogorov, periódico y en 2 procesos, llega desde el reposo a su solución laminar: distancia menor que el 4 % | un paso de tiempo, sin polímero estirado: 88 % |
 | `AxisymmetricWomersley*` | `ArterialLesionAxi` da el flujo pulsátil exacto de un tubo newtoniano; con BDF2 la mitad del paso baja el error de 1,6 % a 0,7 %. No llega a dividirlo entre 4, porque las proyecciones del paso anterior dejan un error de orden 1 que baja con la malla | BDF1: de 3,1 % a 1,8 % |
 | `AxisymmetricOldroyd*` | lo mismo con un fluido de Oldroyd-B, con la mitad de la viscosidad en el polímero y λ = 0,3 períodos: de 11,5 % a 4,7 % con 8 celdas en el radio | la solución newtoniana: de 12,5 % a 7,9 % |
 | `AxisymmetricWallViscosity*` | con Carreau–Yasuda y BDF2, el esfuerzo de pared que escribe `ArterialLesionAxi` es η(g) g con la velocidad del propio paso (al 5 %, por la malla), y una presión de salida de 10 kPa no mueve la sangre | la viscosidad de 2uⁿ⁺¹ − uⁿ, la velocidad que advecta el paso siguiente: entre 0,50 y 1,36 veces |
 | `PlaneAtrium*Channel` | los tres solvers viscoelásticos planos dan el esfuerzo exacto de un canal desarrollado, con error que baja a la mitad al refinar (del 10 a 16 % al 5 a 7 %); la salida, también por las venas, no crea esfuerzo | λ exacto de 0,04 s en lugar de 0,06. El límite de la salida no tiene control en CTest: con ψ = 0 impuesto donde el fluido sale, el esfuerzo es 2,7 veces el de la pared (medido a mano) |
+
+La solución manufacturada en mallas más finas, de 16 a 32 celdas en el canal con T = 1
+(`test_viscoelastic_implicit -vt_study manufactured -vt_n0 4 -vt_levels 4 -vt_dt0 0.5`, unos 100 s por fila):
+
+| Wi | β | orden de $u$ | $\nabla u$ | $p$ | $\sigma$ | $\psi$ |
+|---|---|---|---|---|---|---|
+| 0,1 | 0,5 | 2,01 | 1,01 | 1,75 | 1,84 | 1,83 |
+| 1 | 0,5 | 2,00 | 1,02 | 1,76 | 1,84 | 1,87 |
+| 10 | 0,5 | 1,98 | 1,03 | 1,87 | 1,91 | 2,03 |
+| 30 | 0,5 | 1,03 | 1,00 | 1,62 | 1,55 | 1,55 |
+| 100 | 0,9 | 1,52 | 1,01 | 1,73 | 1,59 | 1,55 |
+
+De 24 a 48 celdas (`-vt_n0 12 -vt_levels 3 -vt_dt0 0.0555555555555555555`, de 6 a 10 minutos por fila):
+
+| Wi | β | orden de $u$ | $\nabla u$ | $p$ | $\sigma$ | $\psi$ |
+|---|---|---|---|---|---|---|
+| 10 | 0,5 | 2,03 | 1,02 | 1,81 | 1,84 | 1,91 |
+| 30 | 0,5 | 1,03 | 0,94 | 0,94 | 0,97 | 0,31 |
+| 100 | 0,9 | 2,17 | 1,02 | 1,66 | 1,57 | 1,09 |
+
+- Con Wi = 30 y β = 0,5 el orden se pierde con el tiempo: el error de $\psi$ con 32 y 48 celdas es 0,0084 y 0,0037 en
+  t = 0,25, pero 0,016 y 0,018 en t = 1. No se sabe la causa, y no se puede decir que converja en t = 1.
+- Con Wi = 100 y β = 0,5 no converge en estas mallas: el error de $u$ en t = 1 es 0,09, 0,15 y 0,40 con 8, 16 y 32
+  celdas. El flujo exacto es inestable: las ecuaciones linealizadas, con otro método, tienen un modo que crece a razón
+  de 12,2 por unidad de tiempo, frente a 3,1 con Wi = 30.
+- Lo que la prueba de CTest **no** ve: un error del 10 % en λ o en ∂ψ/∂t del esquema pasa en los dos casos, porque los
+  errores en esas mallas son del 5 al 56 % en $p$, $\sigma$ y $\psi$. Con un 10 % menos en el término que acopla $\psi$
+  con la velocidad nueva fallan los dos.
+- En una malla fija el error de la presión crece cuando Δt baja de $\tau_1$, porque $\tau_p$ tiende a cero con Δt: con
+  Wi = 0,1 y 8 celdas, de 0,52 (Δt = 1/10) a 1,33 (Δt = 1/320). El de $u$ casi no cambia (0,056 y 0,057). Con $\tau_p$
+  sin inercia el error se queda en 0,59 (Δt = 1/160), pero entonces falla `ViscoelasticPressureTest`.
 
 ## Transporte de un escalar
 

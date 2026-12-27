@@ -144,6 +144,21 @@ if (TARGET test_viscoelastic_implicit)
   set_tests_properties(ViscoelasticPressureControl
     PROPERTIES PASS_REGULAR_EXPRESSION "Order of p L2 is")
 
+  # A manufactured flow at a low and a high Weissenberg number, on two meshes. In the
+  # control the source of psi lacks the upper-convected terms, and no error decays.
+  function(copos_manufactured_flow name weissenberg beta)
+    set(MANUFACTURED_STUDY test_viscoelastic_implicit -vt_study manufactured
+      -vt_lambda ${weissenberg} -vt_beta ${beta} -vt_n0 8 -vt_levels 2 -vt_dt0 0.125
+      -vt_order_slack 0.1)
+    add_test(NAME ${name}Test COMMAND ${MANUFACTURED_STUDY})
+    add_test(NAME ${name}Control COMMAND ${MANUFACTURED_STUDY} -vt_upper_convected 0)
+    set_tests_properties(${name}Test ${name}Control PROPERTIES LABELS "copos;arteries")
+    set_tests_properties(${name}Control
+      PROPERTIES PASS_REGULAR_EXPRESSION "Order of psi L2 is")
+  endfunction()
+  copos_manufactured_flow(ViscoelasticLowWeissenberg 0.1 0.5)
+  copos_manufactured_flow(ViscoelasticHighWeissenberg 100 0.9)
+
   # The energy of a vortex in a closed box. In the first control the split terms
   # are projected with the parameters of the new step, and the energy grows. In the
   # second one the advection of psi is projected with the new velocity.
@@ -474,7 +489,9 @@ endif()
 
 # These programs are small too.
 foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelControl
-    ViscoelasticPressureTest ViscoelasticPressureControl ViscoelasticEnergyTest
+    ViscoelasticPressureTest ViscoelasticPressureControl ViscoelasticLowWeissenbergTest
+    ViscoelasticLowWeissenbergControl ViscoelasticHighWeissenbergTest
+    ViscoelasticHighWeissenbergControl ViscoelasticEnergyTest
     ViscoelasticEnergyControl ViscoelasticEnergyVelocityControl
     ViscoelasticKolmogorovTest ViscoelasticKolmogorovControl)
   if (TEST ${name})
