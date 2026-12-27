@@ -24,6 +24,7 @@
 #include <cmath>
 
 #include "PlaneAtrium.h"
+#include "Copos/Flow/CarreauYasuda.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Run/DistributedProgram.h"
 
@@ -64,13 +65,8 @@ namespace Rodin::Examples::Heart
         parameters.convectionScale = m_cfg.useVMS ? m_cfg.vmsScale : 0;
         parameters.divergenceScale = m_cfg.useVMS ? m_cfg.gradDivScale : 0;
         parameters.pressureScale = m_cfg.pressureScale;
-        parameters.viscosity = [cy = m_viscosity](Real squaredShear) {
-          const Real shear =
-            std::sqrt(cy.gammaRegularization * cy.gammaRegularization + squaredShear);
-          return cy.muInf +
-            (cy.mu0 - cy.muInf) *
-            std::pow(
-              1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
+        parameters.viscosity = [law = m_viscosity](Real squaredShear) {
+          return Copos::Flow::getCarreauYasuda(law, squaredShear).value;
         };
         return parameters;
       }

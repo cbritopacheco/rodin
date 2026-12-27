@@ -58,6 +58,7 @@
 #include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
+#include "Copos/Run/ReusedSolve.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -766,6 +767,8 @@ namespace Rodin::Examples::Heart
       FlowProblemType m_flow;
       Rodin::Solver::KSP m_flowKSP;
       Rodin::Solver::SNES m_flowSolver;
+      Copos::Run::ReusedFactors m_reusedKSP;
+      Copos::Run::ReusedNewton m_reusedSNES;
       ScalarProjectionProblemType m_viscosityProjection;
       Rodin::Solver::KSP m_viscosityProjectionKSP;
 

@@ -21,6 +21,27 @@
 namespace Copos::Flow
 {
   /**
+   * @brief Makes a mass matrix store only the entries that are not zero.
+   *
+   * The components of a vector do not mix in a mass matrix, so in three dimensions
+   * two of each three entries of its blocks are zeros. Without them the product, and
+   * the solver with it, does a third of the work for the same result.
+   *
+   * It is for the matrices whose zeros do not depend on the state. A distributed matrix
+   * takes the option only once it has sizes, so this leaves it among the options that
+   * PETSc reads when the assembly gives them. It has no effect once the matrix is
+   * assembled, nor on the matrices of a device.
+   *
+   * @param[in,out] matrix Matrix before its first assembly.
+   * @param[in] prefix Prefix of its options.
+   */
+  inline void dropZeroEntries(::Mat matrix, const std::string& prefix)
+  {
+    Run::checkPETSc(MatSetOptionsPrefix(matrix, prefix.c_str()));
+    Run::setDefaultOption("-" + prefix + "mat_ignore_zero_entries", "true");
+  }
+
+  /**
    * @brief Prepares the solver of a projection: CG and Jacobi, never the direct
    *        solver of the coupled flow.
    *
@@ -38,6 +59,7 @@ namespace Copos::Flow
     Run::setDefaultOption("-" + prefix + "pc_type", "jacobi");
     Run::setDefaultOption("-" + prefix + "ksp_divtol", "1e30");
     ksp.setPrefix(prefix);
+    dropZeroEntries(ksp.getProblem().getLinearSystem().getOperator(), prefix);
   }
 }
 

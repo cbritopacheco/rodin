@@ -128,14 +128,16 @@ namespace
    * velocity-pressure splits, the Schur complement approximated by
    * A10 diag(A00)^-1 A01 and preconditioned by one GAMG V-cycle. On the P1P1
    * atrium at 1800 Pa it gives the same max|u|, fluxes and wall shear as the
-   * MUMPS LU to six digits. The velocity block takes one GAMG V-cycle while
-   * the mitral valve is open and block Jacobi with ILU(0) on each process
-   * while it is closed: the closed valve adds a large n n^T Robin block to
-   * the outlet velocity rows, which the Chebyshev/Jacobi smoothers of GAMG do
-   * not see on the component-major numbering (fgmres stalls at the closure,
-   * step 175, l1 Jacobi included), and ILU is several times slower than GAMG
-   * on a GPU. Naming -fieldsplit_velocity_pc_type keeps one preconditioner
-   * for the whole run. The command line wins. The direct solver is
+   * MUMPS LU to six digits. The velocity block takes block Jacobi with ILU(0)
+   * on each process: inertia dominates it, so it needs as many iterations as
+   * GAMG and each one costs less than half. ILU is several times slower than
+   * GAMG on a GPU, so there the block takes one GAMG V-cycle while the mitral
+   * valve is open. The closed valve adds a large n n^T Robin block to the
+   * outlet velocity rows, which the Chebyshev/Jacobi smoothers of GAMG do not
+   * see on the component-major numbering (fgmres stalls at the closure, step
+   * 175, l1 Jacobi included), and ILU takes its place. With many processes and
+   * a step far above rho h^2 / mu, GAMG can be better. Naming
+   * -fieldsplit_velocity_pc_type keeps one preconditioner for the whole run. The command line wins. The direct solver is
    * -pc_type lu -pc_factor_mat_solver_type mumps, in which case the field
    * split is not used.
    *
@@ -160,10 +162,10 @@ namespace
     setDefaultOption("-fieldsplit_velocity_ksp_type", "preonly");
     if (!readOption("-fieldsplit_velocity_pc_type", named))
     {
-      cfg.velocityPCOpen = "gamg";
+      cfg.velocityPCOpen = cfg.device ? "gamg" : "bjacobi";
       cfg.velocityPCClosed = "bjacobi";
     }
-    setDefaultOption("-fieldsplit_velocity_pc_type", "gamg");
+    setDefaultOption("-fieldsplit_velocity_pc_type", cfg.device ? "gamg" : "bjacobi");
     setDefaultOption("-fieldsplit_velocity_sub_pc_type", "ilu");
 #ifdef RODIN_EXAMPLES_ATRIUM_DEVICE
     // The device matrices are factored and solved by Kokkos Kernels.

@@ -13,7 +13,6 @@
  * smaller units, in parallel.
  */
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <iostream>
 #include <numbers>
@@ -31,6 +30,7 @@
 #include "AtriumDevice.h"
 #endif
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/CarreauYasuda.h"
 #include "Copos/Flow/CellSize.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
@@ -151,12 +151,8 @@ namespace Rodin::Examples::Heart
     parameters.convectionScale = cfg.useVMS ? cfg.vmsScale : 0;
     parameters.divergenceScale = cfg.useVMS ? cfg.gradDivScale : 0;
     parameters.pressureScale = cfg.template getPressureScale<K>();
-    parameters.viscosity = [cy = cfg.viscosity](Real squaredShear) {
-      const Real shear =
-        std::sqrt(cy.gammaRegularization * cy.gammaRegularization + squaredShear);
-      return cy.muInf +
-        (cy.mu0 - cy.muInf) *
-        std::pow(1.0 + std::pow(cy.lambda * shear, cy.yasuda), (cy.n - 1.0) / cy.yasuda);
+    parameters.viscosity = [law = cfg.viscosity](Real squaredShear) {
+      return Copos::Flow::getCarreauYasuda(law, squaredShear).value;
     };
     return parameters;
   }
@@ -280,8 +276,7 @@ namespace Rodin::Examples::Heart
     // AtriumDevice.h writes the same terms with the same orders.
     const OseenStep step(m_uOld, m_meshVelocity, m_subscales);
 
-    m_flow = FlowBilinearIntegrator(step, m_u, m_v) - FlowLinearIntegrator(step, m_v) -
-      Integral(m_p, Div(m_v)) + Integral(Div(m_u), m_q) +
+    m_flow = -Integral(m_p, Div(m_v)) + Integral(Div(m_u), m_q) +
       m_cfg.pressurePenalty * Integral(m_p, m_q)
 
       + BoundaryIntegral(pInFn * Dot(m_v, normal)).over(m_inletSet) +
@@ -300,27 +295,24 @@ namespace Rodin::Examples::Heart
 
       + DirichletBC(m_u, Zero(dim)).on(m_cfg.wall);
 
+    const auto addStep = [&](const auto& model) {
+      m_flow += FlowBilinearIntegrator(model, m_u, m_v);
+      m_flow -= FlowLinearIntegrator(model, m_v);
+    };
+    if (m_cfg.newton)
+      addStep(NewtonStep(step, m_uOld, m_uLin, rho));
+    else
+      addStep(step);
+
     // The equal-order pair needs it, the Taylor-Hood one does not.
     if (m_cfg.template getPressureScale<K>() > 0)
       addPressureStabilization(m_flow, m_subscales, m_p, m_q);
 
-    // Newton linearisation of rho ((u . grad) u + (div u) u / 2) about the
-    // iterate u^k. The step holds both terms with the convecting velocity u^n,
-    // which is moved to u^k; the rest is the derivative with respect to the
-    // convecting velocity on the left and its value at u^k on the right. The two
-    // terms leave a flux through the boundary only if they share that velocity.
+    // NewtonStep linearises the convection about the iterate, and here are the
+    // backflow terms. The derivative of max(-u . n, 0) is -(u . n) where the
+    // iterate enters and zero elsewhere.
     if (m_cfg.newton)
     {
-      const auto divergence = Div(m_uLin) - Div(m_uOld);
-      m_flow += rho * Integral(Dot(Mult(Jacobian(m_u), m_uLin - m_uOld), m_v));
-      m_flow += rho * Integral(Dot(Mult(Jacobian(m_uLin), m_u), m_v));
-      m_flow -= rho * Integral(Dot(Mult(Jacobian(m_uLin), m_uLin), m_v));
-      m_flow += 0.5 * rho * Integral(divergence * Dot(m_u, m_v));
-      m_flow += 0.5 * rho * Integral(Div(m_u), Dot(m_uLin, m_v));
-      m_flow -= 0.5 * rho * Integral(Div(m_uLin) * Dot(m_uLin, m_v));
-
-      // Same for the backflow terms. The derivative of max(-u . n, 0) is
-      // -(u . n) where the iterate enters and zero elsewhere.
       const auto enters = Copos::Flow::enters(m_uLin, normal);
       const auto addBackflow = [&](Real scale, const auto& tags) {
         const Real factor = 0.5 * rho * scale;
@@ -662,7 +654,6 @@ namespace Rodin::Examples::Heart
 
       const auto solveStart = CoronaryClock::now();
       ::KSP ksp = m_cfg.device ? deviceKSP() : m_flowKSP.getHandle();
-      PetscErrorCode ierr = PETSC_SUCCESS;
       PetscInt iterations = 0;
       bool reused = false;
       for (;;)
@@ -673,20 +664,18 @@ namespace Rodin::Examples::Heart
         // A direct solver keeps nothing: no iteration would correct the
         // factors of an older matrix.
         PetscBool direct = PETSC_FALSE;
-        ierr =
-          PetscObjectTypeCompare(reinterpret_cast<PetscObject>(ksp), KSPPREONLY, &direct);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(PetscObjectTypeCompare(
+          reinterpret_cast<PetscObject>(ksp), KSPPREONLY, &direct));
         reused = m_cfg.pcReuse && !direct && m_pcBuilt && !m_pcRefresh &&
           m_pcMitralZ == m_mitralZ;
-        ierr = KSPSetReusePreconditioner(ksp, reused ? PETSC_TRUE : PETSC_FALSE);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(
+          KSPSetReusePreconditioner(ksp, reused ? PETSC_TRUE : PETSC_FALSE));
         // The solve sets the solver from the options again, which reaches
         // the velocity block once the splits exist.
         if (!reused && !m_cfg.velocityPCOpen.empty())
         {
-          ierr = PetscOptionsSetValue(
-            PETSC_NULLPTR, "-fieldsplit_velocity_pc_type", velocityPC().c_str());
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(PetscOptionsSetValue(
+            PETSC_NULLPTR, "-fieldsplit_velocity_pc_type", velocityPC().c_str()));
         }
         // The preconditioner of the open valve gets a bounded attempt, because
         // that of the closed valve can replace it. The option -ksp_max_it has
@@ -704,10 +693,8 @@ namespace Rodin::Examples::Heart
             KSPType::DEFAULT_RTOL, KSPType::DEFAULT_ABSTOL, KSPType::DEFAULT_DTOL, bound);
           m_flow.solve(m_flowKSP);
         }
-        ierr = KSPGetConvergedReason(ksp, &reason);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = KSPGetIterationNumber(ksp, &iterations);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(KSPGetConvergedReason(ksp, &reason));
+        Copos::Run::checkPETSc(KSPGetIterationNumber(ksp, &iterations));
         if (!reused)
         {
           m_pcBuilt = true;
@@ -754,8 +741,7 @@ namespace Rodin::Examples::Heart
       const Real solveTime = secondsSince(solveStart);
       m_timing.solve += solveTime;
 
-      ierr = KSPGetResidualNorm(ksp, &m_residual);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(KSPGetResidualNorm(ksp, &m_residual));
       m_linearIterations += static_cast<int>(iterations);
       ++m_nonlinearIterations;
 
@@ -763,21 +749,14 @@ namespace Rodin::Examples::Heart
       // coefficients, which is the stopping measure of the Newton passes.
       ::Vec& solution = m_u.getSolution().getData();
       ::Vec difference;
-      ierr = VecDuplicate(solution, &difference);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecCopy(solution, difference);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecAXPY(difference, -1.0, m_uLin.getData());
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecDuplicate(solution, &difference));
+      Copos::Run::checkPETSc(VecCopy(solution, difference));
+      Copos::Run::checkPETSc(VecAXPY(difference, -1.0, m_uLin.getData()));
       PetscReal differenceNorm = 0.0;
       PetscReal solutionNorm = 0.0;
-      ierr = VecNorm(difference, NORM_2, &differenceNorm);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(solution, NORM_2, &solutionNorm);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecDestroy(&difference);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
+      Copos::Run::checkPETSc(VecNorm(difference, NORM_2, &differenceNorm));
+      Copos::Run::checkPETSc(VecNorm(solution, NORM_2, &solutionNorm));
+      Copos::Run::checkPETSc(VecDestroy(&difference));
       m_update = solutionNorm > 0.0 ? differenceNorm / solutionNorm : 0.0;
 
       if (isRoot())
@@ -860,14 +839,12 @@ namespace Rodin::Examples::Heart
 
     m_wssProjection.assemble(AssemblyTarget::RHS);
     m_wssProjection.solve(m_wssKSP);
-    PetscErrorCode ierr = VecPointwiseMult(
-      m_wss.getData(), m_wssTrial.getSolution().getData(), m_wallNodes.getData());
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(m_wss.getData(), INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(m_wss.getData(), INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    Copos::Run::checkPETSc(VecPointwiseMult(
+      m_wss.getData(), m_wssTrial.getSolution().getData(), m_wallNodes.getData()));
+    Copos::Run::checkPETSc(
+      VecGhostUpdateBegin(m_wss.getData(), INSERT_VALUES, SCATTER_FORWARD));
+    Copos::Run::checkPETSc(
+      VecGhostUpdateEnd(m_wss.getData(), INSERT_VALUES, SCATTER_FORWARD));
 
     // Cycle accumulators. Two are needed and they are not interchangeable: the
     // vector integral measures how much net direction survives, the scalar one
@@ -896,15 +873,12 @@ namespace Rodin::Examples::Heart
 
     // TAWSS = (1/T) int |tau_w| dt. An exact scaling of the accumulator: no
     // projection, no interpolation, no way to change its sign.
-    PetscErrorCode ierr = VecCopy(m_absShear.getData(), m_tawss.getData());
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecScale(m_tawss.getData(), 1.0 / elapsed);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateBegin(m_tawss.getData(), INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(m_tawss.getData(), INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    Copos::Run::checkPETSc(VecCopy(m_absShear.getData(), m_tawss.getData()));
+    Copos::Run::checkPETSc(VecScale(m_tawss.getData(), 1.0 / elapsed));
+    Copos::Run::checkPETSc(
+      VecGhostUpdateBegin(m_tawss.getData(), INSERT_VALUES, SCATTER_FORWARD));
+    Copos::Run::checkPETSc(
+      VecGhostUpdateEnd(m_tawss.getData(), INSERT_VALUES, SCATTER_FORWARD));
 
     // OSI = (1/2)[1 - |int tau_w dt| / int |tau_w| dt]. Both accumulators are
     // built from the same nodal values, so the triangle inequality holds node
@@ -1061,6 +1035,7 @@ namespace Rodin::Examples::Heart
 
       if (isRoot())
       {
+        Copos::Run::warnUnreadOptions();
         Alert::Info() << Copos::Run::progress(step + 1, totalSteps) << "---- Step " << (step + 1)
                       << "/" << totalSteps << "  cycle "
                       << (cycle + 1) << "/" << totalCycles << "  t = " << m_t

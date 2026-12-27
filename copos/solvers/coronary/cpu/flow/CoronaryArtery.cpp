@@ -31,8 +31,9 @@
  *   -coronary_constant_outlet            small vessels with a constant viscosity; the
  *                                        tree keeps its law
  *
- * The flow is solved with MUMPS. The fields for the output use CG with Jacobi and the
- * prefixes coronary_visc_proj_, coronary_gradrec_proj_ and coronary_wss_proj_.
+ * The flow is solved with the factors of MUMPS, which serve several steps. The fields
+ * for the output use CG with Jacobi and the prefixes coronary_visc_proj_,
+ * coronary_gradrec_proj_ and coronary_wss_proj_.
  *
  *   mpirun -n 8 CoronaryArtery -coronary_flow_mode newton -snes_monitor
  */
@@ -60,7 +61,7 @@ int main(int argc, char** argv)
   using Copos::Run::readOption;
 
   return Copos::Run::program(argc, argv, [&] {
-    Copos::Run::setDirectSolver();
+    Copos::Run::setFactorizedSolver();
 
     boost::mpi::environment env(argc, argv);
     boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);

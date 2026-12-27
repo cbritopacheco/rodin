@@ -33,8 +33,10 @@
 
 #include <array>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <functional>
+#include <type_traits>
 
 #include <Eigen/Dense>
 
@@ -65,10 +67,37 @@ namespace Rodin::Examples::Heart
   };
 
   /**
+   * @brief Coefficients of a Newton step.
+   *
+   * The matrix has three more terms, the derivatives of the convecting velocity and of a
+   * viscosity that depends on the shear rate, and the load has one more:
+   * @f[
+   *   \int_K v\cdot R\,u+(\nabla\cdot u)\,b\cdot v
+   *     +\kappa\,(D:\nabla u)(D:\nabla v)\,dx ,\qquad \int_K S:\nabla v\,dx .
+   * @f]
+   */
+  template <int D>
+  struct NewtonCoefficients : FlowCoefficients<D>
+  {
+    /// @brief Spatial vector type.
+      using Vector = typename FlowCoefficients<D>::Vector;
+
+    /// @brief Spatial matrix type.
+      using Matrix = Eigen::Matrix<Real, D, D>;
+
+      Matrix reaction = Matrix::Zero();       ///< @f$R@f$
+      Vector divergenceMass = Vector::Zero(); ///< @f$b@f$
+      Matrix strain = Matrix::Zero();         ///< @f$D@f$, symmetric.
+      Real strainWeight = 0;                  ///< @f$\kappa@f$
+      Matrix stress = Matrix::Zero();         ///< @f$S@f$
+  };
+
+  /**
    * @brief Matrix of the velocity block.
    *
    * @tparam Model Copyable type with `getOrder(polytope)` and
-   * `getCoefficients<D>(ip)`. Each worker owns a copy.
+   * `getCoefficients<D>(ip)`, which returns @ref FlowCoefficients or @ref
+   * NewtonCoefficients. Each worker owns a copy.
    * @tparam Trial Trial velocity type.
    * @tparam Test Test velocity type.
    */
@@ -151,6 +180,8 @@ namespace Rodin::Examples::Heart
           const Variational::IntegrationPoint ip(quadrature, q);
           const Real weight = qf.getWeight(q) * point.getDistortion();
           const auto k = m_model.template getCoefficients<D>(ip);
+          constexpr bool isNewton =
+            std::same_as<std::remove_const_t<decltype(k)>, NewtonCoefficients<D>>;
           m_basis.setPoint(q, point.getJacobianInverse());
           const auto& phi = m_basis.getValues();
           const auto& grad = m_basis.getGradients();
@@ -165,6 +196,9 @@ namespace Rodin::Examples::Heart
           m_component.noalias() +=
             (weight * k.streamlineWeight) * m_trial * m_trial.transpose();
 
+          if constexpr (isNewton)
+            m_strained.noalias() = grad * k.strain;
+
           // Terms that couple test component c with trial component d.
           for (int c = 0; c < D; ++c)
           {
@@ -175,6 +209,17 @@ namespace Rodin::Examples::Heart
                 (weight * k.viscosity) * grad.col(d) * grad.col(c).transpose();
               block.noalias() +=
                 (weight * k.divergenceWeight) * grad.col(c) * grad.col(d).transpose();
+              if constexpr (isNewton)
+              {
+                block.noalias() += (weight * phi) *
+                  (k.reaction(c, d) * phi + k.divergenceMass(c) * grad.col(d))
+                    .transpose();
+                if (k.strainWeight != 0)
+                {
+                  block.noalias() += (weight * k.strainWeight) * m_strained.col(c) *
+                    m_strained.col(d).transpose();
+                }
+              }
             }
           }
         }
@@ -199,6 +244,7 @@ namespace Rodin::Examples::Heart
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
       TabulatedBasis m_basis;
       TabulatedBasis::Values m_trial;
+      Matrix m_strained;
       Matrix m_component;
       std::array<Matrix, 9> m_mixed;
       Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> m_matrix;
@@ -288,6 +334,11 @@ namespace Rodin::Examples::Heart
           // The gradient of the test function multiplies s a^T + g I.
           Eigen::Matrix<Real, D, D> flux = k.streamlineSource * k.streamline.transpose();
           flux.diagonal().array() += k.divergenceSource;
+          if constexpr (std::same_as<std::remove_const_t<decltype(k)>,
+                          NewtonCoefficients<D>>)
+          {
+            flux += k.stress;
+          }
           for (Eigen::Index b = 0; b < count; ++b)
           {
             for (int c = 0; c < D; ++c)

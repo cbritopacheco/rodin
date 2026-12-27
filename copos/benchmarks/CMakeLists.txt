@@ -40,7 +40,8 @@ copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
 # The solver of the 3D atrium, whole.
-copos_benchmark(AtriumRunTest SUBJECT flow PETSC MPI SOURCES flow/AtriumRunTest.cpp)
+copos_benchmark(AtriumRunTest SUBJECT flow PETSC MPI PROCESSES 2
+  SOURCES flow/AtriumRunTest.cpp)
 if (TARGET AtriumRunTest)
   target_link_libraries(AtriumRunTest PRIVATE AtriumP1)
   target_include_directories(AtriumRunTest PRIVATE ../solvers/atrium/cpu)
@@ -90,6 +91,9 @@ if (TARGET OptionsTest)
   set_tests_properties(ProgramErrorEndsAll PROPERTIES LABELS "copos;run"
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "Fatal error: this error is on purpose")
 endif()
+
+# The comparison of a tangent with finite differences, which the programs also have.
+copos_benchmark(JacobianCheckTest SUBJECT run PETSC SOURCES run/JacobianCheckTest.cpp)
 
 # Whether the energy blows up after many steps.
 copos_benchmark(StabilizedFlowEnergyTest SUBJECT energy PETSC SOURCES
@@ -364,6 +368,20 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   copos_coronary_tube(CoronaryTubeMonolithic CoronaryArtery_Monolithic_PoroElastic_MPI
     ${COPOS_POROELASTIC_TUBE} --gap 1e-3 -coronary_geometry_iterations 8
     -coronary_geometry_rtol 1e-6)
+  # The tangent of the wall against finite differences, inside each program. A state a
+  # tenth away is the control: the program stops if its tangent also fits.
+  copos_coronary_tube(CoronaryJacobianP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
+    p1p1 -copos_jacobian_check 3)
+  copos_coronary_tube(CoronaryJacobianP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
+    -copos_jacobian_check 3)
+  copos_coronary_tube(CoronaryJacobianMPI CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1
+    -copos_jacobian_check 3)
+  # This wall starts in equilibrium: in the first solves it moves too little.
+  copos_coronary_tube(CoronaryJacobianPoroelasticSerial
+    CoronaryArtery_Explicit_PoroElastic ${COPOS_POROELASTIC_TUBE} -copos_jacobian_check 20
+    -coronary_coupling_iterations 40)
+  copos_coronary_tube(CoronaryJacobianPoroelastic CoronaryArtery_Explicit_PoroElastic_MPI
+    ${COPOS_POROELASTIC_TUBE} -copos_jacobian_check 20 -coronary_coupling_iterations 40)
   # Controls: Robin with the limit of Theta, one exchange of data per step, a heart that pulls, outlets without implicit
   # resistance and a Newton iteration that is not enough.
   copos_coronary_tube(CoronaryTubeThetaControl CoronaryArtery_FSI_Theta_PETSc_Seq p1p1
@@ -379,7 +397,7 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   # Atrium with a wall extruded from its surface, in a small chamber. The control has a
   # coefficient so small that the two velocities stay apart.
   if (TARGET AtriumFSI_Theta_PETSc_MPI)
-    foreach(case "" Beat Parallel Robin Control)
+    foreach(case "" Beat Parallel Robin Jacobian Control)
       set(options "")
       if (case STREQUAL Parallel)
         set(options --launcher
@@ -388,6 +406,8 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
         set(options --steps 170 --volume 0.1 -atrium_dt 5e-3)
       elseif (case STREQUAL Robin)
         set(options --volume 0.1 -atrium_coupling robin)
+      elseif (case STREQUAL Jacobian)
+        set(options -copos_jacobian_check 3)
       elseif (case STREQUAL Control)
         set(options -atrium_robin_gamma 0.05)
       endif()

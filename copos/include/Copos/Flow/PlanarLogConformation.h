@@ -29,6 +29,7 @@
 
 #include <Rodin/Variational.h>
 
+#include "Copos/Flow/Combination.h"
 #include "Copos/Flow/LogConformation.h"
 
 namespace Copos::Flow::Planar
@@ -239,9 +240,7 @@ namespace Copos::Flow::Planar
   template <class S>
   auto tensor(const S& s)
   {
-    using namespace Rodin::Variational;
-    return voigtBasis(0) * Component(s, 0) + voigtBasis(1) * Component(s, 1) +
-      voigtBasis(2) * Component(s, 2);
+    return combine(s, voigtBasis);
   }
 
   /// @brief The Voigt vector of a symmetric tensor function, for projections.
@@ -552,14 +551,6 @@ namespace Copos::Flow::Planar
       }
 
     private:
-      /// @brief sum_j c(j) w_j.
-      template <class W, class Coefficient>
-      static auto combine(const W& w, const Coefficient& c)
-      {
-        using namespace Rodin::Variational;
-        return c(0) * Component(w, 0) + c(1) * Component(w, 1) + c(2) * Component(w, 2);
-      }
-
       double hoop(const Rodin::Geometry::Point& p) const
       {
         if constexpr (std::is_void_v<Hoop>)

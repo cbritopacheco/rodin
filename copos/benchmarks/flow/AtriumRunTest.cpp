@@ -90,6 +90,7 @@ namespace
     const boost::mpi::environment environment;
     const boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
     Atrium<1>(Context::MPI(environment, world), cfg).run();
+    world.barrier();
 
     std::ifstream csv(cfg.csvPath);
     std::string line;
@@ -108,16 +109,22 @@ namespace
   /// @return Configuration of the tests, whose mesh is written.
   Config makeConfig()
   {
+    const boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
+    // The runs with one and with several processes can go at the same time.
+    const std::string name =
+      ::testing::TempDir() + "atrium_box_np" + std::to_string(world.size());
     Config cfg;
-    cfg.meshPath = ::testing::TempDir() + "atrium_box.mesh";
-    cfg.xdmfBasename = ::testing::TempDir() + "atrium_box";
-    cfg.csvPath = ::testing::TempDir() + "atrium_box.csv";
+    cfg.meshPath = name + ".mesh";
+    cfg.xdmfBasename = name;
+    cfg.csvPath = name + ".csv";
     cfg.meshScale = 1;
     cfg.dt = 0.04;
     cfg.flowCycles = 2;
     cfg.solveKinetics = false;
     cfg.outputEvery = 0;
-    writeMesh(cfg);
+    // Only the first process reads the mesh.
+    if (world.rank() == 0)
+      writeMesh(cfg);
     return cfg;
   }
 

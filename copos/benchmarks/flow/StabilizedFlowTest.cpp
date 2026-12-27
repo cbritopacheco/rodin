@@ -11,6 +11,7 @@
  *
  * - The parameters of the stabilization have the values computed by hand.
  * - The tabulated integrators equal the variational forms they stand for.
+ * - The Newton steps equal them too, and their matrix is the derivative of their load.
  * - One moving-mesh step satisfies the kinetic energy balance with the old mass
  *   integrated on the old mesh.
  * - The subscale obeys its evolution equation and is not lost by projection.
@@ -34,6 +35,7 @@
 
 #include "../Box.h"
 #include "../Maximum.h"
+#include "Copos/Flow/ImplicitStep.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Flow/VMSConvectionIntegrator.h"
 #include "Copos/Run/Program.h"
@@ -245,6 +247,148 @@ namespace
     expectEqualVectors(load, loadExpected);
   }
 
+  /// @brief Viscosity that depends strongly on the shear rate.
+  struct ShearThinning
+  {
+      Real mu0 = 0.9;
+      Real muInf = 0.05;
+      Real lambda = 2;
+      Real n = 0.3;
+      Real yasuda = 1.5;
+      Real gammaRegularization = 0.1;
+  };
+
+  /**
+   * @brief Compares the Newton steps with one form per term.
+   *
+   * With the same quadrature the matrices and the loads must be equal to rounding.
+   */
+  template <int D, size_t K>
+  void checkNewtonSteps()
+  {
+    Fixture<D, K> f(false);
+    f.p = [](const Point& x) { return std::sin(2 * x(0) + x(1)); };
+    PETSc::Variational::TrialFunction u(f.uh);
+    PETSc::Variational::TestFunction v(f.uh);
+    const auto matched = [](auto integral) {
+      integral.setOrder(3 * K - 1);
+      return integral;
+    };
+    const auto symmetric = [](const auto& w) {
+      return 0.5 * (Jacobian(w) + Transpose(Jacobian(w)));
+    };
+
+    // The linearisation of the convection, on top of a step with the last velocity.
+    typename Fixture<D, K>::Subscales subscales(f.getParameters(0.8), f.ph, f.dh);
+    subscales.setTransport(f.uOld, f.w);
+    const Heart::OseenStep oseen(f.uOld, f.w, subscales);
+    const Heart::NewtonStep newton(oseen, f.uOld, f.u, Density);
+    const auto growth = Div(f.u) - Div(f.uOld);
+    PETSc::Variational::BilinearForm a(u, v), aExpected(u, v);
+    a = Heart::FlowBilinearIntegrator(newton, u, v);
+    aExpected = Heart::FlowBilinearIntegrator(oseen, u, v) +
+      Density * matched(Integral(Mult(Jacobian(u), f.u - f.uOld), v)) +
+      Density * matched(Integral(Mult(Jacobian(f.u), u), v)) +
+      0.5 * Density * matched(Integral(growth * Dot(u, v))) +
+      0.5 * Density * matched(Integral(Div(u), Dot(f.u, v)));
+    expectEqualMatrices(a, aExpected);
+    PETSc::Variational::LinearForm l(v), lExpected(v);
+    l = Heart::FlowLinearIntegrator(newton, v);
+    lExpected = Heart::FlowLinearIntegrator(oseen, v) +
+      Density * matched(Integral(Mult(Jacobian(f.u), f.u), v)) +
+      0.5 * Density * matched(Integral(Div(f.u) * f.u, v));
+    expectEqualVectors(l, lExpected);
+
+    // The whole residual of a shear-thinning fluid.
+    const ShearThinning law;
+    const auto D1 = symmetric(f.u);
+    const RealFunction rate([&](const Point& x) {
+      const auto gradient = Jacobian(f.u).getValue(x);
+      return std::sqrt(law.gammaRegularization * law.gammaRegularization +
+        Heart::getSquaredShearRate(gradient, D));
+    });
+    const RealFunction mu([&](const Point& x) {
+      return law.muInf +
+        (law.mu0 - law.muInf) *
+        std::pow(1 + std::pow(law.lambda * rate.getValue(x), law.yasuda),
+          (law.n - 1) / law.yasuda);
+    });
+    const RealFunction slope([&](const Point& x) {
+      const Real g = rate.getValue(x);
+      return (law.mu0 - law.muInf) * (law.n - 1) *
+        std::pow(1 + std::pow(law.lambda * g, law.yasuda),
+          (law.n - 1 - law.yasuda) / law.yasuda) *
+        std::pow(law.lambda, law.yasuda) * std::pow(g, law.yasuda - 1);
+    });
+    const Copos::Flow::ImplicitStep step(f.u, f.p, f.uOld, Density, TimeStep, law);
+    PETSc::Variational::BilinearForm b(u, v), bExpected(u, v);
+    b = Heart::FlowBilinearIntegrator(step, u, v);
+    bExpected = (Density / TimeStep) * matched(Integral(u, v)) +
+      Density * matched(Integral(Mult(Jacobian(u), f.u), v)) +
+      Density * matched(Integral(Mult(Jacobian(f.u), u), v)) +
+      0.5 * Density * matched(Integral(Div(f.u) * Dot(u, v))) +
+      0.5 * Density * matched(Integral(Div(u), Dot(f.u, v))) +
+      2.0 * matched(Integral(mu * symmetric(u), symmetric(v))) +
+      4.0 *
+        matched(Integral((slope / rate) * Dot(D1, symmetric(u)), Dot(D1, symmetric(v))));
+    expectEqualMatrices(b, bExpected);
+    PETSc::Variational::LinearForm r(v), rExpected(v);
+    r = Heart::FlowLinearIntegrator(step, v);
+    rExpected = (Density / TimeStep) * matched(Integral(f.uOld - f.u, v)) +
+      (-Density) * matched(Integral(Mult(Jacobian(f.u), f.u), v)) +
+      (-0.5 * Density) * matched(Integral(Div(f.u) * f.u, v)) +
+      (-2.0) * matched(Integral(mu * D1, symmetric(v))) + matched(Integral(f.p, Div(v)));
+    expectEqualVectors(r, rExpected);
+
+    const Copos::Flow::LaggedStep lagged(f.uOld, Density, TimeStep, law);
+    const Copos::Flow::ImplicitStep atOld(f.uOld, f.p, f.uOld, Density, TimeStep, law);
+    PETSc::Variational::BilinearForm c(u, v);
+    c = Heart::FlowBilinearIntegrator(lagged, u, v);
+    c.assemble();
+
+    // The tangent against central differences of the load along a direction. The control
+    // is the matrix with the lagged coefficients, at the same state.
+    ::Vec direction = PETSC_NULLPTR, base = PETSC_NULLPTR, change = PETSC_NULLPTR;
+    VecDuplicate(f.u.getData(), &direction);
+    VecDuplicate(f.u.getData(), &base);
+    VecDuplicate(f.u.getData(), &change);
+    VecWAXPY(direction, -1, f.u.getData(), f.uOld.getData());
+    VecCopy(f.uOld.getData(), base);
+    PETSc::Variational::GridFunction<typename Fixture<D, K>::VelocityFES> moved(f.uh);
+    const Copos::Flow::ImplicitStep atMoved(moved, f.p, f.uOld, Density, TimeStep, law);
+    constexpr Real Step = 1e-5;
+    for (const Real side : {-1, 1})
+    {
+      VecWAXPY(moved.getData(), side * Step, direction, base);
+      PETSc::Variational::LinearForm load(v);
+      load = Heart::FlowLinearIntegrator(atMoved, v);
+      load.assemble();
+      if (side < 0)
+        VecCopy(load.getVector(), change);
+      else
+        VecAXPBY(change, 0.5 / Step, -0.5 / Step, load.getVector());
+    }
+    PETSc::Variational::BilinearForm tangent(u, v);
+    tangent = Heart::FlowBilinearIntegrator(atOld, u, v);
+    tangent.assemble();
+    PetscReal norm = 0;
+    VecNorm(change, NORM_2, &norm);
+    const auto getError = [&](::Mat matrix) {
+      ::Vec product = PETSC_NULLPTR;
+      VecDuplicate(change, &product);
+      MatMultAdd(matrix, direction, change, product);
+      PetscReal error = 0;
+      VecNorm(product, NORM_2, &error);
+      VecDestroy(&product);
+      return error / norm;
+    };
+    EXPECT_LT(getError(tangent.getOperator()), 1e-8);
+    EXPECT_GT(getError(c.getOperator()), 1e-3);
+    VecDestroy(&change);
+    VecDestroy(&base);
+    VecDestroy(&direction);
+  }
+
   template <class Field>
   Real integrateSquare(const MeshType& mesh, const Field& field)
   {
@@ -418,6 +562,14 @@ namespace
     checkCombinedIntegrator<2, 2>();
     checkCombinedIntegrator<3, 1>();
     checkCombinedIntegrator<3, 2>();
+  }
+
+  TEST(Rodin_Manufactured_PETSc_StabilizedFlow, NewtonSteps)
+  {
+    checkNewtonSteps<2, 1>();
+    checkNewtonSteps<2, 2>();
+    checkNewtonSteps<3, 1>();
+    checkNewtonSteps<3, 2>();
   }
 
   TEST(Rodin_Manufactured_PETSc_StabilizedFlow, EnergyBalance)

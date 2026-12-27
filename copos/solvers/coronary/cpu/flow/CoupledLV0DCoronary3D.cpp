@@ -16,7 +16,6 @@
  * loop with its XDMF/CSV output.
  */
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <numbers>
 #include <sstream>
@@ -34,6 +33,7 @@
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/ImplicitStep.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/DistributedMesh.h"
@@ -70,11 +70,8 @@ namespace Rodin::Examples::Heart
       public:
         explicit VecSnapshot(::Vec source)
         {
-          PetscErrorCode ierr = VecDuplicate(source, &m_data);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecCopy(source, m_data);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
+          Copos::Run::checkPETSc(VecDuplicate(source, &m_data));
+          Copos::Run::checkPETSc(VecCopy(source, m_data));
         }
 
         VecSnapshot(const VecSnapshot&) = delete;
@@ -82,19 +79,12 @@ namespace Rodin::Examples::Heart
 
         ~VecSnapshot()
         {
-          if (m_data)
-          {
-            PetscErrorCode ierr = VecDestroy(&m_data);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
+          VecDestroy(&m_data);
         }
 
         void restore(::Vec target) const
         {
-          PetscErrorCode ierr = VecCopy(m_data, target);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
+          Copos::Run::checkPETSc(VecCopy(m_data, target));
         }
 
       private:
@@ -114,10 +104,8 @@ namespace Rodin::Examples::Heart
     void project(Problem& projection, Solver::KSP& solver)
     {
       PetscBool assembled = PETSC_FALSE;
-      const PetscErrorCode ierr =
-        MatAssembled(projection.getLinearSystem().getOperator(), &assembled);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
+      Copos::Run::checkPETSc(
+        MatAssembled(projection.getLinearSystem().getOperator(), &assembled));
       if (assembled)
         projection.assemble(AssemblyTarget::RHS);
       else
@@ -176,6 +164,8 @@ namespace Rodin::Examples::Heart
       m_flow(m_u, m_p, m_v, m_q),
       m_flowKSP(m_flow),
       m_flowSolver(m_flowKSP),
+      m_reusedKSP(m_flowKSP),
+      m_reusedSNES(m_flowSolver, Copos::Run::ReusedNewton::Kept::Factors),
       m_viscosityProjection(m_mu, m_r),
       m_viscosityProjectionKSP(m_viscosityProjection),
       m_gradRecTrial(m_uh),
@@ -964,26 +954,6 @@ namespace Rodin::Examples::Heart
     const auto& pState = m_p.getSolution();
     const auto& uLag = m_uOld;
 
-    const auto gradDU = Jacobian(m_u);
-    const auto gradU = Jacobian(uState);
-
-    const auto newtonConvection = Mult(gradDU, uState) + Mult(gradU, m_u);
-
-    const auto stateConvection = Mult(gradU, uState);
-    const auto oseenConvectionJacobian = Mult(gradDU, uLag);
-
-    const auto divDU = Div(m_u);
-    const auto divU = Div(uState);
-    const auto divLag = Div(uLag);
-
-    const auto temamJacobian1 = Dot(divDU * uState, m_v);
-
-    const auto temamJacobian2 = divU * Dot(m_u, m_v);
-
-    const auto temamResidual = divU * Dot(uState, m_v);
-
-    const auto oseenTemamJacobian = divLag * Dot(m_u, m_v);
-
     // Speed of the blood that enters through any face with a given pressure, the inlet
     // included. Its kinetic energy (rho/2) (u.n) |u|^2 has no bound without this damping.
     const auto enteringLag = Copos::Flow::entering(uLag, normal);
@@ -991,12 +961,6 @@ namespace Rodin::Examples::Heart
       0.5 * m_cfg.outletBackflowStabilization * m_cfg.rho * enteringLag;
     const auto inletBackflowDamping =
       0.5 * m_cfg.inletBackflowStabilization * m_cfg.rho * enteringLag;
-
-    const auto symDU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
-
-    const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
-
-    const auto symU = 0.5 * (Jacobian(uState) + Transpose(Jacobian(uState)));
 
     const auto duNormal = Dot(m_u, normal) * normal;
 
@@ -1016,24 +980,6 @@ namespace Rodin::Examples::Heart
     };
 
     const auto& cy = m_cfg.viscosity;
-    const Real lambda = cy.lambda;
-    const Real nCY = cy.n;
-    const Real yasuda = cy.yasuda;
-
-    const auto gamma = getShearRate(cy, uState);
-
-    const auto carreauBase = 1.0 + Pow(lambda * gamma, yasuda);
-
-    const auto mu = getViscosity(cy, gamma);
-
-    const auto muLag = getViscosity(cy, getShearRate(cy, uLag));
-
-    const auto dgamma = 2.0 * Dot(symU, symDU) / gamma;
-
-    const auto dmu = (cy.mu0 - cy.muInf) * (nCY - 1.0) *
-      Pow(carreauBase, (nCY - 1.0 - yasuda) / yasuda) * std::pow(lambda, yasuda) *
-      Pow(gamma, yasuda - 1.0) * dgamma;
-
     if (m_cfg.flowMode == FlowMode::Newton)
     {
       // The residual convects with the new velocity, so the damping that cancels
@@ -1050,11 +996,8 @@ namespace Rodin::Examples::Heart
       inletTangent.over(m_cfg.inlet).setOrder(FluxOrder);
       outletTangent.over(outletSet).setOrder(FluxOrder);
 
-      // The viscosity declares no degree. The residual takes the order of its
-      // tangent, 2 K; the inferred one is K and spoils the convergence of Newton.
-      auto viscousResidual = Integral(mu * symU, symV);
-      viscousResidual.setOrder(4);
-
+      const Copos::Flow::ImplicitStep step(
+        uState, pState, m_uOld, m_cfg.rho, m_cfg.dt, cy);
       auto body =
         /*
          * =========================
@@ -1064,31 +1007,14 @@ namespace Rodin::Examples::Heart
          * Unknowns here are Newton corrections:
          *   m_u : velocity correction
          *   m_p : pressure correction
-         */
-
-        (m_cfg.rho / m_cfg.dt) * Integral(m_u, m_v)
-
-        /*
-         * Newton linearization of convection:
-         *   rho ((du · grad) uState + (uState · grad) du, v)
          *
-         * Encoded by newtonConvection.
+         * The step has inertia, convection with its skew-symmetric half and the
+         * viscosity that depends on the shear rate, with their residual and that of
+         * the pressure.
          */
-        + m_cfg.rho * Integral(Dot(newtonConvection, m_v))
 
-        /*
-         * Temam/skew-symmetric convection correction tangent.
-         */
-        + 0.5 * m_cfg.rho * Integral(temamJacobian1) +
-        0.5 * m_cfg.rho * Integral(temamJacobian2)
-
-        /*
-         * Nonlinear viscous tangent:
-         *   2 mu D(du) : D(v)
-         * + 2 dmu[du] D(uState) : D(v)
-         */
-        + 2.0 * Integral(mu * symDU, symV) +
-        2.0 * Integral(dmu * symU, symV)
+        FlowBilinearIntegrator(step, m_u, m_v) -
+        FlowLinearIntegrator(step, m_v)
 
         /*
          * Stokes pressure/divergence block.
@@ -1140,30 +1066,7 @@ namespace Rodin::Examples::Heart
          * equations.
          */
 
-        + (m_cfg.rho / m_cfg.dt) * Integral(uState, m_v) -
-        (m_cfg.rho / m_cfg.dt) * Integral(m_uOld, m_v)
-
-        /*
-         * Convective residual:
-         *   rho ((uState · grad) uState, v)
-         */
-        + m_cfg.rho * Integral(Dot(stateConvection, m_v))
-
-        /*
-         * Temam/skew residual.
-         */
-        + 0.5 * m_cfg.rho * Integral(temamResidual)
-
-        /*
-         * Viscous residual:
-         *   2 mu(uState) D(uState) : D(v)
-         */
-        + 2.0 * viscousResidual
-
-        /*
-         * Pressure/divergence residual.
-         */
-        - Integral(pState, Div(m_v)) + Integral(Div(uState), m_q) +
+        + Integral(Div(uState), m_q) +
         m_cfg.eps * Integral(pState, m_q)
 
         /*
@@ -1225,6 +1128,7 @@ namespace Rodin::Examples::Heart
     }
     else
     {
+      const Copos::Flow::LaggedStep step(m_uOld, m_cfg.rho, m_cfg.dt, cy);
       auto body =
         /*
          * =========================
@@ -1232,25 +1136,12 @@ namespace Rodin::Examples::Heart
          * =========================
          *
          * The unknowns are the new velocity m_u and the new pressure m_p
-         * directly; there is no residual/tangent split.
+         * directly; there is no residual/tangent split. The step has inertia with
+         * the last velocity, convection with its skew-symmetric half and viscosity.
          */
 
-        (m_cfg.rho / m_cfg.dt) * Integral(m_u, m_v)
-
-        /*
-         * Oseen convection with lagged convecting velocity uLag = m_uOld.
-         */
-        + m_cfg.rho * Integral(Dot(oseenConvectionJacobian, m_v))
-
-        /*
-         * Lagged Temam correction.
-         */
-        + 0.5 * m_cfg.rho * Integral(oseenTemamJacobian)
-
-        /*
-         * Lagged viscosity.
-         */
-        + 2.0 * Integral(muLag * symDU, symV)
+        FlowBilinearIntegrator(step, m_u, m_v) -
+        FlowLinearIntegrator(step, m_v)
 
         /*
          * Stokes pressure/divergence block.
@@ -1274,19 +1165,6 @@ namespace Rodin::Examples::Heart
          */
         + BoundaryIntegral(inletBackflowDamping * Dot(m_u, m_v)).over(m_cfg.inlet) +
         BoundaryIntegral(outletBackflowDamping * Dot(m_u, m_v)).over(outletSet)
-
-        /*
-         * =========================
-         * Oseen right-hand side
-         * =========================
-         *
-         * The previous-step velocity term appears with a minus sign because
-         * the problem is assembled in residual form:
-         *
-         *   A u^{n+1} - rho/dt u^n + boundary loads = 0
-         */
-
-        - (m_cfg.rho / m_cfg.dt) * Integral(m_uOld, m_v)
 
         /*
          * Inlet pressure source.
@@ -1357,9 +1235,9 @@ namespace Rodin::Examples::Heart
 
     const auto solve3DStart = CoronaryClock::now();
     if (isNewtonFlow)
-      m_flowSolver.solve();
+      m_reusedSNES.solve();
     else
-      m_flow.solve(m_flowKSP);
+      m_reusedKSP.solve();
     m_stepTiming.solve3D += secondsSince(solve3DStart);
 
     if (isNewtonFlow)
@@ -1466,10 +1344,8 @@ namespace Rodin::Examples::Heart
     project(m_wssProj, m_wssKSP);
 
     PetscReal largest = 0.0;
-    const PetscErrorCode ierr =
-      VecNorm(m_wssTrial.getSolution().getData(), NORM_INFINITY, &largest);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    Copos::Run::checkPETSc(
+      VecNorm(m_wssTrial.getSolution().getData(), NORM_INFINITY, &largest));
     if (isRoot())
       Alert::Info() << "  [wss] largest component = " << largest << " Pa" << Alert::Raise;
   }
@@ -1692,6 +1568,7 @@ namespace Rodin::Examples::Heart
       if (isRoot())
       {
         const Real part = (t_current - startTime) / (finalTime - startTime);
+        Copos::Run::warnUnreadOptions();
         Alert::Info() << Copos::Run::progress(part) << "━━━ Step " << (acceptedStep + 1)
                       << "  t = " << t_current << " s" << " / " << finalTime << " s"
                       << "  (dt = " << dt << " s)" << " ━━━" << Alert::Raise;

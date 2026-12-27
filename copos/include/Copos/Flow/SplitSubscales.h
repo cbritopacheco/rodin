@@ -164,10 +164,8 @@ namespace Rodin::Examples::Heart
         const auto& mesh = scalar.getMesh();
         const size_t dim = mesh.getSpaceDimension();
         PetscInt begin = 0, end = 0;
-        const PetscErrorCode ierr =
-          VecGetOwnershipRange(m_divergence.getData(), &begin, &end);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        Copos::Run::checkPETSc(
+          VecGetOwnershipRange(m_divergence.getData(), &begin, &end));
         m_components.assign(dim, std::vector<PetscInt>(end - begin));
         for (auto vertex = mesh.getVertex(); vertex; ++vertex)
         {
@@ -321,11 +319,8 @@ namespace Rodin::Examples::Heart
         solver.setType(KSPCG);
         solver.setTolerances(1e-10, PETSC_DEFAULT, PETSC_DEFAULT, PETSC_DEFAULT);
         ::PC pc = PETSC_NULLPTR;
-        PetscErrorCode ierr = KSPGetPC(solver.getHandle(), &pc);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = PCSetType(pc, PCJACOBI);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        Copos::Run::checkPETSc(KSPGetPC(solver.getHandle(), &pc));
+        Copos::Run::checkPETSc(PCSetType(pc, PCJACOBI));
 
         // Exact for affine cells: the degrees are 2k - 1, k - 1 and 0 plus one.
         const auto getOrder = [&u](const Geometry::Polytope& cell) {
@@ -350,10 +345,10 @@ namespace Rodin::Examples::Heart
           integral.setOrder(getOrder);
           load = integral;
           load.assemble();
-          ierr = VecCopy(load.getVector(), m_projection.getLinearSystem().getVector());
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecZeroEntries(m_projection.getLinearSystem().getSolution());
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(
+            VecCopy(load.getVector(), m_projection.getLinearSystem().getVector()));
+          Copos::Run::checkPETSc(
+            VecZeroEntries(m_projection.getLinearSystem().getSolution()));
           Copos::Run::solve(solver);
           m_divergence.setData(m_trial.getSolution().getData());
         }
@@ -378,33 +373,28 @@ namespace Rodin::Examples::Heart
         load.assemble();
         const auto& solution = m_trial.getSolution().getData();
         result.sync();
-        PetscErrorCode ierr = PETSC_SUCCESS;
         for (const auto& component : m_components)
         {
           ::IS entries = PETSC_NULLPTR;
-          ierr = ISCreateGeneral(PetscObjectComm((PetscObject)solution),
+          Copos::Run::checkPETSc(ISCreateGeneral(PetscObjectComm((PetscObject)solution),
             static_cast<PetscInt>(component.size()), component.data(), PETSC_USE_POINTER,
-            &entries);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecISCopy(load.getVector(), entries, SCATTER_REVERSE,
-            m_projection.getLinearSystem().getVector());
-          assert(ierr == PETSC_SUCCESS);
+            &entries));
+          Copos::Run::checkPETSc(VecISCopy(load.getVector(), entries, SCATTER_REVERSE,
+            m_projection.getLinearSystem().getVector()));
           // The solution of another component is no starting guess: where this
           // load is far smaller, KSP stops with KSP_DIVERGED_DTOL and keeps it.
-          ierr = VecZeroEntries(m_projection.getLinearSystem().getSolution());
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(
+            VecZeroEntries(m_projection.getLinearSystem().getSolution()));
           Copos::Run::solve(solver);
-          ierr = VecISCopy(result.getData(), entries, SCATTER_FORWARD, solution);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = ISDestroy(&entries);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(
+            VecISCopy(result.getData(), entries, SCATTER_FORWARD, solution));
+          Copos::Run::checkPETSc(ISDestroy(&entries));
         }
         // Only a distributed vector has ghosts; the call ignores the others.
-        ierr = VecGhostUpdateBegin(result.getData(), INSERT_VALUES, SCATTER_FORWARD);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecGhostUpdateEnd(result.getData(), INSERT_VALUES, SCATTER_FORWARD);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        Copos::Run::checkPETSc(
+          VecGhostUpdateBegin(result.getData(), INSERT_VALUES, SCATTER_FORWARD));
+        Copos::Run::checkPETSc(
+          VecGhostUpdateEnd(result.getData(), INSERT_VALUES, SCATTER_FORWARD));
       }
 
       using ScalarTrial =
@@ -562,6 +552,85 @@ namespace Rodin::Examples::Heart
     private:
       GalerkinStep<Velocity, MeshVelocity> m_galerkin;
       std::reference_wrapper<const Subscales> m_subscales;
+  };
+
+  /**
+   * @brief Newton linearisation of the convection of a step about an iterate.
+   *
+   * The step has @f$\rho\,(a\cdot\nabla)u+\frac{\rho}{2}(\nabla\cdot a)u@f$ with the
+   * convecting velocity @f$a=u^n@f$. Here it is moved to the iterate @f$u^k@f$, and the
+   * derivative with respect to it is added,
+   * @f[
+   *   \rho\,(u\cdot\nabla)u^k+\frac{\rho}{2}(\nabla\cdot u)u^k,
+   * @f]
+   * together with its value at @f$u^k@f$ in the load. A fixed point of the iterations
+   * solves the step with both velocities at @f$t^{n+1}@f$. The stabilization keeps
+   * @f$u^n@f$.
+   *
+   * @tparam Step Step with the convecting velocity @f$u^n@f$, as @ref OseenStep.
+   * @tparam Velocity Velocity field type.
+   */
+  template <class Step, class Velocity>
+  class NewtonStep
+  {
+    public:
+      /**
+       * @brief Binds the borrowed state.
+       * @param step Step to linearise.
+       * @param u Velocity @f$u^n@f$ of the step.
+       * @param iterate Velocity @f$u^k@f$.
+       * @param density Fluid density.
+       */
+      NewtonStep(Step step, const Velocity& u, const Velocity& iterate, Real density)
+        : m_step(std::move(step)),
+          m_velocity(u),
+          m_iterate(iterate),
+          m_density(density)
+      {}
+
+      /// @brief Returns an order exact for the inertial terms on affine cells.
+      size_t getOrder(const Geometry::Polytope& cell) const
+      {
+        return m_step.getOrder(cell);
+      }
+
+      /// @brief Evaluates the coefficients at an integration point.
+      template <int D>
+      NewtonCoefficients<D> getCoefficients(const Variational::IntegrationPoint& ip) const
+      {
+        const auto old = m_velocity.get().getValue(ip);
+        const auto oldGradient = Variational::Jacobian(m_velocity.get()).getValue(ip);
+        const auto u = m_iterate.get().getValue(ip);
+        const auto gradient = Variational::Jacobian(m_iterate.get()).getValue(ip);
+        Real oldDivergence = 0, divergence = 0;
+        for (int i = 0; i < D; ++i)
+        {
+          oldDivergence += oldGradient(i, i);
+          divergence += gradient(i, i);
+        }
+
+        const Real half = Real(0.5) * m_density;
+        NewtonCoefficients<D> k{m_step.template getCoefficients<D>(ip)};
+        k.mass += half * (divergence - oldDivergence);
+        for (int i = 0; i < D; ++i)
+        {
+          k.convection(i) += m_density * (u(i) - old(i));
+          k.divergenceMass(i) = half * u(i);
+          k.source(i) += half * divergence * u(i);
+          for (int j = 0; j < D; ++j)
+          {
+            k.reaction(i, j) = m_density * gradient(i, j);
+            k.source(i) += k.reaction(i, j) * u(j);
+          }
+        }
+        return k;
+      }
+
+    private:
+      Step m_step;
+      std::reference_wrapper<const Velocity> m_velocity;
+      std::reference_wrapper<const Velocity> m_iterate;
+      Real m_density;
   };
 
   /**
