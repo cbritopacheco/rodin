@@ -128,6 +128,34 @@ código de antes y de después de la revisión de ese mes, alternados. Las corri
 \end{longtable}
 \end{center}
 
+Después de esa medida se hizo una segunda pasada, sobre todo en el ensamblaje y en las factorizaciones que se repetían. La
+tabla \ref{tab:segunda} parte de la columna «Ahora» de la anterior, con otros casos pequeños.
+
+\begin{center}\footnotesize
+\begin{longtable}{@{}L{62mm}L{48mm}rrr@{}}
+\caption{Tiempo antes y después de la segunda pasada.}\label{tab:segunda}\\
+\toprule
+\cabecera{Programa} & \cabecera{Caso} & \cabecera{Antes} & \cabecera{Ahora} & \cabecera{Cambio} \\
+\midrule
+\endfirsthead
+\toprule
+\cabecera{Programa} & \cabecera{Caso} & \cabecera{Antes} & \cabecera{Ahora} & \cabecera{Cambio} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\code{CoronaryArtery\_\allowbreak{}FSI\_\allowbreak{}Explicit\_\allowbreak{}P1P1\_\allowbreak{}PETSc\_\allowbreak{}Seq} & 10 pasos & 2{,}2 & 0{,}8 & $-$62\,\% \\
+\code{CoronaryArtery\_\allowbreak{}FSI\_\allowbreak{}Explicit\_\allowbreak{}PETSc\_\allowbreak{}Seq} & 10 pasos & 6{,}9 & 2{,}6 & $-$63\,\% \\
+\code{CoronaryArtery\_\allowbreak{}FSI\_\allowbreak{}Explicit\_\allowbreak{}PETSc\_\allowbreak{}MPI} & un proceso, 10 pasos & 5{,}4 & 2{,}0 & $-$62\,\% \\
+\code{CoronaryArtery\_\allowbreak{}FSI\_\allowbreak{}Theta\_\allowbreak{}PETSc\_\allowbreak{}Seq} & 10 pasos & 2{,}3 & 0{,}8 & $-$65\,\% \\
+\code{CoronaryArtery} & \code{oseen}, 12 pasos & 4{,}3 & 1{,}6 & $-$64\,\% \\
+\code{CoronaryArtery} & \code{newton}, 12 pasos & 14{,}1 & 3{,}1 & $-$78\,\% \\
+\code{Atrium} & P1, 12 pasos & 4{,}8 & 3{,}8 & $-$22\,\% \\
+\code{Atrium} & P2, 4 pasos & 15{,}6 & 9{,}9 & $-$37\,\% \\
+\code{Atrium} & P1 con \code{-atrium\_newton true}, 8 pasos & 12{,}2 & 5{,}9 & $-$52\,\% \\
+\end{longtable}
+\end{center}
+
 Estos casos son pequeños. En una malla real pesa más el solver lineal: allí se midió un 10\,\% menos en la lesión 3D y un
 20\,\% menos por paso en la coronaria poroelástica explícita. Para una comparación rápida, \code{ctest -L copos} da el tiempo
 de cada prueba, y varias corren un programa entero.
