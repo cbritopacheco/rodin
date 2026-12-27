@@ -37,6 +37,7 @@ copos_benchmark(WallRecoveryTest SUBJECT flow SOURCES flow/WallRecoveryTest.cpp)
 copos_benchmark(PlanarWallShearTest SUBJECT flow PETSC MPI PROCESSES 2
   SOURCES flow/PlanarWallShearTest.cpp)
 copos_benchmark(ExactFlowTest SUBJECT flow PETSC SOURCES flow/ExactFlowTest.cpp)
+copos_benchmark(CylinderTest SUBJECT flow PETSC SOURCES flow/CylinderTest.cpp)
 copos_benchmark(GeneralizedNewtonianTest SUBJECT flow PETSC SOURCES
   flow/GeneralizedNewtonianTest.cpp)
 # The solver of the 3D atrium, whole.

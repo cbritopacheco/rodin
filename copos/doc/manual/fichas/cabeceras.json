@@ -263,6 +263,57 @@
    "improvements": []
   },
   {
+   "name": "CylinderTest",
+   "files": [
+    "copos/benchmarks/flow/CylinderTest.cpp",
+    "copos/benchmarks/flow/ExactFlow.h"
+   ],
+   "one_line": "Compara el paso estabilizado P1/P1 con el benchmark 2D-1 de la DFG: el flujo estacionario alrededor de un cilindro a Reynolds 20.",
+   "when_to_use": "Úsalo para comparar COPOS con otros códigos y para saber si un cambio del paso de flujo altera la fuerza sobre una pared curva o un flujo separado. Los flujos exactos de `ExactFlowTest` no ven ninguna de las dos cosas.",
+   "equations": [
+    "C_D=\\frac{2F_x}{\\rho\\bar U^2D},\\qquad F\\cdot e=-\\int_\\Omega\\rho\\,(u\\cdot\\nabla)u\\cdot\\varphi+\\mu(\\nabla u+\\nabla u^T):\\nabla\\varphi-p\\,\\nabla\\cdot\\varphi,\\quad\\varphi=e\\ \\text{en el círculo}"
+   ],
+   "method": "Un círculo de diámetro 0,1 en un canal de altura 0,41, algo por debajo del eje. Entra una parábola de velocidad media 0,2 y viscosidad $10^{-3}$. Avanza con `OseenStep` y `SplitSubscales`, los de los solvers coronarios, hasta que la fuerza deja de cambiar. La fuerza sale de la forma débil, no del esfuerzo en la pared. La referencia es la de Schäfer y Turek (1996) con las cifras de Nabh (1998): arrastre 5,57953523384, sustentación 0,010618948146 y diferencia de presión 0,11752016697.",
+   "inputs": "Ninguna: genera sus mallas.",
+   "options": [
+    {
+     "option": "--gtest_also_run_disabled_tests",
+     "default_value": "no",
+     "meaning": "Corre también la malla de 53 248 triángulos, cerca de un minuto."
+    }
+   ],
+   "outputs": [],
+   "example": "./copos/bin/CylinderTest",
+   "expected": "Con 3 328, 13 312 y 53 248 triángulos: arrastre 5,6000, 5,5828 y 5,5796; sustentación 0,0216, 0,0117 y 0,0110; diferencia de presión 0,1202, 0,1189 y 0,1183. El error del arrastre en la segunda malla es de un 0,06 %. Cambia de signo cerca de la tercera, así que su acierto no mide el orden. La presión en dos puntos de la pared converge con orden 1. Control, con todo el gradiente de presión en la estabilización: error siete veces mayor. Unos 10 s de CPU.",
+   "limits": "Flujo estacionario y plano. No mide el error en el tiempo: el caso periódico 2D-2 no está.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "`makeMesh`",
+     "role": "Rayos del círculo a un cuadrado y una cuadrícula aguas abajo."
+    },
+    {
+     "part": "`makeData`",
+     "role": "Parábola de la entrada y tracción de la salida."
+    },
+    {
+     "part": "`measure`",
+     "role": "Fuerza y diferencia de presión."
+    },
+    {
+     "part": "`solveSteady`",
+     "role": "Avance hasta el estado estacionario."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "El caso periódico 2D-2.",
+     "why": "Mide cuánto amortigua los remolinos el Euler implícito, de primer orden.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
    "name": "GeneralizedNewtonianTest",
    "files": [
     "copos/benchmarks/flow/GeneralizedNewtonianTest.cpp",
