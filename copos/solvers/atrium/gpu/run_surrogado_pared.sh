@@ -21,18 +21,18 @@
 # ejecutable si falta o es antiguo), CYCLES (5), DT (1e-3), REPLAY (10), TRIES (4), CICLO (1: guardar
 # el ciclo; pesa ~25 B por vértice y por paso guardado), FSI_ITS (60000: tope
 # de iteraciones del solver lineal; al cerrarse la válvula, Jacobi por vértice
-# pide varios miles por paso), PC (auto), GEOMS y ONLY (correr solo esas
-# geometrías o esos casos), EXTRA (claves sueltas, p. ej. "tolerance=1e-7").
+# pide varios miles por paso), PC y PROBE (abajo), GEOMS y ONLY (correr solo
+# esas geometrías o esos casos), EXTRA (claves sueltas, p. ej. "tolerance=1e-7").
 #
-# PC. El env.sh del instalador fija -pc_type jacobi en PETSC_OPTIONS, y con esa
-# opción el ejecutable no instala su Jacobi por vértice, que es el que ve la
-# rigidez de la pared en su plano. PC=vertex quita la opción; PC=jacobi deja
-# las de env.sh; PC=auto (por defecto) usa el de vértice en los dos primeros
-# intentos de cada caso y las de env.sh en los siguientes. El log del caso dice
-# "[wall] preconditioner: Jacobi by vertex" cuando está puesto. PC=schur corre
-# los dos primeros intentos con solver=schur (multimalla y un bloque propio para
-# la pared) y los siguientes con el de vértice. En CPU pide seis veces menos
-# iteraciones; en su GPU, compare antes unos pasos con cada uno.
+# PC: solver lineal del flujo. PC=auto (por defecto) corre los primeros PROBE
+# (60) pasos de cada geometría con jacobi por vértice y con solver=schur (multi-
+# malla y un bloque propio para la pared y la válvula cerrada), y sigue con el
+# más rápido de los dos; la elección queda en solver.pick de la geometría.
+# PC=vertex y PC=schur fijan uno de los dos. El env.sh del instalador pone
+# -pc_type jacobi en PETSC_OPTIONS, que anula el Jacobi por vértice, el que ve la
+# rigidez de la pared en su plano: el script quita esa opción en los dos primeros
+# intentos de cada caso, y PC=jacobi la deja. Los intentos siguientes corren sin
+# schur, y con PC=auto, con las opciones de env.sh.
 set -uo pipefail
 [ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
 export LC_ALL=C
@@ -53,6 +53,7 @@ TRIES=${TRIES:-4}
 CICLO=${CICLO:-1}
 FSI_ITS=${FSI_ITS:-60000}
 PC=${PC:-auto}
+PROBE=${PROBE:-60}
 EXTRA=${EXTRA:-}
 ENV_OPTIONS=${PETSC_OPTIONS:-}
 VERTEX_OPTIONS=$(echo " $ENV_OPTIONS" | sed -e 's/ -pc_type  *[^ ]*//g' -e 's/^ //')
@@ -105,6 +106,34 @@ mesh_path() {
   echo "$m"
 }
 
+# PC=auto: los primeros PROBE pasos del caso $1, con sus claves $2, con cada
+# solver. En solver.pick queda el más rápido: schur solo si gana y da el mismo
+# gasto. Se elige una vez por geometría.
+pick_solver() {
+  local name=$1 keys=$2 s row jac=nan qjac=nan sch=nan qsch=nan
+  [ -s solver.pick ] && return
+  for s in jacobi schur; do
+    # shellcheck disable=SC2086
+    PETSC_OPTIONS=$VERTEX_OPTIONS "$BIN" "$MESH" output="prueba_$s" \
+      max_iterations=$FSI_ITS $keys solver=$s species=0 cycles=1 $EXTRA \
+      t_end="$(awk -v n="$PROBE" -v dt="$DT" 'BEGIN { print n * dt }')" \
+      > "prueba_$s.log" 2>&1 < /dev/null
+    # Segundos de los solves y último gasto, si llegó al final.
+    row=$(awk -F, -v n="$PROBE" '
+      NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "solve") c = i; if ($i == "qOut") q = i }; next }
+      { t += $c; flow = $q; ++rows }
+      END { print (rows >= n - 1 ? t " " flow : "nan nan") }' "prueba_$s.csv" 2> /dev/null)
+    [ -n "$row" ] || row="nan nan"
+    if [ $s = jacobi ]; then read -r jac qjac <<< "$row"; else read -r sch qsch <<< "$row"; fi
+  done
+  awk -v a="$jac" -v b="$sch" -v qa="$qjac" -v qb="$qsch" 'BEGIN {
+    d = qa - qb; m = qa < 0 ? -qa : qa
+    same = (d < 0 ? -d : d) <= 1e-4 * m
+    print (b != "nan" && (a == "nan" || (b + 0 < a + 0 && same)) ? "schur" : "jacobi") }' > solver.pick
+  log "$GEOM/$name: solver $(cat solver.pick) ($PROBE pasos: jacobi $jac s, schur $sch s)"
+  rm -f prueba_jacobi.*h5 prueba_schur.*h5
+}
+
 # Un caso sobre la geometría ya elegida (GEOM, MESH, REGION, APEX), en su carpeta.
 run_case() {
   local name=$1
@@ -120,6 +149,7 @@ run_case() {
     keys="$keys $k=$(field "$name" "$k")"
   done
   [ "$APEX" = auto ] || keys="$keys wall_apex=$APEX"
+  [ "$PC" = auto ] && pick_solver "$name" "$keys"
   [ "$CICLO" = 1 ] && keys="$keys cycle_out=$name.ciclo"
   local try
   for try in $(seq 1 "$TRIES"); do
@@ -127,7 +157,12 @@ run_case() {
     if [ "$PC" = jacobi ] || { [ "$PC" = auto ] && [ "$try" -gt 2 ]; }; then
       options=$ENV_OPTIONS
     fi
-    [ "$PC" = schur ] && [ "$try" -le 2 ] && solver="solver=schur"
+    if [ "$try" -le 2 ]; then
+      case $PC in
+        schur) solver="solver=schur";;
+        auto) solver="solver=$(cat solver.pick)";;
+      esac
+    fi
     if [ -f "$name.restart" ]; then
       # El paso del punto de reinicio está en sus bytes 16 a 23.
       step=$(od -An -tu8 -j16 -N8 "$name.restart" | tr -d ' ')
