@@ -85,5 +85,26 @@ if (TARGET Rodin::Kokkos::PETSc)
     # moving mesh, the velocity stored for the species and the wall terms.
     copos_device_program(TestAtriumFSI_ale test_ale.cpp Rodin::Kokkos::PETSc)
     copos_device_test(AtriumFSI_ale fsi TestAtriumFSI_ale)
+
+    # The flow programs themselves in a small box (test_flow.py): the fused assembly
+    # against the generic one, and the two linear solvers against each other. With a
+    # loose tolerance, the control, the two solvers do not agree.
+    find_package(Python3 COMPONENTS Interpreter)
+    if (Python3_FOUND)
+      # copos_flow_test(<name> <target> [<key>=<value>...])
+      function(copos_flow_test name target)
+        add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+          ${CMAKE_CURRENT_SOURCE_DIR}/test_flow.py $<TARGET_FILE:${target}>
+          ${CMAKE_CURRENT_BINARY_DIR}/${name} ${ARGN})
+        set_tests_properties(${name} PROPERTIES LABELS "copos;flow"
+          ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMP_PROC_BIND=false")
+      endfunction()
+      copos_flow_test(AtriumFlow_box KokkosAtriumFlowPETSc)
+      copos_flow_test(AtriumFlow_boxControl KokkosAtriumFlowPETSc tolerance=1e-2)
+      copos_flow_test(AtriumRheology_boxCY KokkosAtriumRheologyPETSc fluid=CY)
+      copos_flow_test(AtriumRheology_boxVE KokkosAtriumRheologyPETSc fluid=VE)
+      set_tests_properties(AtriumFlow_boxControl
+        PROPERTIES PASS_REGULAR_EXPRESSION "FAIL Jacobi against Schur")
+    endif()
   endif()
 endif()

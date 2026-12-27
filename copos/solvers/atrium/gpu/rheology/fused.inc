@@ -1,7 +1,7 @@
   // Fused assembly of the flow problem of step 4 (rheology/problem.inc) on
-  // P1/P1 tetrahedra, shared by AtriumRheology.cpp and AtriumThrombosis.cpp.
+  // P1/P1 tetrahedra, shared by the programs of the atrium that solve with PETSc.
   // Included verbatim inside the anonymous namespace of the drivers, after
-  // rheology/flow.inc.
+  // rheology/base.inc.
   //
   // The generic assembly of assembleFlow() runs about twenty integrators, each
   // over every cell, and lists their entries in coordinate form: 256 per
@@ -20,6 +20,48 @@
   // two assemblies of a step. With a moving wall (wall=membrane, fsi/wall.inc)
   // the mesh moves, only the rims of the openings are fixed and the terms of
   // the wall are added to the rows of its vertices.
+
+  /// @brief Copies a sequential PETSc vector, where PETSc keeps it, to a view.
+void copy(::Vec from, const RealView& to)
+{
+  const PetscScalar* data = nullptr;
+  PetscMemType type;
+  PetscCallAbort(PETSC_COMM_SELF, VecGetArrayReadAndMemType(from, &data, &type));
+  if (PetscMemTypeHost(type))
+  {
+    ::Kokkos::deep_copy(to,
+      ::Kokkos::View<const Real*, ::Kokkos::HostSpace, ::Kokkos::MemoryUnmanaged>(
+        data, to.extent(0)));
+  }
+  else
+  {
+    ::Kokkos::deep_copy(to,
+      ::Kokkos::View<const Real*, Memory, ::Kokkos::MemoryUnmanaged>(data, to.extent(0)));
+  }
+  PetscCallAbort(PETSC_COMM_SELF, VecRestoreArrayReadAndMemType(from, &data));
+}
+
+  /// @brief Copies a view into a sequential PETSc vector, where PETSc keeps it.
+void copy(const RealView& from, ::Vec to)
+{
+  PetscScalar* data = nullptr;
+  PetscMemType type;
+  PetscCallAbort(PETSC_COMM_SELF, VecGetArrayWriteAndMemType(to, &data, &type));
+  if (PetscMemTypeHost(type))
+  {
+    ::Kokkos::deep_copy(
+      ::Kokkos::View<Real*, ::Kokkos::HostSpace, ::Kokkos::MemoryUnmanaged>(
+        data, from.extent(0)),
+      from);
+  }
+  else
+  {
+    ::Kokkos::deep_copy(
+      ::Kokkos::View<Real*, Memory, ::Kokkos::MemoryUnmanaged>(data, from.extent(0)),
+      from);
+  }
+  PetscCallAbort(PETSC_COMM_SELF, VecRestoreArrayWriteAndMemType(to, &data));
+}
 
   /// @brief Position of column c in row r of a CSR pattern with sorted
   ///        columns. @return The position, or -1.
@@ -120,6 +162,7 @@
       RealView rule; ///< Barycentric coordinates and weight of the points of tau.
       int points;
       Real rho, mass; ///< rho, rho/dtEff.
+      Real tauInertia; ///< As FlowCoefficients.
       bool residual, newtonian, weak;
       CSRTarget target;
       EntryTable table;
@@ -218,7 +261,7 @@
           const Real speed2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
           const Real b2 = 4 * speed2 / (hk * hk);
           const Real cc = 4 * etaPoint / (rho * hk * hk);
-          return 1 / ::Kokkos::sqrt(b2 + cc * cc);
+          return 1 / ::Kokkos::sqrt(tauInertia + b2 + cc * cc);
         };
         const Real wc[3] = {Wsum[0] / 4, Wsum[1] / 4, Wsum[2] / 4};
         const Real tauC = tauAt(wc, eta);
@@ -467,7 +510,7 @@
   /**
    * @brief Prepares the fused assembly: the wall, the faces of the openings
    *        and the rule of the convective terms of tau.
-   * @param nodal Geometry of the flow (setupFlow()).
+   * @param nodal The mesh (setupMesh()).
    * @param host Mesh on the host, with its incidences computed.
    * @param qh Scalar P1 space, which numbers the vertices.
    * @param tauOrder Order of the rule of the convective terms of tau.
@@ -475,7 +518,7 @@
    *        rim of an opening are fixed.
    */
   template <class Mesh, class ScalarSpace>
-  FusedFlow makeFusedFlow(const FlowData& nodal, const Mesh& host, const ScalarSpace& qh,
+  FusedFlow makeFusedFlow(const P1Mesh& nodal, const Mesh& host, const ScalarSpace& qh,
     size_t tauOrder, bool membrane = false)
   {
     using Rodin::Index;
@@ -774,8 +817,8 @@
     const bool weak = isElastic(k.fluid);
     ::Kokkos::parallel_for("Fused::cells", ::Kokkos::RangePolicy<Exec>(0, s.cells),
       CellTerms{s.nodes, s.cellVertices, s.coordinates, s.fixed, f, s.rule, s.points,
-        k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target, *s.table, s.moving,
-        s.meshVelocity, s.volumeOld, s.volumeNew});
+        k.rho, k.rho / k.dtEff, k.tauInertia, k.residual, newtonian, weak, target,
+        *s.table, s.moving, s.meshVelocity, s.volumeOld, s.volumeNew});
     ::Kokkos::parallel_for("Fused::faces", ::Kokkos::RangePolicy<Exec>(0, s.faces),
       FaceTerms{s.nodes, s.faceVertices, s.faceGeometry, s.faceMitral, s.fixed, k.pIn,
         k.pOut, k.inletImpedance, k.mitralImpedance, target});

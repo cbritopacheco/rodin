@@ -444,7 +444,7 @@
    "outputs": [
     {
      "file": "<output>.csv",
-     "content": "Una fila por paso: `t` (s), `cycle`, `pVenous`, `pOut` (Pa), `valveOpen`, `qIn`, `qOut` (m³/s; `qIn` positivo es sangre que entra), `pInletMean`, `pOutletMean` (Pa), `maxSpeedComponent` (m/s), `assembly`, `solve` (s) e `iterations`, que en este programa vale siempre -1."
+     "content": "Una fila por paso: `t` (s), `cycle`, `pVenous`, `pOut` (Pa), `valveOpen`, `qIn`, `qOut` (m³/s; `qIn` positivo es sangre que entra), `pInletMean`, `pOutletMean` (Pa), `maxSpeedComponent` (m/s), `kineticEnergy` (J), `timeDissipation` (W, la que quita Euler implícito), `assembly`, `solve` (s) e `iterations`, que en este programa vale siempre -1."
     },
     {
      "file": "<output>.xdmf",
@@ -520,6 +520,7 @@
    "name": "KokkosAtriumFlowPETSc",
    "files": [
     "copos/solvers/atrium/gpu/AtriumFlow.cpp",
+    "copos/solvers/atrium/gpu/rheology",
     "copos/solvers/atrium/ventricle.inc",
     "copos/include/Copos/Run/Settings.h"
    ],
@@ -530,7 +531,7 @@
     "\\tau=\\left[\\Big(\\frac{2}{\\Delta t}\\Big)^2+\\Big(\\frac{2|u^n|}{h}\\Big)^2+\\Big(\\frac{4\\nu}{h^2}\\Big)^2\\right]^{-1/2}",
     "p_{at}=p_v+\\frac{Q}{K},\\qquad K=K_{at}\\ \\text{si}\\ p_{at}>p_v,\\quad K=K_p\\ \\text{si no}"
    ],
-   "method": "Resuelve las mismas ecuaciones que `KokkosAtriumFlow`; el archivo fuente es el mismo, compilado con `RODIN_ATRIUM_PETSC`. La matriz se ensambla en el dispositivo en formato COO sobre una matriz de PETSc de tipo Kokkos. Por defecto resuelve con `bcgs` y Jacobi, y parte de la solución del paso anterior. Cualquier opción de PETSc se puede cambiar en la línea de comandos; los bloques se llaman `u` y `p`.",
+   "method": "Resuelve las mismas ecuaciones que `KokkosAtriumFlow`; el archivo fuente es el mismo, compilado con `RODIN_ATRIUM_PETSC`. Un solo núcleo por celda escribe todos los términos en la matriz de PETSc, y es el mismo de los programas de reología (`rheology/fused.inc`). Por defecto resuelve con `bcgsl` de grado 4 y Jacobi; `solver=schur` usa el complemento de Schur de esos programas. Parte de la solución del paso anterior. Cualquier opción de PETSc se puede cambiar en la línea de comandos; los bloques se llaman `u` y `p`.",
    "inputs": "Los mismos que `KokkosAtriumFlow`: una malla MEDIT de tetraedros en milímetros, por ejemplo `resources/examples/Heart/Atrium/Coarse.mesh`, con venas 1, 2, 3 y 5, pared 4 y mitral 6. Requiere PETSc compilado con Kokkos.",
    "options": [
     {
@@ -569,8 +570,13 @@
      "meaning": "Nombre de las salidas y pasos entre campos."
     },
     {
+     "option": "solver",
+     "default_value": "jacobi",
+     "meaning": "`schur` baja las iteraciones de 101 a 14 en una caja de 2 261 vértices. En GPU no se ha medido: pruebe los dos."
+    },
+    {
      "option": "tolerance",
-     "default_value": "1e-8",
+     "default_value": "1e-8; 1e-10 con schur",
      "meaning": "Tolerancia relativa del solver lineal."
     },
     {
@@ -579,9 +585,14 @@
      "meaning": "Iteraciones máximas. Si se alcanzan, el programa termina con el motivo."
     },
     {
+     "option": "check_assembly",
+     "default_value": "0",
+     "meaning": "Paso en que se compara el sistema con el del ensamblaje genérico. Con 0 no se compara."
+    },
+    {
      "option": "-ksp_type, -pc_type y demás",
-     "default_value": "bcgs, jacobi",
-     "meaning": "Opciones de PETSc, con guion. Por ejemplo `-ksp_type bcgsl -ksp_bcgsl_ell 4`."
+     "default_value": "bcgsl, jacobi",
+     "meaning": "Opciones de PETSc, con guion. Por ejemplo `-ksp_type gmres`."
     }
    ],
    "outputs": [
@@ -594,15 +605,10 @@
      "content": "`velocity` y `pressure`, con sus archivos `.h5`."
     }
    ],
-   "example": "./copos/bin/KokkosAtriumFlowPETSc ../resources/examples/Heart/Atrium/Coarse.mesh cycles=1 steps=850 output=AtriumFlow -ksp_type bcgsl -ksp_bcgsl_ell 4",
-   "expected": "En una caja de prueba de 10 368 celdas un ciclo con `steps=85` termina en un minuto en CPU, con 100 a 140 iteraciones por paso. Los caudales y presiones coinciden con `KokkosAtriumFlow` en unas cinco cifras, y `qIn` y `qOut` son iguales en todas las cifras impresas, también con la válvula cerrada. Con `Coarse.mesh` el README de la carpeta da unos 6,3 GB de memoria, unas 420 iteraciones y 1,8 s por paso en una RTX 3060.",
+   "example": "./copos/bin/KokkosAtriumFlowPETSc ../resources/examples/Heart/Atrium/Coarse.mesh cycles=1 steps=850 output=AtriumFlow solver=schur",
+   "expected": "En una caja de prueba de 10 368 celdas un ciclo con `steps=85` termina en un minuto en CPU, con unas 100 iteraciones por paso. Los caudales y presiones coinciden con `KokkosAtriumFlow` en unas cinco cifras, y `qIn` y `qOut` son iguales en todas las cifras impresas, también con la válvula cerrada. Con `Coarse.mesh` el README de la carpeta da unos 6,3 GB de memoria, unas 420 iteraciones y 1,8 s por paso en una RTX 3060, medido con el ensamblaje anterior.",
    "limits": "Los mismos que `KokkosAtriumFlow`, salvo la memoria. Un solo proceso. La clave `restart` no existe aquí: con `-ksp_type gmres` use `-ksp_gmres_restart`.",
    "problems": [
-    {
-     "symptom": "`The linear solver failed at step 1: DIVERGED_BREAKDOWN` en la malla real.",
-     "cause": "`bcgs` con Jacobi se rompe en matrices grandes de este problema.",
-     "remedy": "Use `-ksp_type bcgsl -ksp_bcgsl_ell 4`."
-    },
     {
      "symptom": "`DIVERGED_ITS after N iterations`.",
      "cause": "Se alcanzó `max_iterations`.",
@@ -630,6 +636,10 @@
      "role": "Parámetros y claves."
     },
     {
+     "part": "`rheology/base.inc`, `fused.inc` y `solver.inc`",
+     "role": "Malla en el dispositivo, sumas del paso, ensamblaje y solver, comunes a los programas de la aurícula."
+    },
+    {
      "part": "`ventricle.inc`",
      "role": "Ventrículo reducido."
     },
@@ -640,24 +650,9 @@
     {
      "part": "bucle en el tiempo de `run`",
      "role": "Ventrículo, válvula, ensamblaje, resolución, caudales y salida."
-    },
-    {
-     "part": "`toHost`",
-     "role": "Copia la solución al anfitrión para escribirla."
     }
    ],
-   "improvements": [
-    {
-     "what": "Cambiar el solver por defecto a uno que no falle en la malla real.",
-     "why": "El valor por defecto se rompe en el primer paso con `Coarse.mesh`, según el README.",
-     "priority": "alta"
-    },
-    {
-     "what": "Una prueba automática corta con una caja sintética.",
-     "why": "Ninguna prueba de `ctest` ejecuta este programa.",
-     "priority": "media"
-    }
-   ]
+   "improvements": []
   },
   {
    "name": "KokkosAtriumRemesh",

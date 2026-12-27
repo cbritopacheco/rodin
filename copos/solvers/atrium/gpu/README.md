@@ -12,13 +12,19 @@ The same source builds two executables that differ only in the linear algebra:
 | Executable | Assembly | Linear solver |
 |---|---|---|
 | `KokkosAtriumFlow` | native Kokkos sparse matrix | cuDSS (`RODIN_USE_CUDSS`), else Kokkos-Kernels GMRES with Jacobi |
-| `KokkosAtriumFlowPETSc` | COO assembly into a PETSc matrix of the Kokkos type | PETSc KSP on the device: BiCGStab with Jacobi by default, any PETSc option on the command line |
+| `KokkosAtriumFlowPETSc` | one kernel per cell into a PETSc matrix of the Kokkos type (`rheology/fused.inc`) | PETSc KSP on the device: BiCGStab(4) with Jacobi, or `solver=schur`; any PETSc option on the command line |
 
 `KokkosAtriumFlowPETSc` is built when Rodin finds a PETSc configured with
 Kokkos (`Rodin::Kokkos::PETSc`). Each solve starts from the previous step.
 
 `KokkosAtriumRheologyPETSc` (`AtriumRheology.cpp`, PETSc path only) adds the
-fluids of the CPU driver: see [Rheology](#rheology).
+fluids of the CPU driver: see [Rheology](#rheology). The PETSc flow is its case
+`fluid=N order=1 stab=split` with the term of the time step in $\tau$, and both
+use the same assembly, solver and sums (`rheology/base.inc`, `fused.inc`,
+`solver.inc`). With one CPU thread on 2 261 vertices, a step takes 0.030 s with
+`solver=schur` in the solve and 0.021 s in the assembly; with an integrator per
+term, BiCGStab and Jacobi, it took 0.127 and 0.113 s, for the same printed
+digits.
 
 ## Domain and openings
 
@@ -214,8 +220,8 @@ On an RTX 3060 (12 GB) the native path ran meshes of up to 113 104
 unknowns (4.9 GB with GMRES, 5.6 GB with cuDSS) and ran out of memory on
 `Coarse.mesh` (561 036 unknowns) in its symbolic assembly
 (`"Rodin symbolic ranks"`), with either solver: about 43 kB per unknown. The
-PETSc path assembles through the COO pattern of the Kokkos PETSc module,
-which is sorted by ranges of rows to bound its memory: `KokkosAtriumFlowPETSc`
+PETSc path assembled through the COO pattern of the Kokkos PETSc module,
+before the fused kernel, sorted by ranges of rows to bound its memory: `KokkosAtriumFlowPETSc`
 peaked at 6.3 GB on `Coarse.mesh` on that card (6.7 GB with ILU(0)).
 
 ## Status
@@ -253,11 +259,13 @@ Keys: `cycles`, `steps` (per cycle), `period`, `rho`, `mu`, `p_in`,
 `p_in_amplitude`, `ramp`, `z_in`, `lv` (0: prescribed `p_out`), `output`,
 `output_every`, `scale` and, for the iterative solvers, `tolerance`,
 `max_iterations` and `restart`. The last one belongs to the native GMRES: with
-PETSc it is `-ksp_gmres_restart`. An unknown key stops the program.
+PETSc it is `-ksp_gmres_restart`. PETSc adds `solver` (`jacobi`, `schur`) and
+`check_assembly`, the step whose system is compared with that of the generic
+assembly. An unknown key stops the program.
 
 ```sh
 build-cuda/copos/bin/KokkosAtriumFlowPETSc /path/to/Coarse.mesh \
-  cycles=2 steps=850 output=atrium -ksp_type bcgsl -ksp_bcgsl_ell 4
+  cycles=2 steps=850 output=atrium solver=schur
 build-cuda/copos/bin/KokkosAtriumRheologyPETSc /path/to/Coarse.mesh \
   fluid=TVE cycles=2 steps=850 output=atrium_TVE
 ```
