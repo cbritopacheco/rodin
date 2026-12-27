@@ -49,9 +49,10 @@ namespace Copos::Coronary
   }
 
   /**
-   * @brief Warns about the boundary conditions without faces.
+   * @brief Warns about the boundary conditions that lack faces.
    *
-   * Such a condition has no effect, and no other part of a program tells it.
+   * Without any face a condition has no effect. With a label missing, one of its parts
+   * has none, such as an outlet that stays closed. No other part of a program tells it.
    *
    * @tparam MeshType Type of the mesh.
    * @param[in] mesh Mesh. This process must hold the whole of it.
@@ -64,13 +65,22 @@ namespace Copos::Coronary
     const auto present = getFaceLabels(mesh);
     for (const auto& [name, labels] : conditions)
     {
-      if (std::ranges::none_of(
-            labels, [&](const auto label) { return present.contains(label); }))
+      std::string missing;
+      size_t count = 0;
+      for (const auto label : labels)
       {
-        Rodin::Alert::Warning()
-          << "No face of the mesh has the labels of the " << name
-          << ". This boundary condition has no effect." << Rodin::Alert::Raise;
+        if (present.contains(label))
+          continue;
+        missing += (count++ ? ", " : "") + std::to_string(label);
       }
+      if (count == 0)
+        continue;
+      Rodin::Alert::Warning() << "No face of the mesh has the label " << missing
+                              << " of the " << name << ". "
+                              << (count == labels.size()
+                                     ? "This boundary condition has no effect."
+                                     : "The other labels of this condition have faces.")
+                              << Rodin::Alert::Raise;
     }
   }
 

@@ -251,7 +251,7 @@
     },
     {
      "part": "`warnAboutEmptyConditions` (`Copos/Coronary/Mesh.h`)",
-     "role": "Aviso cuando una condición de contorno no tiene caras."
+     "role": "Aviso cuando a una condición de contorno le faltan caras, y de qué etiqueta."
     },
     {
      "part": "Bucle en el tiempo",
@@ -619,7 +619,7 @@
     },
     {
      "part": "`warnAboutEmptyConditions` (`Copos/Coronary/Mesh.h`)",
-     "role": "Aviso cuando una condición de contorno no tiene caras."
+     "role": "Aviso cuando a una condición de contorno le faltan caras, y de qué etiqueta."
     },
     {
      "part": "Bucle en el tiempo",
@@ -850,7 +850,7 @@
     },
     {
      "part": "`warnAboutEmptyConditions` (`Copos/Coronary/Mesh.h`)",
-     "role": "Aviso cuando una condición de contorno no tiene caras."
+     "role": "Aviso cuando a una condición de contorno le faltan caras, y de qué etiqueta."
     },
     {
      "part": "Bucle en el tiempo",
