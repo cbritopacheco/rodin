@@ -257,6 +257,7 @@
 
 #include "Copos/Run/Progress.h"
 #include "Copos/Run/SchurSolver.h"
+#include "Copos/Run/Settings.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
@@ -351,31 +352,18 @@ namespace
   Parameters parse(int argc, char** argv)
   {
     Parameters P;
-    std::map<std::string, std::string> kv;
-    for (int i = 2; i < argc; ++i)
-    {
-      const std::string a = argv[i];
-      const auto eq = a.find('=');
-      if (a.rfind("-", 0) == 0 || eq == std::string::npos)
-        continue; // Kokkos and PETSc arguments.
-      kv[a.substr(0, eq)] = a.substr(eq + 1);
-    }
-    const auto real = [&](const char* key, Real& out) {
-      if (kv.count(key))
-        out = std::stod(kv[key]);
-    };
-    const auto count = [&](const char* key, size_t& out) {
-      if (kv.count(key))
-        out = std::stoul(kv[key]);
-    };
+    const Copos::Run::Settings settings(argc - 1, argv + 1);
+    const auto real = [&](const char* key, Real& out) { out = settings.get(key, out); };
+    const auto count = [&](
+                         const char* key, size_t& out) { out = settings.get(key, out); };
     const auto choice = [&](const char* key, const char* yes, const char* no, bool& out) {
-      if (!kv.count(key))
+      if (!settings.has(key))
         return;
-      if (kv[key] != yes && kv[key] != no)
+      if (settings.get(key, "") != yes && settings.get(key, "") != no)
       {
         throw std::invalid_argument(std::string(key) + " is " + yes + " or " + no + ".");
       }
-      out = kv[key] == yes;
+      out = settings.get(key, "") == yes;
     };
     real("scale", P.scale);
     real("period", P.period);
@@ -405,9 +393,9 @@ namespace
     count("output_every", P.outputEvery);
     real("age_threshold", P.ageThreshold);
     const auto list = [&](const char* key, std::vector<Real>& out) {
-      if (!kv.count(key))
+      if (!settings.has(key))
         return;
-      std::string r = kv[key];
+      std::string r = settings.get(key, "");
       std::replace(r.begin(), r.end(), ',', ' ');
       std::istringstream in(r);
       out.clear();
@@ -416,12 +404,12 @@ namespace
     };
     const auto named = [&](const char* key, std::initializer_list<const char*> values,
                          std::string& out) {
-      if (!kv.count(key))
+      if (!settings.has(key))
         return;
       std::string all;
       for (const char* value : values)
       {
-        if (kv[key] == value)
+        if (settings.get(key, "") == value)
         {
           out = value;
           return;
@@ -449,20 +437,20 @@ namespace
     named("solver", {"jacobi", "schur"}, P.solver);
     named("verify", {"transport", "rheology"}, P.verify);
     choice("init", "steady", "uniform", P.steadyStart);
-    if (kv.count("transport"))
+    if (settings.has("transport"))
     {
-      P.transport = std::stoi(kv["transport"]);
+      P.transport = settings.get("transport", P.transport);
       if (P.transport != 1 && P.transport != 2)
         throw std::invalid_argument("transport is 1 or 2.");
     }
     // The Newtonian fluid of a set of constants has its eta_inf.
-    if (!kv.count("mu") && (P.blood == "ref" || P.etaInf > 0))
+    if (!settings.has("mu") && (P.blood == "ref" || P.etaInf > 0))
       P.mu = P.etaInf > 0 ? P.etaInf : Real(0.0035);
-    if (kv.count("tracers"))
-      P.tracers = kv["tracers"] != "0";
-    if (kv.count("region"))
+    if (settings.has("tracers"))
+      P.tracers = settings.get("tracers", "") != "0";
+    if (settings.has("region"))
     {
-      std::string r = kv["region"];
+      std::string r = settings.get("region", "");
       std::replace(r.begin(), r.end(), ',', ' ');
       std::istringstream in(r);
       for (auto& v : P.region)
@@ -475,21 +463,21 @@ namespace
     choice("assembly", "fused", "generic", P.fused);
     choice("renumber", "1", "0", P.renumber);
     choice("inlet", "developed", "relaxed", P.developedInlet);
-    if (kv.count("lv"))
-      P.ventricle = kv["lv"] != "0";
-    if (kv.count("output"))
-      P.output = kv["output"];
-    if (kv.count("restart"))
-      P.restart = kv["restart"];
-    if (kv.count("order"))
+    if (settings.has("lv"))
+      P.ventricle = settings.get("lv", "") != "0";
+    if (settings.has("output"))
+      P.output = settings.get("output", "");
+    if (settings.has("restart"))
+      P.restart = settings.get("restart", "");
+    if (settings.has("order"))
     {
-      P.order = std::stoi(kv["order"]);
+      P.order = settings.get("order", P.order);
       if (P.order != 1 && P.order != 2)
         throw std::invalid_argument("order is 1 or 2.");
     }
-    if (kv.count("fluid"))
+    if (settings.has("fluid"))
     {
-      std::string f = kv["fluid"];
+      std::string f = settings.get("fluid", "");
       std::transform(f.begin(), f.end(), f.begin(),
         [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
       if (f == "N")
@@ -512,6 +500,7 @@ namespace
         throw std::invalid_argument("fluid is N, CY, VE, TVE, PTT or GNP.");
       P.fluidName = f;
     }
+    settings.requireAllRead();
     return P;
   }
 
