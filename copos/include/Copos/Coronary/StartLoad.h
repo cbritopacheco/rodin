@@ -12,7 +12,6 @@
 #define COPOS_CORONARY_STARTLOAD_H
 
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -153,9 +152,7 @@ namespace Copos::Coronary
     equilibrium.assemble();
     Solver::KSP ksp(equilibrium);
     Solver::SNES newton(ksp);
-    [[maybe_unused]] PetscErrorCode ierr =
-      SNESSetOptionsPrefix(newton.getHandle(), prefix.c_str());
-    assert(ierr == PETSC_SUCCESS);
+    Run::checkPETSc(SNESSetOptionsPrefix(newton.getHandle(), prefix.c_str()));
     newton.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
     newton.setStateUpdate(
       [&](const PETSc::Math::Vector& state) { displacement.setData(state, 0); });
@@ -182,8 +179,8 @@ namespace Copos::Coronary
       done *= 2;
       increments *= 2;
       // Newton starts again from the last equilibrium.
-      ierr = VecCopy(balanced.getData(), equilibrium.getLinearSystem().getSolution());
-      assert(ierr == PETSC_SUCCESS);
+      Run::checkPETSc(
+        VecCopy(balanced.getData(), equilibrium.getLinearSystem().getSolution()));
       displacement.setData(balanced.getData());
     }
     return solved;

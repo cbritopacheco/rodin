@@ -190,8 +190,11 @@ int main(int argc, char** argv)
         throw std::runtime_error(
           "The wall did not converge in step " + std::to_string(step) + ".");
       if (isRoot)
+      {
+        Copos::Run::warnUnreadOptions();
         std::cout << Copos::Run::progress(step, nSteps) << "Step " << step << ", time "
                   << step * dt << ", Newton iterations = " << snes.getIterationNumber() << std::endl;
+      }
 
       acc = u;
       acc -= uPred;

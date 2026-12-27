@@ -102,12 +102,44 @@ namespace
     EXPECT_THROW(Copos::Run::readOption("-t_steps", offset, 1), std::invalid_argument);
   }
 
+  TEST(COPOS_Run_Options, TextInPlaceOfANumberStops)
+  {
+    // PETSc writes its own message and would leave a zero.
+    give("-t_word", "fast");
+    Real step = 1;
+    size_t count = 3;
+    bool flag = true;
+    EXPECT_THROW(Copos::Run::readOption("-t_word", step), std::invalid_argument);
+    EXPECT_THROW(Copos::Run::readOption("-t_word", count), std::invalid_argument);
+    EXPECT_THROW(Copos::Run::readOption("-t_word", flag), std::invalid_argument);
+    EXPECT_EQ(step, 1);
+    EXPECT_EQ(count, 3);
+    EXPECT_TRUE(flag);
+  }
+
   TEST(COPOS_Run_Options, NaNIsOutsideEveryInterval)
   {
     EXPECT_THROW(
       Copos::Run::checkOption<Real>("-t_nan", std::numeric_limits<Real>::quiet_NaN(),
         -std::numeric_limits<Real>::infinity(), std::numeric_limits<Real>::infinity()),
       std::invalid_argument);
+  }
+
+  TEST(COPOS_Run_Options, UnreadOptionsAreFound)
+  {
+    give("-t_misspelled", "1");
+    give("-t_right", "1");
+    Copos::Run::setDefaultOption("-t_of_the_code", "1");
+    int value = 0;
+    Copos::Run::readOption("-t_right", value);
+    const std::string unread = Copos::Run::getUnreadOptions([](const std::string& name) {
+      return name.starts_with("t_") && !Copos::Run::getDefaultOptions().contains(name);
+    });
+    EXPECT_NE(unread.find(" -t_misspelled"), std::string::npos) << unread;
+    EXPECT_EQ(unread.find("-t_right"), std::string::npos) << unread;
+    EXPECT_EQ(unread.find("-t_of_the_code"), std::string::npos) << unread;
+    EXPECT_THROW(Copos::Run::requireAllRead("t_miss"), std::invalid_argument);
+    EXPECT_NO_THROW(Copos::Run::requireAllRead("t_right"));
   }
 
   TEST(COPOS_Run_Options, DefaultYieldsToTheCommandLine)

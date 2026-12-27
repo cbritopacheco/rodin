@@ -83,6 +83,7 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/ReusedSolve.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Solid/GradedYeoh.h"
 
@@ -452,6 +453,7 @@ int main(int argc, char** argv)
     Solver::SNES snes(kspSolid);
     SNESSetOptionsPrefix(snes.getHandle(), "coronary_solid_");
     snes.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
+    Copos::Run::ReusedNewton wallNewton(snes, Copos::Run::ReusedNewton::Kept::Tangent);
     snes.setStateUpdate([&](const PETSc::Math::Vector& state) {
       etaState.setData(state, 0);
       dState = dOld;
@@ -643,6 +645,7 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
+        Copos::Run::warnUnreadOptions();
         Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Coronary monolithic ALE FSI step " << step << " / "
                       << cfg.nsteps << Alert::Raise;
         printState(ventricle, heartMotion);
@@ -745,8 +748,7 @@ int main(int argc, char** argv)
             fluidState, false, loadToTraction.getLinearSystem().getVector());
           Copos::Run::solve(loadSolver);
           solidTraction.setData(trace.getSolution().getData());
-          snes.solve();
-          if (!snes.converged())
+          if (!wallNewton.solve())
           {
             throw std::runtime_error("The wall did not converge in step " +
               std::to_string(step) + ", iteration " + std::to_string(k) +

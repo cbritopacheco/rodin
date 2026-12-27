@@ -11,7 +11,6 @@
 #ifndef COPOS_RUN_LINEARSOLVE_H
 #define COPOS_RUN_LINEARSOLVE_H
 
-#include <cassert>
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -21,6 +20,8 @@
 #include <Rodin/PETSc.h>
 #include <Rodin/Solver.h>
 #include <Rodin/Types.h>
+
+#include "Copos/Run/Options.h"
 
 namespace Copos::Run
 {
@@ -32,9 +33,7 @@ namespace Copos::Run
   inline bool hasConverged(::KSP ksp)
   {
     ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
-    const PetscErrorCode ierr = KSPGetConvergedReason(ksp, &reason);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkPETSc(KSPGetConvergedReason(ksp, &reason));
     return reason > 0;
   }
 
@@ -51,15 +50,11 @@ namespace Copos::Run
     if (hasConverged(ksp))
       return;
     ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
-    PetscErrorCode ierr = KSPGetConvergedReason(ksp, &reason);
-    assert(ierr == PETSC_SUCCESS);
+    checkPETSc(KSPGetConvergedReason(ksp, &reason));
     const char* prefix = nullptr;
-    ierr = KSPGetOptionsPrefix(ksp, &prefix);
-    assert(ierr == PETSC_SUCCESS);
+    checkPETSc(KSPGetOptionsPrefix(ksp, &prefix));
     PetscInt iterations = 0;
-    ierr = KSPGetIterationNumber(ksp, &iterations);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkPETSc(KSPGetIterationNumber(ksp, &iterations));
     throw std::runtime_error("The linear solver '" + std::string(prefix ? prefix : "") +
       "' did not converge (" + KSPConvergedReasons[reason] + ") in " +
       std::to_string(iterations) + " iterations.");

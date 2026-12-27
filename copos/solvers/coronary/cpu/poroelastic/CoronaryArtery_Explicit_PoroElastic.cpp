@@ -60,6 +60,7 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/ReusedSolve.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Solid/GradedYeoh.h"
 
@@ -449,6 +450,7 @@ int main(int argc, char** argv)
     Solver::KSP kspSolid(solid);
     Solver::SNES snes(kspSolid);
     snes.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
+    Copos::Run::ReusedNewton wallNewton(snes, Copos::Run::ReusedNewton::Kept::Tangent);
     snes.setStateUpdate([&](const PETSc::Math::Vector& state) {
       etaState.setData(state, 0);
       dState = dOld;
@@ -538,6 +540,7 @@ int main(int argc, char** argv)
       newmark.predict(dOld);
       dIter = dPred;
 
+      Copos::Run::warnUnreadOptions();
       Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Coronary explicit ALE FSI step " << step << " / " << cfg.nsteps
                     << "  (coupling iterations: " << cfg.coupling.iterations << ")"
                     << Alert::Raise;
@@ -546,8 +549,7 @@ int main(int argc, char** argv)
       size_t couple = 0;
       const auto solveWall = [&] {
         ++couple;
-        snes.solve();
-        if (!snes.converged())
+        if (!wallNewton.solve())
         {
           throw std::runtime_error("The wall did not converge in step " +
             std::to_string(step) + ", coupling iteration " + std::to_string(couple) +

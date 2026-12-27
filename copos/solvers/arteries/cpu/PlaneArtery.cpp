@@ -349,6 +349,7 @@ namespace Rodin::Examples::ViscoelasticFluids
 
   void PlaneArtery::report(int cycle, Real secondsLeft) const
   {
+    Copos::Run::warnUnreadOptions();
     Alert::Info() << Copos::Run::progress(m_step + 1, m_cfg.cycles * m_cfg.stepsPerCycle)
                   << "---- Step " << (m_step + 1) << '/'
                   << (m_cfg.cycles * m_cfg.stepsPerCycle) << "  cycle " << (cycle + 1)

@@ -12,7 +12,6 @@
 #define COPOS_CORONARY_INTERFACESCATTER_H
 
 #include <array>
-#include <cassert>
 #include <cstddef>
 #include <functional>
 #include <stdexcept>
@@ -136,20 +135,14 @@ namespace Copos::Coronary
 
         ::IS from = PETSC_NULLPTR;
         ::IS to = PETSC_NULLPTR;
-        PetscErrorCode ierr =
-          ISCreateGeneral(comm, static_cast<PetscInt>(solidRows.size()), solidRows.data(),
-            PETSC_COPY_VALUES, &from);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = ISCreateGeneral(comm, static_cast<PetscInt>(m_fluidRows.size()),
-          m_fluidRows.data(), PETSC_COPY_VALUES, &to);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecScatterCreate(solid.getData(), from, fluid.getData(), to, &m_scatter);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = ISDestroy(&from);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = ISDestroy(&to);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        Run::checkPETSc(ISCreateGeneral(comm, static_cast<PetscInt>(solidRows.size()),
+          solidRows.data(), PETSC_COPY_VALUES, &from));
+        Run::checkPETSc(ISCreateGeneral(comm, static_cast<PetscInt>(m_fluidRows.size()),
+          m_fluidRows.data(), PETSC_COPY_VALUES, &to));
+        Run::checkPETSc(
+          VecScatterCreate(solid.getData(), from, fluid.getData(), to, &m_scatter));
+        Run::checkPETSc(ISDestroy(&from));
+        Run::checkPETSc(ISDestroy(&to));
       }
 
       InterfaceScatter(const InterfaceScatter&) = delete;
@@ -252,15 +245,11 @@ namespace Copos::Coronary
         source.flush();
         std::as_const(target).flush();
         target.flush();
-        PetscErrorCode ierr = VecSet(target.getData(), 0.0);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecScatterBegin(
-          m_scatter, source.getData(), target.getData(), INSERT_VALUES, mode);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecScatterEnd(
-          m_scatter, source.getData(), target.getData(), INSERT_VALUES, mode);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        Run::checkPETSc(VecSet(target.getData(), 0.0));
+        Run::checkPETSc(VecScatterBegin(
+          m_scatter, source.getData(), target.getData(), INSERT_VALUES, mode));
+        Run::checkPETSc(VecScatterEnd(
+          m_scatter, source.getData(), target.getData(), INSERT_VALUES, mode));
         Run::updateGhosts(target.getData());
       }
 

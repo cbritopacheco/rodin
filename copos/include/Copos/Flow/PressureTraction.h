@@ -12,8 +12,6 @@
  * @brief Interface traction of a uniform pressure.
  */
 
-#include <cassert>
-
 #include <Rodin/PETSc.h>
 #include <Rodin/Variational.h>
 
@@ -64,11 +62,8 @@ namespace Copos::Flow
     solver.setType(KSPCG);
     solver.setTolerances(1e-12, PETSC_DEFAULT, PETSC_DEFAULT, PETSC_DEFAULT);
     ::PC preconditioner = PETSC_NULLPTR;
-    PetscErrorCode ierr = KSPGetPC(solver.getHandle(), &preconditioner);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = PCSetType(preconditioner, PCJACOBI);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    Run::checkPETSc(KSPGetPC(solver.getHandle(), &preconditioner));
+    Run::checkPETSc(PCSetType(preconditioner, PCJACOBI));
     Run::solve(solver);
     traction.setData(trace.getSolution().getData());
   }

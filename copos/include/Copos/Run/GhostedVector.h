@@ -12,12 +12,13 @@
 #ifndef COPOS_RUN_GHOSTEDVECTOR_H
 #define COPOS_RUN_GHOSTEDVECTOR_H
 
-#include <cassert>
 #include <cmath>
 
 #include <petscvec.h>
 
 #include <Rodin/Types.h>
+
+#include "Copos/Run/Options.h"
 
 namespace Copos::Run
 {
@@ -27,11 +28,8 @@ namespace Copos::Run
    */
   inline void updateGhosts(::Vec v)
   {
-    PetscErrorCode ierr = VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkPETSc(VecGhostUpdateBegin(v, INSERT_VALUES, SCATTER_FORWARD));
+    checkPETSc(VecGhostUpdateEnd(v, INSERT_VALUES, SCATTER_FORWARD));
   }
 
   /**
@@ -42,9 +40,7 @@ namespace Copos::Run
    */
   inline void axpy(Rodin::Real a, const ::Vec& x, ::Vec& y)
   {
-    PetscErrorCode ierr = VecAXPY(y, a, x);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkPETSc(VecAXPY(y, a, x));
     updateGhosts(y);
   }
 
@@ -59,11 +55,8 @@ namespace Copos::Run
   inline void combine(
     Rodin::Real a, const ::Vec& x, Rodin::Real b, const ::Vec& y, ::Vec& z)
   {
-    PetscErrorCode ierr = VecCopy(y, z);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecScale(z, b);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkPETSc(VecCopy(y, z));
+    checkPETSc(VecScale(z, b));
     axpy(a, x, z);
   }
 
@@ -79,14 +72,11 @@ namespace Copos::Run
   inline Rodin::Real getLargestEntry(const ::Vec& v)
   {
     PetscReal norm = 0.0;
-    PetscErrorCode ierr = VecNorm(v, NORM_2, &norm);
-    assert(ierr == PETSC_SUCCESS);
+    checkPETSc(VecNorm(v, NORM_2, &norm));
     if (std::isfinite(norm))
     {
-      ierr = VecNorm(v, NORM_INFINITY, &norm);
-      assert(ierr == PETSC_SUCCESS);
+      checkPETSc(VecNorm(v, NORM_INFINITY, &norm));
     }
-    (void)ierr;
     return norm;
   }
 
@@ -96,9 +86,7 @@ namespace Copos::Run
    */
   inline void setZero(::Vec& v)
   {
-    PetscErrorCode ierr = VecZeroEntries(v);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkPETSc(VecZeroEntries(v));
     updateGhosts(v);
   }
 }

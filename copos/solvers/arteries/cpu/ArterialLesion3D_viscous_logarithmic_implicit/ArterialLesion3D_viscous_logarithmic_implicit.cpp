@@ -1954,16 +1954,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       ::Vec v = m_n.getSolution().getData();
       PetscInt size = 0;
       PetscScalar* data = nullptr;
-      PetscErrorCode ierr = VecGetLocalSize(v, &size);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecGetArray(v, &data);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecGetLocalSize(v, &size));
+      Copos::Run::checkPETSc(VecGetArray(v, &data));
       const Real nMax = owensNst(0.0);
       for (PetscInt i = 0; i < size; ++i)
         data[i] = std::isfinite(data[i]) ? std::clamp<Real>(data[i], 1.0, nMax) : 1.0;
-      ierr = VecRestoreArray(v, &data);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
+      Copos::Run::checkPETSc(VecRestoreArray(v, &data));
     }
     m_nNm1.setData(m_nOld.getData());
     m_nOld.setData(m_n.getSolution().getData());
@@ -3305,15 +3301,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       ::Vec v = m_age.getSolution().getData();
       PetscInt size = 0;
       PetscScalar* data = nullptr;
-      PetscErrorCode ierr = VecGetLocalSize(v, &size);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecGetArray(v, &data);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecGetLocalSize(v, &size));
+      Copos::Run::checkPETSc(VecGetArray(v, &data));
       for (PetscInt i = 0; i < size; ++i)
         data[i] = std::isfinite(data[i]) ? std::clamp<Real>(data[i], 0.0, m_t) : 0.0;
-      ierr = VecRestoreArray(v, &data);
-      assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
+      Copos::Run::checkPETSc(VecRestoreArray(v, &data));
     }
     m_ageNm1.setData(m_ageOld.getData());
     m_ageOld.setData(m_age.getSolution().getData());
@@ -3710,7 +3702,6 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     // Newton about (u^k, psi^k), from (u^n, psi^n), as in the 2D driver.
     ::KSPConvergedReason reason = KSP_CONVERGED_ITS;
-    PetscErrorCode ierr = PETSC_SUCCESS;
     // The Krylov initial guess of a solve with a reused preconditioner, kept
     // in case that solve has to be repeated with a fresh one.
     ::Vec guess = PETSC_NULLPTR;
@@ -3827,16 +3818,11 @@ namespace Rodin::Examples::ViscoelasticFluids
       if (check)
       {
         auto& ls = m_flow.getLinearSystem();
-        ierr = MatDuplicate(ls.getOperator(), MAT_COPY_VALUES, &checkA);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecDuplicate(ls.getVector(), &checkB);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecCopy(ls.getVector(), checkB);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecDuplicate(ls.getSolution(), &checkX);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecCopy(ls.getSolution(), checkX);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(MatDuplicate(ls.getOperator(), MAT_COPY_VALUES, &checkA));
+        Copos::Run::checkPETSc(VecDuplicate(ls.getVector(), &checkB));
+        Copos::Run::checkPETSc(VecCopy(ls.getVector(), checkB));
+        Copos::Run::checkPETSc(VecDuplicate(ls.getSolution(), &checkX));
+        Copos::Run::checkPETSc(VecCopy(ls.getSolution(), checkX));
       }
 
       // Lagged preconditioner (Config::pcReuseSolves): reused while the Krylov
@@ -3850,8 +3836,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       // A lagged preconditioner needs a Krylov method: with preonly it would be
       // the solution operator of an earlier matrix.
       ::KSPType kspType = nullptr;
-      ierr = KSPGetType(ksp, &kspType);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(KSPGetType(ksp, &kspType));
       const bool krylov = kspType && std::strcmp(kspType, KSPPREONLY) != 0;
       bool reuse = krylov && m_cfg.pcReuseSolves > 1 && m_pcBuilt && !m_pcStale &&
         m_pcSolves < m_cfg.pcReuseSolves;
@@ -3859,32 +3844,24 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         if (!guess)
         {
-          ierr = VecDuplicate(x, &guess);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecDuplicate(x, &guess));
         }
-        ierr = VecCopy(x, guess);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecCopy(x, guess));
       }
-      ierr = KSPSetReusePreconditioner(ksp, reuse ? PETSC_TRUE : PETSC_FALSE);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(
+        KSPSetReusePreconditioner(ksp, reuse ? PETSC_TRUE : PETSC_FALSE));
       solveSystem();
       PetscInt its = 0;
-      ierr = KSPGetConvergedReason(ksp, &reason);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = KSPGetIterationNumber(ksp, &its);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(KSPGetConvergedReason(ksp, &reason));
+      Copos::Run::checkPETSc(KSPGetIterationNumber(ksp, &its));
       if (reuse && reason <= 0)
       {
         m_timing.kspIterations += static_cast<int>(its);
-        ierr = VecCopy(guess, x);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = KSPSetReusePreconditioner(ksp, PETSC_FALSE);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecCopy(guess, x));
+        Copos::Run::checkPETSc(KSPSetReusePreconditioner(ksp, PETSC_FALSE));
         solveSystem();
-        ierr = KSPGetConvergedReason(ksp, &reason);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = KSPGetIterationNumber(ksp, &its);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(KSPGetConvergedReason(ksp, &reason));
+        Copos::Run::checkPETSc(KSPGetIterationNumber(ksp, &its));
         reuse = false;
       }
       if (!reuse)
@@ -3911,12 +3888,9 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         if (reason > 0)
           m_jacobianConsistent = checkJacobian(checkA, checkB, checkX, x);
-        ierr = MatDestroy(&checkA);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecDestroy(&checkB);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecDestroy(&checkX);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(MatDestroy(&checkA));
+        Copos::Run::checkPETSc(VecDestroy(&checkB));
+        Copos::Run::checkPETSc(VecDestroy(&checkX));
       }
       if (m_jacobianConsistent)
       {
@@ -3987,10 +3961,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
     if (guess)
     {
-      ierr = VecDestroy(&guess);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecDestroy(&guess));
     }
-    (void)ierr;
 
     if (!converged && m_failure.empty())
     {
@@ -4040,13 +4012,10 @@ namespace Rodin::Examples::ViscoelasticFluids
     // of F about x^k: F(x) = A(x) x - b(x), F'(x^k) = A(x^k). With d = x1 - x0
     // (the Newton increment), (F(x0 + e d) - F(x0))/e - A0 d = O(e) when A0
     // is the exact Jacobian; a wrong term leaves an O(1) residue.
-    PetscErrorCode ierr = PETSC_SUCCESS;
-    const auto copy = [&ierr](::Vec v) {
+    const auto copy = [](::Vec v) {
       ::Vec c = PETSC_NULLPTR;
-      ierr = VecDuplicate(v, &c);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecCopy(v, c);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecDuplicate(v, &c));
+      Copos::Run::checkPETSc(VecCopy(v, c));
       return c;
     };
     // The field parts: x0 is the iterate, x1 the solution of the solve.
@@ -4065,39 +4034,30 @@ namespace Rodin::Examples::ViscoelasticFluids
       // misses them adds dA (g - x) to the difference quotient.
       const Real a = m_cfg.jacobianPerturbation;
       ::Vec free = copy(b0);
-      ierr = VecSet(free, 1.0);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecSet(free, 1.0));
       PetscInt rowBegin = 0, rowEnd = 0;
-      ierr = MatGetOwnershipRange(A0, &rowBegin, &rowEnd);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(MatGetOwnershipRange(A0, &rowBegin, &rowEnd));
       for (PetscInt i = rowBegin; i < rowEnd; ++i)
       {
         PetscInt n = 0;
         const PetscInt* cols = nullptr;
         const PetscScalar* vals = nullptr;
-        ierr = MatGetRow(A0, i, &n, &cols, &vals);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(MatGetRow(A0, i, &n, &cols, &vals));
         bool dirichlet = true;
         for (PetscInt j = 0; j < n && dirichlet; ++j)
           dirichlet = cols[j] == i || vals[j] == 0.0;
-        ierr = MatRestoreRow(A0, i, &n, &cols, &vals);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(MatRestoreRow(A0, i, &n, &cols, &vals));
         if (dirichlet)
-          ierr = VecSetValue(free, i, 0.0, INSERT_VALUES);
-        assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecSetValue(free, i, 0.0, INSERT_VALUES));
       }
-      ierr = VecAssemblyBegin(free);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecAssemblyEnd(free);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecAssemblyBegin(free));
+      Copos::Run::checkPETSc(VecAssemblyEnd(free));
 
       ::PetscRandom random = PETSC_NULLPTR;
-      ierr = PetscRandomCreate(m_mesh.getContext().getCommunicator(), &random);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = PetscRandomSetInterval(random, -1.0, 1.0);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = PetscRandomSetFromOptions(random);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(
+        PetscRandomCreate(m_mesh.getContext().getCommunicator(), &random));
+      Copos::Run::checkPETSc(PetscRandomSetInterval(random, -1.0, 1.0));
+      Copos::Run::checkPETSc(PetscRandomSetFromOptions(random));
       const Real U = m_meanVelocity;
       const std::array<Real, 4> scale{a * U, a * m_cfg.rho * U * U, a, a};
       const std::array<::Vec, 4> base{u0, p0, d0, o0};
@@ -4109,31 +4069,22 @@ namespace Rodin::Examples::ViscoelasticFluids
         for (size_t b = 0; b < 4; ++b)
         {
           PetscInt rb = 0, re = 0, n = 0;
-          ierr = VecGetOwnershipRange(from[b], &rb, &re);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecGetSize(from[b], &n);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecGetOwnershipRange(from[b], &rb, &re));
+          Copos::Run::checkPETSc(VecGetSize(from[b], &n));
           ::IS is = PETSC_NULLPTR;
-          ierr =
-            ISCreateStride(PetscObjectComm((PetscObject)free), re - rb, off + rb, 1, &is);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(ISCreateStride(
+            PetscObjectComm((PetscObject)free), re - rb, off + rb, 1, &is));
           ::Vec mask = PETSC_NULLPTR;
-          ierr = VecGetSubVector(free, is, &mask);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecGetSubVector(free, is, &mask));
           ::Vec r = PETSC_NULLPTR;
-          ierr = VecDuplicate(mask, &r);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecSetRandom(r, random);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecPointwiseMult(r, r, mask);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecDuplicate(mask, &r));
+          Copos::Run::checkPETSc(VecSetRandom(r, random));
+          Copos::Run::checkPETSc(VecPointwiseMult(r, r, mask));
           if (to[b] != from[b])
           {
-            ierr = VecCopy(from[b], to[b]);
-            assert(ierr == PETSC_SUCCESS);
+            Copos::Run::checkPETSc(VecCopy(from[b], to[b]));
           }
-          ierr = VecAXPY(to[b], scale[b], r);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecAXPY(to[b], scale[b], r));
           VecDestroy(&r);
           VecRestoreSubVector(free, is, &mask);
           ISDestroy(&is);
@@ -4156,27 +4107,20 @@ namespace Rodin::Examples::ViscoelasticFluids
       ++m_psiRevision;
       m_flow.assemble();
       auto& ls = m_flow.getLinearSystem();
-      ierr = MatCopy(ls.getOperator(), A0, DIFFERENT_NONZERO_PATTERN);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecCopy(ls.getVector(), b0);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecCopy(ls.getSolution(), x0);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(MatCopy(ls.getOperator(), A0, DIFFERENT_NONZERO_PATTERN));
+      Copos::Run::checkPETSc(VecCopy(ls.getVector(), b0));
+      Copos::Run::checkPETSc(VecCopy(ls.getSolution(), x0));
     }
 
     ::Vec F0 = copy(b0), Fe = copy(b0), Jd = copy(b0), dx = copy(x0);
-    ierr = MatMult(A0, x0, F0);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecAXPY(F0, -1.0, b0);
-    assert(ierr == PETSC_SUCCESS);
+    Copos::Run::checkPETSc(MatMult(A0, x0, F0));
+    Copos::Run::checkPETSc(VecAXPY(F0, -1.0, b0));
     Real normD = 0.0;
     if (m_cfg.jacobianPerturbation <= 0.0)
     {
-      ierr = VecWAXPY(dx, -1.0, x0, x1);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(dx, NORM_2, &normD);
+      Copos::Run::checkPETSc(VecWAXPY(dx, -1.0, x0, x1));
+      Copos::Run::checkPETSc(VecNorm(dx, NORM_2, &normD));
     }
-    assert(ierr == PETSC_SUCCESS);
     if (isRoot())
       Alert::Info()
         << "[jacobian] step " << (m_step + 1) << ", t = " << m_t << " s: "
@@ -4203,21 +4147,14 @@ namespace Rodin::Examples::ViscoelasticFluids
       ++m_psiRevision;
       m_flow.assemble();
       auto& ls = m_flow.getLinearSystem();
-      ierr = MatMult(ls.getOperator(), ls.getSolution(), Fe);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecAXPY(Fe, -1.0, ls.getVector());
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(MatMult(ls.getOperator(), ls.getSolution(), Fe));
+      Copos::Run::checkPETSc(VecAXPY(Fe, -1.0, ls.getVector()));
       // FD = (Fe - F0)/e and Jd = A0 (x_e - x0)/e, x_e as gathered.
-      ierr = VecAXPY(Fe, -1.0, F0);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecScale(Fe, 1.0 / e);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecWAXPY(dx, -1.0, x0, ls.getSolution());
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecScale(dx, 1.0 / e);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = MatMult(A0, dx, Jd);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecAXPY(Fe, -1.0, F0));
+      Copos::Run::checkPETSc(VecScale(Fe, 1.0 / e));
+      Copos::Run::checkPETSc(VecWAXPY(dx, -1.0, x0, ls.getSolution()));
+      Copos::Run::checkPETSc(VecScale(dx, 1.0 / e));
+      Copos::Run::checkPETSc(MatMult(A0, dx, Jd));
       // By block: the rows of u, p, psi_D, psi_O, at the trial offsets (the
       // block vector holds field k at offset_k + its global field index).
       std::array<Real, 4> bJ{}, bE{};
@@ -4228,29 +4165,19 @@ namespace Rodin::Examples::ViscoelasticFluids
         for (size_t b = 0; b < 4; ++b)
         {
           PetscInt rb = 0, re = 0, n = 0;
-          ierr = VecGetOwnershipRange(fields[b], &rb, &re);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecGetSize(fields[b], &n);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecGetOwnershipRange(fields[b], &rb, &re));
+          Copos::Run::checkPETSc(VecGetSize(fields[b], &n));
           MPI_Comm comm;
-          ierr = PetscObjectGetComm((PetscObject)Jd, &comm);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(PetscObjectGetComm((PetscObject)Jd, &comm));
           ::IS is = PETSC_NULLPTR;
-          ierr = ISCreateStride(comm, re - rb, off + rb, 1, &is);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(ISCreateStride(comm, re - rb, off + rb, 1, &is));
           ::Vec sj = PETSC_NULLPTR, se = PETSC_NULLPTR, diff = PETSC_NULLPTR;
-          ierr = VecGetSubVector(Jd, is, &sj);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecGetSubVector(Fe, is, &se);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecDuplicate(se, &diff);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecWAXPY(diff, -1.0, sj, se);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecNorm(sj, NORM_2, &bJ[b]);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecNorm(diff, NORM_2, &bE[b]);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(VecGetSubVector(Jd, is, &sj));
+          Copos::Run::checkPETSc(VecGetSubVector(Fe, is, &se));
+          Copos::Run::checkPETSc(VecDuplicate(se, &diff));
+          Copos::Run::checkPETSc(VecWAXPY(diff, -1.0, sj, se));
+          Copos::Run::checkPETSc(VecNorm(sj, NORM_2, &bJ[b]));
+          Copos::Run::checkPETSc(VecNorm(diff, NORM_2, &bE[b]));
           VecDestroy(&diff);
           VecRestoreSubVector(Fe, is, &se);
           VecRestoreSubVector(Jd, is, &sj);
@@ -4266,17 +4193,12 @@ namespace Rodin::Examples::ViscoelasticFluids
           first[b] = err;
       }
       Real nJ = 0.0, nJmax = 0.0;
-      ierr = VecNorm(Jd, NORM_2, &nJ);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(Jd, NORM_INFINITY, &nJmax);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecAXPY(Fe, -1.0, Jd);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecNorm(Jd, NORM_2, &nJ));
+      Copos::Run::checkPETSc(VecNorm(Jd, NORM_INFINITY, &nJmax));
+      Copos::Run::checkPETSc(VecAXPY(Fe, -1.0, Jd));
       Real nE = 0.0, nEmax = 0.0;
-      ierr = VecNorm(Fe, NORM_2, &nE);
-      assert(ierr == PETSC_SUCCESS);
-      ierr = VecNorm(Fe, NORM_INFINITY, &nEmax);
-      assert(ierr == PETSC_SUCCESS);
+      Copos::Run::checkPETSc(VecNorm(Fe, NORM_2, &nE));
+      Copos::Run::checkPETSc(VecNorm(Fe, NORM_INFINITY, &nEmax));
       if (isRoot())
         Alert::Info() << "[jacobian] e = " << e
                       << "  err_2 = " << nE / std::max<Real>(nJ, 1e-300)
@@ -4304,7 +4226,6 @@ namespace Rodin::Examples::ViscoelasticFluids
     }
     for (::Vec* v : {&u0, &u1, &d0, &d1, &o0, &o1, &p0, &p1, &F0, &Fe, &Jd, &dx})
       VecDestroy(v);
-    (void)ierr;
     return exact && excited;
   }
 
@@ -4636,6 +4557,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const Real elapsed = secondsSince(runStart);
         const Real remainingTime = std::max<Real>(endTime - m_t, 0.0);
 
+        Copos::Run::warnUnreadOptions();
         Alert::Info() << Copos::Run::progress(step, nominalSteps) << "---- Step " << step << "/"
                       << nominalSteps << "  cycle "
                       << (cycle + 1) << "/" << m_cfg.cycles << "  t = " << m_t << " s"

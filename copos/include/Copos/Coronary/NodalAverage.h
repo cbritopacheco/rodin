@@ -11,7 +11,6 @@
 #ifndef COPOS_CORONARY_NODALAVERAGE_H
 #define COPOS_CORONARY_NODALAVERAGE_H
 
-#include <cassert>
 #include <cmath>
 #include <utility>
 
@@ -43,30 +42,22 @@ namespace Copos::Coronary
     ::Vec x = target.getData();
 
     PetscInt size = 0;
-    PetscErrorCode ierr = VecGetLocalSize(x, &size);
-    assert(ierr == PETSC_SUCCESS);
+    Run::checkPETSc(VecGetLocalSize(x, &size));
 
     const PetscScalar *loads = nullptr, *weights = nullptr;
     PetscScalar* values = nullptr;
-    ierr = VecGetArrayRead(f, &loads);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGetArrayRead(w, &weights);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecGetArray(x, &values);
-    assert(ierr == PETSC_SUCCESS);
+    Run::checkPETSc(VecGetArrayRead(f, &loads));
+    Run::checkPETSc(VecGetArrayRead(w, &weights));
+    Run::checkPETSc(VecGetArray(x, &values));
     for (PetscInt i = 0; i < size; ++i)
     {
       values[i] = (std::abs(PetscRealPart(weights[i])) > ZeroWeight)
         ? loads[i] / weights[i]
         : PetscScalar(0);
     }
-    ierr = VecRestoreArray(x, &values);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecRestoreArrayRead(w, &weights);
-    assert(ierr == PETSC_SUCCESS);
-    ierr = VecRestoreArrayRead(f, &loads);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    Run::checkPETSc(VecRestoreArray(x, &values));
+    Run::checkPETSc(VecRestoreArrayRead(w, &weights));
+    Run::checkPETSc(VecRestoreArrayRead(f, &loads));
     Run::updateGhosts(x);
   }
 }

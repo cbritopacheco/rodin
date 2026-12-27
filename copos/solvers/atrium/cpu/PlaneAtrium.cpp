@@ -388,6 +388,7 @@ namespace Rodin::Examples::Heart
       flow << (i > 0 ? ", " : "") << m_qInPatch[i];
     flow << ")  qOut=" << m_qOut << " m^2/s";
 
+    Copos::Run::warnUnreadOptions();
     Alert::Info() << Copos::Run::progress(m_step + 1, cycles * m_stepsPerCycle) << "---- Step "
                   << (m_step + 1) << '/' << (cycles * m_stepsPerCycle) << "  cycle " << (cycle + 1) << '/' << cycles << "  t = " << m_t << " s"
                   << (cycle < m_cfg.flowCycles ? "  (without species)" : "")

@@ -70,6 +70,7 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/ReusedSolve.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Solid/GradedYeoh.h"
 
@@ -437,6 +438,7 @@ int runExplicitCoronaryArtery(
     Copos::Run::requireOneProcess();
     // A direct solver for every linear system that has no options of its own.
     Copos::Run::setDirectSolver();
+    Copos::Run::setFactorizedSolver("coronary_fluid_");
 
     Config cfg;
     cfg.coupling.scheme = scheme;
@@ -627,6 +629,8 @@ int runExplicitCoronaryArtery(
       robinReaction - robinLoad + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
     addPressureStabilization(flow, subscales, p, q);
     Solver::KSP flowSolver(flow);
+    flowSolver.setPrefix("coronary_fluid_");
+    Copos::Run::ReusedFactors blood(flowSolver);
 
     // ---- Equations of the wall ----
     // Robin condition of the wall, per reference area: the blood pushes it with the last
@@ -679,6 +683,7 @@ int runExplicitCoronaryArtery(
     Solver::KSP wallSolver(wall);
     Solver::SNES newton(wallSolver);
     newton.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
+    Copos::Run::ReusedNewton wallNewton(newton, Copos::Run::ReusedNewton::Kept::Tangent);
     // The unknown is the change of the displacement in the step.
     newton.setStateUpdate([&](const PETSc::Math::Vector& state) {
       dState.setData(state, 0);
@@ -696,7 +701,8 @@ int runExplicitCoronaryArtery(
     const auto solveBlood = [&] {
       subscales.setTransport(uOld, meshVelocity);
       flow.assemble().setFieldSplits();
-      Copos::Run::solve(flowSolver);
+      if (!blood.solve())
+        Copos::Run::checkConverged(flowSolver.getHandle());
     };
 
     // ---- Output ----
@@ -778,8 +784,7 @@ int runExplicitCoronaryArtery(
       std::size_t iteration = 0;
       const auto solveWall = [&] {
         ++iteration;
-        newton.solve();
-        if (!newton.converged())
+        if (!wallNewton.solve())
         {
           throw std::runtime_error("Newton of the wall did not converge in step " +
             std::to_string(step) + ", iteration " + std::to_string(iteration) + ".");
@@ -807,6 +812,7 @@ int runExplicitCoronaryArtery(
       const Real slipPower = boundary.integrate(
         Dot(interfaceTraction, uCur - meshVelocity), BoundaryFluid::FSI);
 
+      Copos::Run::warnUnreadOptions();
       Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Step " << step << " of "
                     << cfg.nsteps << ": pressure from "
                     << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "

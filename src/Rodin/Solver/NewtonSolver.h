@@ -123,7 +123,6 @@ namespace Rodin::Solver
         solve(gf.getData());
       }
 
-    protected:
       /**
        * @brief Returns the problem assembled by the associated linear solver.
        * @return Mutable problem reference.

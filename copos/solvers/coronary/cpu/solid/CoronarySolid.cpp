@@ -167,6 +167,7 @@ int main(int argc, char** argv)
         u.getData() += du.getSolution().getData();
         p.getData() += dp.getSolution().getData();
       }
+      Copos::Run::warnUnreadOptions();
       std::cout << Copos::Run::progress(step, nSteps) << "Step " << step << ", time " << step * dt
                 << ", Newton iterations = " << it << std::endl;
 

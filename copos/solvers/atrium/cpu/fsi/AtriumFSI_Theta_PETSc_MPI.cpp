@@ -77,6 +77,7 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/ReusedSolve.h"
 #include "Copos/Solid/ExtrudedWall.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Solid/Prestressed.h"
@@ -388,6 +389,7 @@ int main(int argc, char** argv)
     Solver::SNES newton(wallSolver);
     SNESSetOptionsPrefix(newton.getHandle(), "atrium_solid_");
     newton.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
+    Copos::Run::ReusedNewton wallNewton(newton, Copos::Run::ReusedNewton::Kept::Tangent);
     // The unknown is the change of the displacement in the step.
     newton.setStateUpdate([&](const PETSc::Math::Vector& state) {
       dState.setData(state, 0);
@@ -402,8 +404,7 @@ int main(int argc, char** argv)
       robinDatum *= onInterface;
       robinDatum += traction;
       interface.copyToSolid(robinDatum, wallDatum);
-      newton.solve();
-      if (!newton.converged())
+      if (!wallNewton.solve())
         throw std::runtime_error("Newton of the wall did not converge.");
       dIter -= dState;
       const Real size = dState.norm();
@@ -513,6 +514,7 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
+        Copos::Run::warnUnreadOptions();
         Alert::Info() << Copos::Run::progress(step, cfg.steps) << "Step " << step << " of "
                       << cfg.steps << ": veins "
                       << veinPressure << " Pa, ventricle " << ventriclePressure

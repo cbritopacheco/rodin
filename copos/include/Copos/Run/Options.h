@@ -15,9 +15,9 @@
 #define COPOS_RUN_OPTIONS_H
 
 #include <array>
-#include <cassert>
 #include <concepts>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -26,10 +26,35 @@
 
 #include <petscsys.h>
 
+#include <Rodin/Alert.h>
 #include <Rodin/Types.h>
 
 namespace Copos::Run
 {
+  /**
+   * @brief Checks the result of a call to PETSc.
+   * @param[in] ierr Error code.
+   */
+  inline void checkPETSc(PetscErrorCode ierr)
+  {
+    if (ierr != PETSC_SUCCESS)
+      throw std::runtime_error("PETSc failed with error " + std::to_string(ierr) + ".");
+  }
+
+  /**
+   * @brief Stops the program when the text of an option is not a value of its type.
+   *
+   * PETSc returns an error and leaves the value at zero.
+   *
+   * @param[in] name Name of the option, with the leading dash.
+   * @param[in] ierr Error code of the reader.
+   */
+  inline void checkRead(const std::string& name, PetscErrorCode ierr)
+  {
+    if (ierr != PETSC_SUCCESS)
+      throw std::invalid_argument("The value of " + name + " cannot be read.");
+  }
+
   /**
    * @brief Stops the program when an option is outside its interval.
    * @tparam T Type of the value.
@@ -68,8 +93,7 @@ namespace Copos::Run
     PetscBool set = PETSC_FALSE;
     const PetscErrorCode ierr =
       PetscOptionsGetReal(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &read, &set);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkRead(name, ierr);
     if (!set)
       return false;
     checkOption<Rodin::Real>(name, read, lower, upper);
@@ -96,8 +120,7 @@ namespace Copos::Run
     PetscBool set = PETSC_FALSE;
     const PetscErrorCode ierr =
       PetscOptionsGetInt(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &read, &set);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkRead(name, ierr);
     if (!set)
       return false;
     // The conversion would wrap, so the interval is checked before.
@@ -123,8 +146,7 @@ namespace Copos::Run
     PetscBool set = PETSC_FALSE;
     const PetscErrorCode ierr =
       PetscOptionsGetBool(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &read, &set);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkRead(name, ierr);
     if (set)
       value = read == PETSC_TRUE;
     return set == PETSC_TRUE;
@@ -142,11 +164,32 @@ namespace Copos::Run
     PetscBool set = PETSC_FALSE;
     const PetscErrorCode ierr = PetscOptionsGetString(
       PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), read.data(), read.size(), &set);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    checkRead(name, ierr);
     if (set)
       value = read.data();
     return set == PETSC_TRUE;
+  }
+
+  /**
+   * @brief Finds the options that nobody has read.
+   * @param[in] selects Tells whether an option, without its dash, is of interest.
+   * @return Their names, each one after a space and a dash.
+   */
+  template <class Predicate>
+  std::string getUnreadOptions(const Predicate& selects)
+  {
+    PetscInt count = 0;
+    char** names = PETSC_NULLPTR;
+    char** values = PETSC_NULLPTR;
+    checkPETSc(PetscOptionsLeftGet(PETSC_NULLPTR, &count, &names, &values));
+    std::string unread;
+    for (PetscInt i = 0; i < count; ++i)
+    {
+      if (selects(std::string(names[i])))
+        unread += std::string(" -") + names[i];
+    }
+    checkPETSc(PetscOptionsLeftRestore(PETSC_NULLPTR, &count, &names, &values));
+    return unread;
   }
 
   /**
@@ -156,22 +199,43 @@ namespace Copos::Run
    */
   inline void requireAllRead(const std::string& prefix)
   {
-    PetscInt count = 0;
-    char** names = PETSC_NULLPTR;
-    char** values = PETSC_NULLPTR;
-    PetscErrorCode ierr = PetscOptionsLeftGet(PETSC_NULLPTR, &count, &names, &values);
-    assert(ierr == PETSC_SUCCESS);
-    std::string unknown;
-    for (PetscInt i = 0; i < count; ++i)
-    {
-      if (std::string(names[i]).starts_with(prefix))
-        unknown += std::string(" -") + names[i];
-    }
-    ierr = PetscOptionsLeftRestore(PETSC_NULLPTR, &count, &names, &values);
-    assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
+    const std::string unknown =
+      getUnreadOptions([&](const std::string& name) { return name.starts_with(prefix); });
     if (!unknown.empty())
       throw std::invalid_argument("Unknown options:" + unknown + ".");
+  }
+
+  /// @brief Names, without the dash, of the options that the code gives.
+  inline std::set<std::string>& getDefaultOptions()
+  {
+    static std::set<std::string> names;
+    return names;
+  }
+
+  /**
+   * @brief Warns of the options of the command line that nobody has read.
+   *
+   * Call it once per step. It acts in the second step, because the solvers read their
+   * options when they solve. An option can be right and not apply to the case, or
+   * belong to a solver that starts later, so the program goes on.
+   */
+  inline void warnUnreadOptions()
+  {
+    static size_t calls = 0;
+    if (++calls != 2)
+      return;
+    // PETSc reads these ones when it finishes.
+    static const std::set<std::string> late{
+      "options_left", "options_view", "objects_dump", "malloc_dump", "malloc_view"};
+    const std::string unread = getUnreadOptions([](const std::string& name) {
+      return !getDefaultOptions().contains(name) && !late.contains(name);
+    });
+    if (!unread.empty())
+    {
+      Rodin::Alert::Warning() << "Nobody has read these options yet:" << unread
+                              << ". They have no effect if they are misspelled."
+                              << Rodin::Alert::Raise;
+    }
   }
 
   /**
@@ -182,15 +246,11 @@ namespace Copos::Run
   inline void setDefaultOption(const std::string& name, const std::string& value)
   {
     PetscBool set = PETSC_FALSE;
-    PetscErrorCode ierr =
-      PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set);
-    assert(ierr == PETSC_SUCCESS);
-    if (!set)
-    {
-      ierr = PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value.c_str());
-      assert(ierr == PETSC_SUCCESS);
-    }
-    (void)ierr;
+    checkPETSc(PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, name.c_str(), &set));
+    if (set)
+      return;
+    checkPETSc(PetscOptionsSetValue(PETSC_NULLPTR, name.c_str(), value.c_str()));
+    getDefaultOptions().insert(name.substr(1));
   }
 
   /**
@@ -210,6 +270,23 @@ namespace Copos::Run
     setDefaultOption(name + "pc_factor_mat_solver_type", "mumps");
     setDefaultOption(name + "mat_mumps_icntl_20", "0");
     setDefaultOption(name + "mat_mumps_icntl_21", "0");
+  }
+
+  /**
+   * @brief Makes a linear solver iterate with the factors of MUMPS by default.
+   *
+   * With the factors of its own matrix it takes one or two iterations. ReusedFactors
+   * and ReusedNewton keep the factors for the next matrices, and the iterations
+   * correct the difference down to rounding.
+   *
+   * @param[in] prefix Prefix of the solver, without the leading dash.
+   */
+  inline void setFactorizedSolver(const std::string& prefix = "")
+  {
+    const std::string name = "-" + prefix;
+    setDefaultOption(name + "ksp_type", "gmres");
+    setDefaultOption(name + "ksp_rtol", "1e-12");
+    setDirectSolver(prefix);
   }
 }
 

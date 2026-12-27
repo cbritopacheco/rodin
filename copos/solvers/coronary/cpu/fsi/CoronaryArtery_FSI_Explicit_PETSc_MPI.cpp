@@ -27,7 +27,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -66,6 +65,7 @@
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/ReusedSolve.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -178,6 +178,7 @@ int main(int argc, char** argv)
     Copos::Run::requireOneProcess();
     // A direct solver for every linear system that has no options of its own.
     Copos::Run::setDirectSolver();
+    Copos::Run::setFactorizedSolver("coronary_fluid_");
 
     const boost::mpi::environment env(argc, argv);
     const boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
@@ -342,6 +343,8 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(u - normalVelocity, v)).over(BoundaryFluid::Inlet) +
       robinReaction - robinLoad + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
     Solver::KSP flowSolver(flow);
+    flowSolver.setPrefix("coronary_fluid_");
+    Copos::Run::ReusedFactors blood(flowSolver);
 
     // ---- Equations of the wall ----
     // Robin condition of the wall, per reference area: the blood pushes it with the last
@@ -372,6 +375,7 @@ int main(int argc, char** argv)
     Solver::KSP wallSolver(wall);
     Solver::SNES newton(wallSolver);
     newton.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
+    Copos::Run::ReusedNewton wallNewton(newton, Copos::Run::ReusedNewton::Kept::Tangent);
     // The unknown is the change of the displacement in the step.
     newton.setStateUpdate([&](const PETSc::Math::Vector& state) {
       dState.setData(state, 0);
@@ -388,7 +392,8 @@ int main(int argc, char** argv)
     };
     const auto solveBlood = [&] {
       flow.assemble().setFieldSplits();
-      Copos::Run::solve(flowSolver);
+      if (!blood.solve())
+        Copos::Run::checkConverged(flowSolver.getHandle());
     };
 
     // ---- Output ----
@@ -461,8 +466,7 @@ int main(int argc, char** argv)
       std::size_t iteration = 0;
       const auto solveWall = [&] {
         ++iteration;
-        newton.solve();
-        if (!newton.converged())
+        if (!wallNewton.solve())
         {
           throw std::runtime_error("Newton of the wall did not converge in step " +
             std::to_string(step) + ", iteration " + std::to_string(iteration) + ".");
@@ -477,11 +481,8 @@ int main(int argc, char** argv)
           auto jump = difference;
           jump -= previous;
           PetscScalar product = 0.0, square = 0.0;
-          PetscErrorCode ierr = VecDot(previous.getData(), jump.getData(), &product);
-          assert(ierr == PETSC_SUCCESS);
-          ierr = VecDot(jump.getData(), jump.getData(), &square);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
+          Copos::Run::checkPETSc(VecDot(previous.getData(), jump.getData(), &product));
+          Copos::Run::checkPETSc(VecDot(jump.getData(), jump.getData(), &square));
           if (square > 0.0)
           {
             relaxation =
@@ -506,6 +507,7 @@ int main(int argc, char** argv)
         tubes.advance(
           cfg.viscosity, heart.pv, model.getHistory().nm1.pv, outletFlow[outlet], dt);
       }
+      Copos::Run::warnUnreadOptions();
       Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Step " << step << " of "
                     << cfg.nsteps << ": pressure from "
                     << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "

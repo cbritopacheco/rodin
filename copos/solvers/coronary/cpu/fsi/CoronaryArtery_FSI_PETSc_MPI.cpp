@@ -66,6 +66,7 @@
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/ReusedSolve.h"
 #include "PETSc/PDEs/ReferenceALEFluid.h"
 
 using namespace Rodin;
@@ -207,7 +208,7 @@ int main(int argc, char** argv)
 {
   return Copos::Run::program(argc, argv, [&] {
     // The system is an indefinite saddle point problem.
-    Copos::Run::setDirectSolver();
+    Copos::Run::setFactorizedSolver();
 
     boost::mpi::environment env(argc, argv);
     boost::mpi::communicator world(PETSC_COMM_WORLD, boost::mpi::comm_attach);
@@ -435,6 +436,7 @@ int main(int argc, char** argv)
     Solver::KSP ksp(fsi);
     Solver::SNES snes(ksp);
     snes.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
+    Copos::Run::ReusedNewton newton(snes, Copos::Run::ReusedNewton::Kept::Factors);
 
     snes.setStateUpdate([&](const PETSc::Math::Vector& state) {
       uState.setData(state, fsi.getFieldOffset(0, uState.getData()));
@@ -457,8 +459,7 @@ int main(int argc, char** argv)
     for (size_t step = 1; step <= cfg.pressurizationSteps; ++step)
     {
       setPressures(static_cast<Real>(step) / static_cast<Real>(cfg.pressurizationSteps));
-      snes.solve();
-      if (!snes.converged())
+      if (!newton.solve())
         throw std::runtime_error("The pressurization of the vessel did not converge.");
       commitStep();
     }
@@ -472,14 +473,15 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
+        Copos::Run::warnUnreadOptions();
         Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Coronary monolithic ALE FSI step " << step << " / "
                       << cfg.nsteps << Alert::Raise;
       }
 
       start = beginTimer(PETSC_COMM_WORLD, isRoot, "solve");
-      snes.solve();
+      const bool converged = newton.solve();
       endTimer(PETSC_COMM_WORLD, isRoot, "solve", start);
-      if (!snes.converged())
+      if (!converged)
         throw std::runtime_error("The blood and the wall did not converge in step " +
           std::to_string(step) + ".");
 
