@@ -28,6 +28,10 @@
  * **Kept matrix.** The matrix of the last product is used again. A projection
  * after another one, and after a change of product, has to be that of a new
  * object.
+ *
+ * **Stored entries.** The components do not mix in the mass matrix of a vector, so
+ * it has as many entries for each component as the matrix of a scalar. The control
+ * does not drop the zeros and stores all the blocks.
  */
 
 #include <cmath>
@@ -195,6 +199,30 @@ namespace
 
     Copos::Run::setDefaultOption("-control_ksp_divtol", "1e4");
     EXPECT_THROW(getError("control_"), std::runtime_error);
+  }
+
+  TEST(OrthogonalProjection, MassMatrixStoresNoZeros)
+  {
+    const auto mesh = Copos::Benchmarks::makeUnitBox<2>(Cells);
+    const auto count = [](const auto& fes, bool drop) {
+      Rodin::PETSc::Variational::TrialFunction u(fes);
+      Rodin::PETSc::Variational::TestFunction v(fes);
+      Problem mass(u, v);
+      if (drop)
+        Copos::Flow::dropZeroEntries(mass.getLinearSystem().getOperator(), "entries_");
+      mass = Integral(u, v);
+      mass.assemble();
+      MatInfo info;
+      Copos::Run::checkPETSc(
+        MatGetInfo(mass.getLinearSystem().getOperator(), MAT_GLOBAL_SUM, &info));
+      return info.nz_used;
+    };
+    const size_t dimension = mesh.getSpaceDimension();
+    const H1 scalars(std::integral_constant<size_t, 1>{}, mesh);
+    const H1 vectors(std::integral_constant<size_t, 1>{}, mesh, dimension);
+    const Real single = count(scalars, false);
+    EXPECT_EQ(count(vectors, true), dimension * single);
+    EXPECT_EQ(count(vectors, false), dimension * dimension * single);
   }
 }
 

@@ -29,8 +29,9 @@ namespace Copos::Flow
    *
    * It is for the matrices whose zeros do not depend on the state. A distributed matrix
    * takes the option only once it has sizes, so this leaves it among the options that
-   * PETSc reads when the assembly gives them. It has no effect once the matrix is
-   * assembled, nor on the matrices of a device.
+   * PETSc reads when the assembly gives them. The assembly of one process reads no
+   * options, but its matrix takes this one as soon as it has a type. It has no effect
+   * once the matrix is assembled, nor on the matrices of a device.
    *
    * @param[in,out] matrix Matrix before its first assembly.
    * @param[in] prefix Prefix of its options.
@@ -39,6 +40,16 @@ namespace Copos::Flow
   {
     Run::checkPETSc(MatSetOptionsPrefix(matrix, prefix.c_str()));
     Run::setDefaultOption("-" + prefix + "mat_ignore_zero_entries", "true");
+
+    int processes = 0;
+    MPI_Comm_size(PetscObjectComm(reinterpret_cast<PetscObject>(matrix)), &processes);
+    PetscBool assembled = PETSC_FALSE;
+    Run::checkPETSc(MatAssembled(matrix, &assembled));
+    if (processes == 1 && !assembled)
+    {
+      Run::checkPETSc(MatSetType(matrix, MATSEQAIJ));
+      Run::checkPETSc(MatSetOption(matrix, MAT_IGNORE_ZERO_ENTRIES, PETSC_TRUE));
+    }
   }
 
   /**

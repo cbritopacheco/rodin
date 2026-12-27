@@ -107,7 +107,7 @@
    "options": [],
    "outputs": [],
    "example": "./copos/bin/OrthogonalProjectionTest",
-   "expected": "5 casos correctos, con tolerancia $10^{-8}$. Unos 0.1 s de CPU y 40 MB. Nombre en ctest: `OrthogonalProjectionTest`.",
+   "expected": "6 casos correctos, con tolerancia $10^{-8}$. Unos 0.1 s de CPU y 40 MB. Nombre en ctest: `OrthogonalProjectionTest`.",
    "limits": "Solo corre con un proceso.",
    "problems": [],
    "structure": [
@@ -1216,7 +1216,7 @@
    "file": "copos/include/Copos/Flow/MassSolver.h",
    "role": "Pone las opciones de PETSc de los sistemas con matriz de masa, salvo las que ya estén en la línea de comandos.",
    "used_by": "`Atrium`, `ArterialLesion3D`, `CoupledLV0DCoronary3D`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `WallStress.h`, `PlanarWallShear.h` y `OrthogonalProjection.h`.",
-   "notes": "Desactiva el criterio de divergencia de PETSc. Sin eso, una carga mucho menor que la anterior detiene el solver en la iteración 0."
+   "notes": "Desactiva el criterio de divergencia de PETSc. Sin eso, una carga mucho menor que la anterior detiene el solver en la iteración 0. La matriz no guarda los ceros entre componentes, con uno o con varios procesos."
   },
   {
    "file": "copos/include/Copos/Flow/MeshTransport.h",
@@ -1354,7 +1354,7 @@
    "file": "copos/include/Copos/Coronary/Mesh.h",
    "role": "Comprueba que cada etiqueta que pide una condición de borde tiene caras, marca la banda fija junto a las tapas y mueve los vértices.",
    "used_by": "Todos los programas coronarios.",
-   "notes": "`requireFaces` detiene el programa; `warnAboutEmptyConditions` solo avisa. `displaceVertices` suma el desplazamiento a las posiciones de referencia: los pasos no se acumulan."
+   "notes": "`requireFaces` detiene el programa; `warnAboutEmptyConditions` avisa y nombra cada etiqueta que falta, aunque la condición tenga otras. `displaceVertices` suma el desplazamiento a las posiciones de referencia: los pasos no se acumulan."
   },
   {
    "file": "copos/include/Copos/Coronary/Interface.h",
@@ -1510,7 +1510,7 @@
    "file": "copos/include/Copos/Run/Settings.h",
    "role": "Lee los argumentos `nombre=valor` de los programas sin PETSc.",
    "used_by": "`PoroelasticSphere_0D`, `PoroelasticWall_Radial`, `KokkosAtriumFlow` y `KokkosAtriumRemesh`.",
-   "notes": "Un nombre desconocido o un texto que no es un número detienen el programa. Lo prueba `SettingsTest`."
+   "notes": "Un nombre desconocido, uno escrito con guiones (`--steps=3`) o un texto que no es un número detienen el programa. Lo prueba `SettingsTest`."
   },
   {
    "file": "copos/include/Copos/Transport/KaplanMeier.h",

@@ -122,7 +122,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `PulsatileInflowTest` | el perfil pulsátil de canal y de tubo: caudal impuesto, pared en reposo y el mismo gradiente de presión en toda la sección; la curva de un archivo solo da la forma | una viscosidad 10 % mayor: el gradiente cambia en la sección |
 | `AtriumRunTest` | `Atrium` entero en una caja: los ciclos siguen el período con un paso que no lo divide, el caudal que entra sale, y con Kokkos el dispositivo da el flujo de la CPU | sin las subescalas, la CPU y el dispositivo dan otro flujo |
 | `CylinderTest` | cilindro en un canal a Reynolds 20 (DFG 2D-1): arrastre a un 0,06 % de la referencia, con orden mayor que 1,8; sustentación y diferencia de presión | gradiente de presión sin proyectar: error del arrastre siete veces mayor |
-| `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor; conserva una función del espacio dada como código | sin el radio; con el criterio de divergencia de PETSc, que detiene el programa; sin declarar el orden |
+| `OrthogonalProjectionTest` | la norma con radio se reparte entre la proyección y el resto; sigue un campo 10⁶ veces menor; conserva una función del espacio dada como código; la masa de un vector no guarda ceros | sin el radio; con los ceros guardados; con el criterio de divergencia de PETSc, que detiene el programa; sin declarar el orden |
 | `TubeViscosityTest` | la viscosidad aparente tabulada da el caudal exacto del perfil en un tubo, al 0,1 %; fluido newtoniano y ley de potencia | tabla construida sin la derivada de la ley |
 
 ## Malla móvil y fluido-estructura
