@@ -241,6 +241,7 @@ acompañado de V3.
 | `origin/<rama>` parece antigua | referencia local sin actualizar | `git ls-remote` |
 | «terminado, código 0» y no hay resultado | el código es el del último comando | buscar en el registro la línea de éxito |
 | un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁵ veces menor «diverge» en la iteración 0 | `Copos::Flow::configureMassSolver`, que pone `ksp_divtol 1e30`, o partir de cero |
+| un solver con la misma `rtol` es más rápido y menos exacto | GMRES y BiCGStab miden el residuo precondicionado; FGMRES, el que no lo está | comparar tiempos a igual error frente a una corrida con `rtol=1e-13`, no a igual tolerancia |
 | dos corridas iguales con varios procesos difieren en los últimos dígitos | Scotch reparte la malla con varios hilos | `SCOTCH_PTHREAD_NUMBER=1` para comparar |
 | un programa va con un proceso y aborta con varios | `MatSetOption` sobre una matriz MPI que aún no tiene tamaño | opción con prefijo (`mat_ignore_zero_entries`) y una prueba con dos procesos de cada programa |
 | una opción no hace nada | está mal escrita y PETSc no avisa | leer el aviso del segundo paso (`warnUnreadOptions`) |

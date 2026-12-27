@@ -7,6 +7,32 @@
   // Included inside the anonymous namespace of AtriumThrombosis.cpp, after
   // rheology/fused.inc.
 
+  /// @brief Inverse of the 3x3 block of the velocity of a vertex.
+  /// @param offsets, columns, values The CSR matrix, by components: entry
+  ///        (i + r nodes, j + c nodes) couples vertices i and j.
+  /// @param nodes Vertices. @param i Vertex. @param out The inverse.
+  template <class Values>
+  KOKKOS_INLINE_FUNCTION void invertVertexBlock(const PetscInt* offsets,
+    const PetscInt* columns, const Values& values, int nodes, int i, Real (&out)[3][3])
+  {
+    Real B[3][3];
+    for (int r = 0; r < 3; ++r)
+    {
+      for (int c = 0; c < 3; ++c)
+      {
+        const PetscInt e = locate(offsets, columns, i + r * nodes, i + c * nodes);
+        B[r][c] = e < 0 ? Real(0) : values(e);
+      }
+    }
+    const Real det = determinant(B);
+    adjugate(B, out);
+    for (int r = 0; r < 3; ++r)
+    {
+      for (int c = 0; c < 3; ++c)
+        out[r][c] /= det;
+    }
+  }
+
   /// @brief Inverses of the vertex blocks, set up from the matrix of a step.
   struct VertexJacobi
   {
@@ -33,21 +59,11 @@
     ::Kokkos::parallel_for(
       "VertexJacobi::setUp", ::Kokkos::RangePolicy<Exec>(0, N), KOKKOS_LAMBDA(const int i) {
         Real B[3][3];
+        invertVertexBlock(offsets, columns, values, N, i, B);
         for (int r = 0; r < 3; ++r)
         {
           for (int c = 0; c < 3; ++c)
-          {
-            const PetscInt e = locate(offsets, columns, i + r * N, i + c * N);
-            B[r][c] = e < 0 ? Real(0) : values(e);
-          }
-        }
-        const Real det = determinant(B);
-        Real C[3][3];
-        adjugate(B, C);
-        for (int r = 0; r < 3; ++r)
-        {
-          for (int c = 0; c < 3; ++c)
-            inverse(9 * i + 3 * r + c) = C[r][c] / det;
+            inverse(9 * i + 3 * r + c) = B[r][c];
         }
         const PetscInt e = locate(offsets, columns, 3 * N + i, 3 * N + i);
         inverse(9 * N + i) = 1 / values(e);

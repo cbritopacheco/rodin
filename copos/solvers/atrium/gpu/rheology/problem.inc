@@ -84,35 +84,118 @@ struct Cycle
 };
 
 /**
- * @brief solver=schur: FGMRES with an upper Schur factorisation, Jacobi on the
- *        velocity block and algebraic multigrid on S ~ C - B diag(A)^-1 B^T.
- *        PETSc options that are already set stand.
+ * @brief solver=schur: the solver of Copos/Run/SchurSolver.h with an upper
+ *        factorisation.
+ *
+ * The key is a choice of the run, and PETSC_OPTIONS often carries the method of
+ * another one: -ksp_type and -pc_type are replaced, and the program says so,
+ * unless -pc_type is fieldsplit. The other options that are already set stand.
+ *
+ * @param velocity Preconditioner of the velocity block: jacobi, or wall
+ *        (fsi/wallblock.inc) with a moving wall.
  */
-inline void setSchurOptions()
+inline void setSchurOptions(const char* velocity)
 {
-  constexpr const char* options[][2] = {{"-ksp_type", "fgmres"},
-    {"-ksp_gmres_restart", "100"}, {"-pc_type", "fieldsplit"},
-    {"-pc_fieldsplit_type", "schur"}, {"-pc_fieldsplit_schur_fact_type", "upper"},
-    {"-pc_fieldsplit_schur_precondition", "selfp"},
-    {"-fieldsplit_u_ksp_type", "preonly"}, {"-fieldsplit_u_pc_type", "jacobi"},
-    {"-fieldsplit_p_ksp_type", "preonly"}, {"-fieldsplit_p_pc_type", "gamg"},
-    // Smooth on the assembled selfp matrix, not on the implicit Schur complement, and
-    // do not square its graph, which is already dense: see setFlowSolver() in
-    // atrium/cpu/Atrium.cpp.
-    {"-fieldsplit_p_pc_use_amat", "false"},
-    {"-fieldsplit_p_pc_gamg_aggressive_coarsening", "0"}};
-  for (const auto& option : options)
+  std::string preconditioner;
+  Copos::Run::readOption("-pc_type", preconditioner);
+  if (preconditioner != PCFIELDSPLIT)
   {
-    PetscBool set = PETSC_FALSE;
-    PetscCallAbort(PETSC_COMM_SELF,
-      PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, option[0], &set));
-    if (!set)
+    for (const std::string option : {"-pc_type", "-ksp_type"})
     {
-      PetscCallAbort(
-        PETSC_COMM_SELF, PetscOptionsSetValue(PETSC_NULLPTR, option[0], option[1]));
+      std::string value;
+      if (!Copos::Run::readOption(option, value))
+        continue;
+      std::cout << "[solver] solver=schur replaces " << option << " " << value << std::endl;
+      Copos::Run::checkPETSc(PetscOptionsClearValue(PETSC_NULLPTR, option.c_str()));
     }
   }
+  Copos::Run::setSchurSolver("",
+    {.velocity = "u", .pressure = "p", .factorization = "upper", .velocityPC = velocity});
+  Copos::Run::setDefaultOption("-ksp_gmres_restart", "100");
 }
+
+/**
+ * @brief Relative tolerance with solver=schur, unless the run gives one.
+ *
+ * FGMRES tests the residual as it is and BiCGStab the preconditioned one. The
+ * rows of a stiff wall dominate the first: at 1e-8 the flow rates carried an
+ * error a hundred times that of Jacobi at 1e-8, and at 1e-10 the same one.
+ */
+constexpr Rodin::Real schurTolerance = 1e-10;
+
+/**
+ * @brief Decides at each step whether the preconditioner of the flow is kept.
+ *
+ * It is set up again every pc_lag steps, when the valve switches (the
+ * impedance of the mitral plane changes the matrix) and after a solve that
+ * needed more than growth times the iterations of the one that followed the
+ * last set-up.
+ */
+class KeptPreconditioner
+{
+  public:
+    /// Steps between two set-ups with solver=schur, unless pc_lag is given.
+    static constexpr size_t schurLag = 50;
+
+    /// @param lag Most steps between two set-ups; 1 never keeps it.
+    explicit KeptPreconditioner(size_t lag)
+      : m_lag(lag)
+    {}
+
+    /// @brief Before the solve of a step. @param valveOpen State of the valve.
+    void prepare(::KSP ksp, bool valveOpen)
+    {
+      if (m_lag <= 1)
+        return;
+      m_kept = m_age > 0 && m_age < m_lag && valveOpen == m_valveOpen && !m_stale;
+      if (!m_kept)
+        m_age = 0;
+      ++m_age;
+      m_valveOpen = valveOpen;
+      reuse(ksp, m_kept);
+    }
+
+    /// @brief After a solve. @param iterations Those that it took.
+    void record(PetscInt iterations)
+    {
+      if (!m_kept)
+        m_fresh = iterations;
+      m_stale = static_cast<Rodin::Real>(iterations) >
+        growth * static_cast<Rodin::Real>(std::max<PetscInt>(m_fresh, minimum));
+    }
+
+    /// @brief After a solve that failed: asks for a set-up now.
+    /// @return Whether the preconditioner was an old one, so that the solve is
+    ///         worth doing again.
+    bool renew(::KSP ksp)
+    {
+      if (!m_kept)
+        return false;
+      m_kept = false;
+      m_age = 1;
+      reuse(ksp, false);
+      return true;
+    }
+
+  private:
+    /// Growth of the iterations that asks for a new set-up.
+    static constexpr Rodin::Real growth = 1.5;
+    /// Below this many iterations a growth is not worth a set-up.
+    static constexpr PetscInt minimum = 10;
+
+    static void reuse(::KSP ksp, bool kept)
+    {
+      PetscCallAbort(
+        PETSC_COMM_SELF, KSPSetReusePreconditioner(ksp, kept ? PETSC_TRUE : PETSC_FALSE));
+    }
+
+    size_t m_lag;
+    size_t m_age = 0;
+    PetscInt m_fresh = 0;
+    bool m_kept = false;
+    bool m_stale = false;
+    bool m_valveOpen = true;
+};
 
 /**
  * @brief The linear solver of the flow: BiCGStab(4) with Jacobi unless the
@@ -155,18 +238,25 @@ void configureSolver(Solver& solver, Rodin::Real tolerance, size_t iterations)
 /**
  * @brief Solves the flow problem; a solve that breaks down is done again with
  *        GMRES from a zero guess, with as many vectors as a GiB takes (100 at
- *        most).
+ *        most). One that failed with a kept preconditioner first tries a new one.
+ * @param kept The preconditioner policy, prepared for this step.
  * @param fallbacks Counts the solves done again.
  * @return The reason of the last solve and its iterations.
  */
 template <class Problem, class Solver>
 std::pair<KSPConvergedReason, PetscInt> solveFlow(
-  Problem& flow, Solver& solver, size_t step, size_t& fallbacks)
+  Problem& flow, Solver& solver, KeptPreconditioner& kept, size_t step, size_t& fallbacks)
 {
   flow.solve(solver);
   PetscInt iterations = 0;
   KSPConvergedReason reason;
   PetscCallAbort(PETSC_COMM_SELF, KSPGetConvergedReason(solver.getHandle(), &reason));
+  if (reason < 0 && kept.renew(solver.getHandle()))
+  {
+    PetscCallAbort(PETSC_COMM_SELF, VecSet(flow.getLinearSystem().getSolution(), 0));
+    flow.solve(solver);
+    PetscCallAbort(PETSC_COMM_SELF, KSPGetConvergedReason(solver.getHandle(), &reason));
+  }
   if (reason < 0)
   {
     // BiCGStab(l) can break down: one more attempt, GMRES from a zero guess.
@@ -219,6 +309,7 @@ std::pair<KSPConvergedReason, PetscInt> solveFlow(
   }
   PetscCallAbort(
     PETSC_COMM_SELF, KSPGetIterationNumber(solver.getHandle(), &iterations));
+  kept.record(iterations);
   return {reason, iterations};
 }
 

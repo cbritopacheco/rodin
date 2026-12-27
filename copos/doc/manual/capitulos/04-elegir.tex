@@ -91,4 +91,23 @@ Los programas de dispositivo se han comprobado con Kokkos \textbf{sobre CPU}. Lo
 cifras (diferencia relativa por debajo de $10^{-10}$ en las mallas de prueba). En la rama actual no se ha corrido
 en una GPU real: antes de una campaña se repite \code{copos/solvers/atrium/gpu/gpu\_tests.sh} en la máquina.
 
+Los programas \code{KokkosAtriumRheologyPETSc} y \code{KokkosAtriumThrombosisPETSc} aceptan \code{solver=schur}: FGMRES con
+una factorización por bloques, multimalla en la presión y, con pared móvil, un polinomio de Chebyshev de la matriz de la
+pared. La tabla lo compara con \code{solver=jacobi}, que sigue de fábrica, a igual error de los caudales: 16\,665 vértices y,
+la última fila, 2\,261 vértices y un ciclo entero con el cierre de la válvula. Los tiempos son de un hilo de CPU. En una GPU
+real cambian: mida unos pasos con cada uno antes de una campaña.
+
+\begin{center}\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{\cabecera{Iteraciones por paso}} & \multicolumn{2}{c}{\cabecera{Segundos por paso}} \\
+\cabecera{Caso} & \code{jacobi} & \code{schur} & \code{jacobi} & \code{schur} \\
+\midrule
+pared rígida & 206 & 27 & 1{,}03 & 0{,}36 \\
+pared móvil & 144 & 21 & 0{,}80 & 0{,}30 \\
+pared móvil, ciclo entero & 95 & 15 & 0{,}077 & 0{,}022 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
 No hay solver de GPU para el ventrículo 0D, las coronarias ni las arterias.

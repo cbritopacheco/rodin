@@ -78,6 +78,7 @@
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
 #include "Copos/Run/ReusedSolve.h"
+#include "Copos/Run/SchurSolver.h"
 #include "Copos/Solid/ExtrudedWall.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Solid/Prestressed.h"
@@ -167,18 +168,9 @@ namespace
     using Copos::Run::setDefaultOption;
     // Schur factorization of the blood, as in Atrium.cpp. The large terms of the closed
     // valve need ILU for the velocity.
-    setDefaultOption("-atrium_fluid_ksp_type", "fgmres");
+    Copos::Run::setSchurSolver("atrium_fluid_");
     setDefaultOption("-atrium_fluid_ksp_rtol", "1e-8");
-    setDefaultOption("-atrium_fluid_pc_type", "fieldsplit");
-    setDefaultOption("-atrium_fluid_pc_fieldsplit_type", "schur");
-    setDefaultOption("-atrium_fluid_pc_fieldsplit_schur_fact_type", "full");
-    setDefaultOption("-atrium_fluid_pc_fieldsplit_schur_precondition", "selfp");
-    setDefaultOption("-atrium_fluid_fieldsplit_velocity_ksp_type", "preonly");
-    setDefaultOption("-atrium_fluid_fieldsplit_velocity_pc_type", "bjacobi");
     setDefaultOption("-atrium_fluid_fieldsplit_velocity_sub_pc_type", "ilu");
-    setDefaultOption("-atrium_fluid_fieldsplit_pressure_ksp_type", "preonly");
-    setDefaultOption("-atrium_fluid_fieldsplit_pressure_pc_type", "gamg");
-    setDefaultOption("-atrium_fluid_fieldsplit_pressure_pc_use_amat", "false");
     setDefaultOption("-atrium_ale_ksp_type", "cg");
     setDefaultOption("-atrium_ale_pc_type", "gamg");
     setDefaultOption("-atrium_ale_ksp_rtol", "1e-10");

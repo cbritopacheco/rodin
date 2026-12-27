@@ -20,6 +20,8 @@
 //      its volume, its cells, the velocity of the mesh and the normals of the
 //      wall; one vertex of the wall out of place breaks it.
 //   5. The vertex Jacobi inverts a matrix that is block diagonal by vertex.
+//   6. The preconditioner of the wall gathers the vertices of the wall alone and
+//      is, on each eigenvector of their matrix, the Chebyshev polynomial.
 // Target TestAtriumFSI_ale; any Kokkos backend, the host ones included.
 #define main solver_main
 #include "AtriumThrombosis.cpp"
@@ -30,6 +32,8 @@
 #include <map>
 #include <random>
 #include <set>
+
+#include <Eigen/Eigenvalues>
 
 #include "Check.h"
 
@@ -902,6 +906,161 @@ int main(int argc, char** argv)
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&difference));
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&solution));
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&load));
+      PetscCallAbort(PETSC_COMM_SELF, MatDestroy(&matrix));
+    }
+
+    // 6. A mesh of springs: inside, each component on its own; between the
+    //    vertices of the boundary, stiff springs along their edges, which couple
+    //    the components. On an eigenvector, A v = lambda D v with D the blocks by
+    //    vertex, the polynomial gives (1 - p(lambda)) v from A v, with
+    //    p(lambda) = T_n((c - lambda) / h) / T_n(c / h).
+    {
+      std::vector<std::vector<int>> groups;
+      for (int c = 0; c < m.cells; ++c)
+        groups.push_back(
+          {m.cv[4 * c], m.cv[4 * c + 1], m.cv[4 * c + 2], m.cv[4 * c + 3]});
+      auto pat = A::pattern(N, groups);
+      constexpr Real stiffness = 20;
+      Rodin::Math::Matrix<Real> dense(3 * N, 3 * N);
+      dense.setZero();
+      for (int i = 0; i < N; ++i)
+      {
+        for (int k = 0; k < 3; ++k)
+          dense(i + k * N, i + k * N) += 1;
+        for (PetscInt e = pat.hostOffsets[i]; e < pat.hostOffsets[i + 1]; ++e)
+        {
+          const int j = static_cast<int>(pat.hostColumns[e]);
+          if (j >= N || j == i)
+            continue;
+          const bool spring = m.boundary[i] && m.boundary[j];
+          Real edge[3], length = 0;
+          for (int k = 0; k < 3; ++k)
+          {
+            edge[k] = m.X[j + k * N] - m.X[i + k * N];
+            length += edge[k] * edge[k];
+          }
+          for (int r = 0; r < 3; ++r)
+          {
+            for (int c = 0; c < 3; ++c)
+            {
+              const Real k =
+                spring ? stiffness * edge[r] * edge[c] / length : Real(r == c) / 10;
+              dense(i + r * N, i + c * N) += k;
+              dense(i + r * N, j + c * N) -= k;
+            }
+          }
+        }
+      }
+      // The velocity block alone, as the field split gives it.
+      std::vector<PetscInt> offsets{0}, columns;
+      std::vector<PetscScalar> values;
+      for (int row = 0; row < 3 * N; ++row)
+      {
+        for (PetscInt e = pat.hostOffsets[row]; e < pat.hostOffsets[row + 1]; ++e)
+        {
+          if (pat.hostColumns[e] >= 3 * N)
+            continue;
+          columns.push_back(pat.hostColumns[e]);
+          values.push_back(dense(row, pat.hostColumns[e]));
+        }
+        offsets.push_back(static_cast<PetscInt>(columns.size()));
+      }
+      ::Mat matrix = nullptr;
+      PetscCallAbort(PETSC_COMM_SELF, MatCreate(PETSC_COMM_SELF, &matrix));
+      PetscCallAbort(PETSC_COMM_SELF, MatSetSizes(matrix, 3 * N, 3 * N, 3 * N, 3 * N));
+      PetscCallAbort(PETSC_COMM_SELF, MatSetType(matrix, MATSEQAIJKOKKOS));
+      PetscCallAbort(PETSC_COMM_SELF,
+        MatSeqAIJSetPreallocationCSR(
+          matrix, offsets.data(), columns.data(), values.data()));
+      ::Vec in = nullptr, out = nullptr;
+      PetscCallAbort(PETSC_COMM_SELF, MatCreateVecs(matrix, &out, &in));
+      ::PC pc = nullptr;
+      PetscCallAbort(PETSC_COMM_SELF, PCRegister("wall", createWallBlock));
+      PetscCallAbort(PETSC_COMM_SELF, PCCreate(PETSC_COMM_SELF, &pc));
+      PetscCallAbort(PETSC_COMM_SELF, PCSetType(pc, "wall"));
+      PetscCallAbort(PETSC_COMM_SELF, PCSetOperators(pc, matrix, matrix));
+      PetscCallAbort(PETSC_COMM_SELF, PCSetUp(pc));
+      WallBlock* wall = nullptr;
+      PetscCallAbort(PETSC_COMM_SELF, PCShellGetContext(pc, &wall));
+
+      std::vector<int> boundary;
+      for (int v = 0; v < N; ++v)
+      {
+        if (m.boundary[v])
+          boundary.push_back(v);
+      }
+      const int n = static_cast<int>(boundary.size());
+      check(A::down(wall->vertex) == boundary,
+        "the wall is the vertices joined by springs, no other", wall->coupled, n);
+
+      Rodin::Math::Matrix<Real> K(3 * n, 3 * n), D(3 * n, 3 * n);
+      D.setZero();
+      for (int a = 0; a < 3 * n; ++a)
+      {
+        for (int b = 0; b < 3 * n; ++b)
+        {
+          K(a, b) = dense(boundary[a / 3] + a % 3 * N, boundary[b / 3] + b % 3 * N);
+          if (a / 3 == b / 3)
+            D(a, b) = K(a, b);
+        }
+      }
+      const Eigen::GeneralizedSelfAdjointEigenSolver<Rodin::Math::Matrix<Real>> eigen(
+        K, D);
+      const auto& lambda = eigen.eigenvalues();
+      const Real largest = lambda(3 * n - 1), upper = wallUpperFraction * wall->upper;
+      check(wall->upper < largest * (1 + 1e-12) && upper > largest,
+        "the interval of the polynomial covers the largest eigenvalue", upper / largest,
+        wallUpperFraction);
+
+      const Real centre = (wallUpperFraction + wallLowerFraction) / 2 * wall->upper,
+                 half = (wallUpperFraction - wallLowerFraction) / 2 * wall->upper;
+      // T_n(x), inside and above [-1, 1].
+      const auto chebyshev = [](int degree, Real x) {
+        return std::fabs(x) <= 1 ? std::cos(degree * std::acos(x))
+                                 : std::cosh(degree * std::acosh(x));
+      };
+      Real defect = 0, control = 1, stiffest = 0;
+      for (int mode = 0; mode < 3 * n; ++mode)
+      {
+        const Rodin::Math::Vector<Real> v = eigen.eigenvectors().col(mode);
+        const Rodin::Math::Vector<Real> load = K * v;
+        PetscScalar* data = nullptr;
+        PetscCallAbort(PETSC_COMM_SELF, VecSet(in, 0));
+        PetscCallAbort(PETSC_COMM_SELF, VecGetArray(in, &data));
+        for (int a = 0; a < 3 * n; ++a)
+          data[boundary[a / 3] + a % 3 * N] = load(a);
+        PetscCallAbort(PETSC_COMM_SELF, VecRestoreArray(in, &data));
+        PetscCallAbort(PETSC_COMM_SELF, PCApply(pc, in, out));
+        const PetscScalar* result = nullptr;
+        PetscCallAbort(PETSC_COMM_SELF, VecGetArrayRead(out, &result));
+        const auto distance = [&](int degree) {
+          const Real left = chebyshev(degree, (centre - lambda(mode)) / half) /
+            chebyshev(degree, centre / half);
+          Real d = 0;
+          for (int a = 0; a < 3 * n; ++a)
+            d = larger(
+              d, std::fabs(result[boundary[a / 3] + a % 3 * N] - (1 - left) * v(a)));
+          return d / v.lpNorm<Eigen::Infinity>();
+        };
+        defect = larger(defect, distance(wallSteps));
+        if (mode == 0)
+          control = distance(wallSteps - 1);
+        if (lambda(mode) > wallLowerFraction * wall->upper)
+        {
+          stiffest = larger(stiffest,
+            std::fabs(chebyshev(wallSteps, (centre - lambda(mode)) / half)) /
+              chebyshev(wallSteps, centre / half));
+        }
+        PetscCallAbort(PETSC_COMM_SELF, VecRestoreArrayRead(out, &result));
+      }
+      check(
+        defect < 1e-11, "it is the Chebyshev polynomial on every eigenvector", defect, 0);
+      check(
+        control > 1e-6, "control: the polynomial of one degree less is not", control, 0);
+      check(stiffest < 1e-3, "what it leaves of the modes in the interval", stiffest, 0);
+      PetscCallAbort(PETSC_COMM_SELF, PCDestroy(&pc));
+      PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&in));
+      PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&out));
       PetscCallAbort(PETSC_COMM_SELF, MatDestroy(&matrix));
     }
   }

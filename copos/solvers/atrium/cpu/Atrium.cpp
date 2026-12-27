@@ -76,6 +76,7 @@
 #include "Atrium.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/SchurSolver.h"
 
 namespace
 {
@@ -137,9 +138,10 @@ namespace
    * see on the component-major numbering (fgmres stalls at the closure, step
    * 175, l1 Jacobi included), and ILU takes its place. With many processes and
    * a step far above rho h^2 / mu, GAMG can be better. Naming
-   * -fieldsplit_velocity_pc_type keeps one preconditioner for the whole run. The command line wins. The direct solver is
-   * -pc_type lu -pc_factor_mat_solver_type mumps, in which case the field
-   * split is not used.
+   * -fieldsplit_velocity_pc_type keeps one preconditioner for the whole run.
+   * The command line wins. The direct solver is -pc_type lu
+   * -pc_factor_mat_solver_type mumps, in which case the field split is not
+   * used.
    *
    * @param[in,out] cfg Configuration, which gets the preconditioners of the
    * velocity block.
@@ -152,38 +154,20 @@ namespace
       Copos::Run::setDirectSolver();
       return;
     }
-    setDefaultOption("-ksp_type", "fgmres");
     setDefaultOption("-ksp_rtol", "1e-10");
-    setDefaultOption("-pc_type", "fieldsplit");
-    setDefaultOption("-pc_fieldsplit_type", "schur");
-    setDefaultOption("-pc_fieldsplit_schur_fact_type", "full");
-    setDefaultOption("-pc_fieldsplit_schur_precondition", "selfp");
-    // The splits carry the names of the trial functions on both paths.
-    setDefaultOption("-fieldsplit_velocity_ksp_type", "preonly");
     if (!readOption("-fieldsplit_velocity_pc_type", named))
     {
       cfg.velocityPCOpen = cfg.device ? "gamg" : "bjacobi";
       cfg.velocityPCClosed = "bjacobi";
     }
-    setDefaultOption("-fieldsplit_velocity_pc_type", cfg.device ? "gamg" : "bjacobi");
+    // The splits carry the names of the trial functions on both paths.
+    Copos::Run::setSchurSolver("", {.velocityPC = cfg.device ? "gamg" : "bjacobi"});
     setDefaultOption("-fieldsplit_velocity_sub_pc_type", "ilu");
 #ifdef RODIN_EXAMPLES_ATRIUM_DEVICE
     // The device matrices are factored and solved by Kokkos Kernels.
     if (cfg.device)
       setDefaultOption("-fieldsplit_velocity_sub_pc_factor_mat_solver_type", "kokkos");
 #endif
-    setDefaultOption("-fieldsplit_pressure_ksp_type", "preonly");
-    setDefaultOption("-fieldsplit_pressure_pc_type", "gamg");
-    // The aggressive coarsening squares the graph of the selfp Schur
-    // complement, which is denser than the velocity block: on a MI210 the
-    // product took 3.3 of the 4.8 s of each preconditioner rebuild, and the
-    // plain aggregation also converges in fewer iterations.
-    setDefaultOption("-fieldsplit_pressure_pc_gamg_aggressive_coarsening", "0");
-    // PCMG smooths its finest level with Amat by default, which for this
-    // split is the implicit Schur complement: every smoother product then
-    // runs a velocity V-cycle. Smoothing on the assembled selfp matrix
-    // halves the solve time for the same iteration count.
-    setDefaultOption("-fieldsplit_pressure_pc_use_amat", "false");
   }
 }
 

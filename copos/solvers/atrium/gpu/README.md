@@ -168,19 +168,25 @@ unbounded where $\lambda$ times the extension rate exceeds 1/2 (`tr(c)_max`
 in the log); `ptt=0.01`, say, bounds it with a linear Phan-Thien-Tanner
 factor that is not part of Owens' model.
 
-**Linear solver.** BiCGStab(4) with Jacobi by default. On the 1.1 mm mesh
-(Serial), a Schur field split with an algebraic multigrid on the pressure,
-set up every ten steps and when the valve switches,
+**Linear solver.** BiCGStab(4) with Jacobi by default (by vertex with a
+moving wall). `solver=schur`, in `AtriumRheology` and `AtriumThrombosis`, is
+FGMRES with an upper Schur factorisation and algebraic multigrid on the
+pressure (`Copos/Run/SchurSolver.h`); with a moving wall the velocity block
+takes a Chebyshev polynomial of the matrix of the wall
+(`fsi/wallblock.inc`). It starts each step from the projection on the last
+four solutions, keeps the preconditioner for up to `pc_lag=50` steps, and
+renews it when the valve switches or the iterations grow by half. Its
+residual is not preconditioned, so its tolerance is 1e-10: at 1e-8 the flow
+rates carried a hundred times the error of Jacobi at 1e-8. With one CPU
+thread, at the same error of the flow rates:
 
-```
-pc_lag=10 -ksp_type fgmres -pc_type fieldsplit -pc_fieldsplit_type schur
-  -pc_fieldsplit_schur_fact_type lower -pc_fieldsplit_schur_precondition selfp
-  -fieldsplit_u_ksp_type preonly -fieldsplit_u_pc_type jacobi
-  -fieldsplit_p_ksp_type preonly -fieldsplit_p_pc_type gamg
-```
+| case | iterations, jacobi | iterations, schur | s per solve, jacobi | s per solve, schur |
+| --- | --- | --- | --- | --- |
+| rigid wall, 16 665 vertices, 30 steps | 206 | 27 | 1.03 | 0.36 |
+| moving wall, 16 665 vertices, 20 steps | 144 | 21 | 0.80 | 0.30 |
+| moving wall, 2 261 vertices, one cycle | 95 | 15 | 0.077 | 0.022 |
 
-took 17-38 iterations against 150-160 and half the time. Not tried with
-CUDA.
+Not measured on a GPU yet, so Jacobi stays the default.
 
 ## Not ported
 

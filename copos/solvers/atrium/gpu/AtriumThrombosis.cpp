@@ -304,6 +304,9 @@
  * pericardial constants of Pfaller et al. 2019 (0 removes it),
  * wall_geometric (tensile; full, none: the geometric stiffness of the step),
  * wall_pc (vertex; jacobi: Jacobi by vertex blocks, see fsi/blockjacobi.inc),
+ * solver (jacobi; schur: FGMRES with a Schur factorisation, multigrid on the
+ * pressure and, with a moving wall, a Chebyshev polynomial of the matrix of the
+ * wall, see fsi/wallblock.inc),
  * mesh_tolerance (1e-5), cycle_out and cycle (none). The wall moves with
  * restart too: the checkpoint carries it. The CSV gains
  * cavityVolume, maxDisplacement, minCellRatio and meshIterations; the XDMF,
@@ -323,8 +326,10 @@
  * diastolic stiffness), mitral_scale (1: fraction of the orifice that a mitral
  * stenosis leaves; it scales the valve conductance of the lumped ventricle, open
  * and closed, and with it the impedance of the plane), output (AtriumThrombosis),
- * output_every (17), tolerance (1e-8), max_iterations (5000), pc_lag (1:
- * steps between two set-ups of the preconditioner), restart (none),
+ * output_every (17), tolerance (1e-8;
+ * 1e-10 with solver=schur, whose residual is not preconditioned), max_iterations (5000), pc_lag (1; 50
+ * with solver=schur: most steps between two set-ups of the preconditioner),
+ * restart (none),
  * checkpoint_every (steps per cycle), tracers (0), region (none),
  * age_threshold (3 periods), assembly (fused; generic), check_assembly (0: the
  * step whose fused system is compared with the generic one), tau_order (2:
@@ -343,9 +348,9 @@
  * PETSc options: the flow solver has no prefix; BiCGStab(4) with Jacobi by
  * default, and a step whose solve fails is solved again with GMRES(100)
  * before the run stops. The unknowns are split in u and p for -pc_type
- * fieldsplit; with a preconditioner that costs to set up (an algebraic
- * multigrid on the pressure Schur complement), pc_lag keeps it for that
- * number of steps.
+ * fieldsplit. pc_lag keeps a preconditioner that costs to set up for at most
+ * that number of steps; it is also renewed when the valve switches and when the
+ * iterations grow by half.
  * Output: <output>.xdmf and <output>.csv, one row per step.
  */
 #include <algorithm>
@@ -382,6 +387,7 @@
 #include <petscmat_kokkos.hpp>
 
 #include "Copos/Run/Progress.h"
+#include "Copos/Run/SchurSolver.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
@@ -416,6 +422,7 @@ namespace
 #include "fsi/mesh.inc"
 #include "fsi/wall.inc"
 #include "fsi/blockjacobi.inc"
+#include "fsi/wallblock.inc"
 #include "rheology/indices.inc"
 
   /// @brief Run parameters, set by key=value arguments.
@@ -453,9 +460,10 @@ namespace
       std::string restart;
       size_t checkpointEvery = 0; ///< Steps between checkpoints; 0: one cycle.
       size_t outputEvery = 17;
-      Real tolerance = 1e-8;
+      Real tolerance = 0; ///< 0: 1e-8, or schurTolerance.
       size_t maxIterations = 5000;
-      size_t preconditionerLag = 1;
+      size_t preconditionerLag = 0; ///< 0: 1, or KeptPreconditioner::schurLag.
+      bool schur = false; ///< solver=schur
       bool fused = true;        ///< assembly=fused
       size_t checkAssembly = 0; ///< Step whose fused system is compared, 0: none.
       size_t tauOrder = 2;      ///< Rule of the convective terms of tau, as the generic assembly.
@@ -1269,6 +1277,7 @@ namespace
     choice("assembly", "fused", "generic", P.fused);
     choice("wall", "membrane", "rigid", P.membrane);
     choice("wall_pc", "vertex", "jacobi", P.vertexJacobi);
+    choice("solver", "schur", "jacobi", P.schur);
     real("wall_a", P.wallLaw.matrixScale);
     real("wall_b", P.wallLaw.matrixExponent);
     real("wall_af", P.wallLaw.fiberScale);
@@ -2337,13 +2346,36 @@ int main(int argc, char** argv)
 
     // Flow problem and solver; the sparsity pattern is the same at every step.
     Problem flow(u, p, v, q);
+    Real tolerance = P.tolerance;
+    if (tolerance == 0)
+      tolerance = P.schur ? schurTolerance : Real(1e-8);
+    size_t lag = P.preconditionerLag;
+    if (lag == 0)
+      lag = P.schur ? KeptPreconditioner::schurLag : 1;
+    if (P.schur)
+    {
+      PetscCallAbort(PETSC_COMM_SELF, PCRegister("wall", createWallBlock));
+      setSchurOptions(P.membrane ? "wall" : PCJACOBI);
+    }
     PETSc::Solver::KSP solver(flow);
-    configureSolver(solver, P.tolerance, P.maxIterations);
+    configureSolver(solver, tolerance, P.maxIterations);
+    KeptPreconditioner kept(lag);
     // With a moving wall, Jacobi by vertex: the wall is stiff in its plane only.
     VertexJacobi vertexJacobi;
-    if (P.membrane && P.vertexJacobi &&
-      useVertexJacobi(solver.getHandle(), vertexJacobi, static_cast<int>(nodes)))
-      std::cout << "[wall] preconditioner: Jacobi by vertex" << std::endl;
+    if (P.schur)
+    {
+      std::cout << "[solver] schur" << (P.membrane ? ", Chebyshev on the wall" : "")
+                << ", tolerance " << tolerance << ", pc_lag " << lag << std::endl;
+    }
+    else if (P.membrane && P.vertexJacobi)
+    {
+      const bool installed =
+        useVertexJacobi(solver.getHandle(), vertexJacobi, static_cast<int>(nodes));
+      std::cout << "[wall] preconditioner: "
+                << (installed ? "Jacobi by vertex"
+                              : "that of -pc_type, which replaces the Jacobi by vertex")
+                << std::endl;
+    }
     bool fieldSplits = false;
     size_t fallbacks = 0;
 
@@ -2358,7 +2390,6 @@ int main(int argc, char** argv)
     const size_t last = stepOffset + total;
     const size_t checkpointEvery = P.checkpointEvery > 0 ? P.checkpointEvery : P.steps;
     std::chrono::duration<double> rheologyTime{0}, assembly{0}, solve{0};
-    bool valveWasOpen = true;
     // One stored cycle for the species: the velocity every replay_every steps
     // of the LAST cycle, and the TAWSS averaged over it.
     const size_t replayEvery = P.replayEvery > 0 ? P.replayEvery : 1;
@@ -2533,16 +2564,8 @@ int main(int argc, char** argv)
         fieldSplits = true;
       }
       const auto t1 = std::chrono::steady_clock::now();
-      if (P.preconditionerLag > 1)
-      {
-        // Kept between two set-ups, except when the valve changes the matrix.
-        const bool keep =
-          (step - 1) % P.preconditionerLag != 0 && valveOpen == valveWasOpen;
-        PetscCallAbort(PETSC_COMM_SELF,
-          KSPSetReusePreconditioner(solver.getHandle(), keep ? PETSC_TRUE : PETSC_FALSE));
-        valveWasOpen = valveOpen;
-      }
-      const auto [reason, iterations] = solveFlow(flow, solver, step, fallbacks);
+      kept.prepare(solver.getHandle(), valveOpen);
+      const auto [reason, iterations] = solveFlow(flow, solver, kept, step, fallbacks);
       const auto t2 = std::chrono::steady_clock::now();
       if (reason < 0)
       {

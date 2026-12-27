@@ -1420,6 +1420,12 @@
    "notes": "Solo admite velocidad P1. Usa la viscosidad del mismo gradiente."
   },
   {
+   "file": "copos/include/Copos/Run/SchurSolver.h",
+   "role": "Opciones de fábrica del solver iterativo del flujo: FGMRES con factorización de Schur, multimalla en la presión y arranque desde la proyección sobre las últimas cuatro soluciones.",
+   "used_by": "`Atrium`, `AtriumFSI_Theta_PETSc_MPI`, `KokkosAtriumRheologyPETSc` y `KokkosAtriumThrombosisPETSc`.",
+   "notes": "Una sola función, `setSchurSolver(prefijo, variante)`. La línea de comandos manda. Si se nombra `-ksp_type`, no pone la proyección, porque hay métodos que no la admiten."
+  },
+  {
    "file": "copos/include/Copos/Run/LinearSolve.h",
    "role": "Resuelve un sistema lineal y detiene el programa si no converge. También ensambla y resuelve un flujo, y mide los dos tiempos.",
    "used_by": "Los programas coronarios con PETSc, salvo los de `solid/` y el monolítico de `fsi/`; también los programas planos y `SplitSubscales.h`.",

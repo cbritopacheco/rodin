@@ -182,8 +182,10 @@
  * (0.25, cycles), z_in (1000), lv (1), p_out (0), inlet (developed; relaxed),
  * n_in (1.5, with inlet=relaxed), n_init (-1: n_st(0)), devss (1), implicit
  * (2), ptt (0), eta_plasma (0.0012), lambda_h (0.005), output (AtriumRheology),
- * output_every (17), tolerance (1e-8), max_iterations (5000), pc_lag (1:
- * steps between two set-ups of the preconditioner), restart (none),
+ * output_every (17), tolerance (1e-8;
+ * 1e-10 with solver=schur, whose residual is not preconditioned), max_iterations (5000), pc_lag (1; 50
+ * with solver=schur: most steps between two set-ups of the preconditioner),
+ * restart (none),
  * checkpoint_every (steps per cycle), tracers (0), region (none),
  * age_threshold (3 periods), assembly (fused; generic), check_assembly (0: the
  * step whose fused system is compared with the generic one), tau_order (2:
@@ -201,9 +203,9 @@
  * PETSc options: the flow solver has no prefix; BiCGStab(4) with Jacobi by
  * default, and a step whose solve fails is solved again with GMRES(100)
  * before the run stops. The unknowns are split in u and p for -pc_type
- * fieldsplit; with a preconditioner that costs to set up (an algebraic
- * multigrid on the pressure Schur complement), pc_lag keeps it for that
- * number of steps.
+ * fieldsplit. pc_lag keeps a preconditioner that costs to set up for at most
+ * that number of steps; it is also renewed when the valve switches and when the
+ * iterations grow by half.
  * solver=schur sets FGMRES with an upper Schur factorisation, Jacobi on the
  * velocity and algebraic multigrid on the pressure Schur complement.
  * Output: <output>.xdmf, <output>.csv (one row per step) and <output>.params.
@@ -251,6 +253,7 @@
 #include <petscmat_kokkos.hpp>
 
 #include "Copos/Run/Progress.h"
+#include "Copos/Run/SchurSolver.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
@@ -315,9 +318,9 @@ namespace
       std::string restart;
       size_t checkpointEvery = 0; ///< Steps between checkpoints; 0: one cycle.
       size_t outputEvery = 17;
-      Real tolerance = 1e-8;
+      Real tolerance = 0; ///< 0: 1e-8, or schurTolerance.
       size_t maxIterations = 5000;
-      size_t preconditionerLag = 1;
+      size_t preconditionerLag = 0; ///< 0: 1, or KeptPreconditioner::schurLag.
       bool fused = true;       ///< assembly=fused
       size_t checkAssembly = 0; ///< Step whose fused system is compared, 0: none.
       size_t tauOrder = 2;      ///< Rule of the convective terms of tau, as the generic assembly.
@@ -1120,12 +1123,19 @@ int main(int argc, char** argv)
 
     // Flow problem and solver; the sparsity pattern is the same at every step.
     Problem flow(u, p, v, q);
+    Real tolerance = P.tolerance;
+    if (tolerance == 0)
+      tolerance = P.solver == "schur" ? schurTolerance : Real(1e-8);
+    size_t lag = P.preconditionerLag;
+    if (lag == 0)
+      lag = P.solver == "schur" ? KeptPreconditioner::schurLag : 1;
     if (P.solver == "schur")
-      setSchurOptions();
-    std::cout << "[solver] " << P.solver << "  tolerance " << P.tolerance << "  pc_lag "
-              << P.preconditionerLag << std::endl;
+      setSchurOptions(PCJACOBI);
+    std::cout << "[solver] " << P.solver << "  tolerance " << tolerance << "  pc_lag "
+              << lag << std::endl;
     PETSc::Solver::KSP solver(flow);
-    configureSolver(solver, P.tolerance, P.maxIterations);
+    configureSolver(solver, tolerance, P.maxIterations);
+    KeptPreconditioner kept(lag);
     bool fieldSplits = false;
     size_t fallbacks = 0;
     const Real rho = P.rho;
@@ -1138,7 +1148,6 @@ int main(int argc, char** argv)
     const size_t last = stepOffset + total;
     const size_t checkpointEvery = P.checkpointEvery > 0 ? P.checkpointEvery : P.steps;
     std::chrono::duration<double> rheologyTime{0}, assembly{0}, solve{0};
-    bool valveWasOpen = true;
     bool steadyPending = P.steadyStart && elastic && !structureRead;
     if (steadyPending)
       std::cout << "[init] psi and n of the steady flow" << std::endl;
@@ -1243,16 +1252,8 @@ int main(int argc, char** argv)
         fieldSplits = true;
       }
       const auto t1 = std::chrono::steady_clock::now();
-      if (P.preconditionerLag > 1)
-      {
-        // Kept between two set-ups, except when the valve changes the matrix.
-        const bool keep =
-          (step - 1) % P.preconditionerLag != 0 && valveOpen == valveWasOpen;
-        PetscCallAbort(PETSC_COMM_SELF,
-          KSPSetReusePreconditioner(solver.getHandle(), keep ? PETSC_TRUE : PETSC_FALSE));
-        valveWasOpen = valveOpen;
-      }
-      const auto [reason, iterations] = solveFlow(flow, solver, step, fallbacks);
+      kept.prepare(solver.getHandle(), valveOpen);
+      const auto [reason, iterations] = solveFlow(flow, solver, kept, step, fallbacks);
       const auto t2 = std::chrono::steady_clock::now();
       if (reason < 0)
       {

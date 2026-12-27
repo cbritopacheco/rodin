@@ -29,7 +29,10 @@
 # rigidez de la pared en su plano. PC=vertex quita la opción; PC=jacobi deja
 # las de env.sh; PC=auto (por defecto) usa el de vértice en los dos primeros
 # intentos de cada caso y las de env.sh en los siguientes. El log del caso dice
-# "[wall] preconditioner: Jacobi by vertex" cuando está puesto.
+# "[wall] preconditioner: Jacobi by vertex" cuando está puesto. PC=schur corre
+# los dos primeros intentos con solver=schur (multimalla y un bloque propio para
+# la pared) y los siguientes con el de vértice. En CPU pide seis veces menos
+# iteraciones; en su GPU, compare antes unos pasos con cada uno.
 set -uo pipefail
 [ -f "$HOME/gpu/env.sh" ] && source "$HOME/gpu/env.sh"
 export LC_ALL=C
@@ -61,7 +64,7 @@ MIN_PERIOD=0.65
 log() { echo "[$(date '+%d %H:%M')] $*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-case $PC in auto|vertex|jacobi) ;; *) die "PC es auto, vertex o jacobi";; esac
+case $PC in auto|vertex|jacobi|schur) ;; *) die "PC es auto, vertex, jacobi o schur";; esac
 [ -f "$CASES" ] || die "no encuentro la tabla de casos $CASES"
 [ -f "$MESHES" ] || die "no encuentro la tabla de geometrías $MESHES"
 mkdir -p "$DIR" && DIR=$(cd "$DIR" && pwd) || die "no puedo crear $DIR"
@@ -120,10 +123,11 @@ run_case() {
   [ "$CICLO" = 1 ] && keys="$keys cycle_out=$name.ciclo"
   local try
   for try in $(seq 1 "$TRIES"); do
-    local resume="" cycles=$CYCLES step=0 ran=0 tmax options=$VERTEX_OPTIONS
+    local resume="" cycles=$CYCLES step=0 ran=0 tmax options=$VERTEX_OPTIONS solver=""
     if [ "$PC" = jacobi ] || { [ "$PC" = auto ] && [ "$try" -gt 2 ]; }; then
       options=$ENV_OPTIONS
     fi
+    [ "$PC" = schur ] && [ "$try" -le 2 ] && solver="solver=schur"
     if [ -f "$name.restart" ]; then
       # El paso del punto de reinicio está en sus bytes 16 a 23.
       step=$(od -An -tu8 -j16 -N8 "$name.restart" | tr -d ' ')
@@ -153,7 +157,7 @@ run_case() {
     fi
     # shellcheck disable=SC2086
     PETSC_OPTIONS=$options "$BIN" "$MESH" output="$name" max_iterations=$FSI_ITS \
-      $keys cycles=$cycles $resume \
+      $keys $solver cycles=$cycles $resume \
       region=$REGION species=1 species_time=0 replay_every=$REPLAY output_every=$steps \
       $EXTRA >> "$name.log" 2>&1 < /dev/null
     if [ -s "${name}_indices.csv" ] && grep -q "^\[indices\]" "$name.log"; then
