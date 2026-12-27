@@ -4,11 +4,13 @@
   // rheology/flow.inc.
   //
   // The generic assembly of assembleFlow() runs about twenty integrators, each
-  // over every cell, and lists their entries in coordinate form. Here one
-  // kernel per cell computes the local matrix and vector of all the volume
-  // terms and adds them in place into the CSR storage of the PETSc matrix,
-  // whose pattern the first generic assembly leaves; a second kernel adds the
-  // terms of the openings. The integrals are those of assembleFlow(), with
+  // over every cell, and lists their entries in coordinate form: 256 per
+  // cell, 175 million on Coarse.mesh. Here the pattern of the matrix comes from
+  // the edges of the mesh (setFusedPattern()), and one kernel per cell computes
+  // the local matrix and vector of all the volume terms and adds them in place
+  // into the CSR storage of the PETSc matrix, whose positions a table gives
+  // (EntryTable); a second kernel adds the terms of the openings. The integrals
+  // are those of assembleFlow(), with
   // the rules the generic assembly picks: exact for the polynomial terms; the
   // convective terms of tau (SUPG and the two couplings) at the points of the
   // rule of order 2 of the tetrahedron, the pressure tau and the residual of
@@ -55,7 +57,46 @@
         if (e < 0)
           ::Kokkos::atomic_add(&missing(0), 1);
         else
-          ::Kokkos::atomic_add(&values(e), v);
+          add(e, v);
+      }
+
+      /// @brief Adds to the entry at a position.
+      KOKKOS_INLINE_FUNCTION void add(PetscInt e, Real v) const
+      {
+        ::Kokkos::atomic_add(&values(e), v);
+      }
+  };
+
+  /**
+   * @brief Where the entries of a cell are in the CSR storage.
+   *
+   * The columns of a row are sorted, so those of each field are together and in
+   * the order of the vertices: the entry of the vertex a in the row of the vertex
+   * b is at the start of the field plus the rank of a among the neighbours of b.
+   * The rank is the same in the ten blocks that a cell fills, and a cell reads
+   * 32 short integers in place of 160 searches in the columns.
+   */
+  struct EntryTable
+  {
+      /// Fields of a row: the three components of u, then p.
+      static constexpr int pressure = 3;
+
+      /// Position of the first entry of a field in a row: first(row, field).
+      ::Kokkos::View<PetscInt**, Memory> first;
+      /// Rank of the vertex a among the neighbours of b in a cell: the ones that
+      /// are not fixed at rank(cell, 4 b + a), all of them at 16 + 4 b + a.
+      ::Kokkos::View<std::uint16_t**, Memory> rank;
+
+      /// @brief Position of the entry of a velocity unknown. @param r Row.
+      KOKKOS_INLINE_FUNCTION PetscInt velocity(int c, int b, int a, PetscInt r, int i) const
+      {
+        return first(r, i) + rank(c, 4 * b + a);
+      }
+
+      /// @brief Position of the entry of a pressure unknown. @param r Row.
+      KOKKOS_INLINE_FUNCTION PetscInt scalar(int c, int b, int a, PetscInt r) const
+      {
+        return first(r, pressure) + rank(c, 16 + 4 * b + a);
       }
   };
 
@@ -81,6 +122,7 @@
       Real rho, mass; ///< rho, rho/dtEff.
       bool residual, newtonian, weak;
       CSRTarget target;
+      EntryTable table;
       // Moving mesh (FusedFlow::moving): its velocity, the volumes of the
       // cells at the step before and, written here, those of this step.
       bool moving;
@@ -321,8 +363,8 @@
               for (int a = 0; a < 4; ++a)
               {
                 if (!fixed(d[a]))
-                  target.add(row, d[a] + i * N, uu[b][a]);
-                target.add(row, pressure + d[a], up[b][a][i]);
+                  target.add(table.velocity(c, b, a, row, i), uu[b][a]);
+                target.add(table.scalar(c, b, a, row), up[b][a][i]);
               }
               ::Kokkos::atomic_add(&target.rhs(row), ru[b][i]);
             }
@@ -333,9 +375,9 @@
             if (!fixed(d[a]))
             {
               for (int j = 0; j < 3; ++j)
-                target.add(row, d[a] + j * N, pu[b][a][j]);
+                target.add(table.velocity(c, b, a, row, j), pu[b][a][j]);
             }
-            target.add(row, pressure + d[a], pp[b][a]);
+            target.add(table.scalar(c, b, a, row), pp[b][a]);
           }
           ::Kokkos::atomic_add(&target.rhs(row), rp[b]);
         }
@@ -392,7 +434,7 @@
 
   /**
    * @brief Fused assembly of the flow problem into the PETSc matrix of the
-   *        Kokkos type left by a first generic assembly, on one process.
+   *        Kokkos type, on one process.
    */
   struct FusedFlow
   {
@@ -408,6 +450,13 @@
       RealView rule;        ///< Points of the convective terms of tau.
       int points = 0;
       IntView missing;
+      /// Vertices of the faces whose terms couple the components of the
+      /// velocity: three per face of the mitral plane and of a moving wall.
+      std::vector<int> coupled;
+      std::optional<EntryTable> table;
+      /// Pattern of the table: its columns and the nonzero state of the matrix.
+      const PetscInt* columns = nullptr;
+      PetscObjectState state = 0;
       /// Moving mesh: coordinates holds the current positions (CellTerms).
       bool moving = false;
       RealView meshVelocity, volumeOld, volumeNew;
@@ -453,6 +502,11 @@
       }
       if (!attribute)
         continue;
+      if (*attribute == mitral || (membrane && *attribute == wall))
+      {
+        for (std::uint8_t a = 0; a < 3; ++a)
+          res.coupled.push_back(dof(key(a)));
+      }
       if (*attribute == wall)
       {
         for (std::uint8_t a = 0; a < 3; ++a)
@@ -534,11 +588,156 @@
   }
 
   /**
+   * @brief Gives A the pattern of the fused assembly, with zeros.
+   *
+   * The unknowns of two vertices are coupled if a cell holds both; two different
+   * components of the velocity, only through the faces of FusedFlow::coupled.
+   * The rows of the fixed vertices keep their diagonal, and their columns go.
+   */
+  void setFusedPattern(const FusedFlow& s, ::Mat A)
+  {
+    const auto cells = ::Kokkos::create_mirror_view_and_copy(
+      ::Kokkos::HostSpace(), s.cellVertices);
+    const auto fixed =
+      ::Kokkos::create_mirror_view_and_copy(::Kokkos::HostSpace(), s.fixed);
+    const PetscInt N = s.nodes;
+    // Neighbours of each vertex, itself among them, through elements of n
+    // vertices.
+    const auto connect = [N](const int* vertices, size_t count, int n) {
+      std::vector<std::vector<int>> near(N);
+      for (size_t e = 0; e < count; ++e)
+      {
+        const int* d = vertices + n * e;
+        for (int b = 0; b < n; ++b)
+          near[d[b]].insert(near[d[b]].end(), d, d + n);
+      }
+      for (auto& list : near)
+      {
+        std::sort(list.begin(), list.end());
+        list.erase(std::unique(list.begin(), list.end()), list.end());
+        list.shrink_to_fit();
+      }
+      return near;
+    };
+    const auto near = connect(cells.data(), s.cells, 4);
+    const auto across = connect(s.coupled.data(), s.coupled.size() / 3, 3);
+
+    std::vector<PetscInt> offsets{0}, columns;
+    offsets.reserve(4 * N + 1);
+    const auto add = [&](const std::vector<int>& list, int field, bool all) {
+      for (const int j : list)
+      {
+        if (all || !fixed(j))
+          columns.push_back(field * N + j);
+      }
+    };
+    for (int field = 0; field < 4; ++field)
+    {
+      const bool scalar = field == EntryTable::pressure;
+      for (int i = 0; i < N; ++i)
+      {
+        if (!scalar && fixed(i))
+          columns.push_back(field * N + i);
+        else
+        {
+          for (int k = 0; k < 3; ++k)
+            add(scalar || k == field ? near[i] : across[i], k, false);
+          add(near[i], EntryTable::pressure, true);
+        }
+        offsets.push_back(static_cast<PetscInt>(columns.size()));
+      }
+    }
+    ::Mat pattern = nullptr;
+    PetscCallAbort(PETSC_COMM_SELF, MatCreate(PETSC_COMM_SELF, &pattern));
+    PetscCallAbort(PETSC_COMM_SELF, MatSetSizes(pattern, 4 * N, 4 * N, 4 * N, 4 * N));
+    PetscCallAbort(PETSC_COMM_SELF, MatSetType(pattern, MATSEQAIJKOKKOS));
+    PetscCallAbort(PETSC_COMM_SELF,
+      MatSeqAIJSetPreallocationCSR(pattern, offsets.data(), columns.data(), nullptr));
+    PetscCallAbort(PETSC_COMM_SELF, MatHeaderReplace(A, &pattern));
+  }
+
+  /**
+   * @brief Finds the entries of the cells in a CSR pattern with sorted columns.
+   * @param N Number of vertices. @param cells Number of cells.
+   * @param fixed 1 at the vertices whose velocity is not an unknown.
+   * @return The table, or nothing if an entry of a cell is not in the pattern.
+   */
+  std::optional<EntryTable> makeEntryTable(int N, int cells, const IntView& cellVertices,
+    const IntView& fixed, const PetscInt* offsets, const PetscInt* columns)
+  {
+    EntryTable t;
+    t.first = ::Kokkos::View<PetscInt**, Memory>("Fused::first", 4 * N, 4);
+    t.rank = ::Kokkos::View<std::uint16_t**, Memory>("Fused::rank", cells, 32);
+    ::Kokkos::parallel_for(
+      "Fused::first", ::Kokkos::RangePolicy<Exec>(0, 4 * N), KOKKOS_LAMBDA(const int r) {
+        PetscInt e = offsets[r];
+        for (int field = 0; field < 4; ++field)
+        {
+          while (e < offsets[r + 1] && columns[e] < field * N)
+            ++e;
+          t.first(r, field) = e;
+        }
+      });
+    ::Kokkos::parallel_for(
+      "Fused::rank", ::Kokkos::RangePolicy<Exec>(0, cells), KOKKOS_LAMBDA(const int c) {
+        for (int b = 0; b < 4; ++b)
+        {
+          // The row of the pressure couples every field to every neighbour.
+          const PetscInt row = 3 * N + cellVertices(4 * c + b);
+          for (int a = 0; a < 4; ++a)
+          {
+            const int d = cellVertices(4 * c + a);
+            const PetscInt u = fixed(d) ? -1 : locate(offsets, columns, row, d);
+            const PetscInt p = locate(offsets, columns, row, 3 * N + d);
+            t.rank(c, 4 * b + a) =
+              static_cast<std::uint16_t>(u < 0 ? 0 : u - t.first(row, 0));
+            t.rank(c, 16 + 4 * b + a) =
+              static_cast<std::uint16_t>(p < 0 ? 0 : p - t.first(row, 3));
+          }
+        }
+      });
+    // Every position must hold the column that it stands for.
+    long wrong = 0;
+    ::Kokkos::parallel_reduce(
+      "Fused::table", ::Kokkos::RangePolicy<Exec>(0, cells),
+      KOKKOS_LAMBDA(const int c, long& sum) {
+        const auto check = [&](PetscInt row, PetscInt column, PetscInt e) {
+          sum += e >= offsets[row + 1] || columns[e] != column;
+        };
+        for (int b = 0; b < 4; ++b)
+        {
+          for (int a = 0; a < 4; ++a)
+          {
+            const int db = cellVertices(4 * c + b), da = cellVertices(4 * c + a);
+            for (int i = 0; i < 4; ++i)
+            {
+              const PetscInt row = db + i * N;
+              if (i < 3 && fixed(db))
+                continue;
+              check(row, 3 * N + da, t.scalar(c, b, a, row));
+              if (fixed(da))
+                continue;
+              for (int k = 0; k < 3; ++k)
+              {
+                if (i == 3 || k == i)
+                  check(row, da + k * N, t.velocity(c, b, a, row, k));
+              }
+            }
+          }
+        }
+      },
+      wrong);
+    if (wrong > 0)
+      return std::nullopt;
+    return t;
+  }
+
+  /**
    * @brief Assembles the flow problem of a step into A and b, on the
    *        pattern of A, and writes the guess (u*, p^n) into x.
    * @return Whether every entry was in the pattern of A.
    */
-  bool assembleFused(const FusedFlow& s, ::Mat A, ::Vec b, ::Vec x, const FusedFields& f,
+  bool assembleFused(FusedFlow& s, ::Mat A, ::Vec b, ::Vec x, const FusedFields& f,
     const RealView& pressureGuess, const FlowCoefficients& k)
   {
     const PetscInt* offsets = nullptr;
@@ -546,6 +745,16 @@
     PetscMemType type;
     PetscCallAbort(PETSC_COMM_SELF,
       MatSeqAIJGetCSRAndMemType(A, &offsets, &columns, nullptr, &type));
+    PetscObjectState state = 0;
+    PetscCallAbort(PETSC_COMM_SELF, MatGetNonzeroState(A, &state));
+    if (!s.table || s.columns != columns || s.state != state)
+    {
+      s.table = makeEntryTable(s.nodes, s.cells, s.cellVertices, s.fixed, offsets, columns);
+      s.columns = columns;
+      s.state = state;
+    }
+    if (!s.table)
+      return false;
     ::Kokkos::View<PetscScalar*> values;
     PetscCallAbort(PETSC_COMM_SELF, MatSeqAIJGetKokkosViewWrite(A, &values));
     PetscScalar* rhs = nullptr;
@@ -565,7 +774,7 @@
     const bool weak = isElastic(k.fluid);
     ::Kokkos::parallel_for("Fused::cells", ::Kokkos::RangePolicy<Exec>(0, s.cells),
       CellTerms{s.nodes, s.cellVertices, s.coordinates, s.fixed, f, s.rule, s.points,
-        k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target, s.moving,
+        k.rho, k.rho / k.dtEff, k.residual, newtonian, weak, target, *s.table, s.moving,
         s.meshVelocity, s.volumeOld, s.volumeNew});
     ::Kokkos::parallel_for("Fused::faces", ::Kokkos::RangePolicy<Exec>(0, s.faces),
       FaceTerms{s.nodes, s.faceVertices, s.faceGeometry, s.faceMitral, s.fixed, k.pIn,

@@ -455,15 +455,7 @@ void assembleFlow(Problem& flow, Trial& u, PressureTrial& p, Test& v, PressureTe
     Integral(Dot(column1, Mult(Jacobian(v), axis1))) +
     Integral(Dot(column2, Mult(Jacobian(v), axis2)));
   const auto noSlip = DirichletBC(u, Zero(3)).on(wall);
-  if (k.membrane)
-  {
-    // Moving wall: this assembly only leaves the pattern of the matrix, which
-    // the fused one fills. The wall term couples the three components of the
-    // velocity between the vertices of a wall face, as the membrane does.
-    flow = galerkin + diagonal + cross - Integral(force, v) - stressResidual +
-      BoundaryIntegral(Dot(normal, u), Dot(normal, v)).over(wall);
-  }
-  else if (k.fluid == Fluid::Newtonian)
+  if (k.fluid == Fluid::Newtonian)
   {
     if (k.residual)
       flow = galerkin + diagonal + cross + noSlip;
@@ -492,19 +484,19 @@ void assembleFlow(Problem& flow, Trial& u, PressureTrial& p, Test& v, PressureTe
 }
 
 /**
- * @brief Assembles the flow problem of a step: the generic way (assembleFlow())
- *        on the first step, which leaves the pattern of the matrix, and with
- *        the fused assembly of rheology/fused.inc on the next ones, unless
- *        fused is empty. A matrix that is not of the sequential Kokkos type,
+ * @brief Assembles the flow problem of a step: with the fused assembly of
+ *        rheology/fused.inc or, if fused is empty, the generic way
+ *        (assembleFlow()). A matrix that is not of the sequential Kokkos type,
  *        or an entry out of its pattern, empties fused.
  * @param first Whether this is the first assembly of the run.
  * @param check Whether to compare the fused system with the generic one.
+ * @param prepare Sizes the system, of type and size those of the problem.
  * @param generic Assembles the generic way.
  * @param fields Fields read by the fused assembly. @param pressure p^n, the guess.
  */
-template <class Problem, class Generic>
+template <class Problem, class Prepare, class Generic>
 void assembleStep(Problem& flow, std::optional<FusedFlow>& fused, bool first, bool check,
-  Generic&& generic, const FusedFields& fields, const RealView& pressure,
+  Prepare&& prepare, Generic&& generic, const FusedFields& fields, const RealView& pressure,
   const FlowCoefficients& k)
 {
   auto& system = flow.getLinearSystem();
@@ -516,19 +508,23 @@ void assembleStep(Problem& flow, std::optional<FusedFlow>& fused, bool first, bo
       std::exit(EXIT_FAILURE);
     }
   };
-  if (first || !fused)
+  if (first && fused)
   {
-    generic();
-    if (first && fused && !fusable(system.getOperator()))
+    prepare();
+    if (fusable(system.getOperator()))
+      setFusedPattern(*fused, system.getOperator());
+    else
     {
       noFallback("the matrix is not of type " MATSEQAIJKOKKOS);
       std::cout << "[assembly] the matrix is not of type " << MATSEQAIJKOKKOS
                 << ": generic assembly" << std::endl;
       fused.reset();
     }
-    // A moving wall is only in the fused assembly, from the first step on.
-    if (!(fused && fused->moving))
-      return;
+  }
+  if (!fused)
+  {
+    generic();
+    return;
   }
   std::optional<std::pair<RealView, RealView>> reference;
   if (check)

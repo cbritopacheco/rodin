@@ -1241,6 +1241,11 @@ int main(int argc, char** argv)
       assembleStep(
         flow, fused, !fieldSplits, step == P.checkAssembly,
         [&] {
+          // Few terms: only the vectors, the type and the size of the matrix.
+          flow = BoundaryIntegral(p, q).over(mitral);
+          flow.assemble();
+        },
+        [&] {
           assembleFlow(flow, u, p, v, q, advecting, past, velocity, extra0, extra1,
             extra2, viscosity, increment, normal, coefficientsOfStep);
         },

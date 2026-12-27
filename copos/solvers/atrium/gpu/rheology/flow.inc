@@ -130,8 +130,7 @@
       Real inletImpedance;  ///< Of the veins.
       Real mitralImpedance; ///< Of the mitral plane; 0 without the ventricle.
       Fluid fluid;
-      bool residual;               ///< stab=asgs
-      bool membrane = false;       ///< wall=membrane: the wall moves (fsi/wall.inc).
+      bool residual;        ///< stab=asgs
   };
 
   /// @brief out = a x + b y, entry by entry.

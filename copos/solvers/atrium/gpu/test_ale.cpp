@@ -312,9 +312,12 @@ namespace A
         RealView X = ::upload("x", x.data(), x.size()), W = ::upload("w", w.data(), w.size());
         RealView old = ::upload("old", before.data(), before.size());
         RealView fresh("new", m.cells);
+        const EntryTable table =
+          makeEntryTable(N, m.cells, cv, fixed, p.offsets.data(), p.columns.data())
+            .value();
         ::Kokkos::parallel_for("test::cells", ::Kokkos::RangePolicy<Exec>(0, m.cells),
           CellTerms{N, cv, X, fixed, f, rule, points, rho, rho / dt, false, true, false,
-            p.target(), moving, W, old, fresh});
+            p.target(), table, moving, W, old, fresh});
         ::Kokkos::fence();
         next = down(fresh);
       }

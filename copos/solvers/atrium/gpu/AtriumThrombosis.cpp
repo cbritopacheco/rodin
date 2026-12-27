@@ -2535,13 +2535,18 @@ int main(int argc, char** argv)
       ::Kokkos::fence("AtriumThrombosis::rheology");
       const auto r1 = std::chrono::steady_clock::now();
 
-      const FlowCoefficients coefficientsOfStep{rho, dtEff, pIn, pOut, P.inletImpedance,
-        mitralImpedance, fluid, P.residual, P.membrane};
+      const FlowCoefficients coefficientsOfStep{
+        rho, dtEff, pIn, pOut, P.inletImpedance, mitralImpedance, fluid, P.residual};
       const auto t0 = std::chrono::steady_clock::now();
       const FusedFields fields{coefficients(advecting), coefficients(past), un,
         nodal.viscosity, nodal.increment, nodal.extra0, nodal.extra1, nodal.extra2};
       assembleStep(
         flow, fused, !fieldSplits, step == P.checkAssembly,
+        [&] {
+          // Few terms: only the vectors, the type and the size of the matrix.
+          flow = BoundaryIntegral(p, q).over(mitral);
+          flow.assemble();
+        },
         [&] {
           assembleFlow(flow, u, p, v, q, advecting, past, velocity, extra0, extra1,
             extra2, viscosity, increment, normal, coefficientsOfStep);
