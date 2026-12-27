@@ -63,6 +63,8 @@ cada solver están en [benchmarks/README.md](benchmarks/README.md).
 - No se perturban los valores de Dirichlet.
 - Las filas se dividen por su escala: en un sistema con pascales y metros, una fila pequeña desaparece en la norma.
 - Un `if` o un término nuevos necesitan una variante que los active.
+- En los programas con pared, `-copos_jacobian_check N` hace todo esto después del solve número N, en la malla y con los
+  procesos de la corrida, y se detiene si la tangente está mal. El control es la tangente de un estado a un 10 %.
 
 ## 4. Protocolo de energía
 
@@ -169,6 +171,8 @@ acompañado de V3.
   entonces la carga con el grado de la función de prueba. Daba hasta un 17 % de error en el esfuerzo de pared y un 60 % en
   el gradiente recuperado: órdenes 2K y 2K−1, siempre escritos.
 - El residuo y su tangente llevan el mismo orden, o la tangente no es la derivada del residuo.
+- Un integrador fusionado usa un solo orden para todos sus términos, el de la convección, 3K−1. En `CoronaryArtery` el
+  término viscoso pasó así de orden 4 a 5, y los caudales y presiones cambian en 10⁻⁵ de su valor, no en el redondeo.
 - No se ensamblan integrales multiplicadas por cero, ni una sola `Integral` para dos incógnitas.
 
 **Log-conformación**
@@ -218,7 +222,11 @@ acompañado de V3.
 5. **Una ganancia en CPU no es una ganancia en GPU.** Se dice dónde se midió.
 6. **Rodin recorre la malla una vez por integral.** Una caché de los últimos puntos no sirve entre términos: un coeficiente
    caro se guarda para toda la malla y se invalida al cambiar el estado. Medido: 37 % menos de tiempo, mismas cifras.
-7. Lo que complica mucho el código por poca ganancia se rechaza y se anota, para no volver a intentarlo.
+7. **No factorizar dos veces casi la misma matriz.** En un paso acoplado se resuelve varias veces el mismo sistema.
+   `Copos::Run::ReusedNewton` y `ReusedFactors` guardan la tangente o los factores y siguen resolviendo la ecuación
+   actual con su tolerancia; si hacen falta muchas iteraciones, los rehacen. Medido en los programas FSI explícitos y
+   poroelásticos: de 2 a 3 veces menos tiempo, mismas cifras.
+8. Lo que complica mucho el código por poca ganancia se rechaza y se anota, para no volver a intentarlo.
 
 ## 7. Trampas operativas
 
@@ -234,6 +242,8 @@ acompañado de V3.
 | «terminado, código 0» y no hay resultado | el código es el del último comando | buscar en el registro la línea de éxito |
 | un solver lineal no cambia la solución y no avisa | `Solver::KSP` parte de la última solución y no mira el motivo de parada; una carga 10⁵ veces menor «diverge» en la iteración 0 | `Copos::Flow::configureMassSolver`, que pone `ksp_divtol 1e30`, o partir de cero |
 | dos corridas iguales con varios procesos difieren en los últimos dígitos | Scotch reparte la malla con varios hilos | `SCOTCH_PTHREAD_NUMBER=1` para comparar |
+| un programa va con un proceso y aborta con varios | `MatSetOption` sobre una matriz MPI que aún no tiene tamaño | opción con prefijo (`mat_ignore_zero_entries`) y una prueba con dos procesos de cada programa |
+| una opción no hace nada | está mal escrita y PETSc no avisa | leer el aviso del segundo paso (`warnUnreadOptions`) |
 | y siguen difiriendo con Scotch fijo | MUMPS repartido suma los mensajes en el orden en que llegan | comparar con un proceso, o con `-pc_type redundant`: cada proceso factoriza la matriz entera |
 | una prueba pequeña tarda 20 veces más | un hilo por núcleo en cada proceso | `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` |
 

@@ -72,8 +72,24 @@ copos_program(MiSolver PETSC MPI SOURCES atrium/cpu/MiSolver.cpp)
 \item Se mide en igualdad y se repite. Una ganancia menor que la dispersión se descarta.
 \end{enumerate}
 
-Dos ideas que ya dieron resultado: guardar para toda la malla un coeficiente caro, porque Rodin la recorre una vez por
-integral; y reensamblar solo lo que cambió.
+Tres ideas que ya dieron resultado: guardar para toda la malla un coeficiente caro, porque Rodin la recorre una vez por
+integral; reensamblar solo lo que cambió; y no factorizar dos veces casi la misma matriz. Los programas con pared guardan
+la tangente de Newton o los factores entre las correcciones y los pasos (\code{Copos/Run/ReusedSolve.h}). La ecuación que
+se resuelve es siempre la actual, con la misma tolerancia. Para comparar, \code{-snes\_lag\_jacobian 1} vuelve al Newton
+completo.
+
+La biblioteca BLAS también cuenta: MUMPS pasa casi todo su tiempo en ella. Con OpenBLAS (paquete
+\code{libopenblas0-pthread}, con \code{OPENBLAS\_NUM\_THREADS=1}) el programa P2/P1 tarda de un 28 a un 51\,\% menos que con
+la de referencia (\code{libblas3}). Se ve cuál usa con \code{ldd PROGRAMA | grep blas} y, en Debian o Ubuntu, se elige con
+\code{update-alternatives}.
+
+\section{Comprobar un jacobiano}
+
+Una tangente equivocada no cambia la solución, pero Newton necesita más iteraciones o se detiene. En los programas con
+pared basta con agregar \code{-copos\_jacobian\_check 3}: después del tercer solve comparan la tangente con diferencias
+centradas del residuo, en la misma malla y con los mismos procesos. Escriben el error relativo y el de un control, la
+tangente de un estado a un 10\,\%. El primero debe ser menor que $10^{-6}$ y el segundo cien veces mayor; si no, el
+programa se detiene. En código propio se llama a \code{Copos::Run::checkJacobian}.
 
 La tabla \ref{tab:tiempos} es la medida de diciembre de 2026: segundos de CPU de un proceso, mediana de tres corridas, con el
 código de antes y de después de la revisión de ese mes, alternados. Las corridas del mismo caso se separan de un 5 a un
