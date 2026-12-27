@@ -29,8 +29,41 @@
 #include "Rodin/PETSc/Assembly/ImposeConstraints.h"
 #include "Rodin/PETSc/Assembly/MatrixEntries.h"
 #include "Rodin/PETSc/Assembly/MatrixSetup.h"
+#include "Rodin/PETSc/Assembly/MatrixWriter.h"
 #include "Rodin/PETSc/Assembly/VectorEntries.h"
 #include "Rodin/PETSc/Assembly/VectorSetup.h"
+
+namespace Rodin::Assembly::Internal
+{
+  /**
+   * @brief Adds the element matrices of a team of threads to an operator.
+   *
+   * Every thread of the team must call it after it stores its own elements,
+   * and leaves it when the operator has them all.
+   *
+   * @param writer Open operator.
+   * @param threads Element matrices of each thread of the team.
+   */
+  inline void insert(PETSc::Assembly::MatrixWriter& writer,
+    const std::vector<PETSc::Assembly::MatrixEntries>& threads)
+  {
+#pragma omp barrier
+    if (writer.isDirect())
+    {
+      const auto missing = PETSc::Assembly::MatrixEntries::insertPart(writer, threads,
+        static_cast<size_t>(omp_get_thread_num()),
+        static_cast<size_t>(omp_get_num_threads()));
+#pragma omp critical
+      writer.defer(missing);
+    }
+    else
+    {
+#pragma omp single nowait
+      PETSc::Assembly::MatrixEntries::insert(writer, threads);
+    }
+#pragma omp barrier
+  }
+}
 
 namespace Rodin::Assembly
 {
@@ -109,7 +142,7 @@ namespace Rodin::Assembly
           auto kernel = input.getKernel();
           Math::Matrix<PetscScalar> local;
           auto& buffer = entries[omp_get_thread_num()];
-#pragma omp for
+#pragma omp for schedule(static)
           for (Index i = 0; i < static_cast<Index>(seq.getCount()); ++i)
           {
             if (!seq.filter(i))
@@ -269,7 +302,7 @@ namespace Rodin::Assembly
 
             PETSc::Assembly::VectorEntries local;
 
-#pragma omp for
+#pragma omp for schedule(static)
             for (PetscInt i = 0; i < cnt; ++i)
             {
               if (!seq.filter(i))
@@ -427,6 +460,7 @@ namespace Rodin::Assembly
 
         const auto& mesh = input.getTestFES().getMesh();
         const int tc = static_cast<int>(getThreadCount());
+        PETSc::Assembly::MatrixWriter writer(res);
 
         // Local contributions
         for (auto& bfi : input.getLocalBFIs())
@@ -436,8 +470,7 @@ namespace Rodin::Assembly
           const PetscInt dim = PetscInt(seq.getDimension());
           const PetscInt cnt = PetscInt(seq.getCount());
 
-          std::vector<PETSc::Assembly::MatrixEntries> chunks(
-            static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(n));
+          std::vector<PETSc::Assembly::MatrixEntries> chunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
           {
@@ -446,9 +479,9 @@ namespace Rodin::Assembly
               std::unique_ptr<Variational::LocalBilinearFormIntegratorBase<PetscScalar>>(
                 bfi.copy());
             PETSc::Assembly::ElementMatrix element;
-            PETSc::Assembly::MatrixEntries local(n);
+            PETSc::Assembly::MatrixEntries local(writer, static_cast<size_t>(tc));
 
-#pragma omp for
+#pragma omp for schedule(static)
             for (PetscInt i = 0; i < cnt; ++i)
             {
               if (!seq.filter(i))
@@ -476,11 +509,7 @@ namespace Rodin::Assembly
 
             chunks[static_cast<size_t>(tid)] = std::move(local);
 
-#pragma omp barrier
-#pragma omp single
-            {
-              PETSc::Assembly::MatrixEntries::insert(res, chunks);
-            }
+            Internal::insert(writer, chunks);
           } // end parallel
         }
 
@@ -498,8 +527,7 @@ namespace Rodin::Assembly
           const PetscInt rdim = PetscInt(trialseq.getDimension());
           const PetscInt rcnt = PetscInt(trialseq.getCount());
 
-          std::vector<PETSc::Assembly::MatrixEntries> chunks(
-            static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(n));
+          std::vector<PETSc::Assembly::MatrixEntries> chunks(static_cast<size_t>(tc));
 
 #pragma omp parallel num_threads(tc)
           {
@@ -508,9 +536,9 @@ namespace Rodin::Assembly
               std::unique_ptr<Variational::GlobalBilinearFormIntegratorBase<PetscScalar>>(
                 bfi.copy());
             PETSc::Assembly::ElementMatrix element;
-            PETSc::Assembly::MatrixEntries local(n);
+            PETSc::Assembly::MatrixEntries local(writer, static_cast<size_t>(tc));
 
-#pragma omp for
+#pragma omp for schedule(static)
             for (PetscInt te = 0; te < tcnt; ++te)
             {
               if (!testseq.filter(te))
@@ -548,14 +576,11 @@ namespace Rodin::Assembly
 
             chunks[static_cast<size_t>(tid)] = std::move(local);
 
-#pragma omp barrier
-#pragma omp single
-            {
-              PETSc::Assembly::MatrixEntries::insert(res, chunks);
-            }
+            Internal::insert(writer, chunks);
           } // end parallel
         }
 
+        writer.close();
         PetscErrorCode ierr2 = MatAssemblyBegin(res, MAT_FINAL_ASSEMBLY);
         assert(ierr2 == PETSC_SUCCESS);
         (void)ierr2;
@@ -813,11 +838,12 @@ namespace Rodin::Assembly
         (void)ierr;
 
         const int tc = static_cast<int>(getThreadCount());
+        PETSc::Assembly::MatrixWriter writer(doMatrix ? A : nullptr);
 
         // ------------------------
         // Local BFIs (parallel)
         // ------------------------
-        if (doMatrix || liftBoundary)
+        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -827,8 +853,7 @@ namespace Rodin::Assembly
             const PetscInt dim = static_cast<PetscInt>(seq.getDimension());
             const PetscInt cnt = static_cast<PetscInt>(seq.getCount());
 
-            std::vector<PETSc::Assembly::MatrixEntries> chunks(
-              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(static_cast<size_t>(tc));
             std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
               static_cast<size_t>(tc));
 
@@ -840,10 +865,10 @@ namespace Rodin::Assembly
                 static_cast<LocalBilinearIntegratorBase*>(bfi.copy()));
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
-              PETSc::Assembly::MatrixEntries local(ncols);
+              PETSc::Assembly::MatrixEntries local(writer, static_cast<size_t>(tc));
               PETSc::Assembly::VectorEntries localRhs;
 
-#pragma omp for
+#pragma omp for schedule(static)
               for (PetscInt k = 0; k < cnt; ++k)
               {
                 if (!seq.filter(k))
@@ -879,11 +904,10 @@ namespace Rodin::Assembly
               chunks[static_cast<size_t>(tid)] = std::move(local);
               rhsChunks[static_cast<size_t>(tid)] = std::move(localRhs);
 
-#pragma omp barrier
+              Internal::insert(writer, chunks);
+
 #pragma omp single
               {
-                if (doMatrix)
-                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
@@ -906,8 +930,7 @@ namespace Rodin::Assembly
             const PetscInt rdim = static_cast<PetscInt>(trialseq.getDimension());
             const PetscInt rcnt = static_cast<PetscInt>(trialseq.getCount());
 
-            std::vector<PETSc::Assembly::MatrixEntries> chunks(
-              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(static_cast<size_t>(tc));
             std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
               static_cast<size_t>(tc));
 
@@ -919,10 +942,10 @@ namespace Rodin::Assembly
                 static_cast<GlobalBilinearIntegratorBase*>(bfi.copy()));
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
-              PETSc::Assembly::MatrixEntries local(ncols);
+              PETSc::Assembly::MatrixEntries local(writer, static_cast<size_t>(tc));
               PETSc::Assembly::VectorEntries localRhs;
 
-#pragma omp for
+#pragma omp for schedule(static)
               for (PetscInt te = 0; te < tcnt; ++te)
               {
                 if (!testseq.filter(te))
@@ -962,11 +985,10 @@ namespace Rodin::Assembly
               chunks[static_cast<size_t>(tid)] = std::move(local);
               rhsChunks[static_cast<size_t>(tid)] = std::move(localRhs);
 
-#pragma omp barrier
+              Internal::insert(writer, chunks);
+
 #pragma omp single
               {
-                if (doMatrix)
-                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
@@ -976,13 +998,14 @@ namespace Rodin::Assembly
           PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
           for (auto& bf : pb.getBFs())
           {
-            element.addOperator(bf.getOperator(), 0, 0, A, b);
+            element.addOperator(bf.getOperator(), 0, 0, writer, b);
           }
         }
 
         // Assemble A
         if (doMatrix)
         {
+          writer.close();
           ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
           assert(ierr == PETSC_SUCCESS);
           (void)ierr;
@@ -1016,7 +1039,7 @@ namespace Rodin::Assembly
 
               PETSc::Assembly::VectorEntries local;
 
-#pragma omp for
+#pragma omp for schedule(static)
               for (PetscInt k = 0; k < cnt; ++k)
               {
                 if (!seq.filter(k))
@@ -1389,11 +1412,12 @@ namespace Rodin::Assembly
         (void)ierr;
 
         const int tc = static_cast<int>(getThreadCount());
+        PETSc::Assembly::MatrixWriter writer(doMatrix ? A : nullptr);
 
         // ------------------------
         // Assemble bilinear terms into A (parallel)
         // ------------------------
-        if (doMatrix || liftBoundary)
+        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -1412,8 +1436,7 @@ namespace Rodin::Assembly
             const PetscInt dim = static_cast<PetscInt>(seq.getDimension());
             const PetscInt cnt = static_cast<PetscInt>(seq.getCount());
 
-            std::vector<PETSc::Assembly::MatrixEntries> chunks(
-              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(static_cast<size_t>(tc));
             std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
               static_cast<size_t>(tc));
 
@@ -1425,10 +1448,10 @@ namespace Rodin::Assembly
                 static_cast<LocalBilinearIntegratorBase*>(bfi.copy()));
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
-              PETSc::Assembly::MatrixEntries local(ncols);
+              PETSc::Assembly::MatrixEntries local(writer, static_cast<size_t>(tc));
               PETSc::Assembly::VectorEntries localRhs;
 
-#pragma omp for
+#pragma omp for schedule(static)
               for (PetscInt k = 0; k < cnt; ++k)
               {
                 if (!seq.filter(k))
@@ -1469,11 +1492,10 @@ namespace Rodin::Assembly
               chunks[static_cast<size_t>(tid)] = std::move(local);
               rhsChunks[static_cast<size_t>(tid)] = std::move(localRhs);
 
-#pragma omp barrier
+              Internal::insert(writer, chunks);
+
 #pragma omp single
               {
-                if (doMatrix)
-                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
@@ -1502,8 +1524,7 @@ namespace Rodin::Assembly
             const PetscInt rdim = static_cast<PetscInt>(trialseq.getDimension());
             const PetscInt rcnt = static_cast<PetscInt>(trialseq.getCount());
 
-            std::vector<PETSc::Assembly::MatrixEntries> chunks(
-              static_cast<size_t>(tc), PETSc::Assembly::MatrixEntries(ncols));
+            std::vector<PETSc::Assembly::MatrixEntries> chunks(static_cast<size_t>(tc));
             std::vector<PETSc::Assembly::VectorEntries> rhsChunks(
               static_cast<size_t>(tc));
 
@@ -1515,10 +1536,10 @@ namespace Rodin::Assembly
                 static_cast<GlobalBilinearIntegratorBase*>(bfi.copy()));
 
               PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
-              PETSc::Assembly::MatrixEntries local(ncols);
+              PETSc::Assembly::MatrixEntries local(writer, static_cast<size_t>(tc));
               PETSc::Assembly::VectorEntries localRhs;
 
-#pragma omp for
+#pragma omp for schedule(static)
               for (PetscInt te = 0; te < tcnt; ++te)
               {
                 if (!testseq.filter(te))
@@ -1562,11 +1583,10 @@ namespace Rodin::Assembly
               chunks[static_cast<size_t>(tid)] = std::move(local);
               rhsChunks[static_cast<size_t>(tid)] = std::move(localRhs);
 
-#pragma omp barrier
+              Internal::insert(writer, chunks);
+
 #pragma omp single
               {
-                if (doMatrix)
-                  PETSc::Assembly::MatrixEntries::insert(A, chunks);
                 PETSc::Assembly::VectorEntries::insert(b, rhsChunks);
               }
             } // omp parallel
@@ -1585,12 +1605,13 @@ namespace Rodin::Assembly
             const size_t uOff = trialOffsets[uBlock];
             const size_t vOff = testOffsets[vBlock];
 
-            element.addOperator(bf.getOperator(), vOff, uOff, A, b);
+            element.addOperator(bf.getOperator(), vOff, uOff, writer, b);
           }
 
           // Assemble A
           if (doMatrix)
           {
+            writer.close();
             ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
@@ -1629,7 +1650,7 @@ namespace Rodin::Assembly
 
               PETSc::Assembly::VectorEntries local;
 
-#pragma omp for
+#pragma omp for schedule(static)
               for (PetscInt k = 0; k < cnt; ++k)
               {
                 if (!seq.filter(k))

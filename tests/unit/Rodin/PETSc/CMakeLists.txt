@@ -12,6 +12,14 @@ add_test(NAME RodinPETScScalarIntegralTest
 set_tests_properties(RodinPETScScalarIntegralTest PROPERTIES LABELS "unit;petsc" TIMEOUT 120)
 rodin_suppress_external_mpi_lsan_for_test(RodinPETScScalarIntegralTest)
 
+add_executable(RodinPETScMatrixWriterTest MatrixWriterTest.cpp)
+target_link_libraries(RodinPETScMatrixWriterTest PRIVATE
+  GTest::gtest Rodin::Geometry Rodin::Variational Rodin::PETSc)
+add_test(NAME RodinPETScMatrixWriterTest
+  COMMAND $<TARGET_FILE:RodinPETScMatrixWriterTest>)
+set_tests_properties(RodinPETScMatrixWriterTest PROPERTIES LABELS "unit;petsc" TIMEOUT 120)
+rodin_suppress_external_mpi_lsan_for_test(RodinPETScMatrixWriterTest)
+
 add_executable(RodinPETScNamedFormTest NamedFormTest.cpp)
 target_link_libraries(RodinPETScNamedFormTest
   PUBLIC

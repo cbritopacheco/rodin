@@ -46,6 +46,7 @@
 
 #include "Rodin/PETSc/Math/LinearSystem.h"
 #include "Rodin/PETSc/Assembly/MatrixSetup.h"
+#include "Rodin/PETSc/Assembly/MatrixWriter.h"
 #include "Rodin/PETSc/Assembly/VectorSetup.h"
 
 namespace Rodin::Assembly
@@ -102,6 +103,7 @@ namespace Rodin::Assembly
         auto kernel = input.getKernel();
         Math::Matrix<PetscScalar> local;
         PETSc::Assembly::ElementMatrix element;
+        PETSc::Assembly::MatrixWriter writer(out);
         for (auto it = seq.getIterator(); it; ++it)
         {
           const size_t d = it->getDimension();
@@ -116,8 +118,9 @@ namespace Rodin::Assembly
           else
             local.setZero(element.getRowCount(), element.getColumnCount());
           element.evaluate([&](size_t r, size_t c) { return local(r, c); });
-          element.addTo(out);
+          element.addTo(writer);
         }
+        writer.close();
         ierr = MatAssemblyBegin(out, MAT_FINAL_ASSEMBLY);
         assert(ierr == PETSC_SUCCESS);
         ierr = MatAssemblyEnd(out, MAT_FINAL_ASSEMBLY);
@@ -320,6 +323,7 @@ namespace Rodin::Assembly
         (void)ierr;
 
         PETSc::Assembly::ElementMatrix element;
+        PETSc::Assembly::MatrixWriter writer(res);
         for (auto& bfi : input.getLocalBFIs())
         {
           const auto& attrs = bfi.getAttributes();
@@ -345,7 +349,7 @@ namespace Rodin::Assembly
             element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
                                                         : trialFES.getDOFs(d, idx));
             element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-            element.addTo(res);
+            element.addTo(writer);
           }
         }
 
@@ -383,11 +387,12 @@ namespace Rodin::Assembly
               element.setColumns(trialFES.getDOFs(trialDimension, trialIndex));
               bfi.setPolytope(*trial, *test);
               element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-              element.addTo(res);
+              element.addTo(writer);
             }
           }
         }
 
+        writer.close();
         ierr = MatAssemblyBegin(res, MAT_FINAL_ASSEMBLY);
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
@@ -619,6 +624,7 @@ namespace Rodin::Assembly
         (void)ierr;
 
         PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
+        PETSc::Assembly::MatrixWriter writer(doMatrix ? A : nullptr);
 
         auto vector_entry = [&](Index row, PetscScalar val) {
           if (val == PetscScalar(0))
@@ -636,7 +642,7 @@ namespace Rodin::Assembly
         // ------------------------
         // Local BFIs (owned elements only)
         // ------------------------
-        if (doMatrix || liftBoundary)
+        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -670,7 +676,7 @@ namespace Rodin::Assembly
               element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
                                                           : trialFES.getDOFs(d, idx));
               element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-              element.addTo(A, b);
+              element.addTo(writer, b);
             }
           }
 
@@ -721,7 +727,7 @@ namespace Rodin::Assembly
                 element.setColumns(trialFES.getDOFs(rd, ridx));
                 bfi.setPolytope(*trIt, *teIt);
                 element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-                element.addTo(A, b);
+                element.addTo(writer, b);
               }
             }
           }
@@ -729,13 +735,14 @@ namespace Rodin::Assembly
           // Preassembled bilinear forms
           for (auto& bf : pb.getBFs())
           {
-            element.addOperator(bf.getOperator(), 0, 0, A, b);
+            element.addOperator(bf.getOperator(), 0, 0, writer, b);
           }
         }
 
         // Assemble A
         if (doMatrix)
         {
+          writer.close();
           ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
           assert(ierr == PETSC_SUCCESS);
           (void)ierr;
@@ -1113,6 +1120,7 @@ namespace Rodin::Assembly
         (void)ierr;
 
         PETSc::Assembly::ElementMatrix element(constraints, doMatrix, rowOf, colOf);
+        PETSc::Assembly::MatrixWriter writer(doMatrix ? A : nullptr);
 
         auto vector_entry = [&](Index row, PetscScalar val) {
           if (val == PetscScalar(0))
@@ -1134,7 +1142,7 @@ namespace Rodin::Assembly
         //   - global BFIs: owned test entity (rows owned), trial may be ghost
         // ------------------------
 
-        if (doMatrix || liftBoundary)
+        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -1182,7 +1190,7 @@ namespace Rodin::Assembly
                                                           : uFES.getDOFs(d, idx),
                 uOff);
               element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-              element.addTo(A, b);
+              element.addTo(writer, b);
             }
           }
 
@@ -1239,7 +1247,7 @@ namespace Rodin::Assembly
                 element.setColumns(uFES.getDOFs(rd, ridx), uOff);
                 bfi.setPolytope(*trIt, *teIt);
                 element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
-                element.addTo(A, b);
+                element.addTo(writer, b);
               }
             }
           }
@@ -1256,12 +1264,13 @@ namespace Rodin::Assembly
             const size_t uOff = trialOffsets[uBlock];
             const size_t vOff = testOffsets[vBlock];
 
-            element.addOperator(bf.getOperator(), vOff, uOff, A, b);
+            element.addOperator(bf.getOperator(), vOff, uOff, writer, b);
           }
 
           // Assemble A
           if (doMatrix)
           {
+            writer.close();
             ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;

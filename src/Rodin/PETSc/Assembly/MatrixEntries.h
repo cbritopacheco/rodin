@@ -9,102 +9,154 @@
 
 /**
  * @file
- * @brief Entries of an operator, collected before their insertion in PETSc.
+ * @brief Element matrices of a thread, collected before their insertion in PETSc.
  */
 
-#include <algorithm>
-#include <cassert>
-#include <cstdint>
+#include <span>
 #include <vector>
 
 #include <petscmat.h>
 
 #include "Rodin/PETSc/Assembly/ElementMatrix.h"
+#include "Rodin/PETSc/Assembly/MatrixWriter.h"
 
 namespace Rodin::PETSc::Assembly
 {
   /**
-   * @brief Entries of an operator computed by one thread.
+   * @brief Element matrices computed by one thread.
    *
-   * Several threads cannot insert in a PETSc matrix at the same time. Each
-   * one collects the entries of its elements, and one thread then inserts
-   * the entries of all of them, row by row.
+   * Several threads cannot add to the same row at the same time. Each one
+   * collects its element matrices. Then each one adds the rows of its own part
+   * of the operator, from the elements of all the threads. When the threads
+   * take the elements in order, the additions keep the order of the mesh, and
+   * the operator has the same bits for any number of threads.
+   *
+   * A thread that works alone needs no list and adds its elements at once.
    */
   class MatrixEntries
   {
     public:
+      /// @brief Constructs an empty list.
+      MatrixEntries()
+        : m_writer(nullptr)
+      {}
+
       /**
-       * @brief Constructs an empty list.
-       * @param columns Number of columns of the operator.
+       * @brief Constructs the list of a thread.
+       * @param writer Open operator.
+       * @param threads Number of threads.
        */
-      explicit MatrixEntries(PetscInt columns)
-        : m_columns(static_cast<std::uint64_t>(columns))
+      MatrixEntries(MatrixWriter& writer, size_t threads)
+        : m_writer(threads == 1 ? &writer : nullptr)
       {}
 
       /**
        * @brief Appends the contributions of an element.
        * @param element Element matrix.
        */
-      void add(const ElementMatrix& element)
+      void add(ElementMatrix& element)
       {
-        element.visitOperator([&](PetscInt row, PetscInt column, PetscScalar value) {
-          m_entries.push_back({static_cast<std::uint64_t>(row) * m_columns +
-              static_cast<std::uint64_t>(column),
-            value});
-        });
+        if (m_writer)
+        {
+          element.addTo(*m_writer);
+          return;
+        }
+        const auto rows = element.getRows();
+        const auto columns = element.getColumns();
+        const auto values = element.getValues();
+        m_elements.push_back({rows.size(), columns.size()});
+        m_indices.insert(m_indices.end(), rows.begin(), rows.end());
+        m_indices.insert(m_indices.end(), columns.begin(), columns.end());
+        m_values.insert(m_values.end(), values.begin(), values.end());
       }
 
       /**
-       * @brief Adds the entries of all the threads to an operator.
+       * @brief Adds the elements of all the threads to the rows of one part of
+       * the operator.
        *
-       * The entries are sorted, because PETSc finds the place of an entry
-       * faster when the columns of a row increase.
+       * The operator must be written in place. All the threads can call this
+       * function at the same time.
        *
-       * @param matrix Operator of the system.
-       * @param threads Entries of each thread; the first one receives those of the others.
+       * @param writer Open operator.
+       * @param threads Elements of each thread.
+       * @param part Index of the part.
+       * @param count Number of parts.
+       * @returns Contributions out of the pattern, for MatrixWriter::defer().
        */
-      static void insert(::Mat matrix, std::vector<MatrixEntries>& threads)
+      static std::vector<MatrixWriter::Missing> insertPart(const MatrixWriter& writer,
+        const std::vector<MatrixEntries>& threads, size_t part, size_t count)
       {
-        auto& entries = threads.front().m_entries;
-        const std::uint64_t width = threads.front().m_columns;
-        for (auto it = threads.begin() + 1; it != threads.end(); ++it)
-          entries.insert(entries.end(), it->m_entries.begin(), it->m_entries.end());
-        std::sort(entries.begin(), entries.end(),
-          [](const Entry& a, const Entry& b) { return a.position < b.position; });
-        std::vector<PetscInt> columns;
-        std::vector<PetscScalar> values;
-        for (auto it = entries.begin(); it != entries.end();)
-        {
-          const std::uint64_t first = it->position - it->position % width;
-          const PetscInt row = static_cast<PetscInt>(first / width);
-          columns.clear();
-          values.clear();
-          for (; it != entries.end() && it->position < first + width; ++it)
+        const PetscInt begin = writer.getPartBegin(part, count);
+        const PetscInt end = writer.getPartBegin(part + 1, count);
+        MatrixWriter::Columns sorted;
+        std::vector<MatrixWriter::Missing> missing;
+        visit(threads, [&](auto rows, auto columns, const PetscScalar* values) {
+          bool isSorted = false;
+          for (size_t i = 0; i < rows.size(); ++i)
           {
-            columns.push_back(static_cast<PetscInt>(it->position - first));
-            values.push_back(it->value);
+            if (rows[i] < begin || rows[i] >= end)
+              continue;
+            if (!isSorted)
+              sorted.sort(columns);
+            isSorted = true;
+            writer.addRow(rows[i], sorted, values + i * columns.size(), missing);
           }
-          const PetscErrorCode ierr =
-            MatSetValues(matrix, 1, &row, static_cast<PetscInt>(columns.size()),
-              columns.data(), values.data(), ADD_VALUES);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
-        }
+        });
+        return missing;
+      }
+
+      /**
+       * @brief Adds the elements of all the threads to an operator.
+       * @param writer Open operator.
+       * @param threads Elements of each thread.
+       */
+      static void insert(MatrixWriter& writer, const std::vector<MatrixEntries>& threads)
+      {
+        visit(threads, [&](auto rows, auto columns, const PetscScalar* values) {
+          writer.add(rows, columns, values);
+        });
       }
 
     private:
-      /// @brief Contribution to an entry of the operator.
-      struct Entry
+      /// @brief Size of an element matrix.
+      struct Element
       {
-        /// @brief Position of the entry when the operator is read by rows.
-        std::uint64_t position;
+        /// @brief Number of rows.
+          size_t rows;
 
-        /// @brief Value of the contribution.
-        PetscScalar value;
+        /// @brief Number of columns.
+          size_t columns;
       };
 
-      std::uint64_t m_columns;
-      std::vector<Entry> m_entries;
+      /**
+       * @brief Visits the elements of all the threads.
+       * @param threads Elements of each thread.
+       * @param add Receives the rows, the columns and the entries of each one.
+       */
+      template <class Add>
+      static void visit(const std::vector<MatrixEntries>& threads, const Add& add)
+      {
+        for (const auto& thread : threads)
+        {
+          const PetscInt* indices = thread.m_indices.data();
+          const PetscScalar* values = thread.m_values.data();
+          for (const auto& [rows, columns] : thread.m_elements)
+          {
+            add(std::span(indices, rows), std::span(indices + rows, columns), values);
+            indices += rows + columns;
+            values += rows * columns;
+          }
+        }
+      }
+
+      // Receives the elements of a thread that works alone.
+      MatrixWriter* m_writer;
+
+      std::vector<Element> m_elements;
+
+      // Rows and columns of each element, and its entries by rows.
+      std::vector<PetscInt> m_indices;
+      std::vector<PetscScalar> m_values;
   };
 }
 

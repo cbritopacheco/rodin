@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <span>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -34,6 +36,10 @@ namespace Rodin::Assembly
    * - constraints such as @f$ x_s = c x_s + d_s @f$, @f$ c \ne 1 @f$,
    *   are converted to fixed constraints;
    * - transitive identifications are flattened by @ref finalize.
+   *
+   * Only the identified DOFs own an expansion. The rows of the others are
+   * entries of one array, so the map of a field without identifications
+   * allocates a fixed number of times, whatever its size.
    *
    * After calling @ref finalize, this object can be shared by OpenMP assembly
    * loops as a read-only expansion map.
@@ -74,13 +80,14 @@ namespace Rodin::Assembly
       {
         m_fixed.assign(size, Optional<Scalar>{});
         m_expansions.clear();
-        m_expansions.resize(size);
+        m_identity.resize(size);
         m_isIdentified.assign(size, false);
         m_identificationValues.assign(size, Scalar(0));
         m_identifiedRows.clear();
+        m_hasPrescribedValue = false;
 
         for (Index i = 0; i < static_cast<Index>(size); i++)
-          m_expansions[static_cast<size_t>(i)].push_back({i, Scalar(1)});
+          m_identity[static_cast<size_t>(i)] = {i, Scalar(1)};
       }
 
       /**
@@ -89,7 +96,7 @@ namespace Rodin::Assembly
        */
       size_t size() const
       {
-        return m_expansions.size();
+        return m_identity.size();
       }
 
       /**
@@ -110,7 +117,7 @@ namespace Rodin::Assembly
        */
       bool isIdentified(Index i) const
       {
-        return static_cast<size_t>(i) < m_expansions.size() &&
+        return static_cast<size_t>(i) < m_identity.size() &&
           m_isIdentified[static_cast<size_t>(i)];
       }
 
@@ -123,6 +130,16 @@ namespace Rodin::Assembly
       {
         assert(isFixed(i));
         return *m_fixed[static_cast<size_t>(i)];
+      }
+
+      /**
+       * @brief Tests whether some DOF was fixed to a value other than zero.
+       * @returns False when no element can add a prescribed value to the
+       * right-hand side.
+       */
+      bool hasPrescribedValue() const
+      {
+        return m_hasPrescribedValue;
       }
 
       /**
@@ -143,12 +160,14 @@ namespace Rodin::Assembly
       /**
        * @brief Expands a DOF into its master DOF row.
        * @param i DOF index.
-       * @return Expansion row for @p i.
+       * @return Expansion row for @p i, valid until the map changes.
        */
-      const Expansion& expand(Index i) const
+      std::span<const Entry> expand(Index i) const
       {
-        assert(static_cast<size_t>(i) < m_expansions.size());
-        return m_expansions[static_cast<size_t>(i)];
+        assert(static_cast<size_t>(i) < m_identity.size());
+        if (!m_isIdentified[static_cast<size_t>(i)])
+          return {&m_identity[static_cast<size_t>(i)], 1};
+        return m_expansions.at(i);
       }
 
       /**
@@ -188,6 +207,7 @@ namespace Rodin::Assembly
         }
 
         m_fixed[static_cast<size_t>(i)] = value;
+        m_hasPrescribedValue = m_hasPrescribedValue || value != Scalar(0);
       }
 
       /**
@@ -234,7 +254,7 @@ namespace Rodin::Assembly
         if (isFixed(slave))
           return;
 
-        m_expansions[static_cast<size_t>(slave)] = std::move(canonical);
+        m_expansions[slave] = std::move(canonical);
         m_identificationValues[static_cast<size_t>(slave)] = value;
         m_isIdentified[static_cast<size_t>(slave)] = true;
         m_identifiedRows.push_back(slave);
@@ -319,13 +339,13 @@ namespace Rodin::Assembly
           }
 
           if (state[idx] == State::Done)
-            return m_expansions[idx];
+            return m_expansions.at(i);
 
           state[idx] = State::Visiting;
 
           Expansion flattened;
           Scalar value = m_identificationValues[idx];
-          for (const auto& e : m_expansions[idx])
+          for (const auto& e : m_expansions.at(i))
           {
             check(e.index);
 
@@ -352,7 +372,7 @@ namespace Rodin::Assembly
           canonicalize(i, flattened);
 
           state[idx] = State::Done;
-          return m_expansions[idx];
+          return isIdentified(i) ? m_expansions.at(i) : Expansion{Entry{i, Scalar(1)}};
         };
 
         const std::vector<Index> rows = m_identifiedRows;
@@ -372,11 +392,11 @@ namespace Rodin::Assembly
        */
       void check(Index i) const
       {
-        if (static_cast<size_t>(i) >= m_expansions.size())
+        if (static_cast<size_t>(i) >= m_identity.size())
         {
           Alert::MemberFunctionException(*this, __func__)
             << "ConstraintMap index out of range: " << i << " is not in [0, "
-            << m_expansions.size() << ")." << Alert::Raise;
+            << m_identity.size() << ")." << Alert::Raise;
         }
       }
 
@@ -566,14 +586,13 @@ namespace Rodin::Assembly
 
         if (canonical.empty())
         {
-          m_expansions[static_cast<size_t>(slave)].clear();
-          m_expansions[static_cast<size_t>(slave)].push_back({slave, Scalar(1)});
+          m_expansions.erase(slave);
           m_isIdentified[static_cast<size_t>(slave)] = false;
           m_identificationValues[static_cast<size_t>(slave)] = Scalar(0);
           return;
         }
 
-        m_expansions[static_cast<size_t>(slave)] = std::move(canonical);
+        m_expansions[slave] = std::move(canonical);
         m_identificationValues[static_cast<size_t>(slave)] = value;
         m_isIdentified[static_cast<size_t>(slave)] = true;
       }
@@ -590,10 +609,12 @@ namespace Rodin::Assembly
       }
 
       std::vector<Optional<Scalar>> m_fixed;
-      std::vector<Expansion> m_expansions;
+      std::vector<Entry> m_identity;                     // Row {i, 1} of each DOF.
+      std::unordered_map<Index, Expansion> m_expansions; // Rows of the identified DOFs.
       std::vector<bool> m_isIdentified;
       std::vector<Scalar> m_identificationValues;
       std::vector<Index> m_identifiedRows;
+      bool m_hasPrescribedValue = false;
   };
 }
 

@@ -23,6 +23,7 @@ set(RodinPETSc_HEADERS
   Assembly/ImposeConstraints.h
   Assembly/MatrixEntries.h
   Assembly/MatrixSetup.h
+  Assembly/MatrixWriter.h
   Assembly/MPI.h
   Assembly/Sequential.h
   Assembly/VectorEntries.h

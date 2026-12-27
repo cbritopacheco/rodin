@@ -23,6 +23,7 @@
 #include "Rodin/Assembly/ConstraintMap.h"
 #include "Rodin/Math/Common.h"
 #include "Rodin/PETSc/Assembly/FieldLayout.h"
+#include "Rodin/PETSc/Assembly/MatrixWriter.h"
 
 namespace Rodin::PETSc::Assembly
 {
@@ -37,8 +38,8 @@ namespace Rodin::PETSc::Assembly
    * # Architecture
    *
    * setRows() and setColumns() find the masters of an element once,
-   * evaluate() stores @f$ K @f$, and addTo() gives all the entries to PETSc
-   * in one call. The contributions to an entry of the system keep the order
+   * evaluate() stores @f$ K @f$, and addTo() gives all the entries to the
+   * operator at once. The contributions to an entry of the system keep the order
    * of the loop over the rows and the columns of the element, so their sum
    * has the same bits as when they are added one by one.
    */
@@ -145,24 +146,42 @@ namespace Rodin::PETSc::Assembly
       }
 
       /**
-       * @brief Visits the contributions to the operator.
-       * @param add Receives the row, the column and the value of each one.
+       * @brief Gets the rows of the operator that receive the element.
+       * @returns Masters of the degrees of freedom of the test functions.
        */
-      template <class Add>
-      void visitOperator(const Add& add) const
+      std::span<const PetscInt> getRows() const
       {
-        for (size_t r = 0; r < m_rows.indices.size(); ++r)
+        return m_rows.indices;
+      }
+
+      /**
+       * @brief Gets the columns of the operator that receive the element.
+       * @returns Masters of the degrees of freedom of the trial functions.
+       */
+      std::span<const PetscInt> getColumns() const
+      {
+        return m_columns.indices;
+      }
+
+      /**
+       * @brief Gets the contributions to the operator.
+       * @returns Entries between getRows() and getColumns(), by rows. They are
+       * valid until the next call to evaluate().
+       */
+      std::span<const PetscScalar> getValues()
+      {
+        if (m_rows.isIdentity && m_columns.isIdentity)
+          return m_entries;
+        m_values.resize(m_rows.indices.size() * m_columns.indices.size());
+        auto it = m_values.begin();
+        for (const Master& row : m_rows.masters)
         {
-          const PetscScalar weight = Rodin::Math::conj(m_rows.masters[r].coefficient);
-          const PetscScalar* entries =
-            m_entries.data() + m_rows.masters[r].local * m_columnCount;
-          for (size_t c = 0; c < m_columns.indices.size(); ++c)
-          {
-            const Master& column = m_columns.masters[c];
-            add(m_rows.indices[r], m_columns.indices[c],
-              weight * entries[column.local] * column.coefficient);
-          }
+          const PetscScalar weight = Rodin::Math::conj(row.coefficient);
+          const PetscScalar* entries = m_entries.data() + row.local * m_columnCount;
+          for (const Master& column : m_columns.masters)
+            *it++ = weight * entries[column.local] * column.coefficient;
         }
+        return m_values;
       }
 
       /**
@@ -190,22 +209,14 @@ namespace Rodin::PETSc::Assembly
       /**
        * @brief Adds the contributions to an operator.
        *
-       * The zero ones are inserted too: the options of the matrix decide
+       * The zero ones are added too: the options of the matrix decide
        * whether they belong to its pattern.
        *
        * @param matrix Operator of the system.
        */
-      void addTo(::Mat matrix)
+      void addTo(MatrixWriter& matrix)
       {
-        m_values.resize(m_rows.indices.size() * m_columns.indices.size());
-        auto it = m_values.begin();
-        visitOperator([&](PetscInt, PetscInt, PetscScalar value) { *it++ = value; });
-        const PetscErrorCode ierr =
-          MatSetValues(matrix, static_cast<PetscInt>(m_rows.indices.size()),
-            m_rows.indices.data(), static_cast<PetscInt>(m_columns.indices.size()),
-            m_columns.indices.data(), m_values.data(), ADD_VALUES);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        matrix.add(getRows(), getColumns(), getValues().data());
       }
 
       /**
@@ -226,7 +237,7 @@ namespace Rodin::PETSc::Assembly
        * @param matrix Operator. It changes only when the operator is assembled.
        * @param vector Right-hand side.
        */
-      void addTo(::Mat matrix, ::Vec vector)
+      void addTo(MatrixWriter& matrix, ::Vec vector)
       {
         if (m_operator)
           addTo(matrix);
@@ -245,8 +256,8 @@ namespace Rodin::PETSc::Assembly
        * assembled.
        * @param vector Right-hand side of the system.
        */
-      void addOperator(
-        ::Mat source, size_t rowOffset, size_t columnOffset, ::Mat matrix, ::Vec vector)
+      void addOperator(::Mat source, size_t rowOffset, size_t columnOffset,
+        MatrixWriter& matrix, ::Vec vector)
       {
         PetscInt begin, end;
         PetscErrorCode ierr = MatGetOwnershipRange(source, &begin, &end);
@@ -287,6 +298,9 @@ namespace Rodin::PETSc::Assembly
 
         /// @brief Term that each master comes from.
         std::vector<Master> masters;
+
+        /// @brief Whether each degree of freedom is its own only master.
+        bool isIdentity = true;
       };
 
       /**
@@ -304,6 +318,7 @@ namespace Rodin::PETSc::Assembly
         const size_t count = static_cast<size_t>(dofs.size());
         out.indices.clear();
         out.masters.clear();
+        out.isIdentity = true;
         for (size_t k = 0; k < count; ++k)
         {
           const Index dof = static_cast<Index>(offset) + static_cast<Index>(dofs[k]);
@@ -317,7 +332,10 @@ namespace Rodin::PETSc::Assembly
           {
             out.indices.push_back(layout(static_cast<PetscInt>(master.index)));
             out.masters.push_back({k, master.coefficient});
+            out.isIdentity = out.isIdentity && master.index == dof &&
+              master.coefficient == PetscScalar(1);
           }
+          out.isIdentity = out.isIdentity && out.masters.size() == k + 1;
         }
         return count;
       }
