@@ -40,6 +40,14 @@ endfunction()
 
 # The banner is an object that every program contains, and it shows itself.
 add_library(CoposBanner OBJECT run/Banner.cpp)
+add_custom_target(CoposRevision
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}
+    -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/run/Revision.h
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/run/Revision.cmake
+  BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/run/Revision.h
+  COMMENT "Looking up the revision of COPOS")
+add_dependencies(CoposBanner CoposRevision)
+target_include_directories(CoposBanner PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/run)
 
 # copos_program(<name> [PETSC] [MPI] SOURCES <source>...)
 #

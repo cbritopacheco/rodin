@@ -14,6 +14,9 @@
  * in the background, or in a terminal whose size is unknown, only the last picture is
  * written. A narrow terminal gets one line.
  *
+ * Below it go the revision of the sources, the date, the number of processes and the
+ * command, so that the log of a run says how to repeat it.
+ *
  * It goes to the standard error, so the output of a program can still be read by another
  * one, and only from the first process of a parallel run. MPI has not started yet: the
  * number of the process comes from the variables that the launchers set.
@@ -32,11 +35,13 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 
 #include <sys/ioctl.h>
 #include <unistd.h>
 
 #include "Logo.h"
+#include "Revision.h"
 
 namespace
 {
@@ -62,10 +67,10 @@ namespace
   /// @brief Colour, also as the closest one of the terminals with 256.
   struct Color
   {
-    int red, green, blue;
-    int index;
+      int red, green, blue;
+      int index;
 
-    bool operator==(const Color&) const = default;
+      bool operator==(const Color&) const = default;
   };
 
   constexpr Color Night{16, 43, 65, 235};
@@ -77,26 +82,26 @@ namespace
   /// @brief What a character of the terminal shows, over the colour of the night.
   struct Cell
   {
-    std::string_view symbol = " ";
-    Color color = White;
+      std::string_view symbol = " ";
+      Color color = White;
   };
 
   /// @brief Flake in the air.
   struct Flake
   {
-    int row;
-    int column;
-    int shape; ///< Index of its symbol.
+      int row;
+      int column;
+      int shape; ///< Index of its symbol.
   };
 
   /// @brief Where the banner is written.
   struct Terminal
   {
-    bool moves = false; ///< The cursor can go back to draw another picture.
-    bool colors = false;
-    bool allColors = false; ///< Any colour, and not only the 256 of the table.
-    bool unicode = false;
-    int columns = Width;
+      bool moves = false; ///< The cursor can go back to draw another picture.
+      bool colors = false;
+      bool allColors = false; ///< Any colour, and not only the 256 of the table.
+      bool unicode = false;
+      int columns = Width;
   };
 
   /// @brief Returns a variable of the environment, empty when it is absent.
@@ -394,15 +399,51 @@ namespace
     write("\n");
   }
 
-  /// @brief Shows the banner when the program loads, before `main`.
-  struct Banner
+  /// @brief Writes an argument as a shell reads it.
+  std::string quote(const std::string& argument)
   {
-    Banner()
-    {
-      if (isFirstProcess())
-        show();
-    }
-  };
+    if (!argument.empty() &&
+      argument.find_first_of(" \t\n\"'\\$&|;<>()*?`") == argument.npos)
+      return argument;
+    std::string quoted = "'";
+    for (const char c : argument)
+      quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return quoted + "'";
+  }
 
-  const Banner banner;
+  /// @brief Writes how to repeat the run.
+  void showRun(int argc, char** argv)
+  {
+    std::string text = std::string("Revision  ") + Revision;
+    const std::time_t now = std::time(nullptr);
+    std::array<char, 32> date{};
+    if (std::strftime(
+          date.data(), date.size(), ", %Y-%m-%d %H:%M:%S %z", std::localtime(&now)))
+      text += date.data();
+    for (const char* name : {"OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "MV2_COMM_WORLD_SIZE"})
+    {
+      if (const auto size = getVariable(name); !size.empty())
+      {
+        text += ", processes: " + std::string(size);
+        break;
+      }
+    }
+    text += "\nCommand  ";
+    for (int i = 0; i < argc; ++i)
+      text += " " + quote(argv[i]);
+    write(text + "\n\n");
+  }
+
+  /**
+   * @brief Shows the banner when the program loads, before `main`.
+   *
+   * The loaders of Linux and macOS pass the arguments of `main` to these functions.
+   */
+  [[gnu::constructor]] void start(int argc, char** argv)
+  {
+    if (!isFirstProcess())
+      return;
+    show();
+    showRun(argc, argv);
+  }
 }

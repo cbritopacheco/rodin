@@ -139,6 +139,21 @@ Todos los programas con PETSc leen sus opciones de la línea de comandos, \code{
 \end{tabularx}
 \end{center}
 
+\textbf{Un caso en un archivo.} Las opciones largas se guardan en un archivo de texto, una por línea, con comentarios:
+
+\begin{orden}
+# caso.txt: tubo de prueba, medio paso
+-coronary_dt 5e-4            # s
+-coronary_results_dir tubo
+-coronary_output_every 100
+\end{orden}
+
+Se corre con \code{PROGRAMA -options\_file caso.txt}. Lo que se escribe además en la línea de comandos manda sobre el archivo,
+así que un barrido cambia solo su parámetro. Todos los programas con PETSc lo aceptan.
+
+\textbf{Repetir una corrida.} Debajo del logo, cada programa escribe la revisión del código (con un \code{+} si tenía cambios
+sin guardar), la fecha, los procesos y la orden completa. Guarde el registro y el archivo de opciones junto con los resultados.
+
 Una opción con el nombre mal escrito no detiene a casi ningún programa: PETSc la muestra al terminar, en la lista «options you
 set that were not used». Conviene mirar esas últimas líneas. Los programas sin PETSc (\code{PoroelasticSphere\_0D},
 \code{PoroelasticWall\_Radial}) y los \code{KokkosAtrium*} leen \code{nombre=valor}, y un nombre desconocido los detiene. \code{-log\_view} imprime en qué se fue el tiempo y \code{-ksp\_converged\_reason},
