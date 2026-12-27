@@ -221,14 +221,14 @@ namespace Copos::Coronary
   inline void readOptions(PoroelasticArtery& cfg)
   {
     using Run::readOption;
+    using Run::readTimeSteps;
     readOption("-coronary_scenario", cfg.scenario);
     readOption("-coronary_results_dir", cfg.resultsDir);
     readOption("-coronary_fluid_mesh", cfg.fluidMeshPath);
     readOption("-coronary_solid_mesh", cfg.solidMeshPath);
     readOption("-coronary_lumped_supply", cfg.lumpedSupplyConductance, 0.0);
     readOption("-coronary_heart_disp_epicardial", cfg.heartEpicardialDisplacement);
-    readOption("-coronary_dt", cfg.dt, 1.0e-9);
-    readOption("-coronary_nsteps", cfg.nsteps);
+    readTimeSteps("-coronary_dt", "-coronary_nsteps", cfg.dt, cfg.nsteps);
     readOption("-coronary_warmup_cycles", cfg.zeroDWarmupCycles);
     readOption("-coronary_resting_tissue_pressure", cfg.restingTissuePressure, 0.0);
     cfg.load.readOptions();

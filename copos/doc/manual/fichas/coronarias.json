@@ -36,7 +36,7 @@
     {
      "option": "-coronary_nsteps",
      "default_value": "2550",
-     "meaning": "Número de pasos. El valor cubre tres latidos de 0.85 s con el paso por defecto."
+     "meaning": "Número de pasos. El valor cubre tres latidos de 0.85 s con el paso por defecto. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "-coronary_output_prefix",
@@ -212,7 +212,7 @@
     {
      "option": "-coronary_nsteps",
      "default_value": "2550",
-     "meaning": "Pasos del latido, sin contar los de inflado."
+     "meaning": "Pasos del latido, sin contar los de inflado. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "-coronary_pressurization_steps",
@@ -363,7 +363,7 @@
     {
      "option": "-coronary_nsteps",
      "default_value": "2550",
-     "meaning": "Número de pasos: tres latidos de 0.85 s con el paso por defecto."
+     "meaning": "Número de pasos: tres latidos de 0.85 s con el paso por defecto. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "(sin opciones) `E`, `nu`",
@@ -489,7 +489,7 @@
     {
      "option": "-coronary_nsteps",
      "default_value": "2550",
-     "meaning": "Número de pasos: tres latidos de 0.85 s con el paso por defecto."
+     "meaning": "Número de pasos: tres latidos de 0.85 s con el paso por defecto. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "-ksp_type",

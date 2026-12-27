@@ -79,6 +79,7 @@ using namespace Copos::Coronary;
 using Copos::Run::DistributedMesh;
 using Copos::Run::loadMesh;
 using Copos::Run::readOption;
+using Copos::Run::readTimeSteps;
 
 namespace
 {
@@ -197,8 +198,7 @@ namespace
   {
     readOption("-coronary_fsi_mesh", cfg.meshPath);
     readOption("-coronary_solid_young_modulus", cfg.solidYoungModulus);
-    readOption("-coronary_dt", cfg.dt);
-    readOption("-coronary_nsteps", cfg.nsteps);
+    readTimeSteps("-coronary_dt", "-coronary_nsteps", cfg.dt, cfg.nsteps);
     readOption("-coronary_pressurization_steps", cfg.pressurizationSteps);
   }
 

@@ -46,7 +46,7 @@
     {
      "option": "-coronary_nsteps",
      "default_value": "3400",
-     "meaning": "Número de pasos. El valor por defecto son cuatro latidos de 0,85 s."
+     "meaning": "Número de pasos. El valor por defecto son cuatro latidos de 0,85 s. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "-coronary_prestress_steps",
@@ -428,7 +428,7 @@
     {
      "option": "-coronary_nsteps",
      "default_value": "2550",
-     "meaning": "Número de pasos. El valor por defecto son tres latidos de 0,85 s."
+     "meaning": "Número de pasos. El valor por defecto son tres latidos de 0,85 s. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "-coronary_prestress_steps",
@@ -702,7 +702,7 @@
     {
      "option": "-coronary_nsteps",
      "default_value": "2550",
-     "meaning": "Número de pasos. El valor por defecto son tres latidos de 0,85 s."
+     "meaning": "Número de pasos. El valor por defecto son tres latidos de 0,85 s. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "-coronary_coupling_iterations",

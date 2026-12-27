@@ -14,8 +14,11 @@
 #ifndef COPOS_RUN_OPTIONS_H
 #define COPOS_RUN_OPTIONS_H
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <concepts>
+#include <cstddef>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -132,6 +135,28 @@ namespace Copos::Run
     }
     value = static_cast<Integer>(read);
     return true;
+  }
+
+  /**
+   * @brief Reads the time step and the number of steps of a run.
+   *
+   * The two default values fix how long the run lasts. If the command line gives only
+   * the time step, the number of steps follows it, so that the run ends at the same
+   * time.
+   *
+   * @param[in] stepName Name of the option of the time step, with the leading dash.
+   * @param[in] countName Name of the option of the number of steps.
+   * @param[in,out] dt Time step (s).
+   * @param[in,out] count Number of steps.
+   */
+  inline void readTimeSteps(const std::string& stepName, const std::string& countName,
+    Rodin::Real& dt, std::size_t& count)
+  {
+    constexpr Rodin::Real SmallestStep = 1.0e-9;
+    const Rodin::Real end = static_cast<Rodin::Real>(count) * dt;
+    const bool changesStep = readOption(stepName, dt, SmallestStep);
+    if (!readOption(countName, count) && changesStep)
+      count = std::max<std::size_t>(1, std::llround(end / dt));
   }
 
   /**

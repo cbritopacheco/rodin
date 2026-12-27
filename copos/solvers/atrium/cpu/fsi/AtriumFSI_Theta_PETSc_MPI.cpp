@@ -91,6 +91,7 @@ using namespace Rodin::Examples::Heart;
 using namespace Copos::Coronary;
 using Copos::Run::DistributedMesh;
 using Copos::Run::readOption;
+using Copos::Run::readTimeSteps;
 
 namespace
 {
@@ -149,9 +150,8 @@ namespace
     readOption("-atrium_mesh", cfg.mesh);
     readOption("-atrium_mesh_scale", cfg.meshScale, 1.0e-9);
     readOption("-atrium_results_dir", cfg.resultsDir);
-    readOption("-atrium_steps", cfg.steps);
     readOption("-atrium_output_every", cfg.outputEvery, 1);
-    readOption("-atrium_dt", cfg.dt, 1.0e-9);
+    readTimeSteps("-atrium_dt", "-atrium_steps", cfg.dt, cfg.steps);
     readOption("-atrium_vein_impedance", cfg.veinImpedance, 0.0);
     readOption("-atrium_mitral_resistance", cfg.mitralResistanceOpen, 0.0);
     readOption("-atrium_wall_thickness", cfg.wallThickness, 1.0e-9);

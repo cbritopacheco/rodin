@@ -59,6 +59,7 @@ int main(int argc, char** argv)
 {
   using Rodin::Examples::Heart::CoupledLV0DCoronary3D;
   using Copos::Run::readOption;
+  using Copos::Run::readTimeSteps;
 
   return Copos::Run::program(argc, argv, [&] {
     Copos::Run::setFactorizedSolver();
@@ -90,8 +91,7 @@ int main(int argc, char** argv)
     readOption(
       "-coronary_outlet_backflow_stabilization", cfg.outletBackflowStabilization);
     readOption("-coronary_inlet_backflow_stabilization", cfg.inletBackflowStabilization);
-    readOption("-coronary_dt", cfg.dt, Positive);
-    readOption("-coronary_nsteps", cfg.nsteps);
+    readTimeSteps("-coronary_dt", "-coronary_nsteps", cfg.dt, cfg.nsteps);
     readOption("-coronary_time_adaptivity_reduction_factor",
       cfg.timeAdaptivityReductionFactor, Positive,
       1.0 - std::numeric_limits<Rodin::Real>::epsilon());

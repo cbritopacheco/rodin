@@ -74,6 +74,7 @@ using namespace Copos::Coronary;
 using Copos::Run::DistributedMesh;
 using Copos::Run::loadMesh;
 using Copos::Run::readOption;
+using Copos::Run::readTimeSteps;
 using namespace Rodin::Examples::Heart;
 
 namespace
@@ -163,8 +164,7 @@ namespace
     readOption("-coronary_results_dir", cfg.resultsDir);
     readOption("-coronary_output_every", cfg.outputEvery, 1);
     cfg.start.readOptions();
-    readOption("-coronary_dt", cfg.dt, 1.0e-9);
-    readOption("-coronary_nsteps", cfg.nsteps);
+    readTimeSteps("-coronary_dt", "-coronary_nsteps", cfg.dt, cfg.nsteps);
     Copos::Coupling::readOptions(cfg.coupling, "coronary_");
     readNewmarkOptions(
       cfg.newmark, "coronary_", getSmallestNewmarkGamma(cfg.coupling.scheme));

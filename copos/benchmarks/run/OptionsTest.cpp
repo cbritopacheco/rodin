@@ -16,6 +16,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -140,6 +141,26 @@ namespace
     EXPECT_EQ(unread.find("-t_of_the_code"), std::string::npos) << unread;
     EXPECT_THROW(Copos::Run::requireAllRead("t_miss"), std::invalid_argument);
     EXPECT_NO_THROW(Copos::Run::requireAllRead("t_right"));
+  }
+
+  TEST(COPOS_Run_Options, NumberOfStepsFollowsTheTimeStep)
+  {
+    // Three beats of 0.85 s.
+    const auto getSteps = [](const std::string& dtName, const std::string& countName) {
+      Real dt = 1.0e-3;
+      size_t count = 2550;
+      Copos::Run::readTimeSteps(dtName, countName, dt, count);
+      return std::pair{dt, count};
+    };
+    give("-t_half", "5e-4");
+    give("-t_steps", "10");
+    give("-t_long", "100");
+    using Steps = std::pair<Real, size_t>;
+    EXPECT_EQ(getSteps("-t_absent", "-t_absent"), Steps(1.0e-3, 2550));
+    EXPECT_EQ(getSteps("-t_half", "-t_absent"), Steps(5.0e-4, 5100));
+    EXPECT_EQ(getSteps("-t_absent", "-t_steps"), Steps(1.0e-3, 10));
+    EXPECT_EQ(getSteps("-t_half", "-t_steps"), Steps(5.0e-4, 10));
+    EXPECT_EQ(getSteps("-t_long", "-t_absent"), Steps(100.0, 1));
   }
 
   TEST(COPOS_Run_Options, DefaultYieldsToTheCommandLine)

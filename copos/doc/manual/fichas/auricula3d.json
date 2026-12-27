@@ -234,7 +234,7 @@
     {
      "option": "-atrium_steps",
      "default_value": "850",
-     "meaning": "Número de pasos: un latido."
+     "meaning": "Número de pasos: un latido. Si solo cambias `-atrium_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
      "option": "-atrium_output_every",

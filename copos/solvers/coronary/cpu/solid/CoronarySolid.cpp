@@ -59,8 +59,7 @@ int main(int argc, char** argv)
     Real dt = 1e-3;
     size_t nSteps = 2550;
     Copos::Run::readOption("-coronary_mesh", meshFile);
-    Copos::Run::readOption("-coronary_dt", dt);
-    Copos::Run::readOption("-coronary_nsteps", nSteps);
+    Copos::Run::readTimeSteps("-coronary_dt", "-coronary_nsteps", dt, nSteps);
 
     // Labels of the ends and of the two parts that touch the ventricle.
     constexpr Attribute Ends = 100, Contact1 = 101, Contact2 = 105;

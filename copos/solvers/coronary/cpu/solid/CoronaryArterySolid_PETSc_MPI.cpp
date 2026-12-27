@@ -70,8 +70,7 @@ int main(int argc, char** argv)
     Real dt = 1e-3;
     size_t nSteps = 2550;
     Copos::Run::readOption("-coronary_mesh", meshFile);
-    Copos::Run::readOption("-coronary_dt", dt);
-    Copos::Run::readOption("-coronary_nsteps", nSteps);
+    Copos::Run::readTimeSteps("-coronary_dt", "-coronary_nsteps", dt, nSteps);
 
     // Labels of the ends of the vessels and of the outer surface.
     constexpr Attribute Inlet = 17, Outer = 102;
