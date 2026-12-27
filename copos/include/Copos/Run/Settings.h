@@ -122,11 +122,24 @@ namespace Copos::Run
       }
 
       /**
-       * @brief Stops the program when it was given an unknown setting.
+       * @brief Stops the program when it was given an unknown setting, or one written
+       *        in another form, as `--name=value`, which would be ignored.
        * @param[in] names Names that the program knows.
        */
       void requireKnown(const std::set<std::string>& names) const
       {
+        for (const std::string& other : m_others)
+        {
+          if (!other.starts_with('-'))
+            continue;
+          const auto start = other.find_first_not_of('-');
+          const std::string option =
+            start == std::string::npos ? "" : other.substr(start);
+          const std::string name = option.substr(0, option.find('='));
+          if (names.contains(name))
+            throw std::invalid_argument(
+              "Write " + name + "=value, without dashes, in place of " + other + ".");
+        }
         for (const auto& [name, value] : m_values)
           if (!names.contains(name))
             throw std::invalid_argument("Unknown setting " + name + "=" + value + ".");

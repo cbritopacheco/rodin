@@ -58,6 +58,14 @@ namespace
     EXPECT_NO_THROW(right.requireAllRead());
   }
 
+  TEST(COPOS_Run_Settings, SettingWithDashesStops)
+  {
+    for (const char* wrong : {"--steps=3", "-steps=3", "-steps"})
+      EXPECT_THROW(given({wrong}).requireKnown({"steps"}), std::invalid_argument)
+        << wrong;
+    EXPECT_NO_THROW(given({"-", "-ksp_type", "gmres"}).requireKnown({"steps"}));
+  }
+
   TEST(COPOS_Run_Settings, ValueThatIsNotANumberStops)
   {
     for (const char* wrong :
