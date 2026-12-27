@@ -36,6 +36,23 @@ namespace Rodin::Kokkos::Variational
   };
 
   /**
+   * @brief Tells whether the degrees of freedom of a space bind their capacity
+   * on every polytope of a static geometry, as H1 on simplices.
+   *
+   * A kernel launched under this condition must exist on the host and on the
+   * device. The condition is a concept, and not a requires expression where the
+   * kernel is chosen: inside a generic lambda, nvcc took the expression as false
+   * and the host compiler as true. The host then launched a kernel without device
+   * code, and CUDA failed with cudaErrorInvalidResourceHandle.
+   *
+   * @tparam DOFs Degrees of freedom of the space on a polytope.
+   * @tparam Shape StaticGeometry of the polytopes.
+   */
+  template <class DOFs, class Shape>
+  concept BindsCapacity = DOFs::getCount(Shape::Value) ==
+    DOFs::getCapacity(Rodin::Kokkos::Geometry::StaticBasis<Shape::Value>::Count);
+
+  /**
    * @brief P1 basis values and physical gradients at one quadrature point.
    *
    * The point is evaluated once per quadrature point and shared by every

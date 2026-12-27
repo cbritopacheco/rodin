@@ -263,12 +263,7 @@ namespace Rodin::Kokkos::Variational
               // kernels too. Spaces binding their capacity on every polytope
               // of the geometry, such as H1 on simplices, have a static bound
               // too.
-              using GeometryDOFs = typename DOFsType::DOFsType;
-              constexpr bool exactCount = requires {
-                typename std::enable_if_t<GeometryDOFs::getCount(Shape::Value) ==
-                  GeometryDOFs::getCapacity(N)>;
-              };
-              if constexpr (!p1 && exactCount)
+              if constexpr (!p1 && BindsCapacity<typename DOFsType::DOFsType, Shape>)
               {
                 if (vdim == VectorCapacity)
                 {

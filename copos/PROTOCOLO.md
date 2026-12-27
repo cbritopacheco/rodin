@@ -289,6 +289,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Un solver P1/P1 nuevo corría sin estabilizar la presión: su factor vale 0 si no se pide, y ninguna prueba lo vio | leer el programa junto a otro que usa las mismas piezas | un programa nuevo se compara parámetro a parámetro con el anterior; la presión de cada nodo se mira contra la de sus vecinos |
 | La aurícula con pared gruesa se deformaba 5 cm al bajar la presión; 40 pasos no lo mostraban | un latido entero | una prueba corta no ve un pandeo: la corrida pasa por la presión más baja del ciclo |
 | Dos ramas que quitaban copias a la vez crearon tres pares de cabeceras iguales | buscar repeticiones otra vez después de unirlas | la limpieza se repite sobre el código ya unido |
+| En la GPU el solver abortaba al ensamblar, después de compilar sin un aviso | comparar los kernels que lanza el programa con los que tiene para la tarjeta: faltaban 48 de 259 | los dos compiladores de CUDA pueden elegir ramas distintas; `dev/check_device_kernels.sh` lo comprueba sin tarjeta |
 
 ## 9. Congelado
 

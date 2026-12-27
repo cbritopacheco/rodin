@@ -222,6 +222,11 @@ fetch a branch.
 
 ## Traps already met
 
+- **nvcc and the host compiler can choose different kernels.** A `requires`
+  expression inside a generic lambda was false for nvcc and true for g++: the
+  host launched 48 kernels that had no device code, and the program stopped with
+  `cudaErrorInvalidResourceHandle`. Write the condition as a concept outside the
+  lambda (`BindsCapacity`), and run `dev/check_device_kernels.sh` on the program.
 - **The compiler can be at fault.** GCC 13 at `-O3` lost the size of an inlined
   gradient and returned zeros in host builds. Compare the generic form with the
   fused one, and an optimized build with a debug one, when a term vanishes.

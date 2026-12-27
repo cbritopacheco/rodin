@@ -16,6 +16,7 @@ suites in `tests/`.
 | `ci_schedule.py`, `ci_lanes.py` | Generated configuration-local hierarchy dependencies and authoritative dedicated lane recipes. |
 | `ci_coverage.py` | Execution receipts, coverage contribution validation, pooling and the final production coverage gate. |
 | `ci_coverage_publish.py` | Complete family validation, incremental Codecov unions and publication receipts. |
+| `check_device_kernels.sh` | Kernels that a CUDA program launches without device code. No GPU is needed. |
 | `audit_coverage.py`, `audit_source.py` | Compiled coverage inventories and source-level function/exception inventories, respectively. |
 | `format_cpp.py`, `check_format.py` | Canonical C++ formatting and the changed-line formatting check. |
 | `style_lint.py` | House rules beyond formatter and compiler checks. |
