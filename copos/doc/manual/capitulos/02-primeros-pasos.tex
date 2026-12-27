@@ -7,12 +7,15 @@ Un compilador de C++20 y CMake. En Ubuntu 24.04, con GCC 13 y CMake 3.28, los pr
 \begin{orden}
 sudo apt-get install cmake ninja-build libboost-all-dev libeigen3-dev libhdf5-dev \
   libopenmpi-dev openmpi-bin petsc-dev libscotch-dev libsuitesparse-dev libmumps-dev \
-  git-lfs python3-h5py python3-matplotlib
+  libopenblas0-pthread git-lfs python3-h5py python3-matplotlib
 \end{orden}
 
 \begin{itemize}
 \item \textbf{PETSc} resuelve los sistemas lineales de casi todos los programas. \textbf{MPI} y \textbf{Scotch} reparten
   la malla entre procesos. Lo que necesita una biblioteca ausente no se compila, sin error.
+\item \textbf{OpenBLAS} (\code{libopenblas0-pthread}) hace las cuentas densas de MUMPS. Sin él los solvers directos usan la
+  BLAS de referencia y tardan varias veces más; el programa avisa al empezar. Corra con
+  \code{OPENBLAS\_NUM\_THREADS=1}: los procesos ya reparten los núcleos.
 \item \textbf{Kokkos} solo hace falta para los programas de dispositivo (\code{copos/solvers/atrium/gpu}). PETSc debe
   estar compilado con el mismo Kokkos.
 \item \textbf{Git LFS} trae las mallas de \code{resources/}. Sin él, cada malla es un archivo de texto de tres líneas y

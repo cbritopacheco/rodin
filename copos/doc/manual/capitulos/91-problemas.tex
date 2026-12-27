@@ -16,6 +16,8 @@ CMake se detiene por las mallas & son punteros de Git LFS & \code{git lfs pull},
 «no se puede leer la malla» & la malla es un puntero de LFS, o la ruta es relativa a otra carpeta & \code{git lfs pull}; correr desde \code{build} o dar la ruta completa \\
 \code{mpirun} se niega como root & protección de Open MPI & \code{OMPI\_ALLOW\_RUN\_AS\_ROOT=1} y \code{…\_CONFIRM=1} \\
 varios ensayos a la vez van lentísimos & Open MPI los fija al mismo núcleo & \code{OMPI\_MCA\_hwloc\_base\_binding\_policy=none} \\
+los solvers directos tardan varias veces más que en otra máquina & usan la BLAS de referencia; el programa lo avisa &
+  instalar \code{libopenblas0-pthread} \\
 un caso pequeño tarda veinte veces más & un hilo por núcleo en cada proceso & \code{OMP\_NUM\_THREADS=1}, \code{OPENBLAS\_NUM\_THREADS=1} \\
 el programa muere al empezar con una malla real & memoria: \code{CoronaryArtery} con su malla de fábrica pasa de 5 GB & cerrar otros programas, o probar antes con el tubo de \code{dev/fsi/coronary\_tube.py}, con sus etiquetas cambiadas: entrada 40 y salidas 36 a 39 \\
 «The prestress of the wall stopped at…» & la pared no encuentra equilibrio con esa presión & más incrementos, \code{-coronary\_prestress\_steps}; revisar los resortes de las salidas \\

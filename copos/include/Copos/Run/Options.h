@@ -32,6 +32,8 @@
 #include <Rodin/Alert.h>
 #include <Rodin/Types.h>
 
+#include "Copos/Run/Blas.h"
+
 namespace Copos::Run
 {
   /**
@@ -283,7 +285,8 @@ namespace Copos::Run
    *
    * It suits the coupled systems of velocity and pressure, which are indefinite.
    * MUMPS takes the right hand side and gives the solution in one process,
-   * because its path for a sparse right hand side fails for distributed fields.
+   * because its path for a sparse right hand side fails for distributed fields. A
+   * slow BLAS gives a warning, see Blas.h.
    *
    * @param[in] prefix Prefix of the solver, without the leading dash.
    */
@@ -295,6 +298,7 @@ namespace Copos::Run
     setDefaultOption(name + "pc_factor_mat_solver_type", "mumps");
     setDefaultOption(name + "mat_mumps_icntl_20", "0");
     setDefaultOption(name + "mat_mumps_icntl_21", "0");
+    warnAboutReferenceBlas();
   }
 
   /**

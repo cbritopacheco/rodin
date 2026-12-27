@@ -163,6 +163,16 @@ namespace
     EXPECT_EQ(getSteps("-t_long", "-t_absent"), Steps(100.0, 1));
   }
 
+  TEST(COPOS_Run_Options, ReferenceBlasIsRecognized)
+  {
+    const std::string lib = "/usr/lib/x86_64-linux-gnu/";
+    EXPECT_TRUE(Copos::Run::isReferenceBlas(lib + "blas/libblas.so.3.12.0"));
+    EXPECT_TRUE(Copos::Run::isReferenceBlas("/opt/petsc/lib/libpetsc.so.3.26.0"));
+    EXPECT_FALSE(Copos::Run::isReferenceBlas(lib + "openblas-pthread/libblas.so.3"));
+    EXPECT_FALSE(Copos::Run::isReferenceBlas("/opt/mkl/lib/libmkl_rt.so.2"));
+    EXPECT_FALSE(Copos::Run::isReferenceBlas(""));
+  }
+
   TEST(COPOS_Run_Options, DefaultYieldsToTheCommandLine)
   {
     give("-t_ksp_type", "gmres");

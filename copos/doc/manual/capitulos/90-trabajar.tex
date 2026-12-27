@@ -80,7 +80,8 @@ completo.
 
 La biblioteca BLAS también cuenta: MUMPS pasa casi todo su tiempo en ella. Con OpenBLAS (paquete
 \code{libopenblas0-pthread}, con \code{OPENBLAS\_NUM\_THREADS=1}) el programa P2/P1 tarda de un 28 a un 51\,\% menos que con
-la de referencia (\code{libblas3}). Se ve cuál usa con \code{ldd PROGRAMA | grep blas} y, en Debian o Ubuntu, se elige con
+la de referencia (\code{libblas3}), y el solver lineal de la lesión 3D, 3,6 veces menos, con los mismos resultados. Los
+programas con solver directo avisan si usan la de referencia. Se ve cuál usa con \code{ldd PROGRAMA | grep blas} y, en Debian o Ubuntu, se elige con
 \code{update-alternatives}.
 
 \section{Comprobar un jacobiano}

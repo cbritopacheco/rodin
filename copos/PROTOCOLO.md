@@ -248,6 +248,7 @@ acompañado de V3.
 | un programa va con un proceso y aborta con varios | `MatSetOption` sobre una matriz MPI que aún no tiene tamaño | opción con prefijo (`mat_ignore_zero_entries`) y una prueba con dos procesos de cada programa |
 | una opción no hace nada | está mal escrita y PETSc no avisa | leer el aviso del segundo paso (`warnUnreadOptions`) |
 | y siguen difiriendo con Scotch fijo | MUMPS repartido suma los mensajes en el orden en que llegan | comparar con un proceso, o con `-pc_type redundant`: cada proceso factoriza la matriz entera |
+| los solvers directos tardan varias veces más que en otra máquina | usan la BLAS de referencia | leer el aviso del arranque; instalar `libopenblas0-pthread` |
 | una prueba pequeña tarda 20 veces más | un hilo por núcleo en cada proceso | `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` |
 
 ## 8. Registro de errores y lecciones
