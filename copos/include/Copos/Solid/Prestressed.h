@@ -18,6 +18,7 @@
 #include <Rodin/Geometry/Point.h>
 #include <Rodin/Math/SpatialMatrix.h>
 #include <Rodin/Solid/Constitutive/HyperElasticLaw.h>
+#include <Rodin/Solid/Local/TangentModuli.h>
 #include <Rodin/Types.h>
 #include <Rodin/Variational/Jacobian.h>
 
@@ -103,6 +104,15 @@ namespace Copos::Solid
       {
         m_law.getMaterialTangent(dP, dF);
         dP += dF * m_stress;
+      }
+
+      /// @brief Returns the tangent by its coefficients, if the law gives them.
+      Rodin::Solid::IsotropicTangent getIsotropicTangent() const
+        requires Rodin::Solid::HasIsotropicTangent<Law>
+      {
+        auto tangent = m_law.getIsotropicTangent();
+        tangent.A += m_stress;
+        return tangent;
       }
 
     private:

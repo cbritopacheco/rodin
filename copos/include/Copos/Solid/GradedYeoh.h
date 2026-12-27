@@ -115,6 +115,15 @@ namespace Rodin::Examples::Heart
         dP *= m_factor;
       }
 
+      /// @brief Returns the graded material tangent by its coefficients.
+      Solid::IsotropicTangent getIsotropicTangent() const
+      {
+        this->require(m_set, __func__);
+        auto tangent = m_base.getIsotropicTangent();
+        tangent *= m_factor;
+        return tangent;
+      }
+
     private:
       /// @brief Captured spatial multiplier for the current binding.
       Real m_factor = 1;

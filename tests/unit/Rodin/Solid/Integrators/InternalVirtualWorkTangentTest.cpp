@@ -178,6 +178,52 @@ namespace Rodin::Tests::Unit
       EXPECT_THROW(tangent.setPolytope(*mesh.getCell()), Alert::Exception);
     }
 
+    /// The coefficients of a law must give the action of its tangent.
+    template <class Law>
+    void checkIsotropicTangent(Law law)
+    {
+      static_assert(Solid::HasIsotropicTangent<Law>);
+      for (std::uint8_t dimension : {2, 3})
+      {
+        Math::SpatialMatrix<Real> gradient(dimension, dimension);
+        Math::SpatialMatrix<Real> increment(dimension, dimension);
+        for (std::uint8_t i = 0; i < dimension; ++i)
+        {
+          for (std::uint8_t j = 0; j < dimension; ++j)
+          {
+            gradient(i, j) = 0.05 * (i + 1) - 0.08 * j * (i + 2) + (i == j ? 0.4 : 0.0);
+            increment(i, j) = 0.3 * i - 0.7 * j + 0.5;
+          }
+        }
+        Solid::KinematicState state(dimension);
+        state.setDisplacementGradient(gradient);
+        law.setConstitutivePoint(Solid::ConstitutivePoint(state));
+        const auto& F = state.getDeformationGradient();
+        const auto& G = state.getDeformationGradientInverseTranspose();
+        const auto c = law.getIsotropicTangent();
+        const Real FdF = F.dot(increment), GdF = G.dot(increment);
+        const Math::SpatialMatrix<Real> actual = increment * c.A +
+          (c.beta * GdF + c.gamma * FdF) * G + (c.gamma * GdF + c.delta * FdF) * F +
+          c.epsilon * (G * increment.transpose() * G);
+        Math::SpatialMatrix<Real> expected;
+        law.getMaterialTangent(expected, increment);
+        for (std::uint8_t i = 0; i < dimension; ++i)
+        {
+          for (std::uint8_t j = 0; j < dimension; ++j)
+          {
+            EXPECT_NEAR(
+              actual(i, j), expected(i, j), 1e-12 * std::sqrt(expected.dot(expected)));
+          }
+        }
+      }
+    }
+
+    TEST(SolidInternalVirtualWorkTangent, IsotropicCoefficients)
+    {
+      checkIsotropicTangent(Solid::NeoHookean(2, 3));
+      checkIsotropicTangent(Solid::Yeoh(1.5, 2, 3, 40));
+    }
+
     TEST(SolidInternalVirtualWorkTangent, P1ComponentContraction)
     {
       checkGeometries<1>();

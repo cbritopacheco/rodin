@@ -57,9 +57,39 @@
 #include "Rodin/Solid/Kinematics/KinematicState.h"
 #include "Rodin/Solid/Local/ConstitutivePoint.h"
 #include "Rodin/Solid/Local/Input.h"
+#include "Rodin/Solid/Local/TangentModuli.h"
 
 namespace Rodin::Solid
 {
+
+  namespace Internal
+  {
+    /**
+     * @brief Reads the gradient of the scalar function of each node.
+     *
+     * The vector spaces P1 and H1 have one basis function per node and
+     * component, with the components of a node consecutive.
+     *
+     * @tparam Dimension Dimension of the space.
+     * @param[out] gradients Gradients, one per node.
+     * @param basis Jacobian of the shape functions, at an integration point.
+     * @param count Number of basis functions of the element.
+     */
+    template <size_t Dimension, class Basis>
+    void getNodalGradients(
+      std::vector<typename TangentModuli<Dimension>::Gradient>& gradients,
+      const Basis& basis, size_t count)
+    {
+      assert(count % Dimension == 0);
+      gradients.resize(count / Dimension);
+      for (size_t a = 0; a < gradients.size(); ++a)
+      {
+        const auto gradient = basis.getBasis(Dimension * a);
+        for (size_t k = 0; k < Dimension; ++k)
+          gradients[a][k] = gradient(0, k);
+      }
+    }
+  }
 
   /**
    * @brief Internal virtual work tangent integrator family.
@@ -85,9 +115,8 @@ namespace Rodin::Solid
    * # Architecture
    *
    * Cell binding selects a two- or three-dimensional instantiation of the same
-   * quadrature algorithm. Two-dimensional contractions have fixed bounds;
-   * three-dimensional contractions retain the generic loop. The finite element
-   * supplies all local basis functions and their numbering.
+   * quadrature algorithm. TangentModuli evaluates the law once per point and
+   * contracts it with the gradients of the nodes.
    */
   template <class LawDerived, class TrialFunctionType, class TestFunctionType,
     class DisplacementType>
@@ -278,23 +307,19 @@ namespace Rodin::Solid
 
     private:
       /**
-       * @brief Computes the cell tangent with fixed two-dimensional contraction bounds.
-       *
-       * The generic three-dimensional loop is retained because fully unrolling
-       * its nine components can reduce throughput. Both instantiations use the
-       * same constitutive actions and component accumulation order.
-       *
+       * @brief Computes the cell tangent.
        * @tparam Dimension Spatial dimension, two or three.
        * @param polytope Cell supplying quadrature and finite elements.
        */
       template <size_t Dimension>
       void compute(const Geometry::Polytope& polytope)
       {
-        const size_t d = Dimension == 2 ? Dimension : polytope.getDimension();
+        constexpr size_t d = Dimension;
         const Index idx = polytope.getIndex();
         const auto& trialFES = m_trialfes.get();
         const auto& testFES = m_testfes.get();
-        const size_t vdim = Dimension == 2 ? Dimension : testFES.getVectorDimension();
+        assert(trialFES.getVectorDimension() == d);
+        assert(testFES.getVectorDimension() == d);
 
         const auto& trialFE = trialFES.getFiniteElement(d, idx);
         const auto& testFE = testFES.getFiniteElement(d, idx);
@@ -329,6 +354,10 @@ namespace Rodin::Solid
         auto testGradient = Variational::Jacobian(m_test.get());
         testGradient.setPolytope(polytope);
 
+        TangentModuli<Dimension> moduli;
+        std::vector<typename TangentModuli<Dimension>::Gradient> trialGradients;
+        std::vector<typename TangentModuli<Dimension>::Gradient> testGradients;
+
         for (size_t q = 0; q < nqp; ++q)
         {
           const auto& pt = quadrature.getPoint(q);
@@ -353,30 +382,11 @@ namespace Rodin::Solid
 
           m_law.setConstitutivePoint(cp);
 
-          m_testGradients.clear();
-          for (size_t te = 0; te < testDofs; ++te)
-            m_testGradients.push_back(testGradient.getBasis(te));
-
-          for (size_t tr = 0; tr < trialDofs; ++tr)
-          {
-            const auto dF = trialGradient.getBasis(tr);
-
-            Math::SpatialMatrix<ScalarType> dP;
-            m_law.getMaterialTangent(dP, dF);
-
-            // K_{te,tr} += w (A : grad du_tr) : grad v_te
-            for (size_t te = 0; te < testDofs; ++te)
-            {
-              const auto& gradTest = m_testGradients[te];
-              ScalarType val = 0;
-              for (size_t c = 0; c < vdim; ++c)
-              {
-                for (size_t k = 0; k < d; ++k)
-                  val += dP(c, k) * gradTest(c, k);
-              }
-              m_matrix(te, tr) += wq * distortion * val;
-            }
-          }
+          moduli.setLaw(m_law);
+          Internal::getNodalGradients<Dimension>(
+            trialGradients, trialGradient, trialDofs);
+          Internal::getNodalGradients<Dimension>(testGradients, testGradient, testDofs);
+          moduli.addTo(m_matrix, wq * distortion, testGradients, trialGradients);
         }
       }
 
@@ -411,9 +421,6 @@ namespace Rodin::Solid
 
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
       Math::Matrix<ScalarType> m_matrix;
-
-      // Gradients of the test functions at the current quadrature point.
-      std::vector<Math::SpatialMatrix<ScalarType>> m_testGradients;
   };
 
   /**
@@ -569,6 +576,7 @@ namespace Rodin::Solid
 
       /**
        * @brief Sets the current polytope and assembles the element tangent.
+       * @throws Alert::Exception If the cell dimension is not two or three.
        * @param polytope Mesh entity used by this operation.
        * @returns Reference to this object after the operation.
        */
@@ -576,122 +584,19 @@ namespace Rodin::Solid
         const Geometry::Polytope& polytope) final override
       {
         m_polytope = polytope;
-
-        const size_t d = polytope.getDimension();
-        const Index idx = polytope.getIndex();
-        const auto& trialFES = m_trialfes.get();
-        const auto& testFES = m_testfes.get();
-        const size_t vdim = testFES.getVectorDimension();
-
-        const auto& trialFE = trialFES.getFiniteElement(d, idx);
-        const auto& testFE = testFES.getFiniteElement(d, idx);
-        const size_t trialDofs = trialFE.getCount();
-        const size_t testDofs = testFE.getCount();
-
-        size_t effectiveOrder = m_quadOrder;
-        if (effectiveOrder == 0)
+        switch (polytope.getDimension())
         {
-          const auto trialOrder = m_trial.get().getOrder(polytope);
-          const auto testOrder = m_test.get().getOrder(polytope);
-          const auto stateOrder = m_displacement.get().getOrder(polytope);
-          const auto pressureOrder = m_pressure.get().getOrder(polytope);
-          if (!trialOrder || !testOrder || !stateOrder || !pressureOrder)
-          {
+          case 2:
+            compute<2>(polytope);
+            break;
+          case 3:
+            compute<3>(polytope);
+            break;
+          default:
             Alert::MemberFunctionException(*this, __func__)
-              << "No automatic constitutive quadrature order is established. "
-              << "Specify it with setQuadratureOrder()." << Alert::Raise;
-          }
-          effectiveOrder =
-            2 * std::max({*trialOrder, *testOrder, *stateOrder, *pressureOrder});
+              << "Hyperelastic tangent integration requires dimension two or three."
+              << Alert::Raise;
         }
-        const auto& qf =
-          QF::QuadratureFormula::get(effectiveOrder, polytope.getGeometry());
-        const auto& quadrature = polytope.getQuadrature(qf);
-        const size_t nqp = quadrature.getSize();
-
-        m_matrix.resize(testDofs, trialDofs);
-        m_matrix.setZero();
-
-        auto stateGradient = Variational::Jacobian(m_displacement.get());
-        auto trialGradient = Variational::Jacobian(m_trial.get());
-        trialGradient.setPolytope(polytope);
-        auto testGradient = Variational::Jacobian(m_test.get());
-        testGradient.setPolytope(polytope);
-
-        for (size_t q = 0; q < nqp; ++q)
-        {
-          const auto& pt = quadrature.getPoint(q);
-          const Variational::IntegrationPoint ip(quadrature, q);
-          const ScalarType wq = qf.getWeight(q);
-
-          const ScalarType distortion = pt.getDistortion();
-
-          trialGradient.setIntegrationPoint(ip);
-          testGradient.setIntegrationPoint(ip);
-          const auto H = stateGradient.getValue(ip);
-
-          KinematicState state(d);
-          state.setDisplacementGradient(H);
-
-          ConstitutivePoint cp(pt, state);
-          cp.set<Tags::CellIndex>(idx);
-          cp.set<Tags::QuadraturePointIndex>(q);
-
-          if (m_input)
-            m_input(cp);
-
-          m_law.setConstitutivePoint(cp);
-
-          const ScalarType p = m_pressure.get().getValue(ip);
-          const ScalarType J = state.getJacobian();
-          const auto& FinvT = state.getDeformationGradientInverseTranspose();
-
-          m_testGradients.clear();
-          for (size_t te = 0; te < testDofs; ++te)
-            m_testGradients.push_back(testGradient.getBasis(te));
-
-          for (size_t tr = 0; tr < trialDofs; ++tr)
-          {
-            const auto dF = trialGradient.getBasis(tr);
-
-            Math::SpatialMatrix<ScalarType> dP;
-            m_law.getMaterialTangent(dP, dF);
-
-            // DJ[du] = J (F^{-T} : grad du)
-            ScalarType FinvTdF = 0;
-            for (size_t c = 0; c < vdim; ++c)
-            {
-              for (size_t k = 0; k < d; ++k)
-                FinvTdF += FinvT(c, k) * dF(c, k);
-            }
-
-            // D(F^{-T})[du] = -F^{-T} (grad du)^T F^{-T}
-            const Math::SpatialMatrix<ScalarType> M = FinvT * dF.transpose() * FinvT;
-
-            // K_{te,tr} += w [ (A : grad du) : grad v
-            //   + p J ( (F^{-T} : grad du)(F^{-T} : grad v)
-            //           - (F^{-T} (grad du)^T F^{-T}) : grad v ) ]
-            for (size_t te = 0; te < testDofs; ++te)
-            {
-              const auto& gradTest = m_testGradients[te];
-              ScalarType val = 0;
-              ScalarType FinvTG = 0;
-              ScalarType MG = 0;
-              for (size_t c = 0; c < vdim; ++c)
-              {
-                for (size_t k = 0; k < d; ++k)
-                {
-                  val += dP(c, k) * gradTest(c, k);
-                  FinvTG += FinvT(c, k) * gradTest(c, k);
-                  MG += M(c, k) * gradTest(c, k);
-                }
-              }
-              val += p * J * (FinvTdF * FinvTG - MG);
-              m_matrix(te, tr) += wq * distortion * val;
-            }
-          }
-        }
-
         return *this;
       }
 
@@ -745,6 +650,94 @@ namespace Rodin::Solid
 
     private:
       /**
+       * @brief Computes the cell tangent.
+       * @tparam Dimension Spatial dimension, two or three.
+       * @param polytope Cell supplying quadrature and finite elements.
+       */
+      template <size_t Dimension>
+      void compute(const Geometry::Polytope& polytope)
+      {
+        constexpr size_t d = Dimension;
+        const Index idx = polytope.getIndex();
+        const auto& trialFES = m_trialfes.get();
+        const auto& testFES = m_testfes.get();
+        assert(trialFES.getVectorDimension() == d);
+        assert(testFES.getVectorDimension() == d);
+
+        const auto& trialFE = trialFES.getFiniteElement(d, idx);
+        const auto& testFE = testFES.getFiniteElement(d, idx);
+        const size_t trialDofs = trialFE.getCount();
+        const size_t testDofs = testFE.getCount();
+
+        size_t effectiveOrder = m_quadOrder;
+        if (effectiveOrder == 0)
+        {
+          const auto trialOrder = m_trial.get().getOrder(polytope);
+          const auto testOrder = m_test.get().getOrder(polytope);
+          const auto stateOrder = m_displacement.get().getOrder(polytope);
+          const auto pressureOrder = m_pressure.get().getOrder(polytope);
+          if (!trialOrder || !testOrder || !stateOrder || !pressureOrder)
+          {
+            Alert::MemberFunctionException(*this, __func__)
+              << "No automatic constitutive quadrature order is established. "
+              << "Specify it with setQuadratureOrder()." << Alert::Raise;
+          }
+          effectiveOrder =
+            2 * std::max({*trialOrder, *testOrder, *stateOrder, *pressureOrder});
+        }
+        const auto& qf =
+          QF::QuadratureFormula::get(effectiveOrder, polytope.getGeometry());
+        const auto& quadrature = polytope.getQuadrature(qf);
+        const size_t nqp = quadrature.getSize();
+
+        m_matrix.resize(testDofs, trialDofs);
+        m_matrix.setZero();
+
+        auto stateGradient = Variational::Jacobian(m_displacement.get());
+        auto trialGradient = Variational::Jacobian(m_trial.get());
+        trialGradient.setPolytope(polytope);
+        auto testGradient = Variational::Jacobian(m_test.get());
+        testGradient.setPolytope(polytope);
+
+        TangentModuli<Dimension> moduli;
+        std::vector<typename TangentModuli<Dimension>::Gradient> trialGradients;
+        std::vector<typename TangentModuli<Dimension>::Gradient> testGradients;
+
+        for (size_t q = 0; q < nqp; ++q)
+        {
+          const auto& pt = quadrature.getPoint(q);
+          const Variational::IntegrationPoint ip(quadrature, q);
+          const ScalarType wq = qf.getWeight(q);
+
+          const ScalarType distortion = pt.getDistortion();
+
+          trialGradient.setIntegrationPoint(ip);
+          testGradient.setIntegrationPoint(ip);
+          const auto H = stateGradient.getValue(ip);
+
+          KinematicState state(d);
+          state.setDisplacementGradient(H);
+
+          ConstitutivePoint cp(pt, state);
+          cp.set<Tags::CellIndex>(idx);
+          cp.set<Tags::QuadraturePointIndex>(q);
+
+          if (m_input)
+            m_input(cp);
+
+          m_law.setConstitutivePoint(cp);
+
+          const ScalarType p = m_pressure.get().getValue(ip);
+          moduli.setLaw(m_law);
+          moduli.addPressure(p * state.getJacobian());
+          Internal::getNodalGradients<Dimension>(
+            trialGradients, trialGradient, trialDofs);
+          Internal::getNodalGradients<Dimension>(testGradients, testGradient, testDofs);
+          moduli.addTo(m_matrix, wq * distortion, testGradients, trialGradients);
+        }
+      }
+
+      /**
        * @brief Checks compatibility of the displacement and form spaces.
        * @param displacement Displacement field defining the kinematic state.
        */
@@ -780,9 +773,6 @@ namespace Rodin::Solid
 
       Optional<std::reference_wrapper<const Geometry::Polytope>> m_polytope;
       Math::Matrix<ScalarType> m_matrix;
-
-      // Gradients of the test functions at the current quadrature point.
-      std::vector<Math::SpatialMatrix<ScalarType>> m_testGradients;
   };
 
   /**

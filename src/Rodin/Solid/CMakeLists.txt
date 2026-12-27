@@ -10,6 +10,7 @@ set(RodinSolid_HEADERS
   Local/Input.h
   Local/Output.h
   Local/FiberKinematics.h
+  Local/TangentModuli.h
   Kinematics/KinematicState.h
   Kinematics/Invariants.h
   Constitutive/HyperElasticLaw.h

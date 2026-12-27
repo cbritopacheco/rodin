@@ -36,6 +36,7 @@
 #include "Rodin/Math/SpatialMatrix.h"
 
 #include "Rodin/Solid/Kinematics/KinematicState.h"
+#include "Rodin/Solid/Local/TangentModuli.h"
 
 #include "HyperElasticLaw.h"
 
@@ -243,6 +244,33 @@ namespace Rodin::Solid
         // Chain rule: P_iso = dW1(I1bar) dI1bar/dF, so
         //   dP_iso = ddW1 dI1bar/dF + dW1 d(dI1bar/dF)
         dP = ddW1 * dI1bar_dF + dW1 * d_dI1bar_dF + d_dJvol_dF;
+      }
+
+      /**
+       * @brief Returns the tangent at the prepared point by its coefficients.
+       * @returns The same tangent as getMaterialTangent().
+       */
+      IsotropicTangent getIsotropicTangent() const
+      {
+        const auto& cache = m_cache;
+        const size_t d = getKinematicState().getDimension();
+        const Real dd = static_cast<Real>(d);
+        const Real x = cache.I1bar - dd;
+        const Real dW1 = m_c1 + 2.0 * m_c2 * x + 3.0 * m_c3 * x * x;
+        const Real ddW1 = 2.0 * m_c2 + 6.0 * m_c3 * x;
+
+        // dI1bar/dF = p F + q F^{-T}
+        const Real p = 2.0 * cache.Jm2d;
+        const Real q = -(2.0 / dd) * cache.I1bar;
+
+        IsotropicTangent tangent;
+        tangent.setIncrementFactor(dW1 * p, d);
+        tangent.beta =
+          ddW1 * q * q - dW1 * (2.0 / dd) * q + m_kappa * cache.J * (2.0 * cache.J - 1.0);
+        tangent.gamma = ddW1 * p * q - dW1 * (2.0 / dd) * p;
+        tangent.delta = ddW1 * p * p;
+        tangent.epsilon = -(dW1 * q + m_kappa * (cache.J - 1.0) * cache.J);
+        return tangent;
       }
 
     private:
