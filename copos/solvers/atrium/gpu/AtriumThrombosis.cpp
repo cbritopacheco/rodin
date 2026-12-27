@@ -394,6 +394,7 @@
 
 #include "Copos/Run/Progress.h"
 #include "Copos/Run/SchurSolver.h"
+#include "Copos/Run/Settings.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 using Backend = Rodin::Context::CUDA;
@@ -1128,31 +1129,18 @@ namespace
   Parameters parse(int argc, char** argv)
   {
     Parameters P;
-    std::map<std::string, std::string> kv;
-    for (int i = 2; i < argc; ++i)
-    {
-      const std::string a = argv[i];
-      const auto eq = a.find('=');
-      if (a.rfind("-", 0) == 0 || eq == std::string::npos)
-        continue; // Kokkos and PETSc arguments.
-      kv[a.substr(0, eq)] = a.substr(eq + 1);
-    }
-    const auto real = [&](const char* key, Real& out) {
-      if (kv.count(key))
-        out = std::stod(kv[key]);
-    };
-    const auto count = [&](const char* key, size_t& out) {
-      if (kv.count(key))
-        out = std::stoul(kv[key]);
-    };
+    const Copos::Run::Settings settings(argc - 1, argv + 1);
+    const auto real = [&](const char* key, Real& out) { out = settings.get(key, out); };
+    const auto count = [&](
+                         const char* key, size_t& out) { out = settings.get(key, out); };
     const auto choice = [&](const char* key, const char* yes, const char* no, bool& out) {
-      if (!kv.count(key))
+      if (!settings.has(key))
         return;
-      if (kv[key] != yes && kv[key] != no)
+      if (settings.get(key, "") != yes && settings.get(key, "") != no)
       {
         throw std::invalid_argument(std::string(key) + " is " + yes + " or " + no + ".");
       }
-      out = kv[key] == yes;
+      out = settings.get(key, "") == yes;
     };
     real("scale", P.scale);
     real("period", P.period);
@@ -1226,9 +1214,8 @@ namespace
     real("d_g", c.diffusivityFibrinogen);
     real("k_tm_half", c.thrombomodulinHalf);
     real("beta", c.thrombomodulinFloor);
-    // The reservoir law of v2.2 is gone; a key the parser does not know would
-    // be ignored, so the old one stops the run instead of running a control.
-    if (kv.count("c_iia"))
+    // The reservoir law of v2.2 is gone; the message says what replaces its key.
+    if (settings.has("c_iia"))
     {
       throw std::invalid_argument("c_iia is gone: the anti-IIa is i_iia (I_T, mol/m^3) "
                                   "with kd_iia (1e-5); c_iia = 3.4 was i_iia = 3.4e-5.");
@@ -1236,14 +1223,14 @@ namespace
     real("i_iia", c.iiaTotal);
     real("kd_iia", c.iiaKd);
     real("k_p", c.deposition);
-    if (kv.count("precursor"))
-      c.precursor = kv["precursor"] != "0";
+    if (settings.has("precursor"))
+      c.precursor = settings.get("precursor", "") != "0";
     real("c_xa", c.xaOccupancy);
     real("hep_iia", c.heparinIIa);
     real("hep_xa", c.heparinXa);
     real("warfarin", c.warfarin);
-    if (kv.count("apc"))
-      c.proteinC = kv["apc"] != "0";
+    if (settings.has("apc"))
+      c.proteinC = settings.get("apc", "") != "0";
     count("replay_every", P.replayEvery);
     count("species_every", P.speciesEvery);
     real("foot_cache", P.footCache);
@@ -1257,13 +1244,13 @@ namespace
       throw std::invalid_argument("warfarin is in [0, 1).");
     if (!(c.iiaTotal >= 0) || !(c.iiaKd > 0) || !(c.deposition > 0) || !(c.xaOccupancy >= 0))
       throw std::invalid_argument("i_iia, c_xa >= 0 and kd_iia, k_p > 0.");
-    if (kv.count("species"))
-      P.species = kv["species"] != "0";
-    if (kv.count("diffusion"))
-      P.diffusion = kv["diffusion"] != "0";
-    if (kv.count("seed"))
+    if (settings.has("species"))
+      P.species = settings.get("species", "") != "0";
+    if (settings.has("diffusion"))
+      P.diffusion = settings.get("diffusion", "") != "0";
+    if (settings.has("seed"))
     {
-      std::string r = kv["seed"];
+      std::string r = settings.get("seed", "");
       std::replace(r.begin(), r.end(), ',', ' ');
       std::istringstream in(r);
       for (auto& v : P.seed)
@@ -1272,11 +1259,11 @@ namespace
           throw std::invalid_argument("seed is x,y,z,r,T.");
       }
     }
-    if (kv.count("tracers"))
-      P.tracers = kv["tracers"] != "0";
-    if (kv.count("region"))
+    if (settings.has("tracers"))
+      P.tracers = settings.get("tracers", "") != "0";
+    if (settings.has("region"))
     {
-      std::string r = kv["region"];
+      std::string r = settings.get("region", "");
       std::replace(r.begin(), r.end(), ',', ' ');
       std::istringstream in(r);
       for (auto& v : P.region)
@@ -1304,9 +1291,9 @@ namespace
     real("wall_damping", P.wallDamping);
     count("prestress_iterations", P.prestressIterations);
     real("mesh_tolerance", P.meshTolerance);
-    if (kv.count("wall_apex"))
+    if (settings.has("wall_apex"))
     {
-      std::string r = kv["wall_apex"];
+      std::string r = settings.get("wall_apex", "");
       std::replace(r.begin(), r.end(), ',', ' ');
       std::istringstream in(r);
       for (auto& v : P.wallApex)
@@ -1315,9 +1302,9 @@ namespace
           throw std::invalid_argument("wall_apex is x,y,z,r.");
       }
     }
-    if (kv.count("wall_geometric"))
+    if (settings.has("wall_geometric"))
     {
-      const std::string g = kv["wall_geometric"];
+      const std::string g = settings.get("wall_geometric", "");
       if (g == "tensile")
         P.wallLaw.geometric = Membrane::Geometric::Tensile;
       else if (g == "full")
@@ -1327,26 +1314,26 @@ namespace
       else
         throw std::invalid_argument("wall_geometric is tensile, full or none.");
     }
-    if (kv.count("cycle"))
-      P.cycleIn = kv["cycle"];
-    if (kv.count("cycle_out"))
-      P.cycleOut = kv["cycle_out"];
+    if (settings.has("cycle"))
+      P.cycleIn = settings.get("cycle", "");
+    if (settings.has("cycle_out"))
+      P.cycleOut = settings.get("cycle_out", "");
     choice("inlet", "developed", "relaxed", P.developedInlet);
-    if (kv.count("lv"))
-      P.ventricle = kv["lv"] != "0";
-    if (kv.count("output"))
-      P.output = kv["output"];
-    if (kv.count("restart"))
-      P.restart = kv["restart"];
-    if (kv.count("order"))
+    if (settings.has("lv"))
+      P.ventricle = settings.get("lv", "") != "0";
+    if (settings.has("output"))
+      P.output = settings.get("output", "");
+    if (settings.has("restart"))
+      P.restart = settings.get("restart", "");
+    if (settings.has("order"))
     {
-      P.order = std::stoi(kv["order"]);
+      P.order = settings.get("order", P.order);
       if (P.order != 1 && P.order != 2)
         throw std::invalid_argument("order is 1 or 2.");
     }
-    if (kv.count("fluid"))
+    if (settings.has("fluid"))
     {
-      std::string f = kv["fluid"];
+      std::string f = settings.get("fluid", "");
       std::transform(f.begin(), f.end(), f.begin(),
         [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
       if (f == "N")
@@ -1380,6 +1367,7 @@ namespace
           "or check_assembly.");
       }
     }
+    settings.requireAllRead();
     return P;
   }
 
@@ -1750,10 +1738,10 @@ int main(int argc, char** argv)
               << std::endl;
     return EXIT_FAILURE;
   }
+  const Parameters P = Copos::Run::readOrExit([&] { return parse(argc, argv); });
   ::Kokkos::ScopeGuard runtime(argc, argv);
   PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
   {
-    const Parameters P = parse(argc, argv);
     const Fluid fluid = P.fluid;
     // The cycle is stored for the species of this run or for those of others.
     const bool record = P.species || !P.cycleOut.empty();

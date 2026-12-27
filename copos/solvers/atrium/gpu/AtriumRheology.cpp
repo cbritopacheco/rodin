@@ -603,10 +603,10 @@ int main(int argc, char** argv)
               << std::endl;
     return EXIT_FAILURE;
   }
+  const Parameters P = Copos::Run::readOrExit([&] { return parse(argc, argv); });
   ::Kokkos::ScopeGuard runtime(argc, argv);
   PetscInitialize(&argc, &argv, PETSC_NULLPTR, PETSC_NULLPTR);
   {
-    const Parameters P = parse(argc, argv);
     const Fluid fluid = P.fluid;
     const bool multimode = fluid == Fluid::Multimode;
     const bool elastic = isElastic(fluid);

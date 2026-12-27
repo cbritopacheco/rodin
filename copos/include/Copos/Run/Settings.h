@@ -12,6 +12,9 @@
 #define COPOS_RUN_SETTINGS_H
 
 #include <concepts>
+#include <cstdlib>
+#include <exception>
+#include <iostream>
 #include <map>
 #include <set>
 #include <sstream>
@@ -59,12 +62,13 @@ namespace Copos::Run
       }
 
       /**
-       * @brief Whether a setting was given.
+       * @brief Whether a setting was given. It counts as read.
        * @param[in] name Name of the setting.
        * @return True when it has a value.
        */
       bool has(const std::string& name) const
       {
+        m_read.insert(name);
         return m_values.contains(name);
       }
 
@@ -156,6 +160,30 @@ namespace Copos::Run
       std::vector<std::string> m_others;
       mutable std::set<std::string> m_read; ///< Names read so far.
   };
+
+  /**
+   * @brief Reads the parameters of a program. When a setting is wrong it prints the
+   *        reason and ends the program.
+   *
+   * It must be called before MPI and Kokkos start: the program ends without closing them.
+   *
+   * @tparam Read Type of the function.
+   * @param[in] read Function that returns the parameters, and throws when one is wrong.
+   * @return Parameters.
+   */
+  template <class Read>
+  auto readOrExit(Read&& read)
+  {
+    try
+    {
+      return read();
+    }
+    catch (const std::exception& e)
+    {
+      std::cerr << e.what() << std::endl;
+      std::exit(EXIT_FAILURE);
+    }
+  }
 }
 
 #endif

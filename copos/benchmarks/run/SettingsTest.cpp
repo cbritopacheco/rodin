@@ -58,6 +58,22 @@ namespace
     EXPECT_NO_THROW(right.requireAllRead());
   }
 
+  TEST(COPOS_Run_Settings, AskedSettingWithDashesStops)
+  {
+    const auto settings = given({"--steps=3"});
+    EXPECT_NO_THROW(settings.requireAllRead());
+    EXPECT_FALSE(settings.has("steps"));
+    EXPECT_THROW(settings.requireAllRead(), std::invalid_argument);
+  }
+
+  TEST(COPOS_Run_Settings, WrongSettingEndsTheProgram)
+  {
+    EXPECT_EQ(Copos::Run::readOrExit([] { return 3; }), 3);
+    EXPECT_EXIT(
+      Copos::Run::readOrExit([] { return given({"steps=many"}).get("steps", 0); }),
+      ::testing::ExitedWithCode(EXIT_FAILURE), "steps=many is not a valid value");
+  }
+
   TEST(COPOS_Run_Settings, SettingWithDashesStops)
   {
     for (const char* wrong : {"--steps=3", "-steps=3", "-steps"})
