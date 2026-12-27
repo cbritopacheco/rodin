@@ -317,10 +317,10 @@ info "compilando ${TARGETS} (20-40 min)"
 run rodin-build.log cmake --build rodin/build-cuda -j "$HEAVY" "${BT[@]}"
 BIN=$PREFIX/rodin/build-cuda/copos/bin
 if ldd "$BIN/KokkosAtriumRheologyPETSc" 2>&1 | grep 'not found'; then die "faltan bibliotecas compartidas."; fi
-# Un kernel sin código de dispositivo compila sin avisar y aborta al lanzarse.
+# Un kernel sin registrar compila sin avisar y aborta al lanzarse.
 for f in "$BIN"/KokkosAtrium*PETSc; do
-  PATH=$CUDA_ROOT/bin:$PATH bash rodin/dev/check_device_kernels.sh "$f" \
-    || die "$(basename "$f") tiene kernels sin código para la GPU."
+  bash rodin/dev/check_device_kernels.sh "$f" \
+    || die "$(basename "$f") lanza kernels que no registra en la GPU."
 done
 
 # =============================================================================
