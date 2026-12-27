@@ -12,7 +12,6 @@
  * (copos/solvers/CMakeLists.txt): the device compiler then works on
  * smaller units, in parallel.
  */
-#include <cassert>
 
 #include <petscvec.h>
 
@@ -29,9 +28,8 @@ namespace Rodin::Examples::Heart
   void Atrium<K>::deviceWallShear()
   {
     m_device->computeWallShear();
-    [[maybe_unused]] const PetscErrorCode ierr =
-      VecMax(m_device->getShearMagnitude(), PETSC_NULLPTR, &m_maxShear);
-    assert(ierr == PETSC_SUCCESS);
+    Copos::Run::checkPETSc(
+      VecMax(m_device->getShearMagnitude(), PETSC_NULLPTR, &m_maxShear));
   }
 
   template <size_t K>

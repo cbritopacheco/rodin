@@ -19,6 +19,7 @@
 
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/MassSolver.h"
+#include "Copos/Run/Options.h"
 
 namespace Rodin::Kokkos::Variational
 {
@@ -472,9 +473,8 @@ namespace Rodin::Examples::Heart
       {
         if (m_cfg.nest && !m_fieldSplitsSet)
         {
-          const auto ierr = MatSetType(m_flow.getLinearSystem().getOperator(), MATNEST);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
+          Copos::Run::checkPETSc(
+            MatSetType(m_flow.getLinearSystem().getOperator(), MATNEST));
         }
         m_flow.assemble();
         if (m_cfg.nest && m_cfg.velocityBlocks)
@@ -482,13 +482,10 @@ namespace Rodin::Examples::Heart
           // The velocity components of a vertex are consecutive, so the
           // velocity block has one block of the dimension per vertex.
           Mat velocity = PETSC_NULLPTR;
-          auto ierr =
-            MatNestGetSubMat(m_flow.getLinearSystem().getOperator(), 0, 0, &velocity);
-          assert(ierr == PETSC_SUCCESS);
+          Copos::Run::checkPETSc(
+            MatNestGetSubMat(m_flow.getLinearSystem().getOperator(), 0, 0, &velocity));
           const auto bs = static_cast<PetscInt>(m_vh.getVectorDimension());
-          ierr = MatSetBlockSizes(velocity, bs, bs);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
+          Copos::Run::checkPETSc(MatSetBlockSizes(velocity, bs, bs));
         }
         if (!m_fieldSplitsSet)
         {
@@ -571,13 +568,12 @@ namespace Rodin::Examples::Heart
 
         // The solver starts from the stress of the last step, zero off the wall.
         auto& wss = m_wssTrial.getSolution();
-        [[maybe_unused]] PetscErrorCode ierr =
-          VecCopy(wss.getData(), m_wss.getLinearSystem().getSolution());
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(
+          VecCopy(wss.getData(), m_wss.getLinearSystem().getSolution()));
         m_wss.assemble(AssemblyTarget::RHS);
         m_wss.solve(m_wssKSP);
-        ierr = VecPointwiseMult(wss.getData(), wss.getData(), m_wallNodes.getData());
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(
+          VecPointwiseMult(wss.getData(), wss.getData(), m_wallNodes.getData()));
         refresh(wss);
 
         // Nodal interpolation of |tau_w|, not an L2 projection, as on the
@@ -667,8 +663,7 @@ namespace Rodin::Examples::Heart
       template <class GridFunction>
       static void copy(::Vec from, GridFunction& to)
       {
-        [[maybe_unused]] PetscErrorCode ierr = VecCopy(from, to.getData());
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecCopy(from, to.getData()));
         refresh(to);
       }
 
@@ -676,8 +671,7 @@ namespace Rodin::Examples::Heart
       template <class GridFunction>
       static void fill(GridFunction& to, Real value)
       {
-        [[maybe_unused]] PetscErrorCode ierr = VecSet(to.getData(), value);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecSet(to.getData(), value));
         refresh(to);
       }
 
@@ -692,19 +686,17 @@ namespace Rodin::Examples::Heart
       static void refresh(GridFunction& field)
       {
         field.sync();
-        [[maybe_unused]] PetscErrorCode ierr =
-          VecGhostUpdateBegin(field.getData(), INSERT_VALUES, SCATTER_FORWARD);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecGhostUpdateEnd(field.getData(), INSERT_VALUES, SCATTER_FORWARD);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(
+          VecGhostUpdateBegin(field.getData(), INSERT_VALUES, SCATTER_FORWARD));
+        Copos::Run::checkPETSc(
+          VecGhostUpdateEnd(field.getData(), INSERT_VALUES, SCATTER_FORWARD));
       }
 
       /// @brief y <- y + a x on a device field, with the ghosts refreshed.
       template <class GridFunction>
       static void axpy(Real a, ::Vec x, GridFunction& y)
       {
-        [[maybe_unused]] PetscErrorCode ierr = VecAXPY(y.getData(), a, x);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecAXPY(y.getData(), a, x));
         refresh(y);
       }
 
@@ -718,10 +710,8 @@ namespace Rodin::Examples::Heart
       {
         const size_t components = m_mesh.getSpaceDimension();
         PetscInt nField = 0, nOut = 0;
-        PetscErrorCode ierr = VecGetLocalSize(field, &nField);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecGetLocalSize(out.getData(), &nOut);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecGetLocalSize(field, &nField));
+        Copos::Run::checkPETSc(VecGetLocalSize(out.getData(), &nOut));
         const bool sameNodes = (K == 1);
         if (sameNodes
             ? static_cast<size_t>(nField) != components * static_cast<size_t>(nOut)
@@ -735,10 +725,8 @@ namespace Rodin::Examples::Heart
         const PetscScalar* in = nullptr;
         PetscScalar* res = nullptr;
         PetscMemType inType = PETSC_MEMTYPE_HOST, resType = PETSC_MEMTYPE_HOST;
-        ierr = VecGetArrayReadAndMemType(field, &in, &inType);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecGetArrayWriteAndMemType(out.getData(), &res, &resType);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecGetArrayReadAndMemType(field, &in, &inType));
+        Copos::Run::checkPETSc(VecGetArrayWriteAndMemType(out.getData(), &res, &resType));
 
         const size_t n = static_cast<size_t>(nOut);
         if (PetscMemTypeHost(inType) && PetscMemTypeHost(resType))
@@ -757,11 +745,8 @@ namespace Rodin::Examples::Heart
             << "The two fields are not kept in the same memory." << Rodin::Alert::Raise;
         }
 
-        ierr = VecRestoreArrayWriteAndMemType(out.getData(), &res);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = VecRestoreArrayReadAndMemType(field, &in);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        Copos::Run::checkPETSc(VecRestoreArrayWriteAndMemType(out.getData(), &res));
+        Copos::Run::checkPETSc(VecRestoreArrayReadAndMemType(field, &in));
         refresh(out);
       }
 
@@ -797,9 +782,7 @@ namespace Rodin::Examples::Heart
         m_sh.getOwnershipRange(p1Begin, p1End);
         nodes.getOwnershipRange(kBegin, kEnd);
         PetscInt nVector = 0;
-        PetscErrorCode ierr = VecGetLocalSize(m_uOld.getData(), &nVector);
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
+        Copos::Run::checkPETSc(VecGetLocalSize(m_uOld.getData(), &nVector));
         if ((kEnd - kBegin) * m_mesh.getSpaceDimension() != static_cast<size_t>(nVector))
         {
           Rodin::Alert::MemberFunctionException(*this, __func__)
@@ -978,11 +961,8 @@ namespace Rodin::Examples::Heart
         m_scalarProjectionKSP.setTolerances(
           1e-10, PETSC_DEFAULT, PETSC_DEFAULT, PETSC_DEFAULT);
         ::PC pc = PETSC_NULLPTR;
-        [[maybe_unused]] PetscErrorCode ierr =
-          KSPGetPC(m_scalarProjectionKSP.getHandle(), &pc);
-        assert(ierr == PETSC_SUCCESS);
-        ierr = PCSetType(pc, PCJACOBI);
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(KSPGetPC(m_scalarProjectionKSP.getHandle(), &pc));
+        Copos::Run::checkPETSc(PCSetType(pc, PCJACOBI));
         m_scalarProjection = Rodin::Variational::Integral(m_sTrial, m_sTest);
         m_scalarProjection.assemble();
 
@@ -1023,12 +1003,9 @@ namespace Rodin::Examples::Heart
         m_projectionLoad = load;
         m_projectionLoad.assemble();
         auto& system = m_scalarProjection.getLinearSystem();
-        [[maybe_unused]] PetscErrorCode ierr =
-          VecCopy(m_projectionLoad.getVector(), system.getVector());
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecCopy(m_projectionLoad.getVector(), system.getVector()));
         // The solution of another load is no starting guess, see SplitSubscales.
-        ierr = VecZeroEntries(system.getSolution());
-        assert(ierr == PETSC_SUCCESS);
+        Copos::Run::checkPETSc(VecZeroEntries(system.getSolution()));
         m_scalarProjection.solve(m_scalarProjectionKSP);
         copy(m_sTrial.getSolution().getData(), out);
       }

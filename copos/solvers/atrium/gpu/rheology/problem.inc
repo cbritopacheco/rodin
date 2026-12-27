@@ -95,7 +95,12 @@ inline void setSchurOptions()
     {"-pc_fieldsplit_type", "schur"}, {"-pc_fieldsplit_schur_fact_type", "upper"},
     {"-pc_fieldsplit_schur_precondition", "selfp"},
     {"-fieldsplit_u_ksp_type", "preonly"}, {"-fieldsplit_u_pc_type", "jacobi"},
-    {"-fieldsplit_p_ksp_type", "preonly"}, {"-fieldsplit_p_pc_type", "gamg"}};
+    {"-fieldsplit_p_ksp_type", "preonly"}, {"-fieldsplit_p_pc_type", "gamg"},
+    // Smooth on the assembled selfp matrix, not on the implicit Schur complement, and
+    // do not square its graph, which is already dense: see setFlowSolver() in
+    // atrium/cpu/Atrium.cpp.
+    {"-fieldsplit_p_pc_use_amat", "false"},
+    {"-fieldsplit_p_pc_gamg_aggressive_coarsening", "0"}};
   for (const auto& option : options)
   {
     PetscBool set = PETSC_FALSE;
