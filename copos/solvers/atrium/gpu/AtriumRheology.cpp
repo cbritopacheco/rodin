@@ -161,7 +161,8 @@
  * exact local updates are in rheology/owens.inc (checked by test_owens.cpp),
  * the vertex kernels (steps 1, 3 and 5, the stresses, the tracers and the
  * diagnostics) in rheology/flow.inc, step 2 in rheology/transport.inc, the
- * statistics in rheology/statistics.inc, the checks of the key verify in
+ * statistics in rheology/statistics.inc, the shear stress of wall_shear=balance in
+ * rheology/walltraction.inc, the checks of the key verify in
  * rheology/verify.inc, the problem of step 4 and its solver in
  * rheology/problem.inc. From the second step on, that problem is assembled
  * by one kernel per cell straight into the PETSc matrix (rheology/fused.inc).
@@ -187,7 +188,10 @@
  * with solver=schur: most steps between two set-ups of the preconditioner),
  * restart (none),
  * checkpoint_every (steps per cycle), tracers (0), region (none),
- * age_threshold (3 periods), assembly (fused; generic), check_assembly (0: the
+ * age_threshold (3 periods), wall_shear (gradient: the stress of the wall comes from
+ * the mean velocity gradient of the cells of the vertex, first order and low by h/(2 R)
+ * in a tube of radius R; balance: from the momentum of those cells, second order),
+ * assembly (fused; generic), check_assembly (0: the
  * step whose fused system is compared with the generic one), tau_order (2:
  * the rule of the convective terms of tau, that of the generic assembly),
  * renumber (1: vertices and cells along a Morton curve; 0: as in the mesh file.
@@ -232,7 +236,6 @@
 #include <functional>
 #include <iostream>
 #include <limits>
-#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -335,6 +338,7 @@ namespace
       Real ageThreshold = -1;                  ///< -1: three periods.
       int transport = 1;        ///< Order of the advection of psi, n and the tracers.
       Real blend = 0.8;         ///< Fraction of the quadratic term, transport=2.
+      bool wallBalance = false; ///< wall_shear=balance
       Real stasisRate = 1; ///< Shear rate below which the blood counts as stagnant.
       bool steadyStart = false; ///< init=steady
       std::string solver = "jacobi";
@@ -460,6 +464,7 @@ namespace
       }
     }
     choice("stab", "asgs", "split", P.residual);
+    choice("wall_shear", "balance", "gradient", P.wallBalance);
     choice("assembly", "fused", "generic", P.fused);
     choice("renumber", "1", "0", P.renumber);
     choice("inlet", "developed", "relaxed", P.developedInlet);
@@ -578,11 +583,13 @@ namespace
     row("modes_lambda", model.modeLambda);
     row("modes_epsilon", model.modeEpsilon);
     f << "\nperiod=" << P.period << "\nsteps=" << P.steps << "\ntransport=" << P.transport
+      << "\nwall_shear=" << (P.wallBalance ? "balance" : "gradient")
       << "\ntracers=" << (P.tracers ? 1 : 0) << "\nscale=" << P.scale << "\n";
   }
 }
 
 #include "rheology/problem.inc"
+#include "rheology/walltraction.inc"
 
 int main(int argc, char** argv)
 {
@@ -777,6 +784,9 @@ int main(int argc, char** argv)
       regionCode[i] = interiorMask[i] ? (regionMask[i] ? 2 : 1) : 0;
     const IntView statisticsMask =
       upload("AtriumRheology::statisticsMask", regionCode.data(), nodes);
+    RealView wallArea;
+    if (P.wallBalance)
+      wallArea = upload("AtriumRheology::wallArea", meshData->wallArea.data(), nodes);
     std::optional<FusedFlow> fused;
     if (P.fused)
       fused = makeFusedFlow(nodal, host, qh, P.tauOrder);
@@ -1259,6 +1269,9 @@ int main(int argc, char** argv)
       updateTracers(nodal, model, fluid, P.mu, dt, P.tracers);
       if (P.tracers)
         wallTracers(nodal);
+      if (P.wallBalance)
+        balanceWallStress(
+          nodal, fields, nodal.next, coefficients(pressure), wallArea, rho, dtEff);
       accumulateWallStress(nodal, dt);
       ++wallSteps;
       ::Kokkos::fence("AtriumRheology::rheology");

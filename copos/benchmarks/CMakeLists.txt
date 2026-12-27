@@ -245,6 +245,12 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   copos_device_tube(AtriumFlow_tube KokkosAtriumFlowPETSc newtonian)
   copos_device_tube(AtriumFlow_tubeWomersley KokkosAtriumFlowPETSc womersley)
   copos_device_tube(AtriumRheology_tubeCY KokkosAtriumRheologyPETSc carreau_yasuda)
+  copos_device_tube(AtriumRheology_tubeWallControl KokkosAtriumRheologyPETSc
+    carreau_yasuda wall_shear=gradient)
+  if (TEST AtriumRheology_tubeWallControl)
+    set_tests_properties(AtriumRheology_tubeWallControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL wall shear")
+  endif()
   copos_device_tube(AtriumRheology_tubeOldroyd KokkosAtriumRheologyPETSc oldroyd)
   copos_device_tube(AtriumRheology_tubeWomersley KokkosAtriumRheologyPETSc womersley_bdf2)
   copos_device_tube(AtriumRheology_tubeOldroydWomersley KokkosAtriumRheologyPETSc

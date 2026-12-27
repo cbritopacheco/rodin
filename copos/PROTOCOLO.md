@@ -274,6 +274,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | Los mismos drivers, y otros de coronarias, terminaban con código 0 aunque un sistema no convergiera | dejar un solver con una sola iteración | provocar el fallo de cada programa y mirar su código de salida |
 | La presión de salida de `CoronaryArtery` en el CSV estaba 8500 Pa por debajo de la del campo 3D | compararla con la media del campo sobre la cara | lo que el CSV dice de un campo se compara con el campo |
 | Las proyecciones retrasadas usaban los parámetros del paso nuevo en siete programas viscoelásticos | energía total en caja cerrada, seis regímenes | escribir la ley antes que el código |
+| El esfuerzo de pared, y con él el TAWSS, sale bajo en $h/(2R)$ | tubo con solución exacta y tres mallas | la media del gradiente en las celdas de un vértice de pared no es el gradiente en la pared; se corrige con el balance de momento de esas celdas (`wall_shear=balance`) |
 | Esfuerzo de pared P2 distinto en CPU y en dispositivo | comparar los dos caminos con P2, no solo con P1 | dos caminos que coinciden en P1 pueden diferir en P2 |
 | Una prueba de transporte aceptaba factores equivocados en los coeficientes | alterar la fórmula y ver que seguía pasando | el orden no ve constantes: comparar también valores |
 | Un orden de la presión salía alto porque el dominio encogía con la malla | dividir el error por el tamaño de la solución | dominio fijo en todo estudio de orden |

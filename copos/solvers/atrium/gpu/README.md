@@ -116,6 +116,14 @@ of the first velocity gradient.
 complete cycle with TAWSS, OSI and ECAP on the wall, and `<output>.wall.xdmf`
 their fields.
 
+**Wall shear stress.** By default (`wall_shear=gradient`) it comes from the mean
+velocity gradient of the cells of each vertex, which is that of a point inside
+the blood: in a tube of radius $R$ it is low by about $h/(2R)$, 10 % with five
+cells in the radius, and TAWSS with it. `wall_shear=balance` takes the stress that
+balances the momentum of those cells (`rheology/walltraction.inc`). It is of
+second order: 0.3 to 0.7 % on the same mesh, for the four fluids tested. The flow
+is the same. Compare runs only if they use the same option.
+
 **Built-in checks.** `verify=rheology` compares the steady shear of every mode
 with its closed form; `verify=transport transport=2` carries a Gaussian one turn
 inside the mesh, at both orders. Both exit with an error if they fail.

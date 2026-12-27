@@ -45,6 +45,10 @@ is thus the slope of the pressure of the program in the central half, and the im
 in the others. In oldroyd the first one is 1.4 % larger with five rings, and 0.5 % in a tube
 twice as long.
 
+The wall shear stress of these three steady cases is that of wall_shear=balance, the
+momentum of the cells at the wall. With wall_shear=gradient, the default of the program, it
+is low by about h/(2 R), 11 % with five rings, and the test fails.
+
 The mesh has rings of triangles in the section, and its inner vertices are moved at random
 by up to a fifth of a cell. Without that they are in rows along the flow, and the error of
 the velocity of Poiseuille at them is less than half.
@@ -340,19 +344,19 @@ CASES = {
         {"velocity": (5e-3, 1.4), "flow rate": (0.02, 1.5), "wall shear": (0.12, 0.8)},
         THICKER),
     "carreau_yasuda": Case(
-        steady(100, 5, 10, fluid="CY"), BLOOD,
-        {"velocity": (0.015, 1.5), "flow rate": (0.01, 1.5), "wall shear": (0.13, 0.8)},
+        steady(100, 5, 10, fluid="CY", wall_shear="balance"), BLOOD,
+        {"velocity": (0.015, 1.5), "flow rate": (0.01, 1.5), "wall shear": (0.01, 1.5)},
         {"Newtonian fluid": (Fluid(), "velocity"),
          "exponent 10 % larger": (Fluid(eta_0=ETA_0, index=1.1 * CY_INDEX), "velocity")}),
     "owens": Case(
-        steady(100, 1.5, 15, fluid="VE"), VE,
-        {"velocity": (0.02, 1.5), "wall shear": (0.13, 0.8), "stress rz": (0.06, 0.8),
+        steady(100, 1.5, 15, fluid="VE", wall_shear="balance"), VE,
+        {"velocity": (0.02, 1.5), "wall shear": (0.01, 1.5), "stress rz": (0.06, 0.8),
          "stress zz": (0.12, 0.8)},
         {"relaxation time 50 % larger": (
             dataclasses.replace(VE, modulus=VE.modulus / 1.5), "stress zz")}),
     "oldroyd": Case(
-        steady(39.2, 0.6, 30, **elastic(MAXWELL)), MAXWELL,
-        {"velocity": (0.01, 1.0), "wall shear": (0.12, 0.8), "stress rz": (0.05, 0.8),
+        steady(39.2, 0.6, 30, wall_shear="balance", **elastic(MAXWELL)), MAXWELL,
+        {"velocity": (0.01, 1.0), "wall shear": (0.01, 1.5), "stress rz": (0.05, 0.8),
          "stress zz": (0.08, 0.8)},
         {"relaxation time 50 % larger": (oldroyd(0.01, 0.15), "stress zz")}),
     "womersley": Case(

@@ -142,7 +142,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `CoronaryTubeVolume`, `…Poroelastic`, `…PoroelasticSerial`, `…Monolithic` | el mismo tubo con las dos caras de acuerdo (40 correcciones, u ocho pasadas de geometría): el volumen que gana la luz es la sangre que entra menos la que cruza las salidas, que se mueven con la pared (0,006 a 0,3 % del caudal) | con el flujo ∫u·n y el área de referencia en las salidas el error es del 8 al 22 % (medido a mano) |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
 | `AtriumFlow_box`, `AtriumRheology_boxCY`, `…boxVE` | los programas de flujo en dispositivo, enteros, en una caja (solo si se compila con Kokkos): el ensamblaje fusionado es el genérico hasta el redondeo, los dos solvers lineales dan el mismo flujo y lo que entra sale | tolerancia 1e-2: los dos solvers difieren un 15 % |
-| `AtriumFlow_tube`, `AtriumRheology_tubeCY`, `…tubeOldroyd` | los programas de flujo en dispositivo frente al flujo estacionario exacto de un tubo redondo, con mallas de 3 y 5 celdas en el radio: velocidad al 0,3 % (Poiseuille), 0,9 % (Carreau-Yasuda) y 0,6 % (Oldroyd-B casi de Maxwell, Weissenberg 1), con órdenes de 1,4 a 2,3; caudal al 1,4 y 0,1 %; en el tercero, esfuerzo del polímero $\tau_{rz}$ al 3,4 % y $\tau_{zz}$ al 5,7 %. El esfuerzo de pared es de orden 1 y queda un 10 a 11 % por debajo | viscosidad 10 % mayor: 10 %; Carreau-Yasuda frente al perfil newtoniano, 30 %, o con el exponente 10 % mayor, 2,9 %; $\lambda$ 50 % mayor: 33 % en $\tau_{zz}$ |
+| `AtriumFlow_tube`, `AtriumRheology_tubeCY`, `…tubeOldroyd`, `…tubeWallControl` | los programas de flujo en dispositivo frente al flujo estacionario exacto de un tubo redondo, con mallas de 3 y 5 celdas en el radio: velocidad al 0,3 % (Poiseuille), 0,9 % (Carreau-Yasuda) y 0,6 % (Oldroyd-B casi de Maxwell, Weissenberg 1), con órdenes de 1,4 a 2,3; caudal al 1,4 y 0,1 %; en el tercero, esfuerzo del polímero $\tau_{rz}$ al 3,4 % y $\tau_{zz}$ al 5,7 %. Esfuerzo de pared con `wall_shear=balance`, al 0,3 y 0,6 % con orden 2 | viscosidad 10 % mayor: 10 %; Carreau-Yasuda frente al perfil newtoniano, 30 %, o con el exponente 10 % mayor, 2,9 %; $\lambda$ 50 % mayor: 33 % en $\tau_{zz}$; esfuerzo de pared con el gradiente medio (`wall_shear=gradient`), 11 % |
 | `AtriumFlow_tubeWomersley`, `AtriumRheology_tubeWomersley`, `…tubeOldroydWomersley` | los mismos en el tubo, desde el reposo con presión sinusoidal: la serie exacta del arranque, que acaba en el flujo de Womersley. `AtriumFlow` (Euler) llega al 5,1 % con orden 1,0; `AtriumRheology` newtoniano (BDF2), al 0,8 % con orden 1,6; Oldroyd-B con λ = 0,2 períodos, al 9,2 % con orden 0,9, porque la parte elástica es de orden 1 en tiempo | viscosidad 50 y 10 % mayor: 32 y 7,4 %; el fluido newtoniano, 61 %; $\lambda$ 50 % mayor, 19 %; BDF2 cambiado por Euler (`order=1`, a mano): 5,1 %, orden 1,0 |
 | `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo (solo si se compila con Kokkos): un flujo uniforme lo sigue siendo; un movimiento afín de la pared llega exacto al interior; el Jacobi por vértice invierte una matriz por bloques | volúmenes geométricos en lugar de los del paso; un vértice fuera de lugar; el Jacobi de PETSc |
 | `AtriumFSI_{membrane,wall}` | leyes de la membrana y de la pared de la aurícula, en CPU | matriz sin los términos de la tensión; presión 1 % mayor |
@@ -162,8 +162,13 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `womersley_bdf2` | 0,78 → 0,22 % | | | | |
 | `oldroyd_womersley` | 9,2 → 4,6 % | | | | |
 
-- El esfuerzo de pared de `AtriumRheology` (y su TAWSS) sale de la media del gradiente en las celdas del vértice. En un tubo
-  queda por debajo del exacto en cerca de $h/(2R)$: 17, 10 y 5 % con 3, 5 y 10 celdas en el radio.
+- El esfuerzo de pared de la tabla es el de `wall_shear=gradient`, el valor por defecto de `AtriumRheology`: la media del
+  gradiente en las celdas del vértice. En un tubo queda por debajo del exacto en cerca de $h/(2R)$: 17, 10 y 5 % con 3, 5 y
+  10 celdas en el radio. Con él el TAWSS sale bajo en la misma proporción.
+- `wall_shear=balance` lo saca del balance de momento de esas celdas (`rheology/walltraction.inc`), con el mismo flujo. Su
+  media, con 3 y 5 celdas: 2,0 → 0,7 % (newtoniano), 1,3 → 0,3 % (Carreau-Yasuda), 1,5 → 0,6 % (sangre VE y Oldroyd-B).
+  En el arranque de Womersley con 5 celdas y 70 pasos, el TAWSS difiere un 0,2 % (12 % con el gradiente). Vértice a
+  vértice la desviación es de un 2,6 a un 4,8 %: el error es menor, pero el campo es menos liso.
 - Los casos estacionarios usan densidad 1, de la que el flujo exacto no depende. Con la de la sangre, el caudal de
   Carreau-Yasuda a Reynolds 8,5 difiere un 2,2 y un 1,8 % con 3 y 5 celdas, sin bajar como
   el error de la malla: los extremos fijan $p+\frac12\rho w^2$, no $p$.
