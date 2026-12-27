@@ -316,11 +316,14 @@ if [ "$TARGETS" != all ]; then read -r -a T <<< "$TARGETS"; BT=(--target "${T[@]
 info "compilando ${TARGETS} (20-40 min)"
 run rodin-build.log cmake --build rodin/build-cuda -j "$HEAVY" "${BT[@]}"
 BIN=$PREFIX/rodin/build-cuda/copos/bin
-if ldd "$BIN/KokkosAtriumRheologyPETSc" 2>&1 | grep 'not found'; then die "faltan bibliotecas compartidas."; fi
+# Solo los programas pedidos: los de una compilación anterior pueden seguir ahí.
 # Un kernel sin registrar compila sin avisar y aborta al lanzarse.
 for f in "$BIN"/KokkosAtrium*PETSc; do
+  name=$(basename "$f")
+  [[ $TARGETS == all || " $TARGETS " == *" $name "* ]] || continue
+  if ldd "$f" 2>&1 | grep 'not found'; then die "a $name le faltan bibliotecas compartidas."; fi
   bash rodin/dev/check_device_kernels.sh "$f" \
-    || die "$(basename "$f") lanza kernels que no registra en la GPU."
+    || die "$name lanza kernels que no registra en la GPU."
 done
 
 # =============================================================================
