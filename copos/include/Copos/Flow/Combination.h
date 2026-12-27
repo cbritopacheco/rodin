@@ -6,7 +6,8 @@
  */
 /**
  * @file Combination.h
- * @brief The components of a vector as the coefficients of three tensors.
+ * @brief The components of a vector, or the columns of a matrix, as the coefficients
+ * of three tensors.
  */
 #ifndef COPOS_FLOW_COMBINATION_H
 #define COPOS_FLOW_COMBINATION_H
@@ -43,8 +44,10 @@ namespace Rodin::FormLanguage
 namespace Copos::Flow
 {
   /**
-   * @brief c_0 w_0 + c_1 w_1 + c_2 w_2, with w a trial or test expression of
-   * three components.
+   * @brief c_0 w_0 + c_1 w_1 + c_2 w_2, with w a trial or test expression.
+   *
+   * If w is a vector, w_k is its component k. If it is a matrix, w_k is its column k,
+   * and the products are of a matrix by a vector.
    *
    * As a sum of three products the same expression holds w three times and
    * evaluates it three times for each basis function, with three coefficients
@@ -66,6 +69,7 @@ namespace Copos::Flow
     public:
       using FESType = FES;
       static constexpr Rodin::Variational::ShapeFunctionSpaceType SpaceType = Space;
+      using ScalarType = typename Rodin::FormLanguage::Traits<FES>::ScalarType;
       using Operand = Rodin::Variational::ShapeFunctionBase<Derived, FES, Space>;
       using Parent =
         Rodin::Variational::ShapeFunctionBase<Combination<Coefficient, Operand>, FES,
@@ -126,15 +130,27 @@ namespace Copos::Flow
       auto getBasis(std::size_t local) const
       {
         const auto w = m_operand->getBasis(local);
-        const auto w0 = w(0), w1 = w(1), w2 = w(2);
-        Value sum(m_values[0]);
-        auto& entries = sum.getData();
-        for (Eigen::Index k = 0; k < entries.size(); ++k)
+        if constexpr (std::is_same_v<std::decay_t<decltype(w)>,
+                        Rodin::Math::SpatialMatrix<ScalarType>>)
         {
-          entries(k) = m_values[0].getData()(k) * w0 + m_values[1].getData()(k) * w1 +
-            m_values[2].getData()(k) * w2;
+          Rodin::Math::SpatialVector<ScalarType> sum(3);
+          sum.getData() = m_values[0].getData() * w.getData().col(0) +
+            m_values[1].getData() * w.getData().col(1) +
+            m_values[2].getData() * w.getData().col(2);
+          return sum;
         }
-        return sum;
+        else
+        {
+          const auto w0 = w(0), w1 = w(1), w2 = w(2);
+          Value sum(m_values[0]);
+          auto& entries = sum.getData();
+          for (Eigen::Index k = 0; k < entries.size(); ++k)
+          {
+            entries(k) = m_values[0].getData()(k) * w0 + m_values[1].getData()(k) * w1 +
+              m_values[2].getData()(k) * w2;
+          }
+          return sum;
+        }
       }
 
       Rodin::Optional<std::size_t> getOrder(
@@ -172,7 +188,8 @@ namespace Copos::Flow
 
   /**
    * @brief c(0) w_0 + c(1) w_1 + c(2) w_2.
-   * @param w Trial or test expression, or field, with three components.
+   * @param w Trial or test expression with three components or three columns, or field
+   * with three components.
    * @param c Gives the coefficient of a component.
    */
   template <class W, class Coefficients>

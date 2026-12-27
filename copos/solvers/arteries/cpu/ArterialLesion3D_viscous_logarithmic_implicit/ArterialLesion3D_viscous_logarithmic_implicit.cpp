@@ -81,6 +81,7 @@
 #include "ArterialLesion3D_viscous_logarithmic_implicit.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/CellSize.h"
+#include "Copos/Flow/Combination.h"
 #include "Copos/Flow/DampedNewton.h"
 #include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/MassSolver.h"
@@ -923,7 +924,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const size_t j = voigtIndex(B, c);
         return fromPoint(s, LogDexp, [j](const LogPoint& q) { return q.D[j]; });
       };
-      return D(0) * Component(w, 0) + D(1) * Component(w, 1) + D(2) * Component(w, 2);
+      return Copos::Flow::combine(w, D);
     }
 
     constexpr size_t blockIndex(Block b)
@@ -971,8 +972,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         return fromPoint(
           s, LogNewton, [b](const LogPoint& q) -> Eigen::Matrix3d { return q.P[c][b]; });
       };
-      return Mult(P(0), Mult(Jacobian(v), unit(0))) +
-        Mult(P(1), Mult(Jacobian(v), unit(1))) + Mult(P(2), Mult(Jacobian(v), unit(2)));
+      return Copos::Flow::combine(Jacobian(v), P);
     }
 
     /// @brief pair<C>(N - JN[psi^k] - sum_ab L^k_ab Q_ab), grade 0.
@@ -1006,9 +1006,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         const size_t j = voigtIndex(B, c);
         return fromPoint(s, LogDexp, [j](const LogPoint& q) { return q.D[j]; });
       };
-      const auto gradOf = [&](
-                            size_t c) { return Mult(Transpose(Jacobian(psi)), unit(c)); };
-      return Mult(D(0), gradOf(0)) + Mult(D(1), gradOf(1)) + Mult(D(2), gradOf(2));
+      return Copos::Flow::combine(Transpose(Jacobian(psi)), D);
     }
 
     /// @brief Newton on div exp(psi): divExpTrial carries Dexp_{psi^k}[d_j
@@ -1023,8 +1021,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         return fromPointVector(
           s, LogD2, [m](const LogPoint& q) -> Eigen::Vector3d { return q.V[m]; });
       };
-      return V(0) * Component(psi, 0) + V(1) * Component(psi, 1) +
-        V(2) * Component(psi, 2);
+      return Copos::Flow::combine(psi, V);
     }
 
     template <class GF>
@@ -2768,10 +2765,8 @@ namespace Rodin::Examples::ViscoelasticFluids
           return -s * kB * m_alpha3Dyn.getValue(p) * logPointAt(at, p, LogDexp).D[m];
         });
       };
-      const auto adv = Mult(Jacobian(psi), m_uIt);
-      return H(0) * Component(psi, 0) + H(1) * Component(psi, 1) +
-        H(2) * Component(psi, 2) + Dt(0) * Component(adv, 0) + Dt(1) * Component(adv, 1) +
-        Dt(2) * Component(adv, 2);
+      return Copos::Flow::combine(psi, H) +
+        Copos::Flow::combine(Mult(Jacobian(psi), m_uIt), Dt);
     };
     const auto deformation = [this, at, s, kB](const Point& p) -> Eigen::Matrix3d {
       return s * kB * m_alpha3Dyn.getValue(p) *
@@ -2816,8 +2811,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       (rho / dtM) * Integral(m_u, m_v) - (rho / dtM) * Integral(m_uHist, m_v) +
       rho * Integral(Dot(convU, m_v)) + 0.5 * rho * Integral(temam) +
       withOrder(Integral(Mult(Jacobian(m_u), Ku) +
-          Mult(wallP, Mult(Jacobian(m_u), wallK)) + Gt(0) * Component(m_u, 0) +
-          Gt(1) * Component(m_u, 1) + Gt(2) * Component(m_u, 2),
+          Mult(wallP, Mult(Jacobian(m_u), wallK)) + Copos::Flow::combine(m_u, Gt),
         symV)) +
       withOrder(
         Integral(stressTrial(std::integral_constant<Block, Block::D>(), m_psiD), symV)) +
