@@ -673,10 +673,15 @@ int main(int argc, char** argv)
         ::Vec bN = flow.getLinearSystem().getVector();
         ::Mat AN = flow.getLinearSystem().getOperator();
 
-        // A_D: A_N with identity rows on Gamma (Dirichlet), one PC setup per pass.
-        MatDestroy(&AD);
-        MatDuplicate(AN, MAT_COPY_VALUES, &AD);
-        MatSetOption(AD, MAT_KEEP_NONZERO_PATTERN, PETSC_TRUE);
+        // A_D: A_N with identity rows on Gamma (Dirichlet), one PC setup per pass. The
+        // matrix is always the same one, so the solver orders its factors only once.
+        if (AD)
+          Copos::Run::checkPETSc(MatCopy(AN, AD, SAME_NONZERO_PATTERN));
+        else
+        {
+          Copos::Run::checkPETSc(MatDuplicate(AN, MAT_COPY_VALUES, &AD));
+          Copos::Run::checkPETSc(MatSetOption(AD, MAT_KEEP_NONZERO_PATTERN, PETSC_TRUE));
+        }
         MatZeroRows(AD, static_cast<PetscInt>(blockRows.size()), blockRows.data(), 1.0,
           PETSC_NULLPTR, PETSC_NULLPTR);
         KSPSetOperators(kspFluid, AD, AD);

@@ -515,9 +515,9 @@
      "remedy": "Prueba un paso de tiempo menor. El CSV conserva los pasos anteriores."
     },
     {
-     "symptom": "Las opciones con prefijo `-coronary_fluid_` no actúan.",
-     "cause": "Aquí el fluido y la pared usan las opciones de PETSc sin prefijo.",
-     "remedy": "Usa `-ksp_*`, `-pc_*` y `-snes_*`."
+     "symptom": "Las opciones `-ksp_*` y `-pc_*` no cambian el solver de la sangre.",
+     "cause": "El de la sangre lleva el prefijo `-coronary_fluid_`. El de la pared no lleva ninguno.",
+     "remedy": "Usa `-coronary_fluid_ksp_*` y `-coronary_fluid_pc_*` para la sangre, y `-ksp_*`, `-pc_*` y `-snes_*` para la pared."
     },
     {
      "symptom": "`No face of the mesh has the label …`",

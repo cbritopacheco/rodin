@@ -18,6 +18,7 @@
 #ifndef COPOS_RUN_REUSEDSOLVE_H
 #define COPOS_RUN_REUSEDSOLVE_H
 
+#include <algorithm>
 #include <vector>
 
 #include <petscksp.h>
@@ -177,7 +178,12 @@ namespace Copos::Run
   };
 
   /**
-   * @brief Iterative solves preconditioned with the factors of an earlier matrix.
+   * @brief Iterative solves with the factors, or the preconditioner, of an earlier
+   *        matrix.
+   *
+   * A solve that takes more iterations than a limit makes the next one build them
+   * again. The limit is @ref DefaultLimit or, for a preconditioner that needs more
+   * iterations with its own matrix, @ref Growth times those.
    *
    * A direct solver of one step (preonly) must not use old factors: it would solve
    * the old system and report that it converged. With it, each solve factorizes.
@@ -187,6 +193,9 @@ namespace Copos::Run
     public:
       /// Iterations of a solve after which the next one factorizes.
       static constexpr PetscInt DefaultLimit = 15;
+
+      /// The same limit, over the iterations with the factors of the own matrix.
+      static constexpr PetscReal Growth = 1.5;
 
       /**
        * @brief Binds a solver.
@@ -208,6 +217,20 @@ namespace Copos::Run
       }
 
       /**
+       * @brief Makes the next solve build the factors, for a matrix that jumps.
+       *
+       * It also forgets what the preconditioner keeps from one matrix to the next, such
+       * as the interpolation of the algebraic multigrid.
+       */
+      void reset()
+      {
+        m_isReady = false;
+        ::PC pc = nullptr;
+        checkPETSc(KSPGetPC(m_solver.getHandle(), &pc));
+        checkPETSc(PCReset(pc));
+      }
+
+      /**
        * @brief Solves the assembled system.
        * @return Whether the solver converged.
        */
@@ -224,9 +247,7 @@ namespace Copos::Run
           m_solver.solve();
           if (hasConverged(ksp))
           {
-            PetscInt iterations = 0;
-            checkPETSc(KSPGetIterationNumber(ksp, &iterations));
-            m_isReady = iterations <= m_limit;
+            m_isReady = getIterations() <= std::max(m_limit, m_fresh);
             return true;
           }
           checkPETSc(VecCopy(m_start, x));
@@ -234,12 +255,20 @@ namespace Copos::Run
         checkPETSc(KSPSetReusePreconditioner(ksp, PETSC_FALSE));
         m_solver.solve();
         m_isReady = hasConverged(ksp);
+        m_fresh = static_cast<PetscInt>(Growth * getIterations());
         return m_isReady;
       }
 
     private:
+      /// @brief Iterations of the last solve.
+      PetscInt getIterations() const
+      {
+        return static_cast<PetscInt>(m_solver.getIterationNumber());
+      }
+
       Rodin::Solver::KSP& m_solver;
       PetscInt m_limit;
+      PetscInt m_fresh = 0; ///< Limit from the last solve that built the factors.
       bool m_isReady = false;
       ::Vec m_start = nullptr;
   };

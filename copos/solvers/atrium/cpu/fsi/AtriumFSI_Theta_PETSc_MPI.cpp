@@ -46,6 +46,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include <boost/mpi.hpp>
 
@@ -345,6 +346,10 @@ int main(int argc, char** argv)
         .over(Boundary::Mitral) +
       robinReaction - robinLoad + DirichletBC(u, zero).on(Boundary::Ring);
     addPressureStabilization(flow, subscales, p, q);
+    Solver::KSP flowSolver(flow);
+    flowSolver.setPrefix("atrium_fluid_");
+    Copos::Run::ReusedFactors blood(flowSolver);
+    bool hasFieldSplits = false;
 
     // ---- Wall ----
     // Stress of the image: that of linear elasticity under the mean pressure.
@@ -419,8 +424,12 @@ int main(int argc, char** argv)
     };
     const auto solveBlood = [&] {
       subscales.setTransport(uOld, meshVelocity);
-      flow.assemble().setFieldSplits();
-      Copos::Run::solve(flow, "atrium_fluid_");
+      flow.assemble();
+      if (!hasFieldSplits)
+        flow.setFieldSplits();
+      hasFieldSplits = true;
+      if (!blood.solve())
+        Copos::Run::checkConverged(flowSolver.getHandle());
     };
 
     // ---- Start ----
@@ -482,8 +491,11 @@ int main(int argc, char** argv)
         facePressure[vein] = veinPressure;
       facePressure[Boundary::Mitral] = ventriclePressure;
       const bool isOpen = mitralPressure > ventriclePressure;
-      mitral =
-        (isOpen ? cfg.mitralResistanceOpen : cfg.mitralResistanceClosed) * mitralArea;
+      const Real lastMitral = std::exchange(mitral,
+        (isOpen ? cfg.mitralResistanceOpen : cfg.mitralResistanceClosed) * mitralArea);
+      // The closed valve is orders of magnitude stiffer: nothing old is worth keeping.
+      if (step > 1 && mitral != lastMitral)
+        blood.reset();
 
       newmark.predict(dOld);
       dIter = newmark.getDisplacementPredictor();

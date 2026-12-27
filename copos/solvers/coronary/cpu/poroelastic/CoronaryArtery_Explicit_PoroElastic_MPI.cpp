@@ -475,6 +475,9 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet) +
       interfaceReaction - interfaceLoad + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
     addPressureStabilization(flow, subscales, p, q);
+    // One solver for the whole run: it keeps the overlaps and the pattern of its factors.
+    Solver::KSP flowSolver(flow);
+    flowSolver.setPrefix("coronary_fluid_");
 
     // The contact patch follows the ventricle: d.n = -heartMotion * contactWeight, weakly.
     const auto normalSolid = BoundaryNormal(meshSolid);
@@ -726,7 +729,7 @@ int main(int argc, char** argv)
         subscales.setTransport(uOld, meshVelocity);
         flow.assemble().setFieldSplits();
 
-        Copos::Run::solve(flow, "coronary_fluid_");
+        Copos::Run::solve(flowSolver);
         uCur.setData(u.getSolution().getData());
         pCur.setData(p.getSolution().getData());
 

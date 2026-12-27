@@ -226,6 +226,8 @@ acompañado de V3.
    `Copos::Run::ReusedNewton` y `ReusedFactors` guardan la tangente o los factores y siguen resolviendo la ecuación
    actual con su tolerancia; si hacen falta muchas iteraciones, los rehacen. Medido en los programas FSI explícitos y
    poroelásticos: de 2 a 3 veces menos tiempo, mismas cifras.
+   El solver vive fuera del bucle: uno nuevo por iteración repite el análisis de la matriz y pierde la solución de
+   partida. `Copos::Run::solve(problema, prefijo)` crea uno y lo destruye, así que solo sirve para el arranque.
 8. Lo que complica mucho el código por poca ganancia se rechaza y se anota, para no volver a intentarlo.
 
 ## 7. Trampas operativas

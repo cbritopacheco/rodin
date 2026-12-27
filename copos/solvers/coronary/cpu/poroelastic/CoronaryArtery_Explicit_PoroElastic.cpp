@@ -100,8 +100,10 @@ namespace
 int main(int argc, char** argv)
 {
   return Copos::Run::program(argc, argv, [&] {
-    // A direct solver for every linear system but the masses.
+    // A direct solver for every linear system but the masses. Its factors stay for the
+    // next systems of the blood.
     Copos::Run::setDirectSolver();
+    Copos::Run::setFactorizedSolver("coronary_fluid_");
     Copos::Run::requireOneProcess();
 
     Config cfg;
@@ -398,6 +400,9 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(duTangential, v)).over(BoundaryFluid::Inlet) +
       interfaceReaction - interfaceLoad + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
     addPressureStabilization(flow, subscales, p, q);
+    Solver::KSP flowSolver(flow);
+    flowSolver.setPrefix("coronary_fluid_");
+    Copos::Run::ReusedFactors blood(flowSolver);
 
     const auto copyWallDisplacement = [&]() {
       for (const auto& row : interfaceDofs)
@@ -581,7 +586,8 @@ int main(int argc, char** argv)
       const auto solveBlood = [&] {
         subscales.setTransport(uOld, meshVelocity);
         flow.assemble().setFieldSplits();
-        Copos::Run::solve(flow, "");
+        if (!blood.solve())
+          Copos::Run::checkConverged(flowSolver.getHandle());
         uCur.setData(u.getSolution().getData());
         pCur.setData(p.getSolution().getData());
       };
