@@ -294,6 +294,17 @@ namespace Rodin::Geometry
       Real getDistortion() const;
 
       /**
+       * @brief Copies what depends only on the Jacobian from another point.
+       *
+       * Both points must have the same Jacobian. The inverse, the determinant
+       * and the distortion that the other point has not computed yet stay
+       * lazy.
+       *
+       * @param[in] other Point with the same Jacobian.
+       */
+      void shareJacobianInverse(const PointBase& other);
+
+      /**
        * @brief Sets the polytope for this point.
        * @param[in] polytope New polytope
        * @returns Reference to this point for method chaining

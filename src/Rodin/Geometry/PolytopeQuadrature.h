@@ -107,8 +107,8 @@ namespace Rodin::Geometry
    * Parametric transformations can therefore reuse reference derivatives
    * without retaining mapped geometry for previously traversed cells. Physical
    * coordinates and derived inverse, determinant and distortion remain lazy.
-   * No point borrows a formula or element table. Temporary Jacobian storage
-   * and retained points are both bounded by the current formula's size.
+   * No point borrows a formula or element table. The Jacobian storage and
+   * the retained points are both bounded by the current formula's size.
    */
   class PolytopeQuadrature
   {
@@ -127,6 +127,19 @@ namespace Rodin::Geometry
        * @param[in] qf Reference quadrature formula
        */
       PolytopeQuadrature(const Polytope& polytope, const QF::QuadratureFormula& qf);
+
+      /**
+       * @brief Realizes a formula on the next polytope of a loop.
+       *
+       * It gives the same object as a new construction, in the storage of the
+       * previous one. References to the previous points are no longer valid.
+       *
+       * @param[in,out] quadrature Quadrature of the previous polytope, or null.
+       * @param[in] polytope Concrete mesh polytope
+       * @param[in] qf Reference quadrature formula
+       */
+      static void bind(std::unique_ptr<PolytopeQuadrature>& quadrature,
+        const Polytope& polytope, const QF::QuadratureFormula& qf);
 
       /**
        * @brief Gets the reference quadrature formula used to build this object.
@@ -165,9 +178,21 @@ namespace Rodin::Geometry
       }
 
     private:
+      /**
+       * @brief Replaces the points by those of a polytope.
+       *
+       * The points with equal Jacobians, as on an affine cell, share its
+       * inverse and its distortion, which are computed once.
+       *
+       * @param[in] polytope Concrete mesh polytope
+       * @param[in] qf Reference quadrature formula
+       */
+      void assign(const Polytope& polytope, const QF::QuadratureFormula& qf);
+
       const QF::QuadratureFormula* m_qf; ///< Source quadrature formula
 
-      std::vector<Point> m_ps;                         ///< Mapped quadrature points
+      std::vector<Math::SpatialMatrix<Real>> m_jacobians; ///< Working storage of assign()
+      std::vector<Point> m_ps; ///< Mapped quadrature points
   };
 
   /**
