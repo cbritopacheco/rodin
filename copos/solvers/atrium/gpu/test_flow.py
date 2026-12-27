@@ -32,6 +32,17 @@ SOLVERS = 1e-6    # the same between the solvers, over the largest value of the 
 MASS = 1e-6       # largest difference between the flow rates over the largest one
 
 
+def write_mesh(path, vertices, cells, faces):
+    """Writes a MEDIT mesh. The vertices count from one and a face ends in its label."""
+    with open(path, "w", encoding="utf-8") as mesh:
+        mesh.write("MeshVersionFormatted 2\nDimension 3\n")
+        for name, rows, tail in (("Vertices", vertices, " 0"), ("Tetrahedra", cells, " 1"),
+                                 ("Triangles", faces, "")):
+            mesh.write(f"{name}\n{len(rows)}\n")
+            mesh.writelines(" ".join(map(str, row)) + tail + "\n" for row in rows)
+        mesh.write("End\n")
+
+
 def write_box(path):
     """Kuhn's division of each cube: a tetrahedron per order of the three axes."""
     size = [n + 1 for n in CELLS]
@@ -59,31 +70,31 @@ def write_box(path):
                     if values in ({0}, {CELLS[axis]}):
                         label = WALL if axis < 2 else VEIN if values == {0} else MITRAL
                         faces.append([number(*v) for v in face] + [label])
-    with open(path, "w", encoding="utf-8") as mesh:
-        mesh.write("MeshVersionFormatted 2\nDimension 3\n")
-        for name, rows, tail in (("Vertices", vertices, " 0"), ("Tetrahedra", cells, " 1"),
-                                 ("Triangles", faces, "")):
-            mesh.write(f"{name}\n{len(rows)}\n")
-            mesh.writelines(" ".join(map(str, row)) + tail + "\n" for row in rows)
-        mesh.write("End\n")
+    write_mesh(path, vertices, cells, faces)
+
+
+def execute(program, directory, arguments, output):
+    """Runs a program in a directory. Returns its log and the columns of its table."""
+    result = subprocess.run(
+        [os.path.abspath(program), *arguments], cwd=directory, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        sys.exit(f"the program stopped with code {result.returncode}:\n"
+                 + result.stdout[-2000:] + result.stderr[-2000:])
+    with open(os.path.join(directory, output + ".csv"), encoding="utf-8") as table:
+        rows = list(csv.DictReader(table))
+    return result.stdout, {name: [float(row[name]) for row in rows] for name in rows[0]}
 
 
 def run(program, directory, solver, options):
     """Returns the columns of the run and the difference between the assemblies."""
-    result = subprocess.run(
-        [os.path.abspath(program), "box.mesh", "cycles=1", f"steps={STEPS}",
-         f"period={STEPS / 1000}", "ramp=1", f"output_every={STEPS}", f"solver={solver}",
-         f"output={solver}", "check_assembly=5", *options],
-        cwd=directory, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-        check=False)
-    if result.returncode != 0:
-        sys.exit(f"the program stopped with code {result.returncode}:\n"
-                 + result.stdout[-2000:] + result.stderr[-2000:])
-    difference = max(map(float, re.findall(r"relative ([\d.e+-]+)\)", result.stdout)),
+    log, table = execute(program, directory, [
+        "box.mesh", "cycles=1", f"steps={STEPS}", f"period={STEPS / 1000}", "ramp=1",
+        f"output_every={STEPS}", f"solver={solver}", f"output={solver}",
+        "check_assembly=5", *options], solver)
+    difference = max(map(float, re.findall(r"relative ([\d.e+-]+)\)", log)),
                      default=float("inf"))
-    with open(os.path.join(directory, solver + ".csv"), encoding="utf-8") as table:
-        rows = list(csv.DictReader(table))
-    return {name: [float(row[name]) for row in rows] for name in rows[0]}, difference
+    return table, difference
 
 
 def main():

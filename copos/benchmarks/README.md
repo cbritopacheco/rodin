@@ -142,9 +142,34 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `CoronaryTubeVolume`, `…Poroelastic`, `…PoroelasticSerial`, `…Monolithic` | el mismo tubo con las dos caras de acuerdo (40 correcciones, u ocho pasadas de geometría): el volumen que gana la luz es la sangre que entra menos la que cruza las salidas, que se mueven con la pared (0,006 a 0,3 % del caudal) | con el flujo ∫u·n y el área de referencia en las salidas el error es del 8 al 22 % (medido a mano) |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
 | `AtriumFlow_box`, `AtriumRheology_boxCY`, `…boxVE` | los programas de flujo en dispositivo, enteros, en una caja (solo si se compila con Kokkos): el ensamblaje fusionado es el genérico hasta el redondeo, los dos solvers lineales dan el mismo flujo y lo que entra sale | tolerancia 1e-2: los dos solvers difieren un 15 % |
+| `AtriumFlow_tube`, `AtriumRheology_tubeCY`, `…tubeOldroyd` | los programas de flujo en dispositivo frente al flujo estacionario exacto de un tubo redondo, con mallas de 3 y 5 celdas en el radio: velocidad al 0,3 % (Poiseuille), 0,9 % (Carreau-Yasuda) y 0,6 % (Oldroyd-B casi de Maxwell, Weissenberg 1), con órdenes de 1,4 a 2,3; caudal al 1,4 y 0,1 %; en el tercero, esfuerzo del polímero $\tau_{rz}$ al 3,4 % y $\tau_{zz}$ al 5,7 %. El esfuerzo de pared es de orden 1 y queda un 10 a 11 % por debajo | viscosidad 10 % mayor: 10 %; Carreau-Yasuda frente al perfil newtoniano, 30 %, o con el exponente 10 % mayor, 2,9 %; $\lambda$ 50 % mayor: 33 % en $\tau_{zz}$ |
+| `AtriumFlow_tubeWomersley`, `AtriumRheology_tubeWomersley`, `…tubeOldroydWomersley` | los mismos en el tubo, desde el reposo con presión sinusoidal: la serie exacta del arranque, que acaba en el flujo de Womersley. `AtriumFlow` (Euler) llega al 5,1 % con orden 1,0; `AtriumRheology` newtoniano (BDF2), al 0,8 % con orden 1,6; Oldroyd-B con λ = 0,2 períodos, al 9,2 % con orden 0,9, porque la parte elástica es de orden 1 en tiempo | viscosidad 50 y 10 % mayor: 32 y 7,4 %; el fluido newtoniano, 61 %; $\lambda$ 50 % mayor, 19 %; BDF2 cambiado por Euler (`order=1`, a mano): 5,1 %, orden 1,0 |
 | `AtriumFSI_ale` | malla móvil de la aurícula en dispositivo (solo si se compila con Kokkos): un flujo uniforme lo sigue siendo; un movimiento afín de la pared llega exacto al interior; el Jacobi por vértice invierte una matriz por bloques | volúmenes geométricos en lugar de los del paso; un vértice fuera de lugar; el Jacobi de PETSc |
 | `AtriumFSI_{membrane,wall}` | leyes de la membrana y de la pared de la aurícula, en CPU | matriz sin los términos de la tensión; presión 1 % mayor |
 | `WallStressTest` | tracción y esfuerzo cortante de la sangre en la pared, exactos para una velocidad de gradiente uniforme, también al crecer la malla | el gradiente en lugar de su parte simétrica |
+
+`atrium/device_tube.py` es el script del tubo. Con más celdas y a mano,
+`device_tube.py PROGRAMA CARPETA CASO --rings 5 10` da estos errores (el paso de los casos pulsátiles baja con la malla):
+
+| caso | velocidad | caudal | esfuerzo de pared | $\tau_{rz}$ | $\tau_{zz}$ |
+|---|---|---|---|---|---|
+| `newtonian`, los dos programas (`AtriumFlow` no escribe el esfuerzo de pared) | 0,28 → 0,08 % | 1,36 → 0,35 % | 10,2 → 4,9 % | | |
+| `carreau_yasuda` | 0,91 → 0,18 % | 0,13 → 0,02 % | 11,1 → 5,4 % | | |
+| `owens`, sangre VE | 1,2 → 0,35 % | | 11,8 → 5,9 % | 4,7 → 2,2 % | 8,7 → 3,9 % |
+| `owens`, sangre TVE | 1,8 → 0,50 % | | 11,6 → 5,6 % | 7,1 → 2,8 % | 10,9 → 4,6 % |
+| `oldroyd` | 0,63 → 0,23 % | | 9,7 → 4,6 % | 3,4 → 1,3 % | 5,7 → 2,1 % |
+| `womersley`, Euler | 5,1 → 2,6 % | | | | |
+| `womersley_bdf2` | 0,78 → 0,22 % | | | | |
+| `oldroyd_womersley` | 9,2 → 4,6 % | | | | |
+
+- El esfuerzo de pared de `AtriumRheology` (y su TAWSS) sale de la media del gradiente en las celdas del vértice. En un tubo
+  queda por debajo del exacto en cerca de $h/(2R)$: 17, 10 y 5 % con 3, 5 y 10 celdas en el radio.
+- Los casos estacionarios usan densidad 1, de la que el flujo exacto no depende. Con la de la sangre, el caudal de
+  Carreau-Yasuda a Reynolds 8,5 difiere un 2,2 y un 1,8 % con 3 y 5 celdas, sin bajar como
+  el error de la malla: los extremos fijan $p+\frac12\rho w^2$, no $p$.
+- En los fluidos elásticos el gradiente de la solución exacta es el que da el propio programa en la mitad central, porque
+  los extremos anulan $\tau_{rz}$ del polímero y alteran la entrada. En `oldroyd` con 5 celdas es un 1,4 % mayor que el
+  impuesto; con el impuesto, la velocidad difiere un 2,0 %, y un 0,8 % en un tubo el doble de largo.
 
 ## Fluidos viscoelásticos
 
@@ -215,7 +240,7 @@ leyéndolo.
 | `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `AxisymmetricWallViscosity*`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
 | `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
 | `Atrium`, CPU y dispositivo | las de flujo, `AtriumRunTest`; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía y el modo Newton se miden a mano; GPU real |
-| solvers `KokkosAtrium*` | `AtriumFSI_*`, `PTAGX_*`, `AtriumRheology_owens` | GPU real |
+| solvers `KokkosAtrium*` | `AtriumFlow_*`, `AtriumRheology_*`, `AtriumFSI_*`, `PTAGX_*` | GPU real; el fluido PTT de varios modos frente a una solución exacta |
 | `Pathlines3D` | `KaplanMeierTest`, `PathlinesShearTest` | una velocidad que no sea paralela; su trazador, `Variational::Flow`, tiene pruebas en `tests/unit` |
 | `ProteinTest`, `KokkosAtriumRemesh` | — | sin prueba propia |
 

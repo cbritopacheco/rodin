@@ -233,6 +233,23 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
       PROPERTIES PASS_REGULAR_EXPRESSION "THE STRESS IS WRONG")
   endif()
 
+  # The device programs in a round tube, against its exact flows. Each run also compares
+  # itself with another fluid, the control, which must be over the limit.
+  # copos_device_tube(<name> <solver> <case> [<key>=<value>...])
+  function(copos_device_tube name solver)
+    copos_solver_test(${name} atrium device_tube ${solver} ${ARGN})
+    if (TEST ${name})
+      set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "OMP_PROC_BIND=false")
+    endif()
+  endfunction()
+  copos_device_tube(AtriumFlow_tube KokkosAtriumFlowPETSc newtonian)
+  copos_device_tube(AtriumFlow_tubeWomersley KokkosAtriumFlowPETSc womersley)
+  copos_device_tube(AtriumRheology_tubeCY KokkosAtriumRheologyPETSc carreau_yasuda)
+  copos_device_tube(AtriumRheology_tubeOldroyd KokkosAtriumRheologyPETSc oldroyd)
+  copos_device_tube(AtriumRheology_tubeWomersley KokkosAtriumRheologyPETSc womersley_bdf2)
+  copos_device_tube(AtriumRheology_tubeOldroydWomersley KokkosAtriumRheologyPETSc
+    oldroyd_womersley)
+
   # The exact pulsatile flow of a pipe with BDF2, of a Newtonian fluid and of an
   # Oldroyd-B one. The controls run with BDF1 and compare the second fluid with the
   # solution of the first one.
