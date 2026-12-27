@@ -1156,6 +1156,12 @@
    "notes": "Fija el orden de la carga si contiene una función sin orden. En formas axisimétricas pasa el radio como peso."
   },
   {
+   "file": "copos/include/Copos/Flow/GradientRow.h",
+   "role": "Fila del gradiente de la velocidad, simétrica o no, lista para proyectar.",
+   "used_by": "`Atrium`, `WallStress` y `PlanarWallShear`.",
+   "notes": "Evalúa el gradiente una vez por punto; un `VectorFunction` de sus componentes lo evalúa una vez por componente. No declara grado: dé el orden de la integral si la función de prueba no es P1."
+  },
+  {
    "file": "copos/include/Copos/Flow/MassSolver.h",
    "role": "Pone las opciones de PETSc de los sistemas con matriz de masa, salvo las que ya estén en la línea de comandos.",
    "used_by": "`Atrium`, `ArterialLesion3D`, `CoupledLV0DCoronary3D`, `CoronaryArtery_Monolithic_PoroElastic_MPI`, `WallStress.h`, `PlanarWallShear.h` y `OrthogonalProjection.h`.",

@@ -23,6 +23,7 @@
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Flow/GradientRow.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Run/GhostedVector.h"
@@ -128,12 +129,12 @@ namespace Copos::Flow
         using namespace Rodin::Variational;
         // Rows of grad u + (grad u)^T.
         const auto gradient = Jacobian(u);
-        const auto shear = Component(gradient, 0, 1) + Component(gradient, 1, 0);
-        const auto recover = [this](const auto& row, VectorField& strain) {
-          strain.setData(m_recovery.project(row).get().getData());
+        const auto recover = [&](size_t row, VectorField& strain) {
+          strain.setData(
+            m_recovery.project(gradientRow(gradient, row, true)).get().getData());
         };
-        recover(VectorFunction(2.0 * Component(gradient, 0, 0), shear), m_strain0);
-        recover(VectorFunction(shear, 2.0 * Component(gradient, 1, 1)), m_strain1);
+        recover(0, m_strain0);
+        recover(1, m_strain1);
 
         // Outside the wall the projection leaves a small tail that changes its sign
         // from node to node. Only the nodes of the wall are taken.

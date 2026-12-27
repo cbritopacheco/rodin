@@ -32,6 +32,7 @@
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/CarreauYasuda.h"
 #include "Copos/Flow/CellSize.h"
+#include "Copos/Flow/GradientRow.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/CoronaryArteryAlerts.h"
 #include "Copos/Run/CoronaryArteryTiming.h"
@@ -822,17 +823,14 @@ namespace Rodin::Examples::Heart
       return;
     }
 
-    // A vector of components declares no polynomial degree, so the order is
+    // The row of a gradient declares no polynomial degree, so the order is
     // given: K - 1 of the gradient plus K of the test function. For K = 2 the
     // inferred one leaves errors of 60 % in the gradient (WallRecoveryTest).
     const auto gradient = Jacobian(m_u.getSolution());
     for (size_t i = 0; i < 3; ++i)
     {
       m_gradientRows[i].setData(
-        m_gradientProjection
-          .project(VectorFunction(Component(gradient, i, 0), Component(gradient, i, 1),
-                     Component(gradient, i, 2)),
-            2 * K - 1)
+        m_gradientProjection.project(Copos::Flow::gradientRow(gradient, i), 2 * K - 1)
           .get()
           .getData());
     }

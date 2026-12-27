@@ -24,6 +24,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Coronary/NodalAverage.h"
+#include "Copos/Flow/GradientRow.h"
 #include "Copos/Flow/MassSolver.h"
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
@@ -92,10 +93,8 @@ namespace Copos::Coronary
         const auto gradient = Jacobian(m_velocity.get());
         for (std::uint8_t i = 0; i < Dimension; ++i)
         {
-          m_projection = Integral(m_trial, m_test) -
-            Integral(VectorFunction(Component(gradient, i, 0), Component(gradient, i, 1),
-                       Component(gradient, i, 2)),
-              m_test);
+          m_projection =
+            Integral(m_trial, m_test) - Integral(Flow::gradientRow(gradient, i), m_test);
           // The three rows share the matrix, which depends on the mesh alone.
           if (i == 0)
             m_projection.assemble();
