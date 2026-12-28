@@ -378,6 +378,20 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   endif()
 
   set(ARTERY ArterialLesion3D_viscous_logarithmic_implicit)
+  # The artery in three dimensions against the exact flows of an Oldroyd-B fluid in a
+  # tube: Poiseuille and a pulsatile one. Each run also compares itself with the flow of
+  # two other fluids, which must be over the limit. In the control the polymer enters
+  # relaxed, the default of the program, and is still developing where it is compared. It
+  # starts relaxed too, but the error is about the same after four cycles.
+  copos_solver_test(ArteryTubeSteady arteries lesion3d_tube ${ARTERY} steady)
+  copos_solver_test(ArteryTubePulsatile arteries lesion3d_tube ${ARTERY} pulsatile)
+  copos_solver_test(ArteryTubeControl arteries lesion3d_tube ${ARTERY} pulsatile
+    -al_inlet_pulsatile_conformation 0)
+  if (TEST ArteryTubeControl)
+    set_tests_properties(ArteryTubeControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL normal stress")
+  endif()
+
   set(ARTERY_MESH ${CMAKE_CURRENT_BINARY_DIR}/Artery.mesh)
   if (TARGET ${ARTERY} OR TARGET Pathlines3D)
     add_test(NAME ArteryMesh COMMAND ${Python3_EXECUTABLE}

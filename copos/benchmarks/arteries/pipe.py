@@ -51,8 +51,11 @@ def run(program, directory, options, cells_z=18, cells_r=16, is_channel=False):
            ["-al_output_every", "1", *options])
 
 
-def run_on(program, directory, write, options):
-    """Runs a solver in an empty directory, on the mesh that write(name) writes."""
+def run_on(program, directory, write, options, launcher=()):
+    """Runs a solver in an empty directory, on the mesh that write(name) writes.
+
+    The launcher goes before the program, for a run with several processes.
+    """
     program = os.path.abspath(program)
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
@@ -60,7 +63,7 @@ def run_on(program, directory, write, options):
     log = os.path.join(directory, "run.log")
     with open(log, "w", encoding="utf-8") as output:
         code = subprocess.run(
-            [program, "-al_mesh", "case.mesh", *options],
+            [*launcher, program, "-al_mesh", "case.mesh", *options],
             cwd=directory, stdin=subprocess.DEVNULL, stdout=output,
             stderr=subprocess.STDOUT, check=False).returncode
     if code != 0:

@@ -1155,6 +1155,12 @@
    "notes": "Tarda unos 10 s de CPU. La malla y la lectura de los campos están en `pipe.py`, de la misma carpeta. Pide `h5py`."
   },
   {
+   "file": "copos/benchmarks/arteries/lesion3d_tube.py",
+   "role": "Compara `ArterialLesion3D_viscous_logarithmic_implicit` con los flujos exactos de un fluido de Oldroyd-B en un tubo, uno estacionario y otro pulsátil: velocidad, esfuerzos del polímero y caída de presión. Con `--rings`, `--steps` y `--weissenberg` hace el estudio de órdenes.",
+   "used_by": "Las pruebas `ArteryTubeSteady`, `ArteryTubePulsatile` y `ArteryTubeControl`.",
+   "notes": "La solución exacta es la de `womersley_ob.py` y la malla, la de `device_tube.py`. Pide `h5py`."
+  },
+  {
    "file": "copos/benchmarks/arteries/axisymmetric_wall_viscosity.py",
    "role": "Compara el esfuerzo de pared del mismo programa con $\\eta(\\dot\\gamma)\\,\\dot\\gamma$, con Carreau-Yasuda, BDF2 y una presión de salida de 10 kPa.",
    "used_by": "Las pruebas `AxisymmetricWallViscosityTest` y `AxisymmetricWallViscosityControl`.",

@@ -42,8 +42,8 @@ namespace Rodin::Examples::ViscoelasticFluids
     /**
      * @param[in] order 1 or 2.
      * @param[in] dt Step to take.
-     * @param[in] last The step before. In the first one x^{-1} = x^0 and w does not enter
-     *            x_hist: any value that is not positive gives w = 1.
+     * @param[in] last The step before. In the first one from rest x^{-1} = x^0 and w does
+     *            not enter x_hist: any value that is not positive gives w = 1.
      */
     TimeScheme(int order, Real dt, Real last)
       : order(order),

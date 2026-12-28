@@ -11,7 +11,9 @@
  * The flow is exact when it vanishes at the wall, carries the prescribed flow rate
  * and solves the momentum equation: then rho dU/dt - div(tau) is the pressure
  * gradient, the same at every point of the section. The control takes that
- * quantity with another viscosity.
+ * quantity with another viscosity. The conformation of the polymer has to solve the
+ * equations of Oldroyd-B with the shear rate of that flow, and its control has another
+ * relaxation time.
  */
 #include <cmath>
 #include <complex>
@@ -115,6 +117,63 @@ namespace
     return difference / size;
   }
 
+  /**
+   * @brief How far the conformation is from the equations of Oldroyd-B.
+   *
+   * The shear rate is a finite difference of the velocity, so the profile and its slope
+   * check each other.
+   *
+   * @param flow Flow, with a mean velocity of one.
+   * @param lambda Relaxation time of the equations.
+   * @return Largest residual of the two components, each one relative to its size.
+   */
+  Real getConformationError(const PulsatileInflow& flow, Real lambda)
+  {
+    constexpr Real Step = 1.0e-4;
+    const Copos::Benchmarks::Maximum maximum;
+    Real shear = 0.0, normal = 0.0, shearSize = 0.0, normalSize = 0.0;
+    for (const Real t : Times)
+      for (const Real s : {0.1, 0.5, 0.9})
+      {
+        const Real r = s * Radius;
+        const Real g =
+          (flow.velocity(r + Step, t) - flow.velocity(r - Step, t)) / (2.0 * Step);
+        const auto now = flow.getConformation(r, t, 1.0);
+        const auto next = flow.getConformation(r, t + Step, 1.0);
+        const auto last = flow.getConformation(r, t - Step, 1.0);
+        const auto getRate = [](Real a, Real b) { return (a - b) / (2.0 * Step); };
+        shear = maximum(
+          shear, std::abs(now.shear + lambda * (getRate(next.shear, last.shear) - g)));
+        normal = maximum(normal,
+          std::abs(now.normal +
+            lambda * (getRate(next.normal, last.normal) - 2.0 * g * now.shear)));
+        shearSize = maximum(shearSize, std::abs(now.shear));
+        normalSize = maximum(normalSize, std::abs(now.normal));
+      }
+    return maximum(shear / shearSize, normal / normalSize);
+  }
+
+  /// @brief Writes a flow rate 7 (1 + A sin(theta) + B cos(2 theta)), from the time 3 to 8.
+  ///        Its mean and its period do not count.
+  /// @return Path of the file.
+  std::string writeFlowRate(Real second)
+  {
+    const std::string path = testing::TempDir() + "pulsatile_inflow.dat";
+    std::ofstream file(path);
+    file.precision(16);
+    file << "# time flow\n\n";
+    constexpr int Samples = 200;
+    for (int i = 0; i <= Samples; ++i)
+    {
+      const Real s = static_cast<Real>(i) / Samples;
+      const Real theta = 2.0 * M_PI * s;
+      file << 3.0 + 5.0 * s << ' '
+           << 7.0 * (1.0 + Amplitude * std::sin(theta) + second * std::cos(2.0 * theta))
+           << '\n';
+    }
+    return path;
+  }
+
   template <class Section>
   class PulsatileInflowTest : public testing::Test
   {
@@ -163,25 +222,26 @@ namespace
 
   TYPED_TEST(PulsatileInflowTest, ReadsTheShapeOfAFile)
   {
-    // Another mean and another period, which do not count.
-    const std::string path = testing::TempDir() + "pulsatile_inflow.dat";
-    {
-      std::ofstream file(path);
-      file.precision(16);
-      file << "# time flow\n\n";
-      constexpr int Samples = 200;
-      for (int i = 0; i <= Samples; ++i)
-      {
-        const Real s = static_cast<Real>(i) / Samples;
-        file << 3.0 + 5.0 * s << ' ' << 7.0 * (1.0 + Amplitude * std::sin(2.0 * M_PI * s))
-             << '\n';
-      }
-    }
     auto& flow = this->m_flow;
-    flow.load(path, 4);
+    flow.load(writeFlowRate(0.0), 4);
     flow.setFluid(1.0, 0.5, 0.0, 0.0, Omega, Radius);
     for (const Real t : Times)
       EXPECT_NEAR(flow.flowRate(t), 1.0 + Amplitude * std::sin(Omega * t), 1.0e-12);
+  }
+
+  TYPED_TEST(PulsatileInflowTest, HasTheConformationOfOldroydB)
+  {
+    auto& flow = this->m_flow;
+    flow.load(writeFlowRate(0.3), 3);
+    // Weissenberg numbers of the wall of order 1 and 10, at the Womersley number 3 and
+    // at one so small that the profiles are parabolas.
+    for (const Real lambda : {0.5, 5.0})
+      for (const Real rho : {1.0, 1.0e-8})
+      {
+        flow.setFluid(rho, 0.05, 0.45, lambda, Omega, Radius);
+        EXPECT_LT(getConformationError(flow, lambda), 1.0e-5);
+        EXPECT_GT(getConformationError(flow, 1.1 * lambda), 1.0e-2) << "control";
+      }
   }
 
   TEST(PulsatilePipeInflowTest, TakesTheMeanFlowFromATable)

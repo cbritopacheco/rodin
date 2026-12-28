@@ -11,6 +11,10 @@ There are also two tests against exact pipe-flow solutions:
 1. **Steady sPTT pipe flow** (`run_sptt_pipe.sh`). This checks space only, since the solution is steady.
 2. **Pulsatile Oldroyd-B pipe flow** (`run_womersley.sh`). This one is time-dependent and exact for any amplitude. It runs a space study with BDF2, mesh by mesh, and a time study comparing BDF1 and BDF2. It works for the 3D driver and for the axisymmetric one.
 
+CTest runs the second solution on a short tube, `ArteryTube*`, with
+`copos/benchmarks/arteries/lesion3d_tube.py`. There the inlet has the exact conformation
+too, so the tube needs no entry length; the results are in `copos/benchmarks/README.md`.
+
 The derivations are in `sptt_pipe_solution.tex` and `womersley_ob_solution.tex`,
 both ready to `\input` into the article; the references are in
 `sptt_pipe_solution.bib`.

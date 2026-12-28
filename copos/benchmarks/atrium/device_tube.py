@@ -174,17 +174,22 @@ def get_transient_flow(fluid, gradient, step, r, radius):
 
 # --- Tube and runs ------------------------------------------------------------------------
 
-def write_tube(path, rings):
-    """Writes the mesh of the tube. The cells are twice as long as they are wide."""
-    layers = round(LENGTH / RADIUS * rings / 2)
+def make_tube(rings, radius, length, labels):
+    """The mesh of a tube along z. The cells are twice as long as they are wide.
+
+    The labels are those of the face z = 0, of the wall and of the face z = length. It
+    gives the vertices, the cells and the faces of test_flow.write_mesh.
+    """
+    first, side_wall, last = labels
+    layers = round(length / radius * rings / 2)
 
     def number(ring, k):
         """Vertex k of a ring of 6 ring vertices; the ring 0 is the centre."""
         return 1 + 3 * ring * (ring - 1) + k % (6 * ring) if ring else 0
 
     section = [(0.0, 0.0)] + [
-        (RADIUS * ring / rings * np.cos(np.pi * k / (3 * ring)),
-         RADIUS * ring / rings * np.sin(np.pi * k / (3 * ring)))
+        (radius * ring / rings * np.cos(np.pi * k / (3 * ring)),
+         radius * ring / rings * np.sin(np.pi * k / (3 * ring)))
         for ring in range(1, rings + 1) for k in range(6 * ring)]
     triangles = []
     for ring in range(1, rings + 1):
@@ -199,9 +204,9 @@ def write_tube(path, rings):
     edges = [(number(rings, k), number(rings, k + 1)) for k in range(6 * rings)]
 
     size, wall = len(section), number(rings, 0)
-    vertices = np.array([(x, y, LENGTH * layer / layers)
+    vertices = np.array([(x, y, length * layer / layers)
                          for layer in range(layers + 1) for x, y in section])
-    move = np.random.default_rng(1).uniform(-1, 1, vertices.shape) * MOVED * RADIUS / rings
+    move = np.random.default_rng(1).uniform(-1, 1, vertices.shape) * MOVED * radius / rings
     move[np.arange(len(vertices)) % size >= wall] = 0
     move[:size, 2] = move[-size:, 2] = 0
     vertices += move
@@ -215,14 +220,21 @@ def write_tube(path, rings):
                       (a, a + size, b + size, c + size)]
         for edge in edges:
             a, b = (bottom + v for v in sorted(edge))
-            faces += [(a, b, b + size, test_flow.WALL),
-                      (a, a + size, b + size, test_flow.WALL)]
-    for bottom, label in ((1, test_flow.VEIN), (1 + layers * size, test_flow.MITRAL)):
+            faces += [(a, b, b + size, side_wall),
+                      (a, a + size, b + size, side_wall)]
+    for bottom, label in ((1, first), (1 + layers * size, last)):
         faces += [(*(bottom + v for v in triangle), label) for triangle in triangles]
     cells = np.array(cells)
     corners = vertices[cells - 1]
     inverted = np.linalg.det(corners[:, 1:] - corners[:, :1]) < 0
     cells[inverted] = cells[inverted][:, [0, 2, 1, 3]]
+    return vertices, cells, faces
+
+
+def write_tube(path, rings):
+    """Writes the mesh of the tube for a program of the atrium."""
+    vertices, cells, faces = make_tube(
+        rings, RADIUS, LENGTH, (test_flow.VEIN, test_flow.WALL, test_flow.MITRAL))
     test_flow.write_mesh(path, vertices.tolist(), cells.tolist(), faces)
 
 

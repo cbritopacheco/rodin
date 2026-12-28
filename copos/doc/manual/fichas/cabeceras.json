@@ -1489,9 +1489,9 @@
   },
   {
    "file": "copos/include/Copos/Flow/PulsatileInflow.h",
-   "role": "Forma del caudal, de un seno o de un archivo, y perfil pulsátil desarrollado de un fluido newtoniano o viscoelástico en un canal y en un tubo.",
+   "role": "Forma del caudal, de un seno o de un archivo, y perfil pulsátil desarrollado de un fluido newtoniano o viscoelástico en un canal y en un tubo. Da también la conformación de un fluido de Oldroyd-B en ese flujo.",
    "used_by": "Los tres programas `ArterialLesion`.",
-   "notes": "`PulsatileInflowTest` comprueba el caudal, la pared en reposo y que el gradiente de presión sea el mismo en toda la sección."
+   "notes": "`PulsatileInflowTest` comprueba el caudal, la pared en reposo, que el gradiente de presión sea el mismo en toda la sección y que la conformación cumpla las ecuaciones de Oldroyd-B."
   },
   {
    "file": "copos/include/Copos/Flow/PlanarWallShear.h",
