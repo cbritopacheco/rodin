@@ -13,7 +13,7 @@
  * Formulation. T = 2 eta_s eps(u) + sigma, sigma = (eta_p/lambda0)(exp(psi)
  * - I), (u, p, psi) solved by Newton, P1 spaces, BDF1 or BDF2
  * (-al_time_order; variable-step, with step rejection and control,
- * Config::adaptiveTimeStep). Momentum and continuity carry the term-by-term
+ * StepControl). Momentum and continuity carry the term-by-term
  * (split) OSS with dynamic subscales: u1 for convection, u2 for the pressure
  * gradient, u3 for div sigma, and the algebraic pressure subscale (grad-div).
  * Three discretisations of the constitutive equation (Config::formulation):
@@ -92,7 +92,7 @@
  *
  * Outlet. Traction p_out n plus the directional do-nothing (backflow) term.
  *
- * Fluids (Config::fluid), as in the axisymmetric driver:
+ * Fluids (BloodModel), as in the axisymmetric driver:
  *  - "sptt"  constant solvent viscosity eta_s (Newtonian: Wi -> 0);
  *  - "gsptt" one sPTT mode plus the shear-thinning solvent eta_s(gd) =
  *            eta_CY(gd) - eta_p/f(gd), whose steady shear viscosity is exactly
@@ -100,7 +100,7 @@
  *  - "cy"    Carreau-Yasuda, sigma = 0: (u, p) only, with one linear solve per
  *            step (Config::twoField);
  *  - "newtonian" constant viscosity eta_ref, solved as "cy";
- *  - "owens" the aggregating blood of Owens (2006), Config::Owens.
+ *  - "owens" the aggregating blood of Owens (2006), Owens in BloodModel.h.
  * For "cy", "gsptt" and "owens" the inlet mean mode is the developed steady
  * Carreau-Yasuda profile. Re and Wo use eta_ref: by default eta_s + eta_p for
  * "sptt" and eta_inf for the others.
@@ -108,539 +108,359 @@
  * Dimensionless groups, with eta_0 = eta_s + eta_p:
  *   Re = rho Ubar D/eta_0,  Wo = (D/2) sqrt(omega rho/eta_0),
  *   Wi = lambda Ubar/D,     De = lambda/T.
+ *
+ * Where to read. setupFlow() and the add...() functions of the .cpp are the weak form,
+ * solveFlow() is Newton and run() the time loop. The other headers of this folder hold
+ *   Fields.h             the spaces, and a symmetric tensor as two vector fields,
+ *   LogLaw.h             the coefficients of the psi equation at a point,
+ *   Subscales.h          the dynamic subscales at the points,
+ *   BloodModel.h         the fluids in steady shear and their developed profile,
+ *   TimeStepping.h       BDF, the size of the step and what saves iterations,
+ *   WallShear.h, ScalarTransport.h, FlowJacobianCheck.h.
  */
 #ifndef EXAMPLES_VISCOELASTICFLUIDS_ARTERIALLESION3D_VISCOUS_LOGARITHMIC_IMPLICIT_H
 #define EXAMPLES_VISCOELASTICFLUIDS_ARTERIALLESION3D_VISCOUS_LOGARITHMIC_IMPLICIT_H
 
 #include <array>
-#include <cstdint>
 #include <fstream>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <Rodin/Geometry.h>
 #include <Rodin/IO/XDMF.h>
-#include <Rodin/MPI.h>
-#include <Rodin/PETSc.h>
 #include <Rodin/Solver.h>
-#include <Rodin/Types.h>
-#include <Rodin/Variational.h>
 
 #include "Copos/Flow/ConvectiveSubscale.h"
-#include "Copos/Flow/LogConformation.h"
 #include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/PulsatileInflow.h"
+
+#include "BloodModel.h"
+#include "Fields.h"
+#include "FlowJacobianCheck.h"
+#include "LogLaw.h"
+#include "ScalarTransport.h"
+#include "Subscales.h"
+#include "TimeStepping.h"
+#include "WallShear.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
 {
+  /**
+   * @brief Boundary labels written by make_lesion_mesh_3d.py.
+   *
+   * @details 1 inlet disk (x = -Lu D), 2 outlet disk (x = Ld D), 3
+   *          parent-vessel wall, 5 lesion wall (|x| <= ell).
+   */
+  struct Labels
+  {
+      Attribute inlet = 1;
+      Attribute outlet = 2;
+      std::array<Attribute, 2> wall{{3, 5}};
+      Attribute lesion = 5;
+  };
+
+  /// @brief Parameters of the driver, each one an option (main).
+  struct Config
+  {
+      /// @brief Discretisation of the constitutive equation and of its
+      ///        stabilisation (file header). In all three, momentum and
+      ///        continuity carry the split OSS with dynamic subscales.
+      ///  - "psi_rb": the psi equation with the OSS of its full residual,
+      ///    a log-conformation subscale psi~ seen by the psi equation
+      ///    (streamline) and by the momentum (sigma~ = s Dexp[psi~]).
+      ///  - "exp": Moreno, Codina, Baiges, Castillo (CMAME 2019) and Moreno,
+      ///    Codina, Baiges (CMAME 2020). The constitutive equation is the
+      ///    sigma equation over 2 eta_p written in E = exp(psi) and tested
+      ///    with a stress-like chi; momentum and continuity carry the
+      ///    term-by-term (split) OSS, with dynamic subscales u1
+      ///    (convection), u2 (pressure gradient), u3 (div sigma) and the
+      ///    algebraic pressure subscale; the constitutive equation carries
+      ///    the OSS of its full residual, tested with the adjoint operator
+      ///    A(chi, v), with a dynamic stress subscale. Newton is exact in
+      ///    (u, p, psi): Dexp and D2exp by Daleckii-Krein.
+      ///  - "psi": the psi equation d_t psi + u.grad psi
+      ///    - Dexp^{-1}[L T + T L^T] + (f/lambda)(I - exp(-psi)) = 0 with the
+      ///    term-by-term OSS of eps(u) and (u.grad) psi.
+      std::string formulation = "psi_rb";
+
+      /// @brief Stabilisation constants of "psi_rb" and "exp" (tau_psi =
+      ///        (lambda/(2 eta_p)) alpha3), linear elements (Moreno et al.
+      ///        2019): alpha1 = [c1 eta_0/h1^2 + c2 rho |u|/h2]^-1,
+      ///        alpha2 = h1^2/(c1 alpha1), alpha3 = [c3 f/(2
+      ///        eta_p) + c4 (lambda |u|/(2 eta_p h2) + lambda |grad u|/eta_p)]^-1,
+      ///        h1 = |K|^(1/3), h2 the length of K along u.
+      Real c1 = 4.0;
+      Real c2 = 2.0;
+      Real c3 = 4.0;
+      Real c4 = 0.25;
+
+      /**
+       * @brief Dynamic subscales, with BDF1 in their own equations.
+       *
+       * alpha1 becomes (rho/dt + 1/alpha1)^-1 and alpha3 becomes
+       * (lambda/(2 eta_p dt) + 1/alpha3)^-1, and the memory terms enter. Off:
+       * quasi-static subscales ("psi_rb" and "exp"), for comparison. Their
+       * lagged projections are weighted with the parameters of the new step:
+       * nothing bounds their energy.
+       */
+      bool dynamicSubscales = true;
+
+      /// @brief "psi_rb": test the log-conformation subscale with the full
+      ///        adjoint of the linearised psi operator, -(u^n.grad) chi +
+      ///        JN^*[chi] (the reaction part JN^* = (dN/dpsi)^* at step n,
+      ///        as in the stress adjoint of Moreno et al.); off (default):
+      ///        the convective part only. JN carries the deformation terms
+      ///        of N, of size |grad u| and of either sign, and tau |JN| =
+      ///        O(1) in the throat of a stenosis: with it, Newton fails at
+      ///        t = 0.046 s in the S75 test; without it no step is rejected
+      ///        up to t = 0.115 s. In the sPTT pipe both give the same
+      ///        errors.
+      bool adjointReaction = false;
+
+      /**
+       * @brief "psi_rb" and "exp": the residual that drives the stress
+       *        subscale keeps d_t of the FE field (BDF).
+       *
+       * Off, it leaves it out, as the term-by-term form of Castillo, Moreno,
+       * Baiges and Codina, where P^perp[d_t psi_h] = 0. On, psi~^{n+1} holds
+       * -(tau'/dtM) psi_h^{n+1}, tau' = (1/dt + 1/tau)^-1, and the stress of the
+       * momentum, s Dexp[psi_h + psi~], answers to psi_h^{n+1} with the factor
+       * 1 - tau'/dtM: -1/2 for BDF2 (dtM = 2 dt/3) where tau >> dt. In "exp"
+       * the same factor multiplies s E^{n+1}. In the S75 test (Re 600, 200 steps
+       * per cycle) no step of the ramp cycle is rejected with it; without it dt
+       * falls to 2e-5 s and max|sigma| reaches 2.5e4 Pa from t = 0.157 s.
+       */
+      bool subscaleTimeResidual = true;
+
+      /// @brief The fluid (file header). "newtonian": constant viscosity eta_ref
+      ///        (default eta_inf of the Carreau-Yasuda law), so that Re and
+      ///        Wo, hence Ubar and T, are those of "cy" and "gsptt".
+      BloodModel blood;
+
+      /// @brief "cy" and "newtonian" solve (u, p) only (isTwoField()): the
+      ///        same momentum, continuity and split OSS as the three-field
+      ///        system with sigma = 0, without the psi unknowns, their
+      ///        equation and their projections. Off: the "gsptt"
+      ///        system with a passive polymer, at its cost.
+      bool twoField = true;
+
+      /// @brief Eulerian residence time (age) of the blood, solved after
+      ///        each accepted step: d_t a + u.grad a = 1, a = 0 on the
+      ///        inlet, upwind on the outlet backflow, SUPG; written as
+      ///        "residenceTime" and its volume and sac means in the CSV.
+      bool residenceTime = true;
+
+      /// @brief Finite-difference check of the Newton Jacobian at this
+      ///        step (>= 1; 0 is off): F(x) = A(x) x - b(x) at x^k and at
+      ///        x^k + e d, d the first Newton increment, against A(x^k) d,
+      ///        for e = 1e-1 ... 1e-7; the run stops after the check, with
+      ///        the verdict as its exit code (run()).
+      int jacobianCheck = 0;
+
+      /// @brief Amplitude a of the pseudo-random state and direction of
+      ///        jacobianCheck: psi is perturbed by a, u by a U and p by a
+      ///        rho U^2, off the Dirichlet unknowns. The Newton increment
+      ///        (a = 0) of a smooth step is too small to excite the
+      ///        nonlinear terms, and the check then passes whatever they
+      ///        are ("VACUOUS").
+      Real jacobianPerturbation = 0.0;
+
+      /// @brief Viscosity defining Re and Wo (Pa s); 0 means eta_s + eta_p
+      ///        for "sptt" and eta_inf for the other fluids.
+      Real etaRef = 0.0;
+
+      /// @brief Impose on the inlet the steady simple-shear conformation of
+      ///        the developed mean profile instead of psi = 0 (requires
+      ///        lambda0 = lambda).
+      bool inletDevelopedConformation = false;
+
+      /// @brief Scale that inlet log-conformation by the inflow ramp,
+      ///        psi_in(t) = ramp(t) psi_dev, as the inlet velocity. The flow
+      ///        starts from rest (psi = 0): without it psi jumps by psi_dev
+      ///        across the first cell layer at t = 0, and in the "exp"
+      ///        formulation the first Newton solve diverges at every dt.
+      bool inletConformationRamp = true;
+
+      /// @brief Tetrahedral MEDIT "Dimension 3" mesh in units of D.
+      std::string meshPath =
+        "../resources/examples/viscoelastic_fluids/S75_pipe_xcoarse.mesh";
+
+      /// @brief Output paths; missing directories are created.
+      std::string xdmfBasename = "results/ArterialLesion3D_viscous_logarithmic_implicit";
+      std::string csvPath = "results/ArterialLesion3D_viscous_logarithmic_implicit.csv";
+
+      Labels labels;
+
+      /// @brief Parent-vessel diameter D (m); the mesh is scaled by it.
+      Real diameter = 4.0e-3;
+
+      Real rho = 1060.0;
+
+      /// @brief Pressure penalty of the equal-order pair.
+      Real pressurePenalty = 1.0e-12;
+
+      /// @brief Re = rho Ubar D/eta_0; sets the mean inlet velocity.
+      Real reynolds = 300.0;
+
+      /// @brief Wo = (D/2) sqrt(omega rho/eta_0); sets the period.
+      Real womersley = 4.0;
+
+      /// @brief q(t) = 1 + A sin(omega t); A = 0 is steady inflow.
+      Real amplitude = 0.5;
+
+      /// @brief Optional flow-rate shape (t, Q); replaces the sinusoid.
+      std::string flowWaveformPath;
+
+      /// @brief Fourier modes kept from the file.
+      int harmonics = 10;
+
+      /// @brief Wi = lambda Ubar/D. If > 0, it sets lambda.
+      Real weissenberg = 0.0;
+
+      /// @brief De = lambda/T. If > 0, it sets lambda (and wins over Wi).
+      Real deborah = 0.0;
+
+      /// @brief Inflow ramp over this many cycles, r(t) = (1 - cos(pi
+      ///        t/T_r))/2. 0 disables it.
+      Real rampCycles = 1.0;
+
+      /// @brief Outlet traction level (Pa). Does not affect u.
+      Real outletPressure = 0.0;
+
+      int stepsPerCycle = 400;
+
+      /// @brief Time step (s). If > 0, it sets stepsPerCycle = round(T/dt),
+      ///        so that a cycle holds a whole number of steps, and the run
+      ///        uses dt = T/stepsPerCycle.
+      Real timeStep = 0.0;
+      int cycles = 5;
+
+      /// @brief The run stops after this many accepted steps (0: no
+      ///        limit), and logs the timing of every one: short benchmarks
+      ///        (verification/run_protocol.sh).
+      int maxSteps = 0;
+
+      /// @brief Time integrator: 1 = BDF1 (backward Euler), 2 = BDF2.
+      ///        BDF2 discretises d/dt by (3 x^{n+1} - 4 x^n + x^{n-1})/(2 dt)
+      ///        in the momentum and psi equations, the Galerkin convection
+      ///        advects with u* = 2 u^n - u^{n-1}, and Newton starts from
+      ///        (u*, p*, psi*). The orthogonal projections of the split-OSS
+      ///        stabilisation are explicit; see bdf2Extrapolate. The
+      ///        stabilisation parameters, the streamline directions,
+      ///        Pi[(grad u) u] and the dynamic subscale stay at step n. The
+      ///        first step takes x^{-1} = x^0, exact for a start from rest
+      ///        with the (1 - cos) ramp.
+      int timeOrder = 1;
+
+      /// @brief BDF2 with "psi": the projections taken at the extrapolation
+      ///        (u*, p*, psi*) instead of step n, as a bit mask: Pi[div u] 1,
+      ///        Pi[grad p] 2, Pi[div sigma] 4, Pi[eps(u)] 8,
+      ///        Pi[(u^n . grad) psi] 16. A projection lagged at step n leaves
+      ///        an O(dt) error times its weight. The default 8 extrapolates
+      ///        Pi[eps(u)], whose weight alpha3 ~ eta_p/2 does not vanish with
+      ///        h. Extrapolating the others diverges: Pi[grad p], Pi[div u]
+      ///        and Pi[div sigma] (masks 2, 3, 6) in the axisymmetric
+      ///        pulsatile Oldroyd-B test after 2 to 3 periods, and the psi
+      ///        advection projection (16) with the "gsptt" blood model within
+      ///        the first period. Lagged, Pi[grad p] and Pi[div sigma]
+      ///        (weights O(h^2)) leave an O(h^2 dt) error.
+      int bdf2Extrapolate = 8;
+
+      /// @brief XDMF output period, in steps; cycle boundaries always.
+      int outputEvery = 20;
+
+      /// @brief Per-term stabilisation scales, as in the 2D driver.
+      Real vmsScale = 1.0; ///< S1, dynamic convection
+      Real gradDivScale = 1.0; ///< S2, alpha2
+      Real pressureScale = 1.0; ///< S1, alpha1 <P^perp[grad p], grad q>
+      Real stressDivScale = 1.0; ///< S1, alpha1 <P^perp[div sigma], div chi>
+      Real stressScale = 1.0; ///< S3, alpha3
+      bool useVMS = true;
+
+      /// @brief Newton on the coupled system.
+      int conformationIterations = 6;
+      Real conformationTolerance = 1.0e-6;
+      Real newtonMaxStep = 2.0;
+
+      /// @brief Impose psi on the inlet: 0 (relaxed fluid), or that of
+      ///        inletDevelopedConformation.
+      bool inletConformation = true;
+
+      /// @brief Print the Newton history at every step, not only the first three.
+      bool traceNewton = false;
+
+      /// @brief Keep the D2exp parts of the linearisation, of the S1 div
+      ///        sigma term and of the subscale stress Dexp_psi[psi~] of
+      ///        "psi_rb" (quadratic Newton). Without them the converged
+      ///        solution is the same, Newton converges linearly, and each
+      ///        iteration costs less (four bilinear and two linear integrals
+      ///        fewer).
+      bool newtonD2 = true;
+
+      /// @brief Quadrature degree of the integrals that read the pointwise
+      ///        log-conformation data (tetrahedra: 2 -> 4 points, 4 -> 11).
+      size_t psiQuadratureOrder = 4;
+
+      /// @brief Seed for non-axisymmetric instabilities: the inlet profile
+      ///        is multiplied by 1 + delta y/R during the first
+      ///        perturbationCycles cycles (the flow rate is unchanged, since
+      ///        the integral of y over the inlet disk vanishes), then the
+      ///        flow evolves freely. delta = 0 disables it.
+      Real inletPerturbation = 0.0;
+      Real perturbationCycles = 1.0;
+
+      /// @brief Divergence guard: max|u| above this multiple of Ubar
+      ///        rejects the step (stops the run without step control).
+      Real maxVelocityFactor = 20.0;
+
+      /// @brief Diagnostics: XDMF output at every accepted step with
+      ///        max|sigma| > dumpStress (Pa; 0 off), at most dumpMax times;
+      ///        the last accepted state is also written when the run aborts.
+      Real dumpStress = 0.0;
+      int dumpMax = 12;
+
+      /// @brief No-slip kinematics in the psi equation. At a no-slip wall
+      ///        grad u = a n^T with a . n = 0 (pure shear), but a P1 velocity
+      ///        on a faceted curved wall gives the first element layer a
+      ///        spurious normal extension n n^T. It stretches psi along the
+      ///        wall normal at the wall nodes, where u = 0 and nothing advects
+      ///        it away: psi ~ 12, |sigma| ~ 2e4 Pa on the distal flank of
+      ///        S75, within 3 to 7 degrees of the normal. With this option
+      ///        the gradient read by the psi equation (and its residual) is
+      ///        L' = (1 - w) L + w (I - n n^T) L n n^T, w the P1 interpolant
+      ///        of the wall-node indicator (1 on the wall, 0 from the first
+      ///        interior node), n the area-weighted nodal wall normal. L' is
+      ///        linear in L, so Newton stays exact; the momentum is untouched.
+      bool wallKinematics = true;
+
+      StepControl::Settings stepControl;
+      NewtonPrediction::Settings prediction;
+      LaggedPreconditioner::Settings preconditioner;
+
+      /// @brief Weak inflow condition of the psi equation on the outlet:
+      ///        where u*.n < 0 the term |u*.n|_- (psi - psi^n) : chi makes
+      ///        the entering fluid carry the conformation found there at
+      ///        step n. The psi equation is hyperbolic, and without it a
+      ///        backflow on the outlet enters with no data.
+      bool outletConformationInflow = true;
+
+      /// @brief "psi": skew-symmetric advection, + (1/2)(div u*) psi : chi: the
+      ///        discrete div u is not zero for P1/P1, and this restores the
+      ///        L2 stability of the advection of psi (Temam's term of the
+      ///        momentum equation, applied to psi). Weakly consistent.
+      bool psiSkewAdvection = false;
+  };
+
+  /**
+   * @brief The solver. The time loop is run(); the equations are in setupFlow().
+   */
   class ArterialLesion3DViscousLogImplicit
   {
     public:
-      using Real = Rodin::Real;
-      using Attribute = Rodin::Geometry::Attribute;
-      using MeshType = Rodin::Geometry::Mesh<Rodin::Context::MPI>;
-      using AttributeSet = Rodin::FlatSet<Attribute>;
-
-      using VectorFESType =
-        Rodin::Variational::H1<1, Rodin::Math::SpatialVector<Real>, MeshType>;
-      using ScalarFESType = Rodin::Variational::H1<1, Real, MeshType>;
-
-      using VectorGridFunctionType =
-        Rodin::PETSc::Variational::GridFunction<VectorFESType>;
-      using ScalarGridFunctionType =
-        Rodin::PETSc::Variational::GridFunction<ScalarFESType>;
-
-      using VectorTrialFunctionType =
-        Rodin::PETSc::Variational::TrialFunction<VectorGridFunctionType, VectorFESType>;
-      using ScalarTrialFunctionType =
-        Rodin::PETSc::Variational::TrialFunction<ScalarGridFunctionType, ScalarFESType>;
-      using VectorTestFunctionType =
-        Rodin::PETSc::Variational::TestFunction<VectorFESType>;
-      using ScalarTestFunctionType =
-        Rodin::PETSc::Variational::TestFunction<ScalarFESType>;
-
-      using LinearSystemType = Rodin::PETSc::Math::LinearSystem;
-
-      /// @brief (u, p, psi_D, psi_O; v, q, chi_D, chi_O). Each block of psi is
-      ///        a three-component P1 field, so it shares the vector types.
-      using FlowProblemType = Rodin::Variational::Problem<LinearSystemType,
-        VectorTrialFunctionType, ScalarTrialFunctionType, VectorTrialFunctionType,
-        VectorTrialFunctionType, VectorTestFunctionType, ScalarTestFunctionType,
-        VectorTestFunctionType, VectorTestFunctionType>;
-
-      using VectorProblemType = Rodin::Variational::Problem<LinearSystemType,
-        VectorTrialFunctionType, VectorTestFunctionType>;
-
-      using ScalarProblemType = Rodin::Variational::Problem<LinearSystemType,
-        ScalarTrialFunctionType, ScalarTestFunctionType>;
-
-      using FluxFormType = Rodin::Variational::LinearForm<ScalarFESType, ::Vec>;
-
-      /// @brief Cellwise (P0) stabilisation parameters.
-      using CellFESType = Rodin::Variational::P0<Real, MeshType>;
-      using CellGridFunctionType = Rodin::PETSc::Variational::GridFunction<CellFESType>;
-
-      /// @brief sPTT/Oldroyd-B blood, as in the 2D driver.
-      struct OldroydB
-      {
-        Real etaS = 3.19e-3;  ///< solvent viscosity eta_s (Pa s)
-        Real etaP = 4.0e-4;   ///< polymeric viscosity eta_p (Pa s)
-        Real lambda = 0.1;   ///< relaxation time lambda (s)
-
-        /// @brief lambda0 = max(k lambda, lambda0_min).
-        Real lambda0Factor = 1.0;
-        Real lambda0Min = 0.0;
-
-        /// @brief Linear sPTT extensibility parameter; 0 recovers Oldroyd-B.
-        Real pttEpsilon = 0.1;
-      };
-
-      /**
-       * @brief Boundary labels written by make_lesion_mesh_3d.py.
-       *
-       * @details 1 inlet disk (x = -Lu D), 2 outlet disk (x = Ld D), 3
-       *          parent-vessel wall, 5 lesion wall (|x| <= ell).
-       */
-      struct Labels
-      {
-        Attribute inlet = 1;
-        Attribute outlet = 2;
-        std::array<Attribute, 2> wall{{3, 5}};
-        Attribute lesion = 5;
-      };
-
-      /// @brief Carreau-Yasuda viscosity of whole blood (Cho & Kensey 1991).
-      struct CarreauYasuda
-      {
-        Real etaZero = 0.056;    ///< zero-shear viscosity (Pa s)
-        Real etaInf = 0.00345;   ///< infinite-shear viscosity (Pa s)
-        Real lambda = 1.902;     ///< time constant (s)
-        Real n = 0.22;
-        Real a = 1.25;
-      };
-
-      /**
-       * @brief Owens (2006) blood model, JNNFM 140:57-70, single mode: red
-       *        cells aggregate into rouleaux of mean size n (Hookean
-       *        dumbbells, friction proportional to the size). Eqs. (23), (24),
-       *        (10), (27), (28) of the paper:
-       *          tau + mu tau^nabla = G mu gd,  G = N0 kB T = eta_p,inf/lambda_H,
-       *          mu(n, gd) = n lambda_H / (1 + (b n (n - 1)/2 + aN0) lambda_H),
-       *          D n/Dt = -(1/2) b (n - n_st)(n + n_st - 1),
-       *          n_st = (eta(gd) - eta_s)/eta_p,inf (1 + (3/2) aN0 lambda_H),
-       *          b = aN0/(n_st (n_st - 1)),
-       *        so that G mu(n_st) = eta(gd) - eta_s exactly. eta(gd) is the
-       *        Carreau-Yasuda of "cy" (Owens fits a Cross model: any steady
-       *        fit will do, Eq. (29)); the plasma is the solvent, as in Fang &
-       *        Owens (2006) and Moyers-Gonzalez et al. (JFM 2008), and eta_p,inf
-       *        = eta_CY(inf) - eta_plasma.
-       *        Aggregation rate aN0(gd): Moyers-Gonzalez, Owens & Fang (JFM
-       *        2008, Part I, Appendix A, Eq. A1), the C1 cubics with zero slope
-       *        at 0, gd_c = 5.78 1/s (Murata & Secomb) and gd_max = 900 1/s:
-       *          aN0 = a0 + (ac - a0)(3 s^2 - 2 s^3),  s = gd/gd_c,          gd <= gd_c
-       *          aN0 = ac (1 - 3 s^2 + 2 s^3),  s = (gd - gd_c)/(gd_max - gd_c), gd <= gd_max
-       *          aN0 = 0,                                                     gd > gd_max,
-       *        with a0 = a_{1,0} = 1 1/s and ac = 2 a0 (their coefficients
-       *        a_{1,k}, a_{2,k} expand exactly to this). b -> 0 with aN0 near
-       *        gd_max, which would freeze n in the jet; bFloor keeps b at its
-       *        maximum above the shear rate where it peaks (steady viscosity
-       *        changed by < 0.2 %, printed at start).
-       */
-      struct Owens
-      {
-        Real lambdaH = 0.005;      ///< single-cell relaxation time (s)
-        Real etaPlasma = 1.2e-3;   ///< plasma (solvent) viscosity (Pa s)
-        Real a0 = 1.0;             ///< aN0 at rest, a_{1,0} (1/s)
-        Real aCrit = -1.0;         ///< aN0 at gd_c (1/s); < 0: 2 a0 (JFM 2008)
-        Real gdCrit = 5.78;        ///< shear rate of the aggregation peak (1/s)
-        Real gdMax = 900.0;        ///< aN0 = 0 above it (1/s)
-        bool bFloor = true;
-
-        /// @brief sPTT epsilon of the dumbbells (0: Hookean, Owens' model).
-        Real epsilon = 0.0;
-
-        /// @brief Initial aggregate size: < 0 the rest value n_st(0), 0 the
-        ///        developed-profile value n_st(gd(r)), > 0 that value.
-        Real nInitial = -1.0;
-
-        /// @brief Inlet aggregate size: < 0 n_st(gd(r)) of the developed
-        ///        profile (equilibrium); > 0 that value (blood that left the
-        ///        heart ~1 s ago: n ~ 1 + aN0 t/2 ~ 1.5, aggregation being
-        ///        ~10 s slower than the transit).
-        Real nInlet = -1.0;
-      };
-
-      struct Config
-      {
-        /// @brief Discretisation of the constitutive equation and of its
-        ///        stabilisation (file header). In all three, momentum and
-        ///        continuity carry the split OSS with dynamic subscales.
-        ///  - "psi_rb": the psi equation with the OSS of its full residual,
-        ///    a log-conformation subscale psi~ seen by the psi equation
-        ///    (streamline) and by the momentum (sigma~ = s Dexp[psi~]).
-        ///  - "exp": Moreno, Codina, Baiges, Castillo (CMAME 2019) and Moreno,
-        ///    Codina, Baiges (CMAME 2020). The constitutive equation is the
-        ///    sigma equation over 2 eta_p written in E = exp(psi) and tested
-        ///    with a stress-like chi; momentum and continuity carry the
-        ///    term-by-term (split) OSS, with dynamic subscales u1
-        ///    (convection), u2 (pressure gradient), u3 (div sigma) and the
-        ///    algebraic pressure subscale; the constitutive equation carries
-        ///    the OSS of its full residual, tested with the adjoint operator
-        ///    A(chi, v), with a dynamic stress subscale. Newton is exact in
-        ///    (u, p, psi): Dexp and D2exp by Daleckii-Krein.
-        ///  - "psi": the psi equation d_t psi + u.grad psi
-        ///    - Dexp^{-1}[L T + T L^T] + (f/lambda)(I - exp(-psi)) = 0 with the
-        ///    term-by-term OSS of eps(u) and (u.grad) psi.
-        std::string formulation = "psi_rb";
-
-        /// @brief Stabilisation constants of "psi_rb" and "exp" (tau_psi =
-        ///        (lambda/(2 eta_p)) alpha3), linear elements (Moreno et al.
-        ///        2019): alpha1 = [c1 eta_0/h1^2 + c2 rho |u|/h2]^-1,
-        ///        alpha2 = h1^2/(c1 alpha1), alpha3 = [c3 f/(2
-        ///        eta_p) + c4 (lambda |u|/(2 eta_p h2) + lambda |grad u|/eta_p)]^-1,
-        ///        h1 = |K|^(1/3), h2 the length of K along u.
-        Real c1 = 4.0;
-        Real c2 = 2.0;
-        Real c3 = 4.0;
-        Real c4 = 0.25;
-
-        /**
-         * @brief Dynamic subscales, with BDF1 in their own equations.
-         *
-         * alpha1 becomes (rho/dt + 1/alpha1)^-1 and alpha3 becomes
-         * (lambda/(2 eta_p dt) + 1/alpha3)^-1, and the memory terms enter. Off:
-         * quasi-static subscales ("psi_rb" and "exp"), for comparison. Their
-         * lagged projections are weighted with the parameters of the new step:
-         * nothing bounds their energy.
-         */
-        bool dynamicSubscales = true;
-
-        /// @brief "psi_rb": test the log-conformation subscale with the full
-        ///        adjoint of the linearised psi operator, -(u^n.grad) chi +
-        ///        JN^*[chi] (the reaction part JN^* = (dN/dpsi)^* at step n,
-        ///        as in the stress adjoint of Moreno et al.); off (default):
-        ///        the convective part only. JN carries the deformation terms
-        ///        of N, of size |grad u| and of either sign, and tau |JN| =
-        ///        O(1) in the throat of a stenosis: with it, Newton fails at
-        ///        t = 0.046 s in the S75 test; without it no step is rejected
-        ///        up to t = 0.115 s. In the sPTT pipe both give the same
-        ///        errors.
-        bool adjointReaction = false;
-
-        /**
-         * @brief "psi_rb" and "exp": the residual that drives the stress
-         *        subscale keeps d_t of the FE field (BDF).
-         *
-         * Off, it leaves it out, as the term-by-term form of Castillo, Moreno,
-         * Baiges and Codina, where P^perp[d_t psi_h] = 0. On, psi~^{n+1} holds
-         * -(tau'/dtM) psi_h^{n+1}, tau' = (1/dt + 1/tau)^-1, and the stress of the
-         * momentum, s Dexp[psi_h + psi~], answers to psi_h^{n+1} with the factor
-         * 1 - tau'/dtM: -1/2 for BDF2 (dtM = 2 dt/3) where tau >> dt. In "exp"
-         * the same factor multiplies s E^{n+1}. In the S75 test (Re 600, 200 steps
-         * per cycle) no step of the ramp cycle is rejected with it; without it dt
-         * falls to 2e-5 s and max|sigma| reaches 2.5e4 Pa from t = 0.157 s.
-         */
-        bool subscaleTimeResidual = true;
-
-        /// @brief "sptt", "gsptt", "cy", "newtonian" or "owens" (file
-        ///        header, Owens). "newtonian": constant viscosity eta_ref
-        ///        (default eta_inf of the Carreau-Yasuda law), so that Re and
-        ///        Wo, hence Ubar and T, are those of "cy" and "gsptt".
-        std::string fluid = "sptt";
-
-        /// @brief "cy" and "newtonian" solve (u, p) only (twoField()): the
-        ///        same momentum, continuity and split OSS as the three-field
-        ///        system with sigma = 0, without the psi unknowns, their
-        ///        equation and their projections. Off: the "gsptt"
-        ///        system with a passive polymer, at its cost.
-        bool twoField = true;
-
-        /// @brief Eulerian residence time (age) of the blood, solved after
-        ///        each accepted step: d_t a + u.grad a = 1, a = 0 on the
-        ///        inlet, upwind on the outlet backflow, SUPG; written as
-        ///        "residenceTime" and its volume and sac means in the CSV.
-        bool residenceTime = true;
-
-        /// @brief Finite-difference check of the Newton Jacobian at this
-        ///        step (>= 1; 0 is off): F(x) = A(x) x - b(x) at x^k and at
-        ///        x^k + e d, d the first Newton increment, against A(x^k) d,
-        ///        for e = 1e-1 ... 1e-7; the run stops after the check, with
-        ///        the verdict as its exit code (run()).
-        int jacobianCheck = 0;
-
-        /// @brief Amplitude a of the pseudo-random state and direction of
-        ///        jacobianCheck: psi is perturbed by a, u by a U and p by a
-        ///        rho U^2, off the Dirichlet unknowns. The Newton increment
-        ///        (a = 0) of a smooth step is too small to excite the
-        ///        nonlinear terms, and the check then passes whatever they
-        ///        are ("VACUOUS").
-        Real jacobianPerturbation = 0.0;
-        CarreauYasuda carreauYasuda;
-        Owens owens;
-
-        /// @brief Viscosity defining Re and Wo (Pa s); 0 means eta_s + eta_p
-        ///        for "sptt" and eta_inf for the other fluids.
-        Real etaRef = 0.0;
-
-        /// @brief Impose on the inlet the steady simple-shear conformation of
-        ///        the developed mean profile instead of psi = 0 (requires
-        ///        lambda0 = lambda).
-        bool inletDevelopedConformation = false;
-
-        /// @brief Scale that inlet log-conformation by the inflow ramp,
-        ///        psi_in(t) = ramp(t) psi_dev, as the inlet velocity. The flow
-        ///        starts from rest (psi = 0): without it psi jumps by psi_dev
-        ///        across the first cell layer at t = 0, and in the "exp"
-        ///        formulation the first Newton solve diverges at every dt.
-        bool inletConformationRamp = true;
-
-        /// @brief Tetrahedral MEDIT "Dimension 3" mesh in units of D.
-        std::string meshPath =
-          "../resources/examples/viscoelastic_fluids/S75_pipe_xcoarse.mesh";
-
-        /// @brief Output paths; missing directories are created.
-        std::string xdmfBasename =
-          "results/ArterialLesion3D_viscous_logarithmic_implicit";
-        std::string csvPath =
-          "results/ArterialLesion3D_viscous_logarithmic_implicit.csv";
-
-        Labels labels;
-
-        /// @brief Parent-vessel diameter D (m); the mesh is scaled by it.
-        Real diameter = 4.0e-3;
-
-        Real rho = 1060.0;
-        OldroydB oldroydB;
-
-        /// @brief Pressure penalty of the equal-order pair.
-        Real pressurePenalty = 1.0e-12;
-
-        /// @brief Re = rho Ubar D/eta_0; sets the mean inlet velocity.
-        Real reynolds = 300.0;
-
-        /// @brief Wo = (D/2) sqrt(omega rho/eta_0); sets the period.
-        Real womersley = 4.0;
-
-        /// @brief q(t) = 1 + A sin(omega t); A = 0 is steady inflow.
-        Real amplitude = 0.5;
-
-        /// @brief Optional flow-rate shape (t, Q); replaces the sinusoid.
-        std::string flowWaveformPath;
-
-        /// @brief Fourier modes kept from the file.
-        int harmonics = 10;
-
-        /// @brief Wi = lambda Ubar/D. If > 0, it sets lambda.
-        Real weissenberg = 0.0;
-
-        /// @brief De = lambda/T. If > 0, it sets lambda (and wins over Wi).
-        Real deborah = 0.0;
-
-        /// @brief Inflow ramp over this many cycles, r(t) = (1 - cos(pi
-        ///        t/T_r))/2. 0 disables it.
-        Real rampCycles = 1.0;
-
-        /// @brief Outlet traction level (Pa). Does not affect u.
-        Real outletPressure = 0.0;
-
-        int stepsPerCycle = 400;
-
-        /// @brief Time step (s). If > 0, it sets stepsPerCycle = round(T/dt),
-        ///        so that a cycle holds a whole number of steps, and the run
-        ///        uses dt = T/stepsPerCycle.
-        Real timeStep = 0.0;
-        int cycles = 5;
-
-        /// @brief The run stops after this many accepted steps (0: no
-        ///        limit), and logs the timing of every one: short benchmarks
-        ///        (verification/run_protocol.sh).
-        int maxSteps = 0;
-
-        /// @brief Time integrator: 1 = BDF1 (backward Euler), 2 = BDF2.
-        ///        BDF2 discretises d/dt by (3 x^{n+1} - 4 x^n + x^{n-1})/(2 dt)
-        ///        in the momentum and psi equations, the Galerkin convection
-        ///        advects with u* = 2 u^n - u^{n-1}, and Newton starts from
-        ///        (u*, p*, psi*). The orthogonal projections of the split-OSS
-        ///        stabilisation are explicit; see bdf2Extrapolate. The
-        ///        stabilisation parameters, the streamline directions,
-        ///        Pi[(grad u) u] and the dynamic subscale stay at step n. The
-        ///        first step takes x^{-1} = x^0, exact for a start from rest
-        ///        with the (1 - cos) ramp.
-        int timeOrder = 1;
-
-        /// @brief BDF2 with "psi": the projections taken at the extrapolation
-        ///        (u*, p*, psi*) instead of step n, as a bit mask: Pi[div u] 1,
-        ///        Pi[grad p] 2, Pi[div sigma] 4, Pi[eps(u)] 8,
-        ///        Pi[(u^n . grad) psi] 16. A projection lagged at step n leaves
-        ///        an O(dt) error times its weight. The default 8 extrapolates
-        ///        Pi[eps(u)], whose weight alpha3 ~ eta_p/2 does not vanish with
-        ///        h. Extrapolating the others diverges: Pi[grad p], Pi[div u]
-        ///        and Pi[div sigma] (masks 2, 3, 6) in the axisymmetric
-        ///        pulsatile Oldroyd-B test after 2 to 3 periods, and the psi
-        ///        advection projection (16) with the "gsptt" blood model within
-        ///        the first period. Lagged, Pi[grad p] and Pi[div sigma]
-        ///        (weights O(h^2)) leave an O(h^2 dt) error.
-        int bdf2Extrapolate = 8;
-
-        /// @brief XDMF output period, in steps; cycle boundaries always.
-        int outputEvery = 20;
-
-        /// @brief Per-term stabilisation scales, as in the 2D driver.
-        Real vmsScale = 1.0; ///< S1, dynamic convection
-        Real gradDivScale = 1.0; ///< S2, alpha2
-        Real pressureScale = 1.0; ///< S1, alpha1 <P^perp[grad p], grad q>
-        Real stressDivScale = 1.0; ///< S1, alpha1 <P^perp[div sigma], div chi>
-        Real stressScale = 1.0; ///< S3, alpha3
-        bool useVMS = true;
-
-        /// @brief Newton on the coupled system.
-        int conformationIterations = 6;
-        Real conformationTolerance = 1.0e-6;
-        Real newtonMaxStep = 2.0;
-
-        /// @brief Impose psi on the inlet: 0 (relaxed fluid), or that of
-        ///        inletDevelopedConformation.
-        bool inletConformation = true;
-
-        /// @brief Print the Newton history at every step, not only the first three.
-        bool traceNewton = false;
-
-        /// @brief Keep the D2exp parts of the linearisation, of the S1 div
-        ///        sigma term and of the subscale stress Dexp_psi[psi~] of
-        ///        "psi_rb" (quadratic Newton). Without them the converged
-        ///        solution is the same, Newton converges linearly, and each
-        ///        iteration costs less (four bilinear and two linear integrals
-        ///        fewer).
-        bool newtonD2 = true;
-
-        /// @brief Quadrature degree of the integrals that read the pointwise
-        ///        log-conformation data (tetrahedra: 2 -> 4 points, 4 -> 11).
-        size_t psiQuadratureOrder = 4;
-
-        /// @brief Seed for non-axisymmetric instabilities: the inlet profile
-        ///        is multiplied by 1 + delta y/R during the first
-        ///        perturbationCycles cycles (the flow rate is unchanged, since
-        ///        the integral of y over the inlet disk vanishes), then the
-        ///        flow evolves freely. delta = 0 disables it.
-        Real inletPerturbation = 0.0;
-        Real perturbationCycles = 1.0;
-
-        /// @brief Divergence guard: max|u| above this multiple of Ubar
-        ///        rejects the step (stops the run without adaptiveTimeStep).
-        Real maxVelocityFactor = 20.0;
-
-        /// @brief Diagnostics: XDMF output at every accepted step with
-        ///        max|sigma| > dumpStress (Pa; 0 off), at most dumpMax times;
-        ///        the last accepted state is also written when the run aborts.
-        Real dumpStress = 0.0;
-        int dumpMax = 12;
-
-        /// @brief No-slip kinematics in the psi equation. At a no-slip wall
-        ///        grad u = a n^T with a . n = 0 (pure shear), but a P1 velocity
-        ///        on a faceted curved wall gives the first element layer a
-        ///        spurious normal extension n n^T. It stretches psi along the
-        ///        wall normal at the wall nodes, where u = 0 and nothing advects
-        ///        it away: psi ~ 12, |sigma| ~ 2e4 Pa on the distal flank of
-        ///        S75, within 3 to 7 degrees of the normal. With this option
-        ///        the gradient read by the psi equation (and its residual) is
-        ///        L' = (1 - w) L + w (I - n n^T) L n n^T, w the P1 interpolant
-        ///        of the wall-node indicator (1 on the wall, 0 from the first
-        ///        interior node), n the area-weighted nodal wall normal. L' is
-        ///        linear in L, so Newton stays exact; the momentum is untouched.
-        bool wallKinematics = true;
-
-        /// @brief Step control. A step is rejected, and retried from the same
-        ///        x^n with dt * dtShrink, when Newton does not converge in
-        ///        conformationIterations, when its undamped increment grows,
-        ///        when the linear solver fails or when the divergence guard
-        ///        trips. Nothing of x^n, x^{n-1} changes before a step is
-        ///        accepted, so a retry starts from the same state. After
-        ///        dtGrowAfter consecutive steps of at most newtonEasy
-        ///        iterations dt grows by dtGrow, never above the nominal
-        ///        T/stepsPerCycle; a step of newtonHard or more iterations
-        ///        shrinks the next one. Steps are clipped to end on the cycle
-        ///        boundaries; BDF2 is then variable-step. Iterations count
-        ///        undamped ones only. Without it, a step whose Newton does not
-        ///        converge is accepted with a warning and any other failure
-        ///        stops the run.
-        bool adaptiveTimeStep = true;
-
-        /// @brief Retries of one step; the smallest dt is dt0 dtShrink^maxStepRetries.
-        int maxStepRetries = 6;
-        Real dtShrink = 0.5;
-
-        /// @brief Growth factor; BDF2 with variable steps is zero-stable for
-        ///        dt_{n+1}/dt_n < 1 + sqrt(2), so it stays well below that.
-        Real dtGrow = 1.5;
-        int dtGrowAfter = 10;
-        int newtonEasy = 2;
-        int newtonHard = 5;
-
-        /// @brief Newton acceptance by the quadratic prediction: after an
-        ///        undamped increment d_k, the next one is ~ C d_k^2, with C
-        ///        estimated from the steps that took two undamped iterations or
-        ///        more. The iterate is accepted when C d_k^2 is below
-        ///        newtonPredictSafety * conformationTolerance, which saves the
-        ///        confirming iteration (one assembly and one solve). Every
-        ///        newtonCalibrateEvery steps the prediction is not used, so
-        ///        that C keeps being measured.
-        bool newtonPredict = true;
-        Real newtonPredictSafety = 0.1;
-        int newtonCalibrateEvery = 20;
-
-        /// @brief Lagged preconditioner of the flow solve: the preconditioner
-        ///        (ILU blocks or LU factors) of an earlier matrix is reused for
-        ///        up to pcReuseSolves solves, across Newton iterations and
-        ///        steps. A solve with it that needs more iterations than
-        ///        Run::ReusedFactors::DefaultLimit, and than pcReuseGrowth
-        ///        times those of the first Newton solve after the last build,
-        ///        is kept, and the preconditioner is rebuilt for the
-        ///        next solve; one that fails is repeated, from the same guess,
-        ///        with a fresh preconditioner. A change of dt rebuilds it too.
-        ///        1 rebuilds it at every solve. Only meaningful with a Krylov
-        ///        method (-ksp_type gmres); with preonly it is ignored.
-        int pcReuseSolves = 20;
-        Real pcReuseGrowth = 2.0;
-
-        /// @brief Weak inflow condition of the psi equation on the outlet:
-        ///        where u*.n < 0 the term |u*.n|_- (psi - psi^n) : chi makes
-        ///        the entering fluid carry the conformation found there at
-        ///        step n. The psi equation is hyperbolic, and without it a
-        ///        backflow on the outlet enters with no data.
-        bool outletConformationInflow = true;
-
-        /// @brief "psi": skew-symmetric advection, + (1/2)(div u*) psi : chi: the
-        ///        discrete div u is not zero for P1/P1, and this restores the
-        ///        L2 stability of the advection of psi (Temam's term of the
-        ///        momentum equation, applied to psi). Weakly consistent.
-        bool psiSkewAdvection = false;
-      };
-
-      /// @brief Wall-clock cost of each phase of one step.
-      struct Timing
-      {
-        Real vms = 0.0; ///< parameters, projections, subscales and stress
-        Real assembly = 0.0;
-        Real solve = 0.0;
-        Real shear = 0.0;
-        Real fluxes = 0.0;
-        Real output = 0.0;
-        Real total = 0.0;
-
-        /// @brief Rejected attempts of the step, preconditioner builds and
-        ///        Krylov iterations over all its attempts.
-        int retries = 0;
-        int pcBuilds = 0;
-        int kspIterations = 0;
-      };
-
-      ArterialLesion3DViscousLogImplicit(
-        const Rodin::Context::MPI& context, const Config& cfg);
-      ~ArterialLesion3DViscousLogImplicit();
+      ArterialLesion3DViscousLogImplicit(const Context::MPI& context, const Config& cfg);
 
       ArterialLesion3DViscousLogImplicit(
         const ArterialLesion3DViscousLogImplicit&) = delete;
@@ -659,97 +479,156 @@ namespace Rodin::Examples::ViscoelasticFluids
       static constexpr int JacobianCheckFailed = 2;
 
     private:
-      static AttributeSet makeWallSet(const Config& cfg);
+      using VectorTrial = PETSc::Variational::TrialFunction<VectorField, VectorSpace>;
+      using ScalarTrial = PETSc::Variational::TrialFunction<ScalarField, ScalarSpace>;
+      using VectorTest = PETSc::Variational::TestFunction<VectorSpace>;
+      using ScalarTest = PETSc::Variational::TestFunction<ScalarSpace>;
+      using VectorProjection = Heart::OrthogonalProjection<VectorSpace>;
+      using ScalarProjection = Heart::OrthogonalProjection<ScalarSpace>;
 
+      /// @brief A coupled problem and its solver.
+      template <class... Functions>
+      struct System
+      {
+          explicit System(Functions&... functions)
+            : problem(functions...),
+              solver(problem)
+          {}
+
+          Problem<PETSc::Math::LinearSystem, Functions...> problem;
+          Rodin::Solver::KSP solver;
+          bool hasFieldSplits = false;
+      };
+
+      // ---- Parameters -------------------------------------------------------
       bool isRoot() const;
 
-      /// @brief Ubar, T and lambda from (Re, Wo, Wi or De); dt = T/steps.
-      void deriveParameters();
+      /// @brief (u, p) only: generalised Newtonian fluids (Config::twoField).
+      bool isTwoField() const;
 
-      /// @brief Assigns the problems and opens the CSV.
-      void initialize();
+      /// @brief An option that the chosen equations do not read is an error.
+      void checkOptions();
 
-      void setupSpaces();
+      /// @brief Ubar, T and lambda from (Re, Wo, Wi or De), dt = T/steps, and the inflow.
+      void setScales();
+
+      void reportParameters() const;
+      void reportMesh() const;
+      void reportRun(const StepControl& control) const;
+
+      Real getModulus() const; ///< eta_p/lambda0, of sigma = s (exp(psi) - I).
+
+      // ---- Inflow -----------------------------------------------------------
+      /// @brief r(t) = (1 - cos(pi t/T_r))/2 for t < T_r, then 1.
+      Real getRamp() const;
+
+      /// @brief Shear rate of the developed mean profile at an inlet point.
+      Real getInletShearRate(Real r) const;
+
+      /// @brief The ramped pulsatile profile at an inlet point, with its seed
+      ///        (Config::inletPerturbation).
+      Eigen::Vector3d getInletVelocity(const Point& p) const;
+
+      /// @brief log c of the steady simple shear of the developed mean profile.
+      Eigen::Matrix3d getInletLogConformation(const Point& p) const;
+
+      /// @brief Owens: n_st at the shear rate of the developed mean profile.
+      Real getInletAggregateSize(const Point& p) const;
+
+      // ---- Coefficients at a point ------------------------------------------
+      /// @brief gd = sqrt(2 eps:eps) of a velocity.
+      static Real getShearRate(const VectorField& u, const Point& p);
+
+      /// @brief eta_s at the shear rate of u^n (BDF1) or u* (BDF2).
+      Real getSolventViscosity(const Point& p) const;
+
+      /// @brief eta_s for the forms, of degree 0 where it is constant.
+      auto getSolventField() const
+      {
+        return Copos::Flow::Planar::PointwiseScalar(
+          [this](const Point& p) { return getSolventViscosity(p); },
+          m_cfg.blood.hasConstantSolvent() ? 0 : PointwiseOrder);
+      }
+
+      /// @brief The PTT factor f(psi^n).
+      Real getPTTFactor(const Point& p) const;
+
+      LogModel getLogModel() const;
+
+      // ---- The equations of the flow ----------------------------------------
+      // Each function adds its terms to the problem. A sum of two integrals with the same
+      // unknown and test function depends on their order in the last digit.
+
+      /// @brief Assigns the forms. They hold dt and the mass step as constants, and read
+      ///        the rest when they are assembled.
       void setupFlow();
 
-      /// @brief The "exp" formulation (Config::formulation): its forms.
-      void setupFlowExp();
+      /// @brief rho (d_t u + (u* . grad) u), with the Temam term. It goes first: it
+      ///        assigns the problem, so the terms of an earlier step size are gone.
+      template <class Flow>
+      void addInertia(Flow& flow);
 
-      /// @brief "exp": the alphas at step n (dynamic or quasi-static).
-      void updateStabilizationExp();
+      /// @brief (p, div v), (div u, q) and the penalty of the pressure.
+      template <class Flow>
+      void addIncompressibility(Flow& flow);
 
-      /// @brief "exp", after a step is accepted and before the history moves:
-      ///        the subscales of step n+1 at the quadrature points, then
-      ///        Pi[R^{n+1}], the projection of the constitutive residual read by
-      ///        the next step.
-      void updateSubscalesExp();
+      /// @brief The split OSS of the convection, of grad p and of div u.
+      template <class Flow>
+      void addFlowSubscales(Flow& flow);
 
-      /// @brief The "psi_rb" formulation (Config::formulation): its forms.
-      void setupFlowPsiRB();
+      /// @brief Traction and backflow on the outlet, velocity on the inlet and the wall.
+      template <class Flow>
+      void addBoundaryConditions(Flow& flow);
 
-      /// @brief "psi_rb", as updateSubscalesExp: the subscales of step n+1 and
-      ///        Pi[R_psi^{n+1}].
-      void updateSubscalesPsiRB();
+      void addTwoFieldStress(); ///< cy and newtonian: 2 eta eps(u).
+      void addPsiTerms(); ///< "psi": stress, equation of psi and split OSS.
+      void addPsiRBTerms(); ///< "psi_rb": the same with the OSS of the residual.
+      void addPsiRBStress(); ///< "psi_rb": 2 eta_s eps(u) + sigma + sigma~.
+      void addExpTerms(); ///< "exp": stress and sigma equation with its OSS.
 
-      /**
-       * @brief The velocity subscales of step n+1 at a quadrature point.
-       * @tparam Entry Entry of the store of subscales.
-       * @param[in] p Point.
-       * @param[in] old Subscales of step n there.
-       * @param[in] divSigma Divergence of the elastic stress at step n+1.
-       * @return Their next values. The other parts are zero.
-       */
-      template <class Entry>
-      Entry nextVelocitySubscales(const Rodin::Geometry::Point& p, const Entry& old,
-        const Eigen::Vector3d& divSigma) const;
+      /// @brief sigma at the iterate, s (exp(psi) - I), but for its derivative.
+      void addKnownStress();
 
       /**
-       * @brief Moves the stored subscales to step n+1.
-       * @param[in] next Callable of a quadrature point and its subscales of step n
-       *            that returns those of step n+1.
+       * @brief The rows of a block of the psi equation against a test function.
+       *
+       * Newton about (psi^k, u^k), with JN = dN/dpsi and G[u] = dN/dL[grad u]:
+       *   psi/dtM + JN[psi] + u^k.grad psi + u.grad psi^k + G[u]
+       *     = psi_hist/dtM - N + JN[psi^k] + G[u^k] + u^k.grad psi^k.
        */
-      template <class Next>
-      void sweepSubscales(const Next& next);
+      template <class Test>
+      void addLogEquation(Block row, const Test& test);
 
-      /// @brief The length of the cell of p along the direction of u (h1 if
-      ///        |u| vanishes).
-      static Real streamlineLength(
-        const Rodin::Geometry::Point& p, const Rodin::Math::SpatialVector<Real>& u);
-      void setupWallShear();
+      /// @brief - <(psi - psi_hist)/dtM, test> for a block: without
+      ///        Config::subscaleTimeResidual, takes back that part of addLogEquation.
+      template <class Test>
+      void removeTimeResidual(Block row, const Test& test);
 
-      /// @brief The time step of the BDF mass terms: dt (BDF1) or, for BDF2
-      ///        with w = dt_{n+1}/dt_n, dt (1 + w)/(1 + 2 w) (2 dt/3 at w = 1).
-      Real massStep() const;
+      /// @brief k <alpha D[psi], div chi>, the subscale of div sigma, with D[psi] the
+      ///        trial part of each block of psi.
+      template <class Trial>
+      void addStressDivergence(Real k, const CellField& alpha, const Trial& trial);
 
-      /// @brief w = dt_{n+1}/dt_n of the BDF2 step about to be taken; 1 on the
-      ///        first step (x^{-1} = x^0) and for BDF1.
-      Real bdfRatio() const;
+      /// @brief What the second derivative of exp leaves in the load of that subscale.
+      void addKnownStressDivergence(Real k, const CellField& alpha);
 
-      /// @brief Before each attempt of a step, from x^n, x^{n-1} and w: the BDF
-      ///        history x_hist, with d/dt x ~ (x - x_hist)/massStep(),
-      ///          x_hist = ((1 + w)^2 x^n - w^2 x^{n-1})/(1 + 2 w)  (BDF2),
-      ///        and the extrapolation u* = (1 + w) u^n - w u^{n-1}.
-      void prepareStep();
+      /// @brief "psi_rb" and "exp": the subscale of div sigma, with its memory.
+      void addDynamicStressDivergence();
 
-      /// @brief The factors of x^n and x^{n-1} in x_hist: (1, 0) for BDF1.
-      std::pair<Real, Real> bdfHistory() const;
+      /// @brief The psi that enters by the outlet (Config::outletConformationInflow).
+      void addOutletConformation();
 
-      /**
-       * @brief The history x_hist of a field.
-       * @param[in] now Field at step n.
-       * @param[in] before Field at step n - 1.
-       * @param[out] history Its history.
-       */
-      template <class Field>
-      void setHistory(const Field& now, const Field& before, Field& history) const;
+      void addInletConformation();
 
-      /// @brief After a step is accepted (m_uIt, the psi iterates and the
-      ///        pressure solution hold x^{n+1}): shifts x^n, x^{n-1}.
-      void advanceHistory();
+      /// @brief An integral with the rule of the values kept at the points.
+      ///
+      /// All the integrals that read them need the same one: at the fixed point of Newton
+      /// the known part cancels the trial part only at the same points. A callable has no
+      /// degree, and its load would take one point.
+      template <class Integral>
+      Integral atPoints(Integral integral) const;
 
-      /// @brief After a rejected attempt: the solution fields back to x^n.
-      void rejectStep();
-
+      // ---- Stabilisation ----------------------------------------------------
       /**
        * @brief The terms of the split subscales that lag one step, as the bits of
        * Config::bdf2Extrapolate.
@@ -763,15 +642,9 @@ namespace Rodin::Examples::ViscoelasticFluids
         SplitAdvection = 16u ///< (u^n . grad) psi
       };
 
-      /**
-       * @brief Prepares what the next step receives from an accepted one.
-       *
-       * Reads the solution x^{n+1} from the iterates and the pressure solution, and
-       * the parameters, projections and convecting velocity u^n that the step used.
-       * Call it before advanceHistory. A rejected attempt does not reach it: the
-       * next attempt receives again the terms of the last accepted step.
-       */
-      void advanceSubscales();
+      /// @brief The parameters and the projections of a step, all at step n.
+      void updateStabilization();
+      void updateResidualStabilization(); ///< Those of "psi_rb" and "exp".
 
       /**
        * @brief Projects split terms b, Pi_h[sqrt(alpha) b], at the iterates.
@@ -781,419 +654,211 @@ namespace Rodin::Examples::ViscoelasticFluids
        * dt/2 |sqrt(alpha^n) b^n|^2. With alpha^{n+1} Pi_h[b^n] in the form the first can
        * be larger than the second, and the energy grows without work.
        *
-       * @param pressure The pressure of the terms: that of the step, or its
-       *        extrapolation when BDF2 starts a step.
-       * @param terms Bits of SplitTerm to project. The others are kept.
+       * @param[in] terms Bits of SplitTerm to project. The others are kept.
        */
-      void projectSplitTerms(const ScalarGridFunctionType& pressure, unsigned terms);
-
-      bool solveFlow();
-      void computeWallShear();
-      void closeCycle(Real elapsed);
-      void computeFluxes();
-      Real boundaryMeasure(const AttributeSet& tags);
-
-      /// @brief r(t) = (1 - cos(pi t/T_r))/2 for t < T_r, then 1.
-      Real ramp(Real t) const;
-
-      /// @brief r(t) q(t): the ramped normalised flow rate.
-      Real inflowFactor(Real t) const;
-
-      /// @brief Codina tau_1 on eta_s, as in the 2D driver.
-      Real tau1At(const Rodin::Geometry::Point& p) const;
-
-      // ---- Fluids "gsptt" and "cy" -----------------------------------------
-      Real carreauYasuda(Real gammaDot) const;
-
-      /// @brief Steady-shear sPTT factor: f^3 - f^2 - 2 eps lambda^2 gd^2 = 0.
-      Real steadyPTTFactor(Real gammaDot) const;
-
-      /// @brief eta_s(gd): eta_s ("sptt"), eta_CY ("cy"), eta_CY - eta_p/f ("gsptt").
-      Real solventViscosity(Real gammaDot) const;
-
-      /// @brief gd = sqrt(2 eps:eps) of a velocity.
-      static Real shearRateOf(
-        const VectorGridFunctionType& u, const Rodin::Geometry::Point& p);
-
-      /// @brief eta_s at the shear rate of u^n (BDF1) or u* (BDF2).
-      Real solventViscosityAt(const Rodin::Geometry::Point& p) const;
-      Real referenceViscosity() const;
-
-      /// @brief The solvent viscosity does not depend on the shear rate.
-      bool constantSolvent() const
-      {
-        return m_cfg.fluid == "sptt" || m_cfg.fluid == "owens" ||
-          m_cfg.fluid == "newtonian";
-      }
-
-      /// @brief (u, p) only: generalised Newtonian fluids (Config::twoField).
-      bool twoField() const
-      {
-        return m_cfg.twoField && (m_cfg.fluid == "cy" || m_cfg.fluid == "newtonian");
-      }
-
-      /// @brief The (u, p) system of twoField().
-      void setupFlowTwoField();
-
-      /// @brief Eulerian residence time (Config::residenceTime).
-      void setupResidence();
-      void solveResidence();
-
-      /// @brief Config::jacobianCheck, on the assembled system of Newton
-      ///        iterate 0 (x0, A0, b0 copies, d the increment); returns after
-      ///        printing, the caller stops the run.
-      /// @return Whether the verdict is CONSISTENT.
-      bool checkJacobian(::Mat A0, ::Vec b0, ::Vec x0, ::Vec x1);
-      bool isOwens() const
-      {
-        return m_cfg.fluid == "owens";
-      }
-
-      /// @brief Relaxation time of the steady simple shear at this rate:
-      ///        lambda, or (eta_CY - eta_plasma)/G for Owens.
-      Real steadyLambda(Real gammaDot) const;
-
-      /// @brief Owens: aggregation rate aN0(gd), fragmentation rate b(gd),
-      ///        steady aggregate size n_st(gd) and mu = lambda(n, gd).
-      Real owensA(Real gammaDot) const;
-      Real owensBRaw(Real gammaDot) const;
-      Real owensB(Real gammaDot) const;
-      Real owensNst(Real gammaDot) const;
-      Real owensLambda(Real n, Real gammaDot) const;
-
-      /// @brief Owens: n_st at the shear rate of the developed inlet profile.
-      Real inletAggregateSize(const Rodin::Geometry::Point& p) const;
-
-      /// @brief Owens: lambda by cell for the psi equation, or nullptr.
-      const CellGridFunctionType* lambdaField() const
-      {
-        return isOwens() ? &m_lambdaCell : nullptr;
-      }
-      void setupStructure();
-
-      /// @brief Owens: n^{n+1} from the accepted (u^{n+1}, n^n), then
-      ///        lambda(n^{n+1}, gd^{n+1}) for the next step.
-      void solveStructure();
-      void updateStructureFields();
-
-      /// @brief Developed steady Carreau-Yasuda pipe flow at the mean flow rate:
-      ///        m_inletR, m_inletPhi (u/Ubar) and m_inletShear (gd >= 0).
-      void computeDevelopedProfile();
-
-      /// @brief Linear interpolation of a table on m_inletR.
-      Real interpolateInlet(const std::vector<Real>& table, Real r) const;
-
-      /// @brief The ramped pulsatile profile at an inlet point, with its seed
-      ///        (Config::inletPerturbation).
-      Rodin::Math::SpatialVector<Real> inletVelocity(
-        const Rodin::Geometry::Point& p) const;
+      void projectSplitTerms(unsigned terms);
 
       /**
-       * @brief Assigns the flow problem, with psi imposed on the inlet
-       *        (Config::inletConformation).
+       * @brief Prepares what the next step receives from an accepted one, with the
+       *        parameters, the projections and the u^n that the step used.
        *
-       * The psi equation is hyperbolic, so it needs the state of the fluid that
-       * enters.
-       *
-       * @param[in] form The other terms and conditions.
+       * A rejected attempt does not reach it: the next attempt receives again the terms
+       * of the last accepted step.
        */
+      void advanceSubscales();
+
+      /// @brief "psi_rb" and "exp": the subscales of step n+1 at the points.
+      void advanceDynamicSubscales();
+
+      /// @brief The residual R of the constitutive equation at the iterate, as it enters
+      ///        its subscale.
+      Eigen::Matrix3d getResidual(const Point& p) const;
+
+      // ---- Time loop --------------------------------------------------------
+      void initialize();
+
+      /// @brief Takes a step, with as many attempts as it needs.
+      /// @param[in] control Size of the step.
+      /// @param[in] remaining Time to the end of the cycle.
+      void takeStep(const StepControl& control, Real remaining);
+
+      /// @brief Fixes the step to try, its history and its forms.
+      void prepareStep(Real dt);
+
+      /**
+       * @brief Newton on (u, p, psi) for a step.
+       * @return Why the step is rejected, empty if it is accepted.
+       */
+      std::string solveFlow();
+
+      /// @brief The iterate of Newton at the start of a step.
+      void startNewton();
+
+      /// @brief Copies the iterate to the unknowns, the guess of the linear solver.
+      void setUnknowns();
+
+      /// @brief Assembles and solves the system at the iterate.
+      LaggedPreconditioner::Result solveLinearSystem(bool isFirst);
+
+      /// @brief Calls a function with the system of this fluid.
+      template <class Function>
+      void withFlow(const Function& f);
+
+      /// @brief After an accepted step, x^{n+1} in the iterates.
+      void advanceFields();
+
+      void setupAggregates(); ///< Owens: the equation of the aggregate size.
+      void advanceAggregates(); ///< n^{n+1}, and lambda for the next step.
+      void updateRelaxationTime();
+      void setupAge(); ///< The equation of the residence time.
+      void advanceAge();
+
+      // ---- Output -----------------------------------------------------------
+      /// @brief An integral with the test function m_one.
       template <class Form>
-      void assignFlow(const Form& form);
+      Real integrate(const Form& integral);
 
-      /// @brief log c of steady simple shear at the inlet point p (radial shear
-      ///        du_x/dr of the developed mean profile), D and O blocks.
-      Rodin::Math::SpatialVector<Real> inletLogConformation(
-        const Rodin::Geometry::Point& p, bool offDiagonal) const;
-
-      /// @brief alpha3, with the PTT factor at psi^n.
-      Real alpha3At(const Rodin::Geometry::Point& p) const;
-
-      /// @brief The alphas (P0) and every Pi_h, all at step n.
-      void updateStabilization();
-
-      /// @brief lambda0 = max(k lambda, lambda0_min).
-      Real lambda0() const;
-
-      /// @brief The constitutive parameters, and the history of the step for "exp".
-      Copos::Flow::LogModel logModel() const;
-
-      /// @brief sigma at the nodes, from (m_psiItD, m_psiItO).
-      void updateConformation();
-
-      void writeCSVHeader();
+      void computeFluxes();
+      bool isOutputDue(Real nominal);
+      std::vector<std::pair<const char*, Real>> getColumns(int cycle) const;
       void writeCSVRow(int cycle);
+      void reportStep(int cycle, Real elapsed) const;
 
       Config m_cfg;
-
       Copos::Flow::PulsatilePipeInflow m_inflow;
-      std::vector<Real> m_inletR;
-      std::vector<Real> m_inletPhi;
-      std::vector<Real> m_inletShear;
+      std::optional<DevelopedFlow> m_developed; ///< Of the shear-thinning fluids.
+      Real m_meanVelocity = 0.0; ///< Ubar (m/s).
+      Real m_period = 0.0; ///< T (s).
 
-      /// @brief Mean inlet velocity Ubar (m/s) and period T (s).
-      Real m_meanVelocity = 0.0;
-      Real m_period = 0.0;
+      Mesh<Context::MPI> m_mesh;
+      IO::XDMF m_xdmf;
+      AttributeSet m_wall{m_cfg.labels.wall.begin(), m_cfg.labels.wall.end()};
+      VectorSpace m_vh{std::integral_constant<size_t, 1>{}, m_mesh, 3};
+      ScalarSpace m_sh{std::integral_constant<size_t, 1>{}, m_mesh};
+      CellSpace m_ch{m_mesh};
 
-      /// @brief dt of the step being taken, its nominal value T/stepsPerCycle,
-      ///        the dt of the last accepted step and the number of accepted steps.
-      Real m_dt = 0.0;
-      Real m_dtNominal = 0.0;
-      Real m_dtPrev = 0.0;
-      int m_history = 0;
+      // ---- Unknowns and test functions --------------------------------------
+      VectorTrial m_u{m_vh};
+      ScalarTrial m_p{m_sh};
+      SymmetricTensor<VectorTrial> m_psi{m_vh}; ///< log(tau)
+      VectorTest m_v{m_vh};
+      ScalarTest m_q{m_sh};
+      SymmetricTensor<VectorTest> m_chi{m_vh};
 
-      /// @brief (dt, massStep) the flow forms were built with: setupFlow bakes
-      ///        both into the forms, so a change of either rebuilds them.
-      Real m_formDt = -1.0;
-      Real m_formMassStep = -1.0;
+      System<VectorTrial, ScalarTrial, VectorTrial, VectorTrial, VectorTest, ScalarTest,
+        VectorTest, VectorTest>
+        m_flow{m_u, m_p, m_psi[Block::D], m_psi[Block::O], m_v, m_q, m_chi[Block::D],
+          m_chi[Block::O]};
+      System<VectorTrial, ScalarTrial, VectorTest, ScalarTest> m_twoFieldFlow{
+        m_u, m_p, m_v, m_q};
 
-      MeshType m_mesh;
-      Rodin::IO::XDMF m_xdmf;
-      AttributeSet m_wallSet;
+      // ---- Fields -----------------------------------------------------------
+      FieldHistory<VectorField> m_uSteps{m_vh};
+      FieldHistory<ScalarField> m_pSteps{m_sh};
+      FieldHistory<SymmetricTensor<VectorField>> m_psiSteps{m_vh};
+      VectorField m_uAdv{m_vh}; ///< Velocity of the convection, u^n or u*.
+      VectorField m_uIt{m_vh}; ///< u^k of Newton.
+      SymmetricTensor<VectorField> m_psiIt{m_vh}; ///< psi^k of Newton.
+      SymmetricTensor<VectorField> m_sigma{m_vh}; ///< Stress of the polymer.
 
-      VectorFESType m_vh;
-      ScalarFESType m_sh;
+      WallKinematics m_wallKinematics{m_sh};
+      LogLaw m_law{m_psiIt, m_uIt}; ///< At the iterate.
+      LogLaw m_oldLaw{m_psiSteps.now, m_uSteps.now}; ///< At step n.
 
-      /// @brief Space of one block of psi: P1, three components.
-      VectorFESType m_tauh;
-      CellFESType m_ch;
+      // ---- Stabilisation ----------------------------------------------------
+      CellField m_tauK{m_ch}; ///< Of the convection, dynamic.
+      CellField m_alphaP{m_ch}; ///< Of grad p, 1/(rho/dt + rho/tau_1).
+      CellField m_alpha1{m_ch}; ///< tau_1/rho
+      CellField m_alpha2{m_ch}; ///< rho h^2/(4 tau_1)
+      CellField m_alpha3{m_ch}; ///< Of eps(u) and of the advection of psi.
+      CellField m_alpha3Dyn{m_ch}; ///< alpha3 with the inertia of the subscale.
+      CellField m_pttFactor{m_ch}; ///< f(psi^n)
 
-      // ---- Flow ------------------------------------------------------------
-      VectorTrialFunctionType m_u;
-      ScalarTrialFunctionType m_p;
-      VectorTestFunctionType m_v;
-      ScalarTestFunctionType m_q;
+      // "psi": the projections hold the square root of the parameter of their term, see
+      // projectSplitTerms. "psi_rb" and "exp" keep the subscales of grad p and div sigma,
+      // so there these two are plain projections.
+      VectorProjection m_piConv{m_vh, "al_proj_"}; ///< (grad u^n) u^n
+      ScalarProjection m_piDiv{m_sh, "al_proj_"}; ///< div u
+      VectorProjection m_piGradP{m_vh, "al_proj_"}; ///< grad p
+      VectorProjection m_piDivSigma{m_vh, "al_proj_"};
+      SymmetricTensor<VectorProjection> m_piStrain{m_vh, "al_proj_"};
+      SymmetricTensor<VectorProjection> m_piAdvPsi{m_vh, "al_proj_"}; ///< (u.grad) psi
+      SymmetricTensor<VectorProjection> m_piResidual{m_vh, "al_proj_"};
+      Copos::Flow::ConvectiveSubscale m_subscale{m_mesh}; ///< "psi": u' of each cell.
+      SubscaleStore m_subscales{m_sh}; ///< "psi_rb" and "exp".
 
-      /// @brief u^n: the stabilisation parameters are evaluated at it.
-      VectorGridFunctionType m_uOld;
+      // ---- What the flow carries --------------------------------------------
+      std::optional<ScalarTransport> m_aggregates; ///< Owens: the aggregate size n.
+      CellField m_lambda{m_ch}; ///< Owens: lambda(n^n, gd(u^n)).
+      std::optional<ScalarTransport> m_age;
 
-      /// @brief Newton velocity u^k of the constitutive equation.
-      VectorGridFunctionType m_uIt;
-
-      /// @brief u^{n-1} (BDF2); the BDF history, u^n or (4 u^n - u^{n-1})/3, so
-      ///        that d/dt u ~ (u - m_uHist)/dt_eff, dt_eff = dt or 2 dt/3; and the
-      ///        advecting velocity of the Galerkin convection, u^n or u*.
-      VectorGridFunctionType m_uNm1;
-      VectorGridFunctionType m_uHist;
-      VectorGridFunctionType m_uAdv;
-
-      /// @brief p^n, p^{n-1} (BDF2) and the extrapolated pressure p* that starts
-      ///        Newton (BDF2).
-      ScalarGridFunctionType m_pN;
-      ScalarGridFunctionType m_pNm1;
-      ScalarGridFunctionType m_pIt;
-
-      /// @brief psi = log(tau): diagonal (xx, yy, zz) and off-diagonal
-      ///        (xy, xz, yz) blocks; the test tensor chi likewise.
-      VectorTrialFunctionType m_psiD;
-      VectorTrialFunctionType m_psiO;
-      VectorTestFunctionType m_chiD;
-      VectorTestFunctionType m_chiO;
-      VectorGridFunctionType m_psiOldD;
-      VectorGridFunctionType m_psiOldO;
-
-      /// @brief psi^{n-1} and the BDF history of psi, as for u.
-      VectorGridFunctionType m_psiNm1D;
-      VectorGridFunctionType m_psiNm1O;
-      VectorGridFunctionType m_psiHistD;
-      VectorGridFunctionType m_psiHistO;
-
-      /// @brief Linearisation point psi^k of the Newton iterations.
-      VectorGridFunctionType m_psiItD;
-      VectorGridFunctionType m_psiItO;
-
-      /// @brief Bumped whenever (u^k, psi^k) or (u^n, psi^n) change; keys the
-      ///        cache of the pointwise log-conformation data.
-      std::uint64_t m_psiRevision = 0;
-
-      /// @brief Bumped when the step data (psi^n, u^n) change: the revision of
-      ///        the pointwise data read at step n ("psi_rb" adjoint).
-      std::uint64_t m_stepRevision = 0;
-
-      /// @brief sigma = (eta_p/lambda0)(exp(psi) - I) at the nodes, by block.
-      VectorGridFunctionType m_sigmaD;
-      VectorGridFunctionType m_sigmaO;
-
-      // ---- VMS, split OSS (updateStabilization) ----------------------------
-      CellGridFunctionType m_tauK; ///< dynamic convective tau_K
-      CellGridFunctionType m_alphaP; ///< Of grad p, 1/(rho/dt + rho/tau_1)
-      CellGridFunctionType m_alpha1; ///< tau_1/rho
-      CellGridFunctionType m_alpha2; ///< rho h^2/(4 tau_1)
-      CellGridFunctionType m_alpha3; ///< Of eps(u) and of the advection of psi
-      Heart::OrthogonalProjection<VectorFESType> m_piConv; ///< Pi[(grad u^n) u^n]
-
-      /// @brief "psi": the convective subscale u', per cell.
-      Copos::Flow::ConvectiveSubscale m_subscale;
-      // The projections below hold the square root of the parameter of their term,
-      // see projectSplitTerms. "psi_rb" and "exp" store the subscales of grad p and
-      // div sigma: there these two are plain projections.
-      Heart::OrthogonalProjection<ScalarFESType> m_piDiv; ///< div u
-      Heart::OrthogonalProjection<VectorFESType> m_piGradP; ///< grad p
-      Heart::OrthogonalProjection<VectorFESType> m_piDivSigma; ///< div sigma
-      Heart::OrthogonalProjection<VectorFESType> m_piEpsD; ///< eps(u), D block
-      Heart::OrthogonalProjection<VectorFESType> m_piEpsO; ///< eps(u), O block
-      Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiD; ///< (u.grad) psi, D
-      Heart::OrthogonalProjection<VectorFESType> m_piAdvPsiO; ///< (u.grad) psi, O
-
-      /// @brief "psi_rb" and "exp": Pi[R^n] of the constitutive residual, by block.
-      Heart::OrthogonalProjection<VectorFESType> m_piRD;
-      Heart::OrthogonalProjection<VectorFESType> m_piRO;
-
-      /// @brief "psi_rb" and "exp": the subscales at the quadrature points.
-      class SubscaleStore;
-      std::unique_ptr<SubscaleStore> m_subscales;
-
-      /// @brief The dynamic alpha3 and the PTT factor f(psi^n), by cell.
-      CellGridFunctionType m_alpha3Dyn;
-      CellGridFunctionType m_pttN;
-
-      /// @brief Owens: the aggregate size n (P1; n^n, n^{n-1} and its BDF
-      ///        history) and lambda(n^n, gd(u^n)) by cell, read by the psi
-      ///        equation and its stabilisation during step n + 1.
-      ScalarTrialFunctionType m_n;
-      ScalarTestFunctionType m_nTest;
-      ScalarGridFunctionType m_nOld;
-      ScalarGridFunctionType m_nNm1;
-      ScalarGridFunctionType m_nHist;
-      CellGridFunctionType m_lambdaCell;
-      ScalarProblemType m_structure;
-      Rodin::Solver::KSP m_structureKSP;
-      Real m_nMin = 1.0;
-      Real m_nMax = 1.0;
-      Real m_lambdaMax = 0.0;
-      int m_dumps = 0;
-
-      /// @brief Owens: the maximum of b(gd) and where it is (bFloor).
-      Real m_owensBPeak = 0.0;
-      Real m_owensGdPeak = std::numeric_limits<Real>::infinity();
-
-      // ---- Wall shear indices ----------------------------------------------
-      /// @brief Wall shear stress of the step.
-      VectorGridFunctionType m_wss;
-
-      /// @brief The three rows of 2 eps(u), recovered onto the nodes.
-      VectorGridFunctionType m_symRec0;
-      VectorGridFunctionType m_symRec1;
-      VectorGridFunctionType m_symRec2;
-      VectorGridFunctionType m_netShear;
-      ScalarGridFunctionType m_absShear;
-      ScalarGridFunctionType m_shearMagnitude;
-      ScalarGridFunctionType m_tawss;
-      ScalarGridFunctionType m_osi;
-
-      /// @brief TAWSS and OSI on the lesion wall (tag 5) only.
-      ScalarGridFunctionType m_tawssLesion;
-      ScalarGridFunctionType m_osiLesion;
-
-      /// @brief Nodal indicators of the wall and of the lesion, int_G phi_i dA over the
-      ///        facets of all the processes.
-      ScalarGridFunctionType m_wallArea;
-      ScalarGridFunctionType m_lesionArea;
-
-      /// @brief Config::wallKinematics: wall-node indicator (0/1) and the
-      ///        area-weighted nodal wall normal, by component.
-      ScalarGridFunctionType m_wallFlag;
-      ScalarGridFunctionType m_wallN0;
-      ScalarGridFunctionType m_wallN1;
-      ScalarGridFunctionType m_wallN2;
-      Real m_wallAreaThreshold = 0.0;
-      Real m_lesionAreaThreshold = 0.0;
-
-      // ---- Fluxes ----------------------------------------------------------
-      ScalarTestFunctionType m_qFlux;
-      ScalarGridFunctionType m_one;
-      FluxFormType m_flux;
-
-      /// @brief "psi_rb" and "exp": the sweep that writes the subscales at the
-      ///        quadrature points.
-      FluxFormType m_subscaleSweep;
-
-      // ---- Problems and solvers --------------------------------------------
-      FlowProblemType m_flow;
-      Rodin::Solver::KSP m_flowKSP;
-
-      /// @brief twoField(): (u, p; v, q), the same trial and test functions.
-      using TwoFieldProblemType =
-        Rodin::Variational::Problem<LinearSystemType, VectorTrialFunctionType,
-          ScalarTrialFunctionType, VectorTestFunctionType, ScalarTestFunctionType>;
-      TwoFieldProblemType m_flow2;
-      Rodin::Solver::KSP m_flow2KSP;
-      bool m_flow2FieldSplitsSet = false;
-      std::optional<bool> m_jacobianConsistent; ///< verdict of checkJacobian()
-
-      /// @brief Eulerian residence time a (P1), its last two steps, BDF
-      ///        history, and the volume and sac (r > D/2) means.
-      ScalarTrialFunctionType m_age;
-      ScalarTestFunctionType m_ageTest;
-      ScalarGridFunctionType m_ageOld;
-      ScalarGridFunctionType m_ageNm1;
-      ScalarGridFunctionType m_ageHist;
-      ScalarProblemType m_ageProblem;
-      Rodin::Solver::KSP m_ageKSP;
-      Real m_ageMean = 0.0;
-      Real m_ageSac = 0.0;
-      Real m_sacVolume = 0.0;
-      Heart::OrthogonalProjection<VectorFESType> m_strainRow; ///< a row of 2 eps(u)
-      VectorTrialFunctionType m_wssTrial;
-      VectorTestFunctionType m_wssTest;
-      VectorProblemType m_wssProjection;
-      Rodin::Solver::KSP m_wssKSP;
-
-      // ---- Time-dependent coefficients read by the frozen forms ------------
+      // ---- Time -------------------------------------------------------------
       Real m_t = 0.0;
+      Real m_dt = 0.0;
+      Real m_lastStep = 0.0; ///< dt of the last accepted step.
+      int m_steps = 0; ///< Accepted steps.
+      TimeScheme m_scheme;
+      NewtonPrediction m_prediction{m_cfg.prediction};
+      LaggedPreconditioner m_preconditioner{m_cfg.preconditioner};
+      std::optional<bool> m_isJacobianConsistent; ///< Verdict of FlowJacobianCheck.
 
-      /// @brief r(t) q(t) at the current step, for the table and the log.
-      Real m_inflowNow = 0.0;
-      Real m_inletMeasure = 1.0;
-      Real m_outletMeasure = 1.0;
-      Real m_qIn = 0.0;
-      Real m_qOut = 0.0;
-      Real m_inletPressure = 0.0;
-      Real m_outletMeanPressure = 0.0;
+      // ---- Results of a step ------------------------------------------------
+      ScalarTest m_test{m_sh};
+      ScalarField m_one{m_sh};
+      LinearForm<ScalarSpace, ::Vec> m_functional{m_test};
+      Real m_inletArea = 0.0;
+      Real m_outletArea = 0.0;
+      Real m_volume = 0.0;
+      Real m_sacVolume = 0.0; ///< Outside the parent cylinder r > D/2.
+      WallShear m_wallShear{m_vh, m_sh, m_wall, AttributeSet{m_cfg.labels.lesion}};
 
-      /// @brief Volume of the domain and the volume means of u_y, u_z over
-      ///        Ubar: zero for any axisymmetric flow, so their magnitude
-      ///        measures the azimuthal mode m = 1 (tilted or deflected jet).
-      Real m_volume = 1.0;
-      Real m_uyMean = 0.0;
-      Real m_uzMean = 0.0;
-      Real m_speed = 0.0;
+      struct Results
+      {
+          Real qIn = 0.0;
+          Real qOut = 0.0;
+          Real inletPressure = 0.0;
+          Real outletPressure = 0.0;
 
-      /// @brief max |sigma_ij| (Pa), reported with the flow.
-      Real m_stress = 0.0;
+          /// @brief Volume means of u_y and u_z over Ubar: zero for any axisymmetric
+          ///        flow, so they measure the mode m = 1 (tilted or deflected jet).
+          Real uy = 0.0;
+          Real uz = 0.0;
 
-      /// @brief Newton iterations of the last step and their last increment.
-      int m_conformationIts = 0;
-      Real m_psiIncrement = 0.0;
+          Real speed = 0.0; ///< max |u|
+          Real stress = 0.0; ///< max |sigma_ij| (Pa)
+          Real smallestAggregate = 1.0;
+          Real largestAggregate = 1.0;
+          Real largestLambda = 0.0;
+          Real age = 0.0;
+          Real sacAge = 0.0;
+      } m_results;
 
-      /// @brief Undamped Newton iterations of the last step: the measure of
-      ///        its difficulty for the step control (the damped ones of the
-      ///        start from rest are not).
-      int m_newtonUndamped = 0;
+      /// @brief How Newton ended.
+      struct Newton
+      {
+          int iterations = 0;
+          int undamped = 0; ///< The measure of the difficulty of a step.
+          Real increment = 0.0;
+          bool isPredicted = false; ///< Accepted by NewtonPrediction.
+      } m_newton;
 
-      /// @brief Why the last attempt was rejected (empty if accepted).
-      std::string m_failure;
+      /// @brief Wall-clock cost of each phase of one step.
+      struct Timing
+      {
+          Real vms = 0.0; ///< Parameters, projections, subscales and stress.
+          Real assembly = 0.0;
+          Real solve = 0.0;
+          Real shear = 0.0;
+          Real fluxes = 0.0;
+          Real output = 0.0;
+          Real total = 0.0;
+          int retries = 0;
+          int builds = 0; ///< Of the preconditioner, in all the attempts.
+          int iterations = 0; ///< Of the linear solver, in all the attempts.
+      } m_timing;
 
-      /// @brief Newton accepted by the quadratic prediction (not by d_k < tol).
-      bool m_newtonPredicted = false;
-
-      /// @brief Recent estimates of C in d_{k+1} ~ C d_k^2 (ring buffer).
-      std::vector<Real> m_contraction;
-      size_t m_contractionNext = 0;
-
-      /// @brief Lagged preconditioner: built at least once, solves since its
-      ///        last build, and a forced rebuild (dt changed).
-      bool m_pcBuilt = false;
-      int m_pcSolves = 0;
-
-      /// @brief Krylov iterations of the first Newton solve after the last
-      ///        build, the reference of pcReuseGrowth (< 0 until measured).
-      int m_pcReferenceIts = -1;
-      bool m_pcStale = true;
-      bool m_flowFieldSplitsSet = false;
-
-      int m_step = 0;
-      Timing m_timing;
-
+      Real m_nextOutput = 0.0;
+      int m_dumps = 0;
       std::ofstream m_csv;
   };
 }

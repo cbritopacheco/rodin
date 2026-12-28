@@ -4,7 +4,15 @@
    "name": "ArterialLesion3D_viscous_logarithmic_implicit",
    "files": [
     "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ArterialLesion3D_viscous_logarithmic_implicit.cpp",
-    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ArterialLesion3D_viscous_logarithmic_implicit.h"
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ArterialLesion3D_viscous_logarithmic_implicit.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/Fields.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/LogLaw.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/Subscales.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/BloodModel.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/TimeStepping.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/WallShear.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/ScalarTransport.h",
+    "copos/solvers/arteries/cpu/ArterialLesion3D_viscous_logarithmic_implicit/FlowJacobianCheck.h"
    ],
    "one_line": "Flujo pulsátil 3D de sangre newtoniana, pseudoplástica o viscoelástica en una arteria con estenosis o aneurisma idealizado.",
    "when_to_use": "Úsalo cuando el flujo puede perder la simetría axial: chorro desviado detrás de una estenosis, remolinos en un aneurisma, perturbaciones que crecen de un ciclo a otro. También sirve para comparar fluidos (`newtonian`, `cy`, `gsptt`, `owens`) en la misma geometría. No lo uses si el flujo es axisimétrico: `ArterialLesionAxi_viscous_logarithmic_implicit` resuelve lo mismo en el plano meridiano y cuesta mucho menos. Para un canal plano está `ArterialLesion2D_viscous_logarithmic_implicit`. La pared es rígida: no hay interacción fluido-estructura. Para seguir partículas en el resultado usa `Pathlines3D`.",
@@ -144,61 +152,61 @@
    ],
    "structure": [
     {
-     "part": "`Config` (en el `.h`)",
-     "role": "Todas las opciones con su valor por defecto y una explicación; incluye `OldroydB`, `CarreauYasuda`, `Owens` y `Labels`. Empieza a leer por aquí."
+     "part": "`Config` (en `ArterialLesion3D_viscous_logarithmic_implicit.h`)",
+     "role": "Todas las opciones con su valor por defecto y una explicación. Empieza a leer por aquí."
     },
     {
      "part": "`main`",
      "role": "Lee las opciones `-al_*`, pone el solver lineal por defecto, crea las carpetas de salida y lanza la simulación."
     },
     {
-     "part": "`deriveParameters`",
-     "role": "Pasa de $Re$, $Wo$, $Wi$ y $De$ a $\\bar U$, $T$, $\\lambda$ y $\\Delta t$, y comprueba que las opciones son compatibles."
+     "part": "`setScales`, `checkOptions`",
+     "role": "`setScales` pasa de $Re$, $Wo$, $Wi$ y $De$ a $\\bar U$, $T$, $\\lambda$ y $\\Delta t$. `checkOptions` comprueba que las opciones son compatibles."
+    },
+    {
+     "part": "`run`, `takeStep`, `solveFlow`",
+     "role": "El bucle de tiempo, un paso con sus reintentos, y las iteraciones de Newton de un paso."
+    },
+    {
+     "part": "`setupFlow` y las funciones `add...`",
+     "role": "La forma débil, término a término. Las tres formulaciones comparten inercia, incompresibilidad, subescalas y contorno, y cada una añade lo suyo en `addPsiRBTerms`, `addExpTerms` o `addPsiTerms`."
+    },
+    {
+     "part": "`updateStabilization`, `projectSplitTerms`, `advanceSubscales`",
+     "role": "Parámetros $\\tau$, proyecciones ortogonales y subescalas dinámicas, que `SubscaleStore` (`Subscales.h`) guarda en los puntos de cuadratura."
+    },
+    {
+     "part": "`BloodModel.h`",
+     "role": "Los fluidos en corte estacionario: `OldroydB`, `CarreauYasuda` y `Owens`, y el perfil medio de entrada de un fluido pseudoplástico (`DevelopedFlow`)."
+    },
+    {
+     "part": "`LogLaw.h`",
+     "role": "Los coeficientes de la ecuación de $\\boldsymbol{\\psi}$ en cada punto de cuadratura (exponencial y derivadas). Se calculan una vez por iteración."
+    },
+    {
+     "part": "`Fields.h`",
+     "role": "Los espacios, y un tensor simétrico como dos campos vectoriales: diagonal y resto."
+    },
+    {
+     "part": "`TimeStepping.h`",
+     "role": "BDF1 y BDF2 con paso variable, control del paso, predicción de Newton y reutilización del precondicionador."
+    },
+    {
+     "part": "`WallShear.h`, `ScalarTransport.h`",
+     "role": "Esfuerzo en la pared con `TAWSS` y `OSI` de cada ciclo, y el transporte del tamaño de agregado (`owens`) y del tiempo de residencia."
+    },
+    {
+     "part": "`FlowJacobianCheck.h`",
+     "role": "Comparación del jacobiano con diferencias finitas (`-al_jacobian_check`). Su resultado decide el código de salida."
     },
     {
      "part": "`PulsatilePipeInflow` (en `copos/include/Copos/Flow/PulsatileInflow.h`)",
      "role": "Caudal en serie de Fourier y perfil exacto de Womersley de cada modo, con funciones de Bessel."
-    },
-    {
-     "part": "`computeDevelopedProfile`",
-     "role": "Perfil medio de entrada de un fluido pseudoplástico, por integración en el radio."
-    },
-    {
-     "part": "`run`",
-     "role": "Bucle de tiempo: control del paso, cierre de ciclo, CSV y salida de campos."
-    },
-    {
-     "part": "`solveFlow`",
-     "role": "Un paso de tiempo: estabilización, iteraciones de Newton, predicción de la convergencia y reutilización del precondicionador."
-    },
-    {
-     "part": "`setupFlowPsiRB`, `setupFlowExp`, `setupFlowTwoField`, `setupFlow`",
-     "role": "Las formas débiles: una función por formulación. `setupFlow` elige y contiene la forma `psi`."
-    },
-    {
-     "part": "`inletVelocity`, `assignFlow`, `setHistory`, `logModel`",
-     "role": "Piezas que comparten todas las formas: velocidad de entrada, condición de $\\boldsymbol{\\psi}$ en la entrada, historia de BDF y parámetros del fluido."
-    },
-    {
-     "part": "`LogStore` y `logPointAt`",
-     "role": "Guardan los datos caros de cada punto de cuadratura (autovalores, exponencial y derivadas) mientras no cambie la iteración."
-    },
-    {
-     "part": "`updateStabilization`, `advanceSubscales`, `nextVelocitySubscales`, `sweepSubscales`, `SubscaleStore`",
-     "role": "Parámetros $\\tau$, proyecciones ortogonales y subescalas dinámicas. `sweepSubscales` recorre los puntos de cuadratura y guarda las subescalas del paso siguiente."
-    },
-    {
-     "part": "`solveStructure`, `solveResidence`, `computeWallShear`, `closeCycle`",
-     "role": "Tamaño de agregado (`owens`), tiempo de residencia, esfuerzo en la pared, y `TAWSS` y `OSI` de cada ciclo."
-    },
-    {
-     "part": "`checkJacobian`",
-     "role": "Comparación del jacobiano con diferencias finitas (`-al_jacobian_check`). Su resultado decide el código de salida."
     }
    ],
    "improvements": [
     {
-     "what": "Llevar a un archivo común el perfil desarrollado de Carreau-Yasuda y el factor $f$ del corte estacionario, repetidos con el programa `Axi`.",
+     "what": "Llevar a un archivo común el perfil desarrollado de Carreau-Yasuda y el factor $f$ del corte estacionario, repetidos con el programa `Axi`. Aquí están en `BloodModel.h`.",
      "why": "Cada programa tiene su versión: una corrección en una no llega a la otra.",
      "priority": "media"
     },
@@ -206,11 +214,6 @@
      "what": "Añadir reinicio desde el último estado guardado.",
      "why": "Las ejecuciones de campaña duran horas y una interrupción obliga a empezar de cero.",
      "priority": "media"
-    },
-    {
-     "what": "Reducir los 3.4 KB por punto de `LogPoint`.",
-     "why": "Cerca de un quinto de esos datos solo lo usa la formulación `exp`.",
-     "priority": "baja"
     }
    ]
   },
