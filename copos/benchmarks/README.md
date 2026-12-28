@@ -237,6 +237,52 @@ tampoco vibra: la viga queda a −0,19 mm en lugar de moverse ± 34 mm. FSI2 (`-
 | `AxisymmetricOldroyd*` | lo mismo con un fluido de Oldroyd-B, con la mitad de la viscosidad en el polímero y λ = 0,3 períodos: de 11,5 % a 4,7 % con 8 celdas en el radio | la solución newtoniana: de 12,5 % a 7,9 % |
 | `AxisymmetricWallViscosity*` | con Carreau–Yasuda y BDF2, el esfuerzo de pared que escribe `ArterialLesionAxi` es η(g) g con la velocidad del propio paso (al 5 %, por la malla), y una presión de salida de 10 kPa no mueve la sangre | la viscosidad de 2uⁿ⁺¹ − uⁿ, la velocidad que advecta el paso siguiente: entre 0,50 y 1,36 veces |
 | `PlaneAtrium*Channel` | los tres solvers viscoelásticos planos dan el esfuerzo exacto de un canal desarrollado, con error que baja a la mitad al refinar (del 10 a 16 % al 5 a 7 %); la salida, también por las venas, no crea esfuerzo | λ exacto de 0,04 s en lugar de 0,06. El límite de la salida no tiene control en CTest: con ψ = 0 impuesto donde el fluido sale, el esfuerzo es 2,7 veces el de la pared (medido a mano) |
+| `ConfinedCylinder*` | `ArterialLesion2D` da el arrastre publicado de un cilindro en un canal, a la mitad de su ancho, con un fluido de Oldroyd-B en flujo lento: al 0,7 % para Wi = 0,5 con 8 celdas en el semiancho | fluido sPTT con ε = 0,1, el valor de fábrica: 8,4 % menos |
+| `planar_contraction.py` (a mano) | la misma lesión plana con la contracción 4:1: el vórtice de la esquina mide 1,5 semianchos del canal angosto sin elasticidad y se acorta con ella | 4 celdas en lugar de 8: el vórtice crece, de 1,61 a 1,73 con De = 2 |
+
+### Cilindro confinado y contracción 4:1
+
+Los dos usan el programa de fábrica con otra malla, Reynolds 0,01 y `-al_ptt_epsilon 0`. El arrastre se calcula con la forma
+débil sobre los campos de salida. $N$ es el número de celdas en el semiancho del canal, y en la contracción en 0,4 anchos.
+
+| Wi = λU/R | arrastre publicado | $N$ = 8 | $N$ = 16 | $N$ = 32 |
+|---|---|---|---|---|
+| 0,1 | 130,36 | 131,32 (0,73 %) | 130,60 (0,18 %) | — |
+| 0,3 | 123,19 | 124,11 (0,75 %) | 123,41 (0,18 %) | — |
+| 0,5 | 118,83 | 119,72 (0,75 %) | 119,03 (0,17 %) | — |
+| 0,7 | 117,32 | 118,06 (0,63 %) | 117,47 (0,13 %) | 117,35 (0,03 %) |
+
+El error baja con orden 2. Un cálculo aparte con otro método (P2/P1, esfuerzo discontinuo sin logaritmos y Newton hasta el
+estado estacionario) da los cuatro valores publicados al 0,02 %.
+
+Desde Wi = 1 el flujo sigue llegando a un estado casi estacionario, hasta Wi = 3 con $N$ = 16, pero el arrastre depende
+de la malla: 118,1 y 118,3 con Wi = 1, 120,2 y 123,6 con 1,5, y 122,0 y 130,3 con 2. Con $N$ = 8 y Wi de 3, 5 y 10 no se detiene ni llega a un estado estacionario.
+
+El vórtice de la contracción se mide en semianchos $H_2$ del canal angosto, con De = λU₂/H₂. El valor sin elasticidad, 1,500, se
+calculó aparte con elementos P2/P1. No se pudieron leer las tablas de Alves, Oliveira y Pinho (2003) para De > 0: solo se
+comprueba que el vórtice se acorta. Con De = 0,5 el cálculo aparte da 1,452, y el programa 1,436 con $N$ = 8 y 1,480 con
+$N$ = 16.
+
+| De | $N$ = 8 | $N$ = 16 | $N$ = 24 |
+|---|---|---|---|
+| 0 | 1,469 | 1,510 | — |
+| 1 | 1,401 | 1,432 | 1,411 |
+| 2 | 1,338 | 1,253 | — |
+| 3 | 1,303 | 1,084 | 1,034 |
+
+- **El límite está entre De = 2 y 3 si la corrida es larga.** La tabla es de 30 tiempos de relajación. Con $N$ = 8, De = 1 y 2
+  siguen estacionarios a los 160, pero De = 3 se queda en 1,31 hasta los 70, pierde la simetría junto al labio y Newton
+  falla; con De = 4 pasa a los 60. Con $N$ = 16, De = 3 sigue estacionario a los 60 (1,082), y con De = 4 Newton falla en 3 de
+  los primeros 40 pasos. Un paso cuatro veces menor no lo evita (De = 6). El programa solo avisa
+  (`iterations end with`) y termina con código 0, así que el script cuenta esos pasos y falla.
+- **La salida acelera el fluido.** Impone la tracción total, también la del polímero: con De = 3 la velocidad del eje en la
+  salida es 2,7 veces la desarrollada. El efecto se limita a unos dos semianchos. En el cilindro con Wi = 0,7 es del 7 %.
+
+```sh
+cd copos/benchmarks/arteries
+python3 confined_cylinder.py PROGRAMA CARPETA --weissenberg 0.1 0.3 0.5 0.7 --cells 8 16   # unos 8 min
+python3 planar_contraction.py PROGRAMA CARPETA --cells 8                                  # unos 2 min
+```
 
 La solución manufacturada en mallas más finas, de 16 a 32 celdas en el canal con T = 1
 (`test_viscoelastic_implicit -vt_study manufactured -vt_n0 4 -vt_levels 4 -vt_dt0 0.5`, unos 100 s por fila):
@@ -319,7 +365,7 @@ leyéndolo.
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real |
-| `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `AxisymmetricWallViscosity*`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
+| `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `AxisymmetricWallViscosity*`, `ConfinedCylinder*`, `planar_contraction.py`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
 | `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
 | `Atrium`, CPU y dispositivo | las de flujo, `AtriumRunTest`; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía y el modo Newton se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFlow_*`, `AtriumRheology_*`, `AtriumFSI_*`, `PTAGX_*` | GPU real; el fluido PTT de varios modos frente a una solución exacta |

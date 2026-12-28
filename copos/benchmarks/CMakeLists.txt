@@ -310,6 +310,17 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
       PROPERTIES PASS_REGULAR_EXPRESSION "THE VISCOSITY OF THE WALL IS WRONG")
   endif()
 
+  # The drag of a cylinder in a channel, in a creeping flow of an Oldroyd-B fluid,
+  # against the published one. The fluid of the control is an sPTT one.
+  copos_solver_test(ConfinedCylinderTest arteries confined_cylinder
+    ArterialLesion2D_viscous_logarithmic_implicit --cycles 2)
+  copos_solver_test(ConfinedCylinderControl arteries confined_cylinder
+    ArterialLesion2D_viscous_logarithmic_implicit --cycles 2 -al_ptt_epsilon 0.1)
+  if (TEST ConfinedCylinderControl)
+    set_tests_properties(ConfinedCylinderControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE DRAG IS WRONG")
+  endif()
+
   set(ARTERY ArterialLesion3D_viscous_logarithmic_implicit)
   set(ARTERY_MESH ${CMAKE_CURRENT_BINARY_DIR}/Artery.mesh)
   if (TARGET ${ARTERY} OR TARGET Pathlines3D)

@@ -29,6 +29,11 @@ def write_mesh(name, cells_z, cells_r):
         for i in range(cells_z):
             a, b, c, d = node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1)
             triangles += [(a, b, d, 1), (b, c, d, 1)]
+    write_medit(name, vertices, edges, triangles)
+
+
+def write_medit(name, vertices, edges, triangles):
+    """A plane mesh. The last number of each row is its label."""
     with open(name, "w", encoding="ascii") as mesh:
         mesh.write("MeshVersionFormatted 2\nDimension 2\n")
         for title, rows in (("Vertices", vertices), ("Edges", edges),
@@ -39,15 +44,21 @@ def write_mesh(name, cells_z, cells_r):
 
 
 def run(program, directory, options, cells_z=18, cells_r=16):
-    """Runs the solver in an empty directory. It writes the fields of every step."""
+    """Runs the solver in a pipe. It writes the fields of every step."""
+    run_on(program, directory, lambda name: write_mesh(name, cells_z, cells_r),
+           ["-al_output_every", "1", *options])
+
+
+def run_on(program, directory, write, options):
+    """Runs a solver in an empty directory, on the mesh that write(name) writes."""
     program = os.path.abspath(program)
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
-    write_mesh(os.path.join(directory, "pipe.mesh"), cells_z, cells_r)
+    write(os.path.join(directory, "case.mesh"))
     log = os.path.join(directory, "run.log")
     with open(log, "w", encoding="utf-8") as output:
         code = subprocess.run(
-            [program, "-al_mesh", "pipe.mesh", "-al_output_every", "1", *options],
+            [program, "-al_mesh", "case.mesh", *options],
             cwd=directory, stdin=subprocess.DEVNULL, stdout=output,
             stderr=subprocess.STDOUT, check=False).returncode
     if code != 0:
