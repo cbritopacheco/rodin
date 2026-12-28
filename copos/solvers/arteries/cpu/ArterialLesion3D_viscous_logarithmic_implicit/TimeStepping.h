@@ -31,32 +31,32 @@ namespace Rodin::Examples::ViscoelasticFluids
   ///        that changes.
   struct TimeScheme
   {
-      int order = 1;
-      Real ratio = 1.0; ///< w = dt_{n+1}/dt_n.
-      Real massStep = 0.0; ///< dt, or dt (1 + w)/(1 + 2 w): 2 dt/3 at w = 1.
-      Real now = 1.0; ///< Factor of x^n in x_hist.
-      Real before = 0.0; ///< Factor of x^{n-1}.
+    int order = 1;
+    Real ratio = 1.0; ///< w = dt_{n+1}/dt_n.
+    Real massStep = 0.0; ///< dt, or dt (1 + w)/(1 + 2 w): 2 dt/3 at w = 1.
+    Real now = 1.0; ///< Factor of x^n in x_hist.
+    Real before = 0.0; ///< Factor of x^{n-1}.
 
-      TimeScheme() = default;
+    TimeScheme() = default;
 
-      /**
-       * @param[in] order 1 or 2.
-       * @param[in] dt Step to take.
-       * @param[in] last The step before. In the first one x^{-1} = x^0 and w does not enter
-       *            x_hist: any value that is not positive gives w = 1.
-       */
-      TimeScheme(int order, Real dt, Real last)
-        : order(order),
-          massStep(dt)
-      {
-        if (order != 2)
-          return;
-        // (1 + 2 w)/(1 + w) x^{n+1} - (1 + w) x^n + w^2/(1 + w) x^{n-1}, over dt.
-        const Real w = ratio = last > 0.0 ? dt / last : 1.0;
-        massStep = (1.0 + w) * dt / (1.0 + 2.0 * w);
-        now = (1.0 + w) * (1.0 + w) / (1.0 + 2.0 * w);
-        before = -w * w / (1.0 + 2.0 * w);
-      }
+    /**
+     * @param[in] order 1 or 2.
+     * @param[in] dt Step to take.
+     * @param[in] last The step before. In the first one x^{-1} = x^0 and w does not enter
+     *            x_hist: any value that is not positive gives w = 1.
+     */
+    TimeScheme(int order, Real dt, Real last)
+      : order(order),
+        massStep(dt)
+    {
+      if (order != 2)
+        return;
+      // (1 + 2 w)/(1 + w) x^{n+1} - (1 + w) x^n + w^2/(1 + w) x^{n-1}, over dt.
+      const Real w = ratio = last > 0.0 ? dt / last : 1.0;
+      massStep = (1.0 + w) * dt / (1.0 + 2.0 * w);
+      now = (1.0 + w) * (1.0 + w) / (1.0 + 2.0 * w);
+      before = -w * w / (1.0 + 2.0 * w);
+    }
   };
 
   /// @brief A field at the last two steps, and its history in the scheme.
@@ -116,19 +116,19 @@ namespace Rodin::Examples::ViscoelasticFluids
     public:
       struct Settings
       {
-          /// @brief Without it, a step whose Newton does not converge is accepted with a
-          ///        warning and any other failure stops the run.
-          bool isAdaptive = true;
+        /// @brief Without it, a step whose Newton does not converge is accepted with a
+        ///        warning and any other failure stops the run.
+        bool isAdaptive = true;
 
-          int maxRetries = 6; ///< The smallest dt is dt0 shrink^maxRetries.
-          Real shrink = 0.5;
+        int maxRetries = 6; ///< The smallest dt is dt0 shrink^maxRetries.
+        Real shrink = 0.5;
 
-          /// @brief BDF2 with variable steps is zero-stable for
-          ///        dt_{n+1}/dt_n < 1 + sqrt(2), so it stays well below that.
-          Real grow = 1.5;
-          int growAfter = 10;
-          int easy = 2;
-          int hard = 5;
+        /// @brief BDF2 with variable steps is zero-stable for
+        ///        dt_{n+1}/dt_n < 1 + sqrt(2), so it stays well below that.
+        Real grow = 1.5;
+        int growAfter = 10;
+        int easy = 2;
+        int hard = 5;
       };
 
       /// @brief A time within Roundoff dt0 of another one is the same: far below any
@@ -221,12 +221,12 @@ namespace Rodin::Examples::ViscoelasticFluids
     public:
       struct Settings
       {
-          bool isUsed = true;
-          Real safety = 0.1; ///< C d_k^2 must be below this part of the tolerance.
+        bool isUsed = true;
+        Real safety = 0.1; ///< C d_k^2 must be below this part of the tolerance.
 
-          /// @brief Every so many steps the prediction is not used, so that C keeps being
-          ///        measured.
-          int calibrateEvery = 20;
+        /// @brief Every so many steps the prediction is not used, so that C keeps being
+        ///        measured.
+        int calibrateEvery = 20;
       };
 
       explicit NewtonPrediction(const Settings& settings)
@@ -301,17 +301,17 @@ namespace Rodin::Examples::ViscoelasticFluids
     public:
       struct Settings
       {
-          int maxSolves = 20; ///< Solves with one preconditioner; 1 never reuses it.
-          Real growth = 2.0;
+        int maxSolves = 20; ///< Solves with one preconditioner; 1 never reuses it.
+        Real growth = 2.0;
       };
 
       /// @brief How a solve ended.
       struct Result
       {
-          ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
-          int iterations = 0; ///< Of the last attempt.
-          int totalIterations = 0; ///< Of the two.
-          bool isReused = false;
+        ::KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
+        int iterations = 0; ///< Of the last attempt.
+        int totalIterations = 0; ///< Of the two.
+        bool isReused = false;
       };
 
       explicit LaggedPreconditioner(const Settings& settings)

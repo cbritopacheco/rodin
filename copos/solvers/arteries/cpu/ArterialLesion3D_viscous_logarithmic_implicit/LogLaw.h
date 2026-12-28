@@ -93,13 +93,13 @@ namespace Rodin::Examples::ViscoelasticFluids
    */
   struct WallKinematics
   {
-      explicit WallKinematics(const ScalarSpace& space)
-        : flag(space),
-          normal{{ScalarField(space), ScalarField(space), ScalarField(space)}}
-      {}
+    explicit WallKinematics(const ScalarSpace& space)
+      : flag(space),
+        normal{{ScalarField(space), ScalarField(space), ScalarField(space)}}
+    {}
 
-      ScalarField flag; ///< 1 at the nodes of the wall, 0 at the others.
-      std::array<ScalarField, 3> normal; ///< Normal of the wall times an area.
+    ScalarField flag; ///< 1 at the nodes of the wall, 0 at the others.
+    std::array<ScalarField, 3> normal; ///< Normal of the wall times an area.
   };
 
   /**
@@ -119,11 +119,11 @@ namespace Rodin::Examples::ViscoelasticFluids
    */
   struct ExpForm
   {
-      std::array<Eigen::Matrix3d, 6> M;
-      Eigen::Matrix3d K; ///< The part of R that is not linear in (psi, u).
-      Eigen::Matrix3d R;
-      Eigen::Matrix3d rate; ///< k (E - E_hist)/dtM, see Config::subscaleTimeResidual.
-      Eigen::Matrix3d Kt; ///< The part of rate that is not linear in psi.
+    std::array<Eigen::Matrix3d, 6> M;
+    Eigen::Matrix3d K; ///< The part of R that is not linear in (psi, u).
+    Eigen::Matrix3d R;
+    Eigen::Matrix3d rate; ///< k (E - E_hist)/dtM, see Config::subscaleTimeResidual.
+    Eigen::Matrix3d Kt; ///< The part of rate that is not linear in psi.
   };
 
   /// @brief The parts of a LogPoint, each one computed when an integral asks for it.
@@ -148,186 +148,186 @@ namespace Rodin::Examples::ViscoelasticFluids
    */
   struct LogPoint
   {
-      using Tensor = Eigen::Matrix3d;
-      using Vector = Eigen::Vector3d;
+    using Tensor = Eigen::Matrix3d;
+    using Vector = Eigen::Vector3d;
 
-      Tensor psi;
-      LogEig eig;
-      LogModel model;
-      Tensor exp; ///< exp(psi)
-      std::array<Tensor, 6> D; ///< Dexp[E_m]
+    Tensor psi;
+    LogEig eig;
+    LogModel model;
+    Tensor exp; ///< exp(psi)
+    std::array<Tensor, 6> D; ///< Dexp[E_m]
 
-      Vector u;
-      Tensor L; ///< grad u
-      std::array<Tensor, 3> dpsi; ///< d_j psi
-      Real wall = 0.0; ///< w of WallKinematics, 0 off the wall.
-      Vector normal = Vector::Zero(); ///< Unit normal of the wall.
+    Vector u;
+    Tensor L; ///< grad u
+    std::array<Tensor, 3> dpsi; ///< d_j psi
+    Real wall = 0.0; ///< w of WallKinematics, 0 off the wall.
+    Vector normal = Vector::Zero(); ///< Unit normal of the wall.
 
-      /// @brief N(psi, L') = -Dexp^{-1}[L' T + T L'^T - c eps] + (f/lambda)(I - exp(-psi)).
-      Tensor N;
+    /// @brief N(psi, L') = -Dexp^{-1}[L' T + T L'^T - c eps] + (f/lambda)(I - exp(-psi)).
+    Tensor N;
 
-      /// @brief The Newton data of the psi equation, paired against the test blocks: with
-      ///        JN_m = dN/dpsi_m, Q_ab = dN/dL_ab (N is linear in L) and
-      ///        R = N - JN[psi] - sum_ab L_ab Q_ab,
-      ///          A[C][B](k, c) = JN_{B,c} : E_{C,k},
-      ///          P[C][b](k, a) = Q_ab : E_{C,k},
-      ///          r[C](k) = R : E_{C,k}.
-      std::array<std::array<Tensor, 2>, 2> A;
-      std::array<std::array<Tensor, 3>, 2> P;
-      std::array<Vector, 2> r;
+    /// @brief The Newton data of the psi equation, paired against the test blocks: with
+    ///        JN_m = dN/dpsi_m, Q_ab = dN/dL_ab (N is linear in L) and
+    ///        R = N - JN[psi] - sum_ab L_ab Q_ab,
+    ///          A[C][B](k, c) = JN_{B,c} : E_{C,k},
+    ///          P[C][b](k, a) = Q_ab : E_{C,k},
+    ///          r[C](k) = R : E_{C,k}.
+    std::array<std::array<Tensor, 2>, 2> A;
+    std::array<std::array<Tensor, 3>, 2> P;
+    std::array<Vector, 2> r;
 
-      std::array<Tensor, 3> G; ///< d_j exp(psi) = Dexp[d_j psi]
+    std::array<Tensor, 3> G; ///< d_j exp(psi) = Dexp[d_j psi]
 
-      /// @brief Dexp[JN_m]: the derivative of the stress s Dexp[psi~] that N(psi) carries.
-      std::array<Tensor, 6> DJ;
+    /// @brief Dexp[JN_m]: the derivative of the stress s Dexp[psi~] that N(psi) carries.
+    std::array<Tensor, 6> DJ;
 
-      /// @brief V_m = sum_j D2exp[d_j psi, E_m] e_j, the derivative of div exp(psi) =
-      ///        sum_j Dexp[d_j psi] e_j beyond the one that d_j psi carries; Vk = V[psi].
-      std::array<Vector, 6> V;
-      Vector Vk;
+    /// @brief V_m = sum_j D2exp[d_j psi, E_m] e_j, the derivative of div exp(psi) =
+    ///        sum_j Dexp[d_j psi] e_j beyond the one that d_j psi carries; Vk = V[psi].
+    std::array<Vector, 6> V;
+    Vector Vk;
 
-      /// @brief U_m = D2exp[E_m, psi~], psi~ the subscale at the iterate: the derivative of
-      ///        s Dexp[psi~] beyond the one that psi~ carries; Uk = U[psi].
-      std::array<Tensor, 6> U;
-      Tensor Uk;
+    /// @brief U_m = D2exp[E_m, psi~], psi~ the subscale at the iterate: the derivative of
+    ///        s Dexp[psi~] beyond the one that psi~ carries; Uk = U[psi].
+    std::array<Tensor, 6> U;
+    Tensor Uk;
 
-      std::unique_ptr<ExpForm> expForm; ///< Only the exp formulation has it.
+    std::unique_ptr<ExpForm> expForm; ///< Only the exp formulation has it.
 
-      /// @brief L' of WallKinematics.
-      Tensor getWallGradient() const
+    /// @brief L' of WallKinematics.
+    Tensor getWallGradient() const
+    {
+      if (wall <= 0.0)
+        return L;
+      const Tensor P = Tensor::Identity() - normal * normal.transpose();
+      return (1.0 - wall) * L + wall * (P * L * normal) * normal.transpose();
+    }
+
+    void setDexp()
+    {
+      exp = eig.exp();
+      for (size_t m = 0; m < 6; ++m)
+        D[m] = eig.dexp(Copos::Flow::voigtBasisEigen()[m]);
+    }
+
+    void setNewton()
+    {
+      auto [value, JN, Q] =
+        Copos::Flow::logDerivatives(eig, psi, getWallGradient(), model);
+      N = value;
+      if (wall > 0.0)
       {
-        if (wall <= 0.0)
-          return L;
-        const Tensor P = Tensor::Identity() - normal * normal.transpose();
-        return (1.0 - wall) * L + wall * (P * L * normal) * normal.transpose();
-      }
-
-      void setDexp()
-      {
-        exp = eig.exp();
-        for (size_t m = 0; m < 6; ++m)
-          D[m] = eig.dexp(Copos::Flow::voigtBasisEigen()[m]);
-      }
-
-      void setNewton()
-      {
-        auto [value, JN, Q] =
-          Copos::Flow::logDerivatives(eig, psi, getWallGradient(), model);
-        N = value;
-        if (wall > 0.0)
-        {
-          // dL'_cd/dL_ab = (1 - w) d_ca d_db + w P_ca n_b n_d, P = I - n n^T, so
-          // Q'_ab = (1 - w) Q_ab + w n_b sum_c P_ca (sum_d Q_cd n_d).
-          const Tensor projector = Tensor::Identity() - normal * normal.transpose();
-          std::array<Tensor, 3> Qn;
-          for (size_t c = 0; c < 3; ++c)
-            Qn[c] = contract(normal, Q[c]);
-          for (size_t a = 0; a < 3; ++a)
-          {
-            const Tensor tangent = contract(projector.col(a), Qn);
-            for (size_t b = 0; b < 3; ++b)
-              Q[a][b] = (1.0 - wall) * Q[a][b] + wall * normal(b) * tangent;
-          }
-        }
-
-        const std::array<Real, 6> c = getCoefficients(psi);
-        Tensor rest = N;
-        for (size_t m = 0; m < 6; ++m)
-          rest -= c[m] * JN[m];
+        // dL'_cd/dL_ab = (1 - w) d_ca d_db + w P_ca n_b n_d, P = I - n n^T, so
+        // Q'_ab = (1 - w) Q_ab + w n_b sum_c P_ca (sum_d Q_cd n_d).
+        const Tensor projector = Tensor::Identity() - normal * normal.transpose();
+        std::array<Tensor, 3> Qn;
+        for (size_t c = 0; c < 3; ++c)
+          Qn[c] = contract(normal, Q[c]);
         for (size_t a = 0; a < 3; ++a)
+        {
+          const Tensor tangent = contract(projector.col(a), Qn);
           for (size_t b = 0; b < 3; ++b)
-            rest -= L(a, b) * Q[a][b];
-
-        for (size_t C = 0; C < 2; ++C)
-          for (size_t k = 0; k < 3; ++k)
-          {
-            const size_t test = 3 * C + k;
-            r[C](k) = pair(rest, test);
-            for (size_t m = 0; m < 6; ++m)
-              A[C][m / 3](k, m % 3) = pair(JN[m], test);
-            for (size_t a = 0; a < 3; ++a)
-              for (size_t b = 0; b < 3; ++b)
-                P[C][b](k, a) = pair(Q[a][b], test);
-          }
-      }
-
-      void setStretch()
-      {
-        for (size_t j = 0; j < 3; ++j)
-          G[j] = eig.dexp(dpsi[j]);
-      }
-
-      void setStress()
-      {
-        // JN_m from its pairings: |E_m|^2 is 1 in the block D and 2 in O.
-        for (size_t B = 0; B < 2; ++B)
-          for (size_t c = 0; c < 3; ++c)
-          {
-            const Vector d = A[0][B].col(c);
-            const Vector o = 0.5 * A[1][B].col(c);
-            DJ[3 * B + c] = eig.dexp(unpack(d, o));
-          }
-      }
-
-      void setD2()
-      {
-        const Copos::Flow::LogSecondDerivative d2(eig);
-        std::array<Tensor, 3> g;
-        for (size_t j = 0; j < 3; ++j)
-          g[j] = d2.rotate(dpsi[j]);
-        for (size_t m = 0; m < 6; ++m)
-        {
-          const Tensor E = d2.rotate(Copos::Flow::voigtBasisEigen()[m]);
-          V[m].setZero();
-          for (size_t j = 0; j < 3; ++j)
-            V[m] += d2(g[j], E).col(j);
+            Q[a][b] = (1.0 - wall) * Q[a][b] + wall * normal(b) * tangent;
         }
-        Vk = applyTo(psi, V);
       }
 
-      /// @param[in] subscale psi~ at the point.
-      void setSubscale(const Tensor& subscale)
-      {
-        const Copos::Flow::LogSecondDerivative d2(eig);
-        const Tensor y = d2.rotate(subscale);
-        for (size_t m = 0; m < 6; ++m)
-          U[m] = d2(d2.rotate(Copos::Flow::voigtBasisEigen()[m]), y);
-        Uk = applyTo(psi, U);
-      }
+      const std::array<Real, 6> c = getCoefficients(psi);
+      Tensor rest = N;
+      for (size_t m = 0; m < 6; ++m)
+        rest -= c[m] * JN[m];
+      for (size_t a = 0; a < 3; ++a)
+        for (size_t b = 0; b < 3; ++b)
+          rest -= L(a, b) * Q[a][b];
 
-      /// @param[in] history E_hist at the point.
-      void setExpForm(const Tensor& history)
-      {
-        if (!expForm)
-          expForm = std::make_unique<ExpForm>();
-        auto& [M, K, R, rate, Kt] = *expForm;
-        const Tensor I = Tensor::Identity();
-        const Real relaxation = 2.0 * model.lambda0;
-        const Real k = model.lambda / relaxation;
-        const Real ptt = model.epsilon * (model.lambda / model.lambda0);
-        const Real f = Copos::Flow::logPTTFactor(model, exp.trace());
-
-        const Copos::Flow::LogSecondDerivative d2(eig);
-        const Tensor stream = d2.rotate(contract(u, dpsi));
-        for (size_t m = 0; m < 6; ++m)
+      for (size_t C = 0; C < 2; ++C)
+        for (size_t k = 0; k < 3; ++k)
         {
-          const Tensor W = d2(stream, d2.rotate(Copos::Flow::voigtBasisEigen()[m]));
-          // df/dpsi_m = ptt tr(Dexp[E_m]).
-          M[m] = (f * D[m] + ptt * D[m].trace() * (exp - I)) / relaxation +
-            k * (D[m] / model.dtM + W - (L * D[m] + D[m] * L.transpose()));
+          const size_t test = 3 * C + k;
+          r[C](k) = pair(rest, test);
+          for (size_t m = 0; m < 6; ++m)
+            A[C][m / 3](k, m % 3) = pair(JN[m], test);
+          for (size_t a = 0; a < 3; ++a)
+            for (size_t b = 0; b < 3; ++b)
+              P[C][b](k, a) = pair(Q[a][b], test);
         }
-        const Tensor elastic = f * (exp - I) / relaxation;
-        const Tensor strain = 0.5 * (L + L.transpose());
-        const Tensor advection = contract(u, G);
-        rate = k * (exp - history) / model.dtM;
-        R = elastic - strain + rate +
-          k * (advection - (L * exp + exp * L.transpose()) + 2.0 * strain);
-        K = elastic + rate - applyTo(psi, M) - k * advection;
-        const std::array<Real, 6> c = getCoefficients(psi);
-        Kt = rate;
-        for (size_t m = 0; m < 6; ++m)
-          Kt -= (k / model.dtM) * c[m] * D[m];
+    }
+
+    void setStretch()
+    {
+      for (size_t j = 0; j < 3; ++j)
+        G[j] = eig.dexp(dpsi[j]);
+    }
+
+    void setStress()
+    {
+      // JN_m from its pairings: |E_m|^2 is 1 in the block D and 2 in O.
+      for (size_t B = 0; B < 2; ++B)
+        for (size_t c = 0; c < 3; ++c)
+        {
+          const Vector d = A[0][B].col(c);
+          const Vector o = 0.5 * A[1][B].col(c);
+          DJ[3 * B + c] = eig.dexp(unpack(d, o));
+        }
+    }
+
+    void setD2()
+    {
+      const Copos::Flow::LogSecondDerivative d2(eig);
+      std::array<Tensor, 3> g;
+      for (size_t j = 0; j < 3; ++j)
+        g[j] = d2.rotate(dpsi[j]);
+      for (size_t m = 0; m < 6; ++m)
+      {
+        const Tensor E = d2.rotate(Copos::Flow::voigtBasisEigen()[m]);
+        V[m].setZero();
+        for (size_t j = 0; j < 3; ++j)
+          V[m] += d2(g[j], E).col(j);
       }
+      Vk = applyTo(psi, V);
+    }
+
+    /// @param[in] subscale psi~ at the point.
+    void setSubscale(const Tensor& subscale)
+    {
+      const Copos::Flow::LogSecondDerivative d2(eig);
+      const Tensor y = d2.rotate(subscale);
+      for (size_t m = 0; m < 6; ++m)
+        U[m] = d2(d2.rotate(Copos::Flow::voigtBasisEigen()[m]), y);
+      Uk = applyTo(psi, U);
+    }
+
+    /// @param[in] history E_hist at the point.
+    void setExpForm(const Tensor& history)
+    {
+      if (!expForm)
+        expForm = std::make_unique<ExpForm>();
+      auto& [M, K, R, rate, Kt] = *expForm;
+      const Tensor I = Tensor::Identity();
+      const Real relaxation = 2.0 * model.lambda0;
+      const Real k = model.lambda / relaxation;
+      const Real ptt = model.epsilon * (model.lambda / model.lambda0);
+      const Real f = Copos::Flow::logPTTFactor(model, exp.trace());
+
+      const Copos::Flow::LogSecondDerivative d2(eig);
+      const Tensor stream = d2.rotate(contract(u, dpsi));
+      for (size_t m = 0; m < 6; ++m)
+      {
+        const Tensor W = d2(stream, d2.rotate(Copos::Flow::voigtBasisEigen()[m]));
+        // df/dpsi_m = ptt tr(Dexp[E_m]).
+        M[m] = (f * D[m] + ptt * D[m].trace() * (exp - I)) / relaxation +
+          k * (D[m] / model.dtM + W - (L * D[m] + D[m] * L.transpose()));
+      }
+      const Tensor elastic = f * (exp - I) / relaxation;
+      const Tensor strain = 0.5 * (L + L.transpose());
+      const Tensor advection = contract(u, G);
+      rate = k * (exp - history) / model.dtM;
+      R = elastic - strain + rate +
+        k * (advection - (L * exp + exp * L.transpose()) + 2.0 * strain);
+      K = elastic + rate - applyTo(psi, M) - k * advection;
+      const std::array<Real, 6> c = getCoefficients(psi);
+      Kt = rate;
+      for (size_t m = 0; m < 6; ++m)
+        Kt -= (k / model.dtM) * c[m] * D[m];
+    }
   };
 
   /**
@@ -552,10 +552,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief A point and the parts that it has.
       struct Entry
       {
-          LogPoint value;
-          unsigned have = 0;
-          std::uint64_t revision = 0;
-          bool hasWall = false; ///< The mesh does not move: it is computed once.
+        LogPoint value;
+        unsigned have = 0;
+        std::uint64_t revision = 0;
+        bool hasWall = false; ///< The mesh does not move: it is computed once.
       };
 
       void setWall(const Point& p, LogPoint& q) const

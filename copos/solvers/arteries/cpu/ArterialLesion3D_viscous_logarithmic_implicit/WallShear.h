@@ -197,10 +197,10 @@ namespace Rodin::Examples::ViscoelasticFluids
       ///        the inlet, where the imposed profile meets the discrete flow.
       struct Largest
       {
-          Real tawss = 0.0;
-          Real osi = 0.0;
-          Real tawssLesion = 0.0;
-          Real osiLesion = 0.0;
+        Real tawss = 0.0;
+        Real osi = 0.0;
+        Real tawssLesion = 0.0;
+        Real osiLesion = 0.0;
       };
 
       const Largest& getLargest() const

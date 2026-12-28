@@ -31,26 +31,26 @@ namespace Rodin::Examples::ViscoelasticFluids
   /// @brief sPTT/Oldroyd-B blood, as in the 2D driver.
   struct OldroydB
   {
-      Real etaS = 3.19e-3; ///< solvent viscosity eta_s (Pa s)
-      Real etaP = 4.0e-4;  ///< polymeric viscosity eta_p (Pa s)
-      Real lambda = 0.1;   ///< relaxation time lambda (s)
+    Real etaS = 3.19e-3; ///< solvent viscosity eta_s (Pa s)
+    Real etaP = 4.0e-4;  ///< polymeric viscosity eta_p (Pa s)
+    Real lambda = 0.1;   ///< relaxation time lambda (s)
 
-      /// @brief lambda0 = max(k lambda, lambda0_min).
-      Real lambda0Factor = 1.0;
-      Real lambda0Min = 0.0;
+    /// @brief lambda0 = max(k lambda, lambda0_min).
+    Real lambda0Factor = 1.0;
+    Real lambda0Min = 0.0;
 
-      /// @brief Linear sPTT extensibility parameter; 0 recovers Oldroyd-B.
-      Real pttEpsilon = 0.1;
+    /// @brief Linear sPTT extensibility parameter; 0 recovers Oldroyd-B.
+    Real pttEpsilon = 0.1;
   };
 
   /// @brief Carreau-Yasuda viscosity of whole blood (Cho & Kensey 1991).
   struct CarreauYasuda
   {
-      Real etaZero = 0.056;  ///< zero-shear viscosity (Pa s)
-      Real etaInf = 0.00345; ///< infinite-shear viscosity (Pa s)
-      Real lambda = 1.902;   ///< time constant (s)
-      Real n = 0.22;
-      Real a = 1.25;
+    Real etaZero = 0.056;  ///< zero-shear viscosity (Pa s)
+    Real etaInf = 0.00345; ///< infinite-shear viscosity (Pa s)
+    Real lambda = 1.902;   ///< time constant (s)
+    Real n = 0.22;
+    Real a = 1.25;
   };
 
   /**
@@ -82,26 +82,26 @@ namespace Rodin::Examples::ViscoelasticFluids
    */
   struct Owens
   {
-      Real lambdaH = 0.005;    ///< single-cell relaxation time (s)
-      Real etaPlasma = 1.2e-3; ///< plasma (solvent) viscosity (Pa s)
-      Real a0 = 1.0;           ///< aN0 at rest, a_{1,0} (1/s)
-      Real aCrit = -1.0;       ///< aN0 at gd_c (1/s); < 0: 2 a0 (JFM 2008)
-      Real gdCrit = 5.78;      ///< shear rate of the aggregation peak (1/s)
-      Real gdMax = 900.0;      ///< aN0 = 0 above it (1/s)
-      bool bFloor = true;
+    Real lambdaH = 0.005;    ///< single-cell relaxation time (s)
+    Real etaPlasma = 1.2e-3; ///< plasma (solvent) viscosity (Pa s)
+    Real a0 = 1.0;           ///< aN0 at rest, a_{1,0} (1/s)
+    Real aCrit = -1.0;       ///< aN0 at gd_c (1/s); < 0: 2 a0 (JFM 2008)
+    Real gdCrit = 5.78;      ///< shear rate of the aggregation peak (1/s)
+    Real gdMax = 900.0;      ///< aN0 = 0 above it (1/s)
+    bool bFloor = true;
 
-      /// @brief sPTT epsilon of the dumbbells (0: Hookean, Owens' model).
-      Real epsilon = 0.0;
+    /// @brief sPTT epsilon of the dumbbells (0: Hookean, Owens' model).
+    Real epsilon = 0.0;
 
-      /// @brief Initial aggregate size: < 0 the rest value n_st(0), 0 the
-      ///        developed-profile value n_st(gd(r)), > 0 that value.
-      Real nInitial = -1.0;
+    /// @brief Initial aggregate size: < 0 the rest value n_st(0), 0 the
+    ///        developed-profile value n_st(gd(r)), > 0 that value.
+    Real nInitial = -1.0;
 
-      /// @brief Inlet aggregate size: < 0 n_st(gd(r)) of the developed
-      ///        profile (equilibrium); > 0 that value (blood that left the
-      ///        heart ~1 s ago: n ~ 1 + aN0 t/2 ~ 1.5, aggregation being
-      ///        ~10 s slower than the transit).
-      Real nInlet = -1.0;
+    /// @brief Inlet aggregate size: < 0 n_st(gd(r)) of the developed
+    ///        profile (equilibrium); > 0 that value (blood that left the
+    ///        heart ~1 s ago: n ~ 1 + aN0 t/2 ~ 1.5, aggregation being
+    ///        ~10 s slower than the transit).
+    Real nInlet = -1.0;
   };
 
   /**
@@ -440,71 +440,71 @@ namespace Rodin::Examples::ViscoelasticFluids
   /// @brief Developed steady flow of the Carreau-Yasuda fluid in a pipe.
   struct DevelopedFlow
   {
-      static constexpr size_t Points = 801;
+    static constexpr size_t Points = 801;
 
-      std::vector<Real> r; ///< Distance to the axis (m).
-      std::vector<Real> velocity; ///< Over its mean.
-      std::vector<Real> shear; ///< Shear rate, not negative (1/s).
-      Real pressureGradient = 0.0;
+    std::vector<Real> r; ///< Distance to the axis (m).
+    std::vector<Real> velocity; ///< Over its mean.
+    std::vector<Real> shear; ///< Shear rate, not negative (1/s).
+    Real pressureGradient = 0.0;
 
-      DevelopedFlow() = default;
+    DevelopedFlow() = default;
 
-      /**
-       * @brief Computes the flow.
-       * @param[in] blood Fluid.
-       * @param[in] radius Radius of the pipe (m).
-       * @param[in] meanVelocity Mean velocity (m/s).
-       */
-      DevelopedFlow(const BloodModel& blood, Real radius, Real meanVelocity)
-        : r(Points),
-          velocity(Points),
-          shear(Points)
-      {
+    /**
+     * @brief Computes the flow.
+     * @param[in] blood Fluid.
+     * @param[in] radius Radius of the pipe (m).
+     * @param[in] meanVelocity Mean velocity (m/s).
+     */
+    DevelopedFlow(const BloodModel& blood, Real radius, Real meanVelocity)
+      : r(Points),
+        velocity(Points),
+        shear(Points)
+    {
+      for (size_t i = 0; i < Points; ++i)
+        r[i] = radius * static_cast<Real>(i) / static_cast<Real>(Points - 1);
+
+      // The stress eta(g) g grows with g, and eta >= eta_inf bounds g.
+      const auto getShearRate = [&blood](Real stress) {
+        return bisect([&](Real g) { return blood.getCarreauYasuda(g) * g - stress; },
+          0.0, stress / blood.carreauYasuda.etaInf,
+          [](Real low, Real high) { return high - low <= 1.0e-14 * high; });
+      };
+      const auto getMeanVelocity = [&](Real G) {
         for (size_t i = 0; i < Points; ++i)
-          r[i] = radius * static_cast<Real>(i) / static_cast<Real>(Points - 1);
+          shear[i] = getShearRate(0.5 * G * r[i]);
+        velocity.back() = 0.0;
+        for (size_t i = Points - 1; i-- > 0;)
+          velocity[i] =
+            velocity[i + 1] + 0.5 * (shear[i] + shear[i + 1]) * (r[i + 1] - r[i]);
+        Real flowRate = 0.0; // int u r dr
+        for (size_t i = 0; i + 1 < Points; ++i)
+          flowRate +=
+            0.5 * (velocity[i] * r[i] + velocity[i + 1] * r[i + 1]) * (r[i + 1] - r[i]);
+        return 2.0 * flowRate / (radius * radius);
+      };
 
-        // The stress eta(g) g grows with g, and eta >= eta_inf bounds g.
-        const auto getShearRate = [&blood](Real stress) {
-          return bisect([&](Real g) { return blood.getCarreauYasuda(g) * g - stress; },
-            0.0, stress / blood.carreauYasuda.etaInf,
-            [](Real low, Real high) { return high - low <= 1.0e-14 * high; });
-        };
-        const auto getMeanVelocity = [&](Real G) {
-          for (size_t i = 0; i < Points; ++i)
-            shear[i] = getShearRate(0.5 * G * r[i]);
-          velocity.back() = 0.0;
-          for (size_t i = Points - 1; i-- > 0;)
-            velocity[i] =
-              velocity[i + 1] + 0.5 * (shear[i] + shear[i + 1]) * (r[i + 1] - r[i]);
-          Real flowRate = 0.0; // int u r dr
-          for (size_t i = 0; i + 1 < Points; ++i)
-            flowRate +=
-              0.5 * (velocity[i] * r[i] + velocity[i + 1] * r[i + 1]) * (r[i + 1] - r[i]);
-          return 2.0 * flowRate / (radius * radius);
-        };
+      // The gradients of the Newtonian fluids with the two viscosities bracket G.
+      const auto getNewtonian = [&](Real eta) {
+        return std::log(8.0 * eta * meanVelocity / (radius * radius));
+      };
+      pressureGradient = std::exp(bisect(
+        [&](Real logG) { return getMeanVelocity(std::exp(logG)) - meanVelocity; },
+        getNewtonian(blood.carreauYasuda.etaInf),
+        getNewtonian(blood.carreauYasuda.etaZero) + 1.0,
+        [](Real low, Real high) { return high - low < 1.0e-13; }));
+      const Real mean = getMeanVelocity(pressureGradient);
+      for (Real& u : velocity)
+        u /= mean;
+    }
 
-        // The gradients of the Newtonian fluids with the two viscosities bracket G.
-        const auto getNewtonian = [&](Real eta) {
-          return std::log(8.0 * eta * meanVelocity / (radius * radius));
-        };
-        pressureGradient = std::exp(bisect(
-          [&](Real logG) { return getMeanVelocity(std::exp(logG)) - meanVelocity; },
-          getNewtonian(blood.carreauYasuda.etaInf),
-          getNewtonian(blood.carreauYasuda.etaZero) + 1.0,
-          [](Real low, Real high) { return high - low < 1.0e-13; }));
-        const Real mean = getMeanVelocity(pressureGradient);
-        for (Real& u : velocity)
-          u /= mean;
-      }
-
-      /// @brief The shear rate at a distance to the axis, linear between the points.
-      Real getShearRate(Real distance) const
-      {
-        const Real x = std::clamp<Real>(std::abs(distance), r.front(), r.back());
-        const auto next = std::upper_bound(r.begin() + 1, r.end() - 1, x) - r.begin();
-        const Real w = (x - r[next - 1]) / (r[next] - r[next - 1]);
-        return (1.0 - w) * shear[next - 1] + w * shear[next];
-      }
+    /// @brief The shear rate at a distance to the axis, linear between the points.
+    Real getShearRate(Real distance) const
+    {
+      const Real x = std::clamp<Real>(std::abs(distance), r.front(), r.back());
+      const auto next = std::upper_bound(r.begin() + 1, r.end() - 1, x) - r.begin();
+      const Real w = (x - r[next - 1]) / (r[next] - r[next - 1]);
+      return (1.0 - w) * shear[next - 1] + w * shear[next];
+    }
   };
 }
 

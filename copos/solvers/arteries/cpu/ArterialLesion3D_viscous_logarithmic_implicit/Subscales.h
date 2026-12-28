@@ -21,13 +21,13 @@ namespace Rodin::Examples::ViscoelasticFluids
   /// @brief The subscales at a point. Those of the momentum are split term by term.
   struct Subscale
   {
-      Eigen::Vector3d convection = Eigen::Vector3d::Zero(); ///< u1, of rho (u . grad) u.
-      Eigen::Vector3d pressure = Eigen::Vector3d::Zero(); ///< u2, of grad p.
-      Eigen::Vector3d stress = Eigen::Vector3d::Zero(); ///< u3, of div sigma.
+    Eigen::Vector3d convection = Eigen::Vector3d::Zero(); ///< u1, of rho (u . grad) u.
+    Eigen::Vector3d pressure = Eigen::Vector3d::Zero(); ///< u2, of grad p.
+    Eigen::Vector3d stress = Eigen::Vector3d::Zero(); ///< u3, of div sigma.
 
-      /// @brief Of the constitutive equation: a log-conformation ("psi_rb") or a stress
-      ///        ("exp").
-      Eigen::Matrix3d law = Eigen::Matrix3d::Zero();
+    /// @brief Of the constitutive equation: a log-conformation ("psi_rb") or a stress
+    ///        ("exp").
+    Eigen::Matrix3d law = Eigen::Matrix3d::Zero();
   };
 
   /**

@@ -955,15 +955,15 @@ namespace Rodin::Examples::ViscoelasticFluids
       /// @brief The parts of the energy of a state, see getEnergy.
       struct Energy
       {
-          Real kinetic; ///< rho/2 (|u|^2 + |u'|^2), u' the convective subscale
-          Real elastic; ///< eta_p/(2 lambda) tr(c - log c - I), c = exp(psi)
-          Real stored; ///< The split terms, which the next step receives.
+        Real kinetic; ///< rho/2 (|u|^2 + |u'|^2), u' the convective subscale
+        Real elastic; ///< eta_p/(2 lambda) tr(c - log c - I), c = exp(psi)
+        Real stored; ///< The split terms, which the next step receives.
 
-          /// @return Their sum.
-          Real getTotal() const
-          {
-            return kinetic + elastic + stored;
-          }
+        /// @return Their sum.
+        Real getTotal() const
+        {
+          return kinetic + elastic + stored;
+        }
       };
   };
 
@@ -2197,10 +2197,10 @@ namespace Rodin::Examples::ViscoelasticFluids
   /// @brief Fluid and step of a run of the study of the energy.
   struct EnergyCase
   {
-      Real lambda; ///< Relaxation time.
-      Real viscosity; ///< Total viscosity.
-      Real beta; ///< Share of the solvent in it.
-      Real timeStep; ///< Time step.
+    Real lambda; ///< Relaxation time.
+    Real viscosity; ///< Total viscosity.
+    Real beta; ///< Share of the solvent in it.
+    Real timeStep; ///< Time step.
   };
 
   /// @brief Regimes where the elasticity, the inertia or the relaxation dominate.

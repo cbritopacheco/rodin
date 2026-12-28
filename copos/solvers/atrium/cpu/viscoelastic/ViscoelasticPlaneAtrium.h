@@ -80,11 +80,11 @@ namespace Rodin::Examples::Heart
       ///        so the first step has the order too.
       struct TimeScheme
       {
-          std::size_t order = 1; ///< From 1 to 3.
+        std::size_t order = 1; ///< From 1 to 3.
 
-          /// @brief Projections that an order above one extrapolates, a sum of
-          ///        Copos::Flow::SplitTerm.
-          unsigned extrapolated = Copos::Flow::SplitStrain;
+        /// @brief Projections that an order above one extrapolates, a sum of
+        ///        Copos::Flow::SplitTerm.
+        unsigned extrapolated = Copos::Flow::SplitStrain;
       };
 
       /**
