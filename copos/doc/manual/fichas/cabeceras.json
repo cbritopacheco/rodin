@@ -1165,9 +1165,15 @@
   },
   {
    "file": "copos/include/Copos/Coupling/Options.h",
-   "role": "Lee el método, las correcciones, la tolerancia y el coeficiente, con el prefijo de cada programa.",
+   "role": "Lee el método, las correcciones, la tolerancia y el coeficiente, y los datos de la aceleración IQN-ILS, con el prefijo de cada programa.",
    "used_by": "`CoronaryArtery_FSI_Theta_PETSc_Seq`, los `CoronaryArtery_*Explicit*` y `AtriumFSI_Theta_PETSc_MPI`.",
    "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Coupling/InterfaceQuasiNewton.h",
+   "role": "Acelera las pasadas entre la sangre y la pared (IQN-ILS) con las diferencias de las pasadas anteriores, también las de los últimos pasos de tiempo.",
+   "used_by": "`CoronaryArtery_Explicit_PoroElastic_MPI`.",
+   "notes": "En cada pasada, `add` toma los datos y su imagen y devuelve el residuo relativo; `getNext` da los datos de la siguiente. `start` abre el paso."
   },
   {
    "file": "copos/include/Copos/Flow/Backflow.h",
@@ -1404,6 +1410,36 @@
    "notes": "Cada programa hereda `PoroelasticArtery` y añade las opciones de su acoplamiento."
   },
   {
+   "file": "copos/include/Copos/Coronary/ClosedLoop.h",
+   "role": "El ventrículo 0D, los vasos pequeños de cada salida y las presiones de las caras abiertas.",
+   "used_by": "Los tres programas de la arteria en `poroelastic/`.",
+   "notes": "`advance` abre el paso y `finish` lo cierra con los caudales de la arteria."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/ArteryBlood.h",
+   "role": "Espacios, campos y forma débil de la sangre con la malla que se mueve. Calcula los caudales y el deslizamiento.",
+   "used_by": "Los tres programas de la arteria en `poroelastic/`.",
+   "notes": "No tiene términos en la interfaz: cada acoplamiento añade los suyos a `flow` antes del primer cálculo."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/ArteryWall.h",
+   "role": "Espacios, campos y forma débil de la pared por capas, con Newmark, preesfuerzo y su Newton.",
+   "used_by": "Los tres programas de la arteria en `poroelastic/`.",
+   "notes": "El programa añade la carga de la sangre a `equilibrium` y después llama a `prepare`."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/RobinInterface.h",
+   "role": "Añade a la sangre y a la pared la condición de Robin de cada lado, y actualiza la tracción que intercambian.",
+   "used_by": "Los dos programas explícitos de `poroelastic/`.",
+   "notes": "Se construye antes de `ArteryWall::prepare`."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/ArteryOutput.h",
+   "role": "Escribe los campos de la sangre y de la pared para ParaView.",
+   "used_by": "Los tres programas de la arteria en `poroelastic/`.",
+   "notes": "Escribe la posición de referencia al construirse, así que va después de `ArteryWall::prepare` y antes del preesfuerzo."
+  },
+  {
    "file": "copos/include/Copos/Coronary/WallLayers.h",
    "role": "Factor de rigidez de las tres capas de la pared.",
    "used_by": "`CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq` y `PoroelasticArtery.h`.",
@@ -1546,6 +1582,12 @@
    "role": "Lee las opciones de la línea de órdenes, con límites.",
    "used_by": "Todos los programas con PETSc.",
    "notes": "Un valor fuera de los límites detiene el programa. El valor de fábrica se escribe una vez, donde se declara la variable. `requireAllRead(prefijo)` detiene el programa si queda una opción con ese prefijo que nadie leyó: hoy solo la usa `Pathlines3D`. Lo prueba `OptionsTest`."
+  },
+  {
+   "file": "copos/include/Copos/Run/MatrixFreeSolver.h",
+   "role": "GMRES, u otro método de Krylov, para un sistema del que solo se conoce el producto por un vector.",
+   "used_by": "`CoronaryArtery_Monolithic_PoroElastic_MPI`.",
+   "notes": "Parar en el límite de iteraciones no es un error: sirve para las correcciones de un Newton."
   },
   {
    "file": "copos/include/Copos/Run/Program.h",

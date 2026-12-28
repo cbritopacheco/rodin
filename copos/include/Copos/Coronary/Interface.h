@@ -345,6 +345,84 @@ namespace Copos::Coronary
       pairs.emplace_back(wet.vertices[k], wall.vertices[*match[k]]);
     return pairs;
   }
+
+  /**
+   * @brief Copies the values of the nodes of the interface from one mesh to the other,
+   *        in a program with one process.
+   *
+   * The fields are vector fields of degree one. InterfaceScatter does the same between
+   * distributed meshes.
+   */
+  class InterfacePairs
+  {
+    public:
+      /**
+       * @brief Pairs the vertices of the interface, with the meshes in the reference
+       *        position.
+       * @tparam SolidField Vector field of PETSc on the mesh of the wall.
+       * @tparam FluidField Vector field of PETSc on the mesh of the fluid.
+       * @param[in] solid Any field of the space of the wall.
+       * @param[in] solidLabels Labels of the interface in the mesh of the wall.
+       * @param[in] fluid Any field of the space of the fluid.
+       * @param[in] fluidLabels Labels of the interface in the mesh of the fluid.
+       */
+      template <class SolidField, class FluidField>
+      InterfacePairs(const SolidField& solid, const InterfaceLabels& solidLabels,
+        const FluidField& fluid, const InterfaceLabels& fluidLabels)
+      {
+        const auto& solidSpace = solid.getFiniteElementSpace();
+        const auto& fluidSpace = fluid.getFiniteElementSpace();
+        for (const auto& [wet, dry] : matchVertices(
+               fluidSpace.getMesh(), fluidLabels, solidSpace.getMesh(), solidLabels))
+          for (Rodin::Index c = 0; c < 3; ++c)
+            m_rows.emplace_back(fluidSpace.getGlobalIndex({0, wet}, c),
+              solidSpace.getGlobalIndex({0, dry}, c));
+      }
+
+      /**
+       * @brief Copies the values of the wall to the fluid.
+       * @tparam SolidField Vector field of PETSc on the mesh of the wall.
+       * @tparam FluidField Vector field of PETSc on the mesh of the fluid.
+       * @param[in] solid Field of the wall.
+       * @param[in,out] fluid Field of the fluid. It keeps its values outside the
+       *                interface.
+       */
+      template <class SolidField, class FluidField>
+      void copyToFluid(const SolidField& solid, FluidField& fluid) const
+      {
+        for (const auto& [wet, dry] : m_rows)
+          fluid[wet] = solid[dry];
+        solid.flush();
+        fluid.flush();
+      }
+
+      /**
+       * @brief Copies the values of the fluid to the wall.
+       * @tparam FluidField Vector field of PETSc on the mesh of the fluid.
+       * @tparam SolidField Vector field of PETSc on the mesh of the wall.
+       * @param[in] fluid Field of the fluid.
+       * @param[in,out] solid Field of the wall. It keeps its values outside the
+       *                interface.
+       */
+      template <class FluidField, class SolidField>
+      void copyToSolid(const FluidField& fluid, SolidField& solid) const
+      {
+        for (const auto& [wet, dry] : m_rows)
+          solid[dry] = fluid[wet];
+        fluid.flush();
+        solid.flush();
+      }
+
+      /// @brief Returns the number of pairs of vertices.
+      std::size_t getSize() const
+      {
+        return m_rows.size() / 3;
+      }
+
+    private:
+      /// Degree of freedom of the fluid and its twin of the wall.
+      std::vector<std::pair<Rodin::Index, Rodin::Index>> m_rows;
+  };
 }
 
 #endif

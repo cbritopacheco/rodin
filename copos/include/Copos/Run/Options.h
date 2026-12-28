@@ -317,6 +317,22 @@ namespace Copos::Run
     setDefaultOption(name + "ksp_rtol", "1e-12");
     setDirectSolver(prefix);
   }
+
+  /**
+   * @brief Makes a linear solver use conjugate gradients with algebraic multigrid by
+   *        default.
+   *
+   * It suits the harmonic fields, whose matrices are symmetric and positive.
+   *
+   * @param[in] prefix Prefix of the solver, without the leading dash.
+   */
+  inline void setMultigridSolver(const std::string& prefix)
+  {
+    const std::string name = "-" + prefix;
+    setDefaultOption(name + "ksp_type", "cg");
+    setDefaultOption(name + "pc_type", "gamg");
+    setDefaultOption(name + "ksp_rtol", "1e-10");
+  }
 }
 
 #endif

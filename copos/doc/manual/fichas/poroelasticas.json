@@ -161,7 +161,7 @@
      "role": "Parámetros y opciones que comparten los tres programas: mallas, sangre, pared, calibración y escritura."
     },
     {
-     "part": "`Config` y `readOptions`",
+     "part": "`Config` y `readConfig`",
      "role": "Opciones propias de este programa: acoplamiento y coeficiente de Robin."
     },
     {
@@ -173,32 +173,40 @@
      "role": "Significado de las etiquetas de las mallas."
     },
     {
-     "part": "`CoupledVentricle` (`PoroelasticArtery.h`)",
-     "role": "Ventrículo 0D poroelástico con la entrada de la arteria. `warmUp` recorre los latidos previos."
-    },
-    {
      "part": "`loadMesh` (`Copos/Run/DistributedMesh.h`)",
      "role": "Lee la malla, la escala y la reparte entre los procesos."
+    },
+    {
+     "part": "`ClosedLoop` (`Copos/Coronary/ClosedLoop.h`)",
+     "role": "El ventrículo 0D, los vasos pequeños de cada salida y las presiones de las caras abiertas. `advance` abre el paso y `finish` lo cierra con los caudales de la arteria."
+    },
+    {
+     "part": "`ArteryBlood` (`Copos/Coronary/ArteryBlood.h`)",
+     "role": "Espacios, campos y forma débil de la sangre con la malla que se mueve. Calcula los caudales y el deslizamiento."
+    },
+    {
+     "part": "`ArteryWall` (`Copos/Coronary/ArteryWall.h`)",
+     "role": "Espacios, campos y forma débil de la pared con Newmark, preesfuerzo y su Newton."
+    },
+    {
+     "part": "`RobinInterface` (`Copos/Coronary/RobinInterface.h`)",
+     "role": "Añade a la sangre y a la pared la condición de Robin de cada lado, y actualiza la tracción que intercambian."
+    },
+    {
+     "part": "`InterfaceQuasiNewton` (`Copos/Coupling/InterfaceQuasiNewton.h`)",
+     "role": "Acelera las pasadas entre la sangre y la pared (IQN-ILS) con las diferencias de las pasadas anteriores."
+    },
+    {
+     "part": "`ArteryOutput` (`Copos/Coronary/ArteryOutput.h`)",
+     "role": "Escribe los campos para ParaView. `openTable` abre la tabla y pone el nombre de las columnas."
     },
     {
      "part": "`InterfaceScatter` (`Copos/Coronary/InterfaceScatter.h`)",
      "role": "Lleva los valores nodales entre las dos caras de la interfaz, con cualquier número de procesos."
     },
     {
-     "part": "`setNodalAverage` (`Copos/Coronary/NodalAverage.h`)",
-     "role": "Divide una carga entre el peso de cada nodo."
-    },
-    {
      "part": "`calibrateOutlets` (`Copos/Coronary/PoroelasticArtery.h`) y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
      "role": "Ajustan $R_a$, $R_v$ y $C$ de cada salida y la avanzan un paso. `TubeViscosity.h` da la viscosidad de los vasos pequeños."
-    },
-    {
-     "part": "Problema `flow`",
-     "role": "Forma débil del fluido con estabilización, salidas y término de Robin."
-    },
-    {
-     "part": "Problemas `ale` y `solid`",
-     "role": "Movimiento de la malla y dinámica de la pared."
     },
     {
      "part": "`prestressWall` (`Copos/Coronary/StartLoad.h`)",
@@ -221,13 +229,7 @@
      "role": "Paso 0D, predictor, pasadas fluido-pared, caudales, salidas y escritura."
     }
    ],
-   "improvements": [
-    {
-     "what": "Llevar a una cabecera común las formas de la pared y del fluido.",
-     "why": "Los tres programas de la familia las repiten.",
-     "priority": "media"
-    }
-   ]
+   "improvements": []
   },
   {
    "name": "CoronaryArtery_Monolithic_PoroElastic_MPI",
@@ -347,7 +349,7 @@
      "role": "Parámetros y opciones que comparten los tres programas: mallas, sangre, pared, calibración y escritura."
     },
     {
-     "part": "`Config` y `readOptions`",
+     "part": "`Config` y `readConfig`",
      "role": "Opciones propias de este programa: Newton y geometría."
     },
     {
@@ -359,32 +361,40 @@
      "role": "Lee la malla, la escala y la reparte entre los procesos."
     },
     {
-     "part": "`InterfaceScatter` (`Copos/Coronary/InterfaceScatter.h`)",
-     "role": "Lleva los valores nodales entre las dos caras de la interfaz, con cualquier número de procesos."
+     "part": "`ClosedLoop` (`Copos/Coronary/ClosedLoop.h`)",
+     "role": "El ventrículo 0D, los vasos pequeños de cada salida y las presiones de las caras abiertas. `advance` abre el paso y `finish` lo cierra con los caudales de la arteria."
     },
     {
-     "part": "`CoupledVentricle` (`PoroelasticArtery.h`)",
-     "role": "Ventrículo 0D poroelástico con la entrada de la arteria. `warmUp` recorre los latidos previos."
+     "part": "`ArteryBlood` (`Copos/Coronary/ArteryBlood.h`)",
+     "role": "Espacios, campos y forma débil de la sangre con la malla que se mueve. Calcula los caudales y el deslizamiento."
+    },
+    {
+     "part": "`ArteryWall` (`Copos/Coronary/ArteryWall.h`)",
+     "role": "Espacios, campos y forma débil de la pared con Newmark, preesfuerzo y su Newton."
+    },
+    {
+     "part": "`DirichletBlood` (`DirichletBlood.h`, en la carpeta del programa)",
+     "role": "El mapa $F$: de la velocidad de la pared a la carga de la sangre sobre ella, y su tangente con la misma matriz."
+    },
+    {
+     "part": "`MatrixFreeSolver` (`Copos/Run/MatrixFreeSolver.h`)",
+     "role": "GMRES con el producto $Jz=z-dS\\,dF\\,z$, sin formar la matriz."
+    },
+    {
+     "part": "`ArteryOutput` (`Copos/Coronary/ArteryOutput.h`)",
+     "role": "Escribe los campos para ParaView. `openTable` abre la tabla y pone el nombre de las columnas."
+    },
+    {
+     "part": "`InterfaceScatter` (`Copos/Coronary/InterfaceScatter.h`)",
+     "role": "Lleva los valores nodales entre las dos caras de la interfaz, con cualquier número de procesos."
     },
     {
      "part": "`calibrateOutlets` (`Copos/Coronary/PoroelasticArtery.h`) y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
      "role": "Ajustan $R_a$, $R_v$ y $C$ de cada salida y la avanzan un paso. `TubeViscosity.h` da la viscosidad de los vasos pequeños."
     },
     {
-     "part": "Problemas `flow`, `ale`, `solid`",
-     "role": "Formas débiles del fluido, de la malla y de la pared."
-    },
-    {
-     "part": "`loadToTraction`, `getInterfaceLoad`",
+     "part": "`loadToTraction`",
      "role": "Pasan la reacción variacional del fluido a carga sobre la pared."
-    },
-    {
-     "part": "`fluidSolve`, `setInterfaceVelocity`",
-     "role": "Resuelven el fluido con velocidad impuesta en la interfaz."
-    },
-    {
-     "part": "`jacobianAction`",
-     "role": "Producto de la jacobiana por un vector: un fluido y una pared linealizados."
     },
     {
      "part": "Bucle de Newton dentro del bucle de geometría",
@@ -531,7 +541,7 @@
      "role": "Parámetros y opciones que comparten los tres programas: mallas, sangre, pared, calibración y escritura."
     },
     {
-     "part": "`Config` y `readOptions`",
+     "part": "`Config` y `readConfig`",
      "role": "Opciones propias de este programa."
     },
     {
@@ -543,20 +553,32 @@
      "role": "Lectura y movimiento de las mallas."
     },
     {
+     "part": "`ClosedLoop` (`Copos/Coronary/ClosedLoop.h`)",
+     "role": "El ventrículo 0D, los vasos pequeños de cada salida y las presiones de las caras abiertas. `advance` abre el paso y `finish` lo cierra con los caudales de la arteria."
+    },
+    {
+     "part": "`ArteryBlood` (`Copos/Coronary/ArteryBlood.h`)",
+     "role": "Espacios, campos y forma débil de la sangre con la malla que se mueve. Calcula los caudales y el deslizamiento."
+    },
+    {
+     "part": "`ArteryWall` (`Copos/Coronary/ArteryWall.h`)",
+     "role": "Espacios, campos y forma débil de la pared con Newmark, preesfuerzo y su Newton."
+    },
+    {
+     "part": "`RobinInterface` (`Copos/Coronary/RobinInterface.h`)",
+     "role": "Añade a la sangre y a la pared la condición de Robin de cada lado, y actualiza la tracción que intercambian."
+    },
+    {
+     "part": "`ArteryOutput` (`Copos/Coronary/ArteryOutput.h`)",
+     "role": "Escribe los campos para ParaView. `openTable` abre la tabla y pone el nombre de las columnas."
+    },
+    {
      "part": "`tagRing` (`Copos/Coronary/Mesh.h`) y `matchVertices` (`Copos/Coronary/Interface.h`)",
      "role": "Banda fija junto a la entrada y parejas de vértices de la interfaz."
     },
     {
      "part": "`calibrateOutlets` (`Copos/Coronary/PoroelasticArtery.h`) y `TissueOutlet` (`Copos/Coronary/TissueOutlet.h`)",
      "role": "Ajustan $R_a$, $R_v$ y $C$ de cada salida y la avanzan un paso. `TubeViscosity.h` da la viscosidad de los vasos pequeños."
-    },
-    {
-     "part": "`CoupledVentricle` (`PoroelasticArtery.h`)",
-     "role": "Ventrículo 0D poroelástico con la entrada de la arteria. `warmUp` recorre los latidos previos."
-    },
-    {
-     "part": "Problemas `flow`, `ale`, `solid`",
-     "role": "Formas débiles."
     },
     {
      "part": "`prestressWall` (`Copos/Coronary/StartLoad.h`)",
@@ -583,11 +605,6 @@
     {
      "what": "Decidir si se mantiene este programa.",
      "why": "La versión MPI con un proceso hace lo mismo y tiene más opciones.",
-     "priority": "media"
-    },
-    {
-     "what": "Llevar a una cabecera común las formas de la pared y del fluido.",
-     "why": "Los tres programas de la familia las repiten.",
      "priority": "media"
     }
    ]

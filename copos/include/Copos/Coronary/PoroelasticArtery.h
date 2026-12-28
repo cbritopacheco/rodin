@@ -20,7 +20,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <map>
 #include <numbers>
 #include <ostream>
@@ -41,6 +44,7 @@
 #include "Copos/Coronary/TubeViscosity.h"
 #include "Copos/Coronary/WallLayers.h"
 #include "Copos/Run/Options.h"
+#include "Copos/Run/Program.h"
 #include "Copos/Ventricle/PoroelasticLV.h"
 
 namespace Copos::Coronary
@@ -100,6 +104,25 @@ namespace Copos::Coronary
     if constexpr (std::is_same_v<Boundary, BoundarySolid>)
       labels.insert(Boundary::Outer.begin(), Boundary::Outer.end());
     requireFaces(mesh, labels);
+  }
+
+  /**
+   * @brief Checks a mesh and labels the ring of the wall that touches the inlet.
+   *
+   * The ring is clamped. The ends of the outlets are free, with springs and dampers.
+   *
+   * @tparam Boundary Labels of the mesh, BoundaryFluid or BoundarySolid.
+   * @param[in,out] mesh Whole mesh.
+   */
+  template <class Boundary>
+  void prepareMesh(LocalMesh& mesh)
+  {
+    requireBoundary<Boundary>(mesh);
+    const std::size_t faces =
+      tagRing(mesh, Boundary::FSI, Boundary::FSIRing, Boundary::Inlet);
+    std::cout << "Ring of the "
+              << (std::is_same_v<Boundary, BoundarySolid> ? "wall" : "fluid") << ": "
+              << faces << " face(s)\n";
   }
 
   /// @brief Parameters of the artery, in SI units.
@@ -252,6 +275,24 @@ namespace Copos::Coronary
     readOption("-coronary_grade_adventitia", cfg.layers.adventitia, 0.0);
   }
 
+  /// @brief Data of the open faces of the blood, by label.
+  struct OpenFaces
+  {
+    std::map<Rodin::Geometry::Attribute, Rodin::Real> pressure; ///< In Pa.
+
+    /// Resistance of the arterioles times the area of the outlet, which acts on the new
+    /// velocity (Pa s/m).
+    std::map<Rodin::Geometry::Attribute, Rodin::Real> resistance;
+  };
+
+  /// @brief Flows of the blood through the open faces, positive outwards, in m^3/s.
+  struct ArteryFlows
+  {
+    Rodin::Real inlet = 0.0;
+    Rodin::Real outlets = 0.0; ///< Sum of all the outlets.
+    std::map<Rodin::Geometry::Attribute, Rodin::Real> byOutlet;
+  };
+
   /// @brief Pressures at the two ends of the small vessels, in Pa.
   struct PerfusionPressures
   {
@@ -399,21 +440,35 @@ namespace Copos::Coronary
   };
 
   /**
-   * @brief Prints the factors of the scenario and the folder of the results.
-   * @param[in] scenario Case of the study.
-   * @param[in] folder Folder of the results.
+   * @brief Finds the scenario, gives its blood to the artery and makes the folder of the
+   *        results.
+   * @param[in,out] cfg Parameters, with the name of the scenario.
+   * @param[in] prefix Start of the name of the folder when the command line gives none.
+   *            The scenario follows it.
+   * @return Case of the study.
    */
-  inline void printScenario(
-    const Rodin::Examples::Heart::Scenario& scenario, const std::string& folder)
+  inline Rodin::Examples::Heart::Scenario prepareScenario(
+    PoroelasticArtery& cfg, const std::string& prefix)
   {
+    const auto scenario = Rodin::Examples::Heart::Scenario::make(cfg.scenario);
+    cfg.viscosity = scenario.blood();
+    if (cfg.resultsDir.empty())
+      cfg.resultsDir = prefix + scenario.name;
+    std::filesystem::create_directories(cfg.resultsDir);
+    if (!Run::isRoot())
+      return scenario;
+    int processes = 1;
+    MPI_Comm_size(PETSC_COMM_WORLD, &processes);
+    Rodin::Alert::Info() << "Processes: " << processes << Rodin::Alert::Raise;
     Rodin::Alert::Info() << "Scenario '" << scenario.name << "': aortic conductance x"
                          << scenario.aorticConductance << ", blood viscosity x"
                          << scenario.bloodViscosity << ", wall thickness x"
                          << scenario.wallThickness << ", passive stiffness x"
                          << scenario.passiveStiffness << ", vascular compliance x"
                          << scenario.storageCompliance << ", permeability x"
-                         << scenario.permeability << "  -> " << folder
+                         << scenario.permeability << "  -> " << cfg.resultsDir
                          << Rodin::Alert::Raise;
+    return scenario;
   }
 
   /**
@@ -442,18 +497,17 @@ namespace Copos::Coronary
    *
    * @param[in] cfg Parameters, with the scenario.
    * @param[in] start Pressures at the start of the coupled run.
-   * @param[in] print Whether this process writes the result.
    * @return Pressures of the healthy ventricle after the same beats.
    */
   inline PerfusionPressures getRestingPressures(
-    const PoroelasticArtery& cfg, const PerfusionPressures& start, bool print)
+    const PoroelasticArtery& cfg, const PerfusionPressures& start)
   {
     if (cfg.scenario == "healthy" || cfg.zeroDWarmupCycles == 0)
       return start;
     const PerfusionPressures rest =
       CoupledVentricle(Rodin::Examples::Heart::Scenario::make("healthy"), 0.0)
         .warmUp(cfg, 1.0);
-    if (print)
+    if (Run::isRoot())
       Rodin::Alert::Info() << "[calib] healthy reference budget: p_ar=" << rest.arterial
                            << " Pa  p~=" << rest.tissue << " Pa" << Rodin::Alert::Raise;
     return rest;
@@ -474,12 +528,11 @@ namespace Copos::Coronary
    * @param[in] viscosity Apparent viscosity of the blood in a tube.
    * @param[in] rest Pressures of the healthy ventricle, which set the resistances.
    * @param[in] start Pressures at the start of the coupled run.
-   * @param[in] print Whether this process writes the result.
    * @param[in,out] outlets Outlets by label, with their areas.
    */
   inline void calibrateOutlets(const PoroelasticArtery& cfg,
     const TubeViscosity& viscosity, const PerfusionPressures& rest,
-    const PerfusionPressures& start, bool print,
+    const PerfusionPressures& start,
     std::map<Rodin::Geometry::Attribute, TissueOutlet>& outlets)
   {
     using Rodin::Real;
@@ -507,6 +560,7 @@ namespace Copos::Coronary
     const Real dPv = std::max<Real>(fv * dP, 1.0);
     const Real dPa = std::max<Real>((1.0 - fv) * dP, 1.0);
     const Real muN = cfg.newtonianCalibrationViscosity;
+    const bool print = Run::isRoot();
 
     // Radius r and velocity v at rest of each limb give the shear rate g = 4 v / r, the
     // length L = r dp / (2 mu g) and the transit time T = L / v.
@@ -580,32 +634,39 @@ namespace Copos::Coronary
   }
 
   /**
-   * @brief Writes the names of the columns that all the programs have.
-   * @param[in,out] csv File of the results. The line stays open.
+   * @brief Opens the table of the results and writes the names of its columns.
+   * @param[in] path Name of the file.
+   * @param[in] ownColumns Names of the columns that only one program has, each one after
+   *            a comma.
+   * @return File in the first process. In the others it is closed, so what they write is
+   *         lost.
    */
-  inline void writeColumns(std::ostream& csv)
+  inline std::ofstream openTable(const std::string& path, const std::string& ownColumns)
   {
+    std::ofstream csv;
+    if (!Run::isRoot())
+      return csv;
+    csv.exceptions(std::ios::failbit | std::ios::badbit);
+    csv.open(path);
     csv << std::setprecision(12);
     csv << "t,lv_y,lv_y_epi,lv_h,lv_phi,lv_pv,lv_par,lv_pd,lv_pf,lv_pP,lv_lambda_bar"
         << ",lv_q_ar,lv_q_ven,lv_shear_rate,lv_nu_eff"
         << ",q_in,q_out_total,q_tissue,q_lumped";
     for (const auto outlet : BoundaryFluid::Outlets)
       csv << ",q_out_" << outlet << ",p_c_" << outlet;
-    csv << ",ptm_mean,phi_a_mean,phi_v_mean,stored_volume";
+    csv << ",ptm_mean,phi_a_mean,phi_v_mean,stored_volume" << ownColumns << '\n';
+    return csv;
   }
 
   /**
-   * @brief Writes the values of these columns at the end of a step.
-   * @param[in,out] csv File of the results. The line stays open.
+   * @brief Writes the common values at the end of a step.
+   * @param[in,out] csv Table of the results. The line stays open.
    * @param[in] ventricle Ventricle.
-   * @param[in] inflow Flow through the inlet, positive out of the artery (m^3/s).
-   * @param[in] outflow Flow through all the outlets (m^3/s).
-   * @param[in] flows Flow through each outlet (m^3/s).
+   * @param[in] flows Flows of the artery.
    * @param[in] outlets Outlets by label.
    */
   inline void writeValues(std::ostream& csv, const CoupledVentricle& ventricle,
-    Rodin::Real inflow, Rodin::Real outflow,
-    const std::map<Rodin::Geometry::Attribute, Rodin::Real>& flows,
+    const ArteryFlows& flows,
     const std::map<Rodin::Geometry::Attribute, TissueOutlet>& outlets)
   {
     using Rodin::Real;
@@ -613,12 +674,12 @@ namespace Copos::Coronary
     csv << s.t << ',' << s.y << ',' << s.yEpi << ',' << s.thickness << ',' << s.phi << ','
         << s.pv << ',' << s.par << ',' << s.pd << ',' << s.pf << ',' << s.pP << ','
         << s.lambdaBar << ',' << s.qArterial << ',' << s.qVenous << ',' << s.shearRate
-        << ',' << s.poreViscosity << ',' << inflow << ',' << outflow << ','
+        << ',' << s.poreViscosity << ',' << flows.inlet << ',' << flows.outlets << ','
         << ventricle.tissueFlow << ',' << ventricle.getInput().gammaAr * (s.par - s.pf);
     Real ptm = 0.0, phiA = 0.0, phiV = 0.0, volume = 0.0;
     for (const auto& [label, outlet] : outlets)
     {
-      csv << ',' << flows.at(label) << ',' << outlet.pc;
+      csv << ',' << flows.byOutlet.at(label) << ',' << outlet.pc;
       ptm += outlet.ptm;
       phiA += outlet.phiA;
       phiV += outlet.phiV;

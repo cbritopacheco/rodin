@@ -286,6 +286,12 @@ namespace
     return second ? (1.5 * a - 2.0 * b + 0.5 * c) / dt : (a - b) / dt;
   }
 
+  /// Values of a wall at the end of a step, with those of the vessels.
+  struct Row
+  {
+    Real t, pv, par, pext, Q, qv, qven, phiMin, phiMean, r_in, r_out, pP;
+  };
+
   // ---------------------------------------------------------------------------
   // Radially resolved wall.
   // ---------------------------------------------------------------------------
@@ -411,23 +417,28 @@ namespace
         r[iphi(c)] /= Vw0;
     }
 
-    /// Reference-volume averages and diagnostics of a converged state.
-    void diagnostics(
-      const Vec& x, Real& pfMean, Real& qven, Real& phiMin, Real& phiMean) const
+    /// Averages over the reference volume and diagnostics of a converged state, before
+    /// the step is stored.
+    Row diagnose(const Vec& x) const
     {
-      pfMean = qven = phiMean = 0.0;
-      phiMin = 1e300;
+      Row row{};
+      row.phiMin = 1e300;
       for (int c = 0; c < N; ++c)
       {
         Real lr, lt;
         kin(x, c, lr, lt);
-        const Real nu = pore.nu(lr, lt, x[iphi(c)], Qa);
+        const Real phi = x[iphi(c)];
+        const Real nu = pore.nu(lr, lt, phi, Qa);
         const Real dV = cells.volume(c);
-        pfMean += pf(x, c) * dV / Vw0;
-        qven += in.venousConductance / nu * (pf(x, c) - psv) * dV / Vw0;
-        phiMin = std::min(phiMin, x[iphi(c)]);
-        phiMean += x[iphi(c)] * dV / Vw0;
+        row.pext += pf(x, c) * dV / Vw0;
+        row.qven += in.venousConductance / nu * (pf(x, c) - psv) * dV / Vw0;
+        row.phiMin = std::min(row.phiMin, phi);
+        row.phiMean += phi * dV / Vw0;
+        row.pP += pore.pP(phi) * dV / Vw0;
       }
+      row.r_in = x[ir(0)];
+      row.r_out = x[ir(N)];
+      return row;
     }
 
     void storeKinematics(const Vec& x)
@@ -538,6 +549,21 @@ namespace
       r[5] = bdf(x[5], xn[5], xnm1[5], dt, second) - (supplyRate - qven) / Vw0;
     }
 
+    /// Values of a converged state, before the step is stored. The mean multiplier has
+    /// the viscous radial stress, as in the 0D model.
+    Row diagnose(const Vec& x) const
+    {
+      Row row{};
+      const Kin k = kin(x);
+      row.pext = k.pf;
+      row.qven = in.venousConductance / k.nu * (k.pf - psv);
+      row.phiMin = row.phiMean = x[5];
+      row.pP = pore.pP(x[5]);
+      row.r_in = in.R0 + x[4] - 0.5 * in.d0 * k.lr;
+      row.r_out = in.R0 + x[4] + 0.5 * in.d0 * k.lr;
+      return row;
+    }
+
     Vec initial(Real) const
     {
       Vec x = Vec::Zero(6);
@@ -554,10 +580,16 @@ namespace
     }
   };
 
-  struct Row
+  /// Opens a table to add one row, and writes the names of the columns when it is new.
+  std::ofstream openSummary(const std::string& path, const std::string& columns)
   {
-    Real t, pv, par, pext, Q, qv, qven, phiMin, phiMean, r_in, r_out, pP;
-  };
+    const bool isNew = !std::ifstream(path).good();
+    std::ofstream table(path, std::ios::app);
+    if (isNew)
+      table << columns << '\n';
+    table << std::setprecision(10);
+    return table;
+  }
 
   // ---------------------------------------------------------------------------
   // Passive inflation test.
@@ -582,13 +614,10 @@ namespace
               << " rel_err_pct=" << 100.0 * std::abs(p - exact) / exact << '\n';
     if (a.has("summary"))
     {
-      const std::string path = a.get("summary", "");
-      const bool fresh = !std::ifstream(path).good();
-      std::ofstream s(path, std::ios::app);
-      if (fresh)
-        s << "cells,stretch,p_exact_kPa,p_num_kPa,rel_err_pct\n";
-      s << std::setprecision(10) << N << ',' << si << ',' << exact / 1e3 << ',' << p / 1e3
-        << ',' << 100.0 * std::abs(p - exact) / exact << '\n';
+      std::ofstream s = openSummary(
+        a.get("summary", ""), "cells,stretch,p_exact_kPa,p_num_kPa,rel_err_pct");
+      s << N << ',' << si << ',' << exact / 1e3 << ',' << p / 1e3 << ','
+        << 100.0 * std::abs(p - exact) / exact << '\n';
     }
     return 0;
   }
@@ -641,7 +670,13 @@ namespace
     bool failed = false;
     Real phiMinAll = 1e300;
 
-    auto cycleLoop = [&](auto& wall, auto pextOf, auto rowOf, auto stateVec) {
+    auto cycleLoop = [&](auto& wall) {
+      // State of a cycle that the next one repeats, with every value of order one.
+      const auto getScaledState = [&](const Vec& x) {
+        Vec state(x.size() + 1);
+        state << x.cwiseQuotient(wall.typical()), bed.ptm / 1e3;
+        return state;
+      };
       Vec x = wall.initial(hist.pv.front());
       wall.xn = x;
       wall.xnm1 = x;
@@ -657,7 +692,7 @@ namespace
       Real supply = bed.qv;
       auto F = [&](const Vec& v, Vec& r) { wall.residual(v, r, supply); };
       NewtonSolver<decltype(F)> ns{F, wall.typical()};
-      Vec endPrev = stateVec(x);
+      Vec endPrev = getScaledState(x);
       for (cycle = 0; cycle < maxCycles; ++cycle)
       {
         std::vector<Row> rows;
@@ -677,24 +712,22 @@ namespace
             return;
           }
           // Load and diagnostics with the rates of this step, then shift.
-          const Real pext = pextOf(x);
-          Row row = rowOf(x);
+          Row row = wall.diagnose(x);
           wall.xnm1 = wall.xn;
           wall.xn = x;
           if constexpr (requires { wall.storeKinematics(x); })
             wall.storeKinematics(x);
-          bed.update(viscosity, par, pext, dt);
+          bed.update(viscosity, par, row.pext, dt);
           supply = bed.qv;
           row.t = wall.t;
           row.pv = pv;
           row.par = par;
-          row.pext = pext;
           row.Q = bed.Q;
           row.qv = bed.qv;
           phiMinAll = std::min(phiMinAll, row.phiMin);
           rows.push_back(row);
         }
-        Vec end = stateVec(x);
+        Vec end = getScaledState(x);
         mismatch = ((end - endPrev).array().abs()).maxCoeff();
         endPrev = end;
         last = rows;
@@ -711,52 +744,12 @@ namespace
     if (mode == "radial")
     {
       RadialWall wall(in, a.get("cells", 64));
-      auto pextOf = [&](const Vec& x) {
-        Real pfm, qv, pmin, pmean;
-        wall.diagnostics(x, pfm, qv, pmin, pmean);
-        return pfm;
-      };
-      auto rowOf = [&](const Vec& x) {
-        Row r{};
-        Real pfm;
-        wall.diagnostics(x, pfm, r.qven, r.phiMin, r.phiMean);
-        for (int c = 0; c < wall.N; ++c)
-          r.pP += wall.pore.pP(x[RadialWall::iphi(c)]) * wall.cells.volume(c) / wall.Vw0;
-        r.r_in = x[RadialWall::ir(0)];
-        r.r_out = x[RadialWall::ir(wall.N)];
-        return r;
-      };
-      auto stateVec = [&](const Vec& x) {
-        const Vec s = wall.typical();
-        Vec v(x.size() + 1);
-        v.head(x.size()) = x.cwiseQuotient(s);
-        v[x.size()] = bed.ptm / 1e3;
-        return v;
-      };
-      cycleLoop(wall, pextOf, rowOf, stateVec);
+      cycleLoop(wall);
     }
     else if (mode == "shell")
     {
       ShellWall wall(in);
-      // lambda_bar includes the viscous radial stress, as in the 0D model.
-      auto pextOf = [&](const Vec& x) { return wall.kin(x).pf; };
-      auto rowOf = [&](const Vec& x) {
-        Row r{};
-        const auto k = wall.kin(x);
-        r.qven = in.venousConductance / k.nu * (k.pf - psv);
-        r.phiMin = r.phiMean = x[5];
-        r.pP = wall.pore.pP(x[5]);
-        r.r_in = in.R0 + x[4] - 0.5 * in.d0 * k.lr;
-        r.r_out = in.R0 + x[4] + 0.5 * in.d0 * k.lr;
-        return r;
-      };
-      auto stateVec = [&](const Vec& x) {
-        Vec v(7);
-        v.head(6) = x.cwiseQuotient(wall.typical());
-        v[6] = bed.ptm / 1e3;
-        return v;
-      };
-      cycleLoop(wall, pextOf, rowOf, stateVec);
+      cycleLoop(wall);
     }
     else if (mode == "prop")
     {
@@ -827,18 +820,12 @@ namespace
     }
     if (a.has("summary"))
     {
-      const std::string path = a.get("summary", "");
-      const bool fresh = !std::ifstream(path).good();
-      std::ofstream s(path, std::ios::app);
-      if (fresh)
-      {
-        s << "label,mode,converged,cycles,mismatch,fwd_uL,rev_uL,Qcor_mean_mLmin,"
-             "pext_mean_mmHg,ej_share_pct,phi_min,pP_mean_mmHg\n";
-      }
-      s << std::setprecision(10) << label << ',' << mode << ','
-        << (!failed && mismatch < tol) << ',' << cycle << ',' << mismatch << ','
-        << fwd * 1e9 << ',' << rev * 1e9 << ',' << qm * mLmin << ',' << pe / mmHg << ','
-        << (net != 0 ? 100.0 * fwdEj / net : 0.0) << ','
+      std::ofstream s = openSummary(a.get("summary", ""),
+        "label,mode,converged,cycles,mismatch,fwd_uL,rev_uL,Qcor_mean_mLmin,"
+        "pext_mean_mmHg,ej_share_pct,phi_min,pP_mean_mmHg");
+      s << label << ',' << mode << ',' << (!failed && mismatch < tol) << ',' << cycle
+        << ',' << mismatch << ',' << fwd * 1e9 << ',' << rev * 1e9 << ',' << qm * mLmin
+        << ',' << pe / mmHg << ',' << (net != 0 ? 100.0 * fwdEj / net : 0.0) << ','
         << (mode == "prop" ? 0.0 : phiMinCycle) << ',' << ppm / mmHg << '\n';
     }
     return failed ? 2 : 0;

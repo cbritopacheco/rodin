@@ -14,6 +14,7 @@
 #include <string>
 
 #include "Copos/Coupling/ExplicitCoupling.h"
+#include "Copos/Coupling/InterfaceQuasiNewton.h"
 #include "Copos/Run/Options.h"
 
 namespace Copos::Coupling
@@ -38,6 +39,23 @@ namespace Copos::Coupling
     Run::readOption(name + "coupling_tolerance", parameters.tolerance, 0.0);
     Run::readOption(name + "robin_alpha", parameters.coefficient, 0.0);
     Run::readOption(name + "robin_gamma", parameters.scale, 0.0);
+  }
+
+  /**
+   * @brief Reads the data of the acceleration of the coupling.
+   *
+   * With the prefix `coronary_` the options are `-coronary_coupling_iqn` (zero for plain
+   * iterations), `-coronary_coupling_iqn_reuse` and `-coronary_coupling_iqn_columns`.
+   *
+   * @param[in,out] parameters Data. They keep their value when the option is absent.
+   * @param[in] prefix Start of the names of the options, without the leading dash.
+   */
+  inline void readOptions(QuasiNewtonParameters& parameters, const std::string& prefix)
+  {
+    const std::string name = "-" + prefix + "coupling_iqn";
+    Run::readOption(name, parameters.isOn);
+    Run::readOption(name + "_reuse", parameters.reusedSteps);
+    Run::readOption(name + "_columns", parameters.columns, 1);
   }
 }
 

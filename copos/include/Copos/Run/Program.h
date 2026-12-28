@@ -68,6 +68,17 @@ namespace Copos::Run
     if (processes > 1)
       throw std::runtime_error("This program runs with one process.");
   }
+
+  /**
+   * @brief Tells whether this process is the one that prints and writes the tables.
+   * @return True in the first process.
+   */
+  inline bool isRoot()
+  {
+    int rank = 0;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+    return rank == 0;
+  }
 }
 
 #endif

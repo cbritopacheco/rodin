@@ -71,6 +71,25 @@ CORES_PER_CASE=50 CYCLES=4 copos/solvers/coronary/cpu/poroelastic/run_poroelasti
 # batch 2: stenosis80 x {...} when batch 1 ends; results/coronary_poroelastic/<geometry>/<scenario>
 ```
 
+## How the programs are built
+
+The three programs of the artery share their model. Each file has its options, its
+coupling and its time loop, and takes the rest from these classes:
+
+| class | content |
+|---|---|
+| `Copos/Coronary/PoroelasticArtery.h` | parameters, options, labels of the meshes, common columns of the CSV |
+| `Copos/Coronary/ClosedLoop.h` | 0D ventricle, small vessels, pressures of the open faces |
+| `Copos/Coronary/ArteryBlood.h` | spaces and weak form of the blood, motion of its mesh, flows |
+| `Copos/Coronary/ArteryWall.h` | spaces and weak form of the wall, Newmark, prestress |
+| `Copos/Coronary/RobinInterface.h` | Robin condition of each side, in the two explicit programs |
+| `DirichletBlood.h` | load of the blood for a given velocity of the wall, in the monolithic one |
+| `Copos/Coupling/InterfaceQuasiNewton.h` | IQN-ILS acceleration, in the explicit one with MPI |
+| `Copos/Run/MatrixFreeSolver.h` | GMRES for the coupled tangent, in the monolithic one |
+| `Copos/Coronary/ArteryOutput.h` | XDMF files |
+
+The blood and the wall have no term on the interface: the coupling adds its own.
+
 ## Options added
 
 `-coronary_scenario`, `-coronary_results_dir`, `-coronary_fluid_mesh`,
