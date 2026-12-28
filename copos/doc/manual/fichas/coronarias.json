@@ -366,6 +366,16 @@
      "meaning": "Número de pasos: tres latidos de 0.85 s con el paso por defecto. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
     },
     {
+     "option": "-coronary_degree",
+     "default_value": "1",
+     "meaning": "Grado del desplazamiento, 1 o 2. Con 2 el par $P_2/P_1$ es estable y no usa `tau`; cuesta más y el archivo guarda solo los vértices."
+    },
+    {
+     "option": "-coronary_spectral_radius",
+     "default_value": "sin valor (Newmark)",
+     "meaning": "Entre 0 y 1. Cambia Newmark por el método alfa generalizado, de segundo orden: cada paso multiplica las vibraciones rápidas por este número. Un valor habitual es 0.5."
+    },
+    {
      "option": "(sin opciones) `E`, `nu`",
      "default_value": "5e5 Pa, 0.3",
      "meaning": "Dan el módulo de corte. La respuesta de volumen la pone la presión."
@@ -490,6 +500,11 @@
      "option": "-coronary_nsteps",
      "default_value": "2550",
      "meaning": "Número de pasos: tres latidos de 0.85 s con el paso por defecto. Si solo cambias `-coronary_dt`, se ajusta para que la corrida dure lo mismo."
+    },
+    {
+     "option": "-coronary_spectral_radius",
+     "default_value": "sin valor (Newmark, 0.6)",
+     "meaning": "Entre 0 y 1. Cambia Newmark por el método alfa generalizado, de segundo orden: cada paso multiplica las vibraciones rápidas por este número. Un valor habitual es 0.5."
     },
     {
      "option": "-ksp_type",

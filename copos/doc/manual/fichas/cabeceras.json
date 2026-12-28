@@ -1272,6 +1272,24 @@
    "notes": "El factor se evalúa en `setConstitutivePoint`. Sin punto geométrico vale 1. `BindingTest` comprueba que la energía, la tensión y la tangente llevan el mismo factor."
   },
   {
+   "file": "copos/include/Copos/Solid/IncompressibleSolid.h",
+   "role": "Residuo y tangente de un sólido hiperelástico que conserva el volumen, con desplazamiento y presión de cualquier grado.",
+   "used_by": "`CoronarySolid`; `IncompressibleSolidTest`, `SolidBenchmarkTest`, `GeneralizedAlphaTest`.",
+   "notes": "Dos espacios del mismo grado necesitan la estabilización; Taylor-Hood no."
+  },
+  {
+   "file": "copos/include/Copos/Solid/Guccione.h",
+   "role": "Ley pasiva del músculo cardíaco de Guccione.",
+   "used_by": "`IncompressibleSolidTest`, `SolidBenchmarkTest`.",
+   "notes": "No tiene parte volumétrica: va con una presión o con `Penalized`."
+  },
+  {
+   "file": "copos/include/Copos/Solid/Penalized.h",
+   "role": "Suma a una ley una penalización del cambio de volumen.",
+   "used_by": "`IncompressibleSolidTest`, `SolidBenchmarkTest`.",
+   "notes": "Sin presión, un módulo grande bloquea los elementos de grado uno."
+  },
+  {
    "file": "copos/include/Copos/Solid/ExtrudedWall.h",
    "role": "`extrudeWall` construye la malla de una pared de espesor constante a partir de las caras del borde de la sangre.",
    "used_by": "`AtriumFSI_Theta_PETSc_MPI`; `ThickWallTest`.",
@@ -1498,6 +1516,12 @@
    "role": "Velocidad y aceleración de la pared a partir de su desplazamiento.",
    "used_by": "Los programas explícitos de `fsi/`, los tres de `poroelastic/` y `AtriumFSI_Theta_PETSc_MPI`.",
    "notes": "Con gamma 0,5 y beta 0,25 conserva la energía de una pared lineal. Un gamma mayor amortigua las vibraciones rápidas."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/GeneralizedAlpha.h",
+   "role": "Método alfa generalizado de Chung y Hulbert para la pared, con el radio espectral en el infinito como único parámetro. Newmark es un caso particular.",
+   "used_by": "`CoronarySolid`, `CoronaryArterySolid_PETSc_MPI`; `GeneralizedAlphaTest`.",
+   "notes": "De orden 2 en desplazamiento y velocidad. La cota es de los autovalores: una vibración rápida que parte estirada gana energía en los primeros pasos si el radio es menor que uno."
   },
   {
    "file": "copos/include/Copos/Coronary/NewmarkOptions.h",

@@ -46,11 +46,10 @@
  * a built-in verification limit.
  *
  * Both integrators support the standard @c .over(attribute) restriction.
- * Supported spaces include vector P1 (the local basis is evaluated analytically
- * with the framework's @f$ \text{local} = \text{vertex} \cdot d_v +
- * \text{component} @f$ layout). Supported dimensions include 3D (triangular faces)
- * and 2D (segment faces, where the "cross product" is the +90-degree
- * rotation of the tangent).
+ * Supported spaces are the vector ones with the components of a node consecutive,
+ * @f$ \text{local} = \text{node} \cdot d_v + \text{component} @f$, that is, P1 and H1
+ * of any degree, on straight or curved faces. The dimension is three, or two, where the
+ * "cross product" is the +90-degree rotation of the tangent.
  *
  * Usage (static prestress with FULL Newton convergence).
  * @code
@@ -68,6 +67,8 @@
 #ifndef RODIN_SOLID_INTEGRATORS_FOLLOWERPRESSURE_H
 #define RODIN_SOLID_INTEGRATORS_FOLLOWERPRESSURE_H
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <functional>
 
@@ -90,43 +91,50 @@ namespace Rodin::Solid
   namespace Internal
   {
     /**
-     * Scalar P1 basis on the reference segment/triangle.
-     * @param rc Coordinates in the reference element.
-     * @param a Basis or lattice index in the reference element.
-     * @param faceDim Dimension of the reference face.
-     * @returns Value of the selected linear reference-face basis function.
+     * @brief Value on a face of the scalar function of a node.
+     *
+     * The linear functions of a segment and a triangle are written out: they are the
+     * common case and their derivatives have no rounding.
+     *
+     * @param fe Vector finite element of the face.
+     * @param node Node of the element.
+     * @param vdim Number of components of the vector.
+     * @param rc Reference coordinates in the face.
+     * @returns Value.
      */
-    inline Real p1FaceBasis(size_t a, const Math::SpatialVector<Real>& rc, size_t faceDim)
+    template <class Element>
+    Real getFaceBasis(
+      const Element& fe, size_t node, size_t vdim, const Math::SpatialVector<Real>& rc)
     {
-      if (faceDim == 1)
-        return (a == 0) ? (1.0 - rc(0)) : rc(0);
-      // triangle
-      switch (a)
+      if (fe.getCount() == (rc.size() + 1) * vdim)
       {
-        case 0:
-          return 1.0 - rc(0) - rc(1);
-        case 1:
-          return rc(0);
-        default:
-          return rc(1);
+        if (node > 0)
+          return rc(node - 1);
+        return rc.size() == 1 ? 1.0 - rc(0) : 1.0 - rc(0) - rc(1);
       }
+      return fe.getBasis(node * vdim)(rc)(0);
     }
 
     /**
-     * Constant reference gradient component d(phi_a)/d(xi_j).
-     * @param j Index of the second coordinate.
-     * @param a Basis or lattice index in the reference element.
-     * @param faceDim Dimension of the reference face.
-     * @returns Reference-coordinate derivative of the selected linear face basis function.
+     * @brief Derivative of the function of @ref getFaceBasis.
+     * @param fe Vector finite element of the face.
+     * @param node Node of the element.
+     * @param vdim Number of components of the vector.
+     * @param rc Reference coordinates in the face.
+     * @param direction Reference coordinate of the derivative.
+     * @returns Derivative.
      */
-    inline Real p1FaceBasisGrad(size_t a, size_t j, size_t faceDim)
+    template <class Element>
+    Real getFaceBasisDerivative(const Element& fe, size_t node, size_t vdim,
+      const Math::SpatialVector<Real>& rc, size_t direction)
     {
-      if (faceDim == 1)
-        return (a == 0) ? -1.0 : 1.0;
-      // triangle
-      if (a == 0)
-        return -1.0;
-      return ((a == 1 && j == 0) || (a == 2 && j == 1)) ? 1.0 : 0.0;
+      if (fe.getCount() == (rc.size() + 1) * vdim)
+      {
+        if (node == 0)
+          return -1.0;
+        return node == direction + 1 ? 1.0 : 0.0;
+      }
+      return fe.getBasis(node * vdim).template getDerivative<1>(0, direction)(rc);
     }
 
     /**
@@ -156,107 +164,139 @@ namespace Rodin::Solid
     }
 
     /**
-     * Deformed surface tangents x_{,j} = X_{,j} + sum_a d_a dphi_a/dxi_j and
-     * the outward-orientation sign of surfaceCross(x_{,0}, x_{,1}) computed
-     * from the REFERENCE geometry against the incident cell centroid.
+     * @brief Deformed tangents @f$ \mathbf{x}_{,\xi_j} = \mathbf{X}_{,\xi_j}
+     *        + \sum_a \mathbf{d}_a \phi_{a,\xi_j} @f$ of a boundary face, and the side
+     *        that their cross product looks to.
+     * @tparam StateFES Vector space of the displacement.
+     * @tparam State Displacement.
      */
     template <class StateFES, class State>
-    struct FaceKinematics
+    class FaceKinematics
     {
-        size_t sdim;                  ///< Space dimension.
-        size_t faceDim;               ///< Reference face dimension.
-        size_t nv;                    ///< Number of face vertices.
-        std::vector<Index> vertices;  ///< Global vertex indices of the face.
-        Math::SpatialMatrix<Real> Xjac; ///< Reference geometric Jacobian X_{,xi}
-        Real orientation;               ///< +-1: makes the cross point OUTWARD
-
+      public:
         /**
-         * @brief Initializes the geometric data associated with a boundary face.
-         * @param face Mesh entity used by this operation.
+         * @brief Binds a boundary face.
+         * @param face Face, with the incidence to its cell.
          */
         void setFace(const Geometry::Polytope& face)
         {
+          m_face = face;
           const auto& mesh = face.getMesh();
-          sdim = mesh.getSpaceDimension();
-          faceDim = face.getDimension();
-          const auto& vs = face.getVertices();
-          vertices.assign(vs.begin(), vs.end());
-          nv = vertices.size();
+          m_spaceDimension = mesh.getSpaceDimension();
+          m_faceDimension = face.getDimension();
 
-          // Reference tangents from the (affine) vertex coordinates:
-          // X_{,xi_j} = X_{j+1} - X_0 for the unit simplex parametrization,
-          // consistent with p1FaceBasis/p1FaceBasisGrad above.
-          Xjac.resize(sdim, faceDim);
-          const auto X0 = mesh.getVertexCoordinates(vertices[0]);
-          for (size_t j = 0; j < faceDim; ++j)
+          // The sign that makes the product point away from the cell, before the
+          // deformation: it belongs to the numbering of the vertices.
+          const Geometry::Point middle(
+            face, Geometry::Polytope::Traits(face.getGeometry()).getCentroid());
+          setTangents(middle.getJacobian());
+          Math::SpatialVector<Real> area;
+          surfaceCross(area, m_tangents[0], m_tangents[1], m_spaceDimension);
+          const auto& cells = mesh.getConnectivity().getIncidence(
+            {m_faceDimension, m_faceDimension + 1}, face.getIndex());
+          assert(cells.size() == 1);
+          const auto cell = mesh.getPolytope(m_faceDimension + 1, *cells.begin());
+          const Geometry::Point inside(
+            *cell, Geometry::Polytope::Traits(cell->getGeometry()).getCentroid());
+          Real product = 0.0;
+          for (size_t c = 0; c < m_spaceDimension; ++c)
           {
-            const auto Xj = mesh.getVertexCoordinates(vertices[j + 1]);
-            for (size_t c = 0; c < sdim; ++c)
-              Xjac(c, j) = Xj(c) - X0(c);
+            product += area(c) *
+              (inside.getPhysicalCoordinates()(c) - middle.getPhysicalCoordinates()(c));
           }
-
-          // Orientation: sign such that surfaceCross points away from the
-          // incident cell centroid (outward of the solid), evaluated on the
-          // REFERENCE configuration (orientation is topological and constant).
-          Math::SpatialVector<Real> t1(sdim), t2(sdim), cr;
-          for (size_t c = 0; c < sdim; ++c)
-          {
-            t1(c) = Xjac(c, 0);
-            t2(c) = (faceDim == 2) ? Xjac(c, 1) : 0.0;
-          }
-          surfaceCross(cr, t1, t2, sdim);
-
-          const auto& conn = mesh.getConnectivity();
-          const auto& inc = conn.getIncidence({faceDim, faceDim + 1}, face.getIndex());
-          assert(inc.size() == 1);
-          const auto cellIt = mesh.getPolytope(faceDim + 1, *inc.begin());
-          const auto rcCell =
-            Geometry::Polytope::Traits(cellIt->getGeometry()).getCentroid();
-          const Geometry::Point pc(*cellIt, rcCell);
-          const auto& xc = pc.getPhysicalCoordinates();
-
-          Real dot = 0.0;
-          for (size_t c = 0; c < sdim; ++c)
-            dot += cr(c) * (xc(c) - X0(c));
-          orientation = (dot > 0.0) ? -1.0 : 1.0;
+          m_orientation = (product > 0.0) ? -1.0 : 1.0;
         }
 
         /**
-         * Nodal displacement of face vertex a, component c.
-         * @param fes Finite element space.
-         * @param d Surface kinematic state.
-         * @param a Surface node index.
-         * @param c Displacement component index.
-         * @returns Displacement component at the specified surface node.
+         * @brief Computes the deformed tangents at a point of the face.
+         * @param fes Space of the displacement.
+         * @param displacement Displacement.
+         * @param rc Reference coordinates in the face.
          */
-        Real nodal(const StateFES& fes, const State& d, size_t a, size_t c) const
+        void setPoint(const StateFES& fes, const State& displacement,
+          const Math::SpatialVector<Real>& rc)
         {
-          return d[fes.getGlobalIndex({0, vertices[a]}, c)];
-        }
-
-        /**
-       * Deformed tangents at this face (constant over a P1 face).
-         * @param fes Finite element space.
-         * @param xjac Storage for the deformed tangent matrix.
-         * @param d Surface kinematic state.
-         */
-        void deformedTangents(
-          Math::SpatialMatrix<Real>& xjac, const StateFES& fes, const State& d) const
-        {
-          xjac = Xjac;
-          for (size_t j = 0; j < faceDim; ++j)
+          const Geometry::Polytope& face = m_face->get();
+          Math::SpatialMatrix<Real> tangents = Geometry::Point(face, rc).getJacobian();
+          const size_t vdim = fes.getVectorDimension();
+          const auto& fe = fes.getFiniteElement(m_faceDimension, face.getIndex());
+          for (size_t j = 0; j < m_faceDimension; ++j)
           {
-            for (size_t a = 0; a < nv; ++a)
+            for (size_t a = 0; a < fe.getCount() / vdim; ++a)
             {
-              const Real g = p1FaceBasisGrad(a, j, faceDim);
-              if (g == 0.0)
+              const Real derivative = getFaceBasisDerivative(fe, a, vdim, rc, j);
+              if (derivative == 0.0)
                 continue;
-              for (size_t c = 0; c < sdim; ++c)
-                xjac(c, j) += g * nodal(fes, d, a, c);
+              for (size_t c = 0; c < m_spaceDimension; ++c)
+              {
+                tangents(c, j) += derivative *
+                  displacement[fes.getGlobalIndex(
+                    {m_faceDimension, face.getIndex()}, a * vdim + c)];
+              }
             }
           }
+          setTangents(tangents);
         }
+
+        /// @brief Returns a tangent, zero for the second one of a segment.
+        const Math::SpatialVector<Real>& getTangent(size_t j) const
+        {
+          return m_tangents[j];
+        }
+
+        /// @brief Returns the sign that makes the cross product point outwards.
+        Real getOrientation() const
+        {
+          return m_orientation;
+        }
+
+        /// @brief Returns the dimension of the face.
+        size_t getFaceDimension() const
+        {
+          return m_faceDimension;
+        }
+
+        /// @brief Returns the dimension of the space.
+        size_t getSpaceDimension() const
+        {
+          return m_spaceDimension;
+        }
+
+      private:
+        /// @brief Keeps the columns of the Jacobian of the face.
+        void setTangents(const Math::SpatialMatrix<Real>& jacobian)
+        {
+          for (size_t j = 0; j < 2; ++j)
+          {
+            m_tangents[j].resize(m_spaceDimension);
+            for (size_t c = 0; c < m_spaceDimension; ++c)
+              m_tangents[j](c) = j < m_faceDimension ? jacobian(c, j) : 0.0;
+          }
+        }
+
+        Optional<std::reference_wrapper<const Geometry::Polytope>> m_face;
+        size_t m_spaceDimension = 0;
+        size_t m_faceDimension = 0;
+        std::array<Math::SpatialVector<Real>, 2> m_tangents;
+        Real m_orientation = 1.0;
     };
+
+    /**
+     * @brief Returns a quadrature that is exact for the load of a straight face.
+     *
+     * The test function has the degree K of the element and the product of the tangents
+     * at most 2 (K - 1).
+     *
+     * @param face Boundary face.
+     * @param degree Degree of the element.
+     * @returns Quadrature on the reference face.
+     */
+    inline const QF::QuadratureFormula& getFollowerQuadrature(
+      const Geometry::Polytope& face, size_t degree)
+    {
+      const size_t order = std::max<size_t>(2, 3 * degree - 2);
+      return QF::QuadratureFormula::get(order, face.getGeometry());
+    }
   }
 
   /**
@@ -317,39 +357,32 @@ namespace Rodin::Solid
       {
         m_polytope = face;
         m_kin.setFace(face);
-        const size_t sdim = m_kin.sdim;
+        const size_t faceDimension = m_kin.getFaceDimension();
         const size_t vdim = m_testfes.get().getVectorDimension();
-        assert(vdim == sdim);
+        assert(vdim == m_kin.getSpaceDimension());
+        const auto& fe = m_testfes.get().getFiniteElement(faceDimension, face.getIndex());
+        const size_t nodes = fe.getCount() / vdim;
 
-        const size_t testDofs = m_kin.nv * vdim;
-        m_elemVec.resize(testDofs);
+        m_elemVec.resize(fe.getCount());
         m_elemVec.setZero();
 
-        // Deformed tangents and oriented current normal-area vector
-        // (constant over a P1 face).
-        Math::SpatialMatrix<Real> xjac;
-        m_kin.deformedTangents(xjac, m_statefes.get(), m_displacement.get());
-        Math::SpatialVector<Real> t1(sdim), t2(sdim), cr;
-        for (size_t c = 0; c < sdim; ++c)
-        {
-          t1(c) = xjac(c, 0);
-          t2(c) = (m_kin.faceDim == 2) ? xjac(c, 1) : 0.0;
-        }
-        Internal::surfaceCross(cr, t1, t2, sdim);
-
         const Real p = m_pressure.get();
-        const auto& qf = QF::QuadratureFormula::get(2, face.getGeometry());
+        const auto& qf = Internal::getFollowerQuadrature(face, fe.getOrder());
         const size_t nqp = qf.getSize();
 
+        Math::SpatialVector<Real> cr;
         for (size_t q = 0; q < nqp; ++q)
         {
           const Real wq = qf.getWeight(q);
           const auto& rc = qf.getPoint(q);
-          for (size_t a = 0; a < m_kin.nv; ++a)
+          m_kin.setPoint(m_statefes.get(), m_displacement.get(), rc);
+          Internal::surfaceCross(
+            cr, m_kin.getTangent(0), m_kin.getTangent(1), m_kin.getSpaceDimension());
+          for (size_t a = 0; a < nodes; ++a)
           {
-            const Real phi = Internal::p1FaceBasis(a, rc, m_kin.faceDim);
+            const Real phi = Internal::getFaceBasis(fe, a, vdim, rc);
             for (size_t c = 0; c < vdim; ++c)
-              m_elemVec(a * vdim + c) += wq * m_kin.orientation * p * cr(c) * phi;
+              m_elemVec(a * vdim + c) += wq * m_kin.getOrientation() * p * cr(c) * phi;
           }
         }
         return *this;
@@ -486,62 +519,54 @@ namespace Rodin::Solid
       {
         m_polytope = face;
         m_kin.setFace(face);
-        const size_t sdim = m_kin.sdim;
+        const size_t sdim = m_kin.getSpaceDimension();
+        const size_t faceDimension = m_kin.getFaceDimension();
         const size_t vdim = m_testfes.get().getVectorDimension();
         assert(vdim == sdim);
-        const size_t nv = m_kin.nv;
-        const size_t nDofs = nv * vdim;
+        const auto& testFE =
+          m_testfes.get().getFiniteElement(faceDimension, face.getIndex());
+        const auto& trialFE =
+          m_trialfes.get().getFiniteElement(faceDimension, face.getIndex());
 
-        m_matrix.resize(nDofs, nDofs);
+        m_matrix.resize(testFE.getCount(), trialFE.getCount());
         m_matrix.setZero();
 
-        Math::SpatialMatrix<Real> xjac;
-        m_kin.deformedTangents(xjac, m_statefes.get(), m_displacement.get());
-        Math::SpatialVector<Real> x1(sdim), x2(sdim);
-        for (size_t c = 0; c < sdim; ++c)
-        {
-          x1(c) = xjac(c, 0);
-          x2(c) = (m_kin.faceDim == 2) ? xjac(c, 1) : 0.0;
-        }
-
         const Real p = m_pressure.get();
-        const auto& qf = QF::QuadratureFormula::get(2, face.getGeometry());
+        const auto& qf = Internal::getFollowerQuadrature(
+          face, std::max(testFE.getOrder(), trialFE.getOrder()));
         const size_t nqp = qf.getSize();
 
-        Math::SpatialVector<Real> e(sdim), d1(sdim), d2(sdim), c1, c2, dcr(sdim);
+        Math::SpatialVector<Real> d1(sdim), d2(sdim), c1, c2, dcr(sdim);
         for (size_t q = 0; q < nqp; ++q)
         {
           const Real wq = qf.getWeight(q);
           const auto& rc = qf.getPoint(q);
-          for (size_t b = 0; b < nv; ++b) // trial vertex
+          m_kin.setPoint(m_statefes.get(), m_displacement.get(), rc);
+          for (size_t tr = 0; tr < trialFE.getCount(); ++tr)
           {
-            const Real g1 = Internal::p1FaceBasisGrad(b, 0, m_kin.faceDim);
-            const Real g2 =
-              (m_kin.faceDim == 2) ? Internal::p1FaceBasisGrad(b, 1, m_kin.faceDim) : 0.0;
-            for (size_t cb = 0; cb < vdim; ++cb) // trial component
+            // delta x_{,j} = phi_{,j} e_c
+            const size_t component = tr % vdim;
+            d1.setZero();
+            d2.setZero();
+            d1(component) =
+              Internal::getFaceBasisDerivative(trialFE, tr / vdim, vdim, rc, 0);
+            if (faceDimension == 2)
             {
-              // delta x_{,1} = g1 e_cb ; delta x_{,2} = g2 e_cb
-              e.setZero();
-              e(cb) = 1.0;
-              for (size_t c = 0; c < sdim; ++c)
-              {
-                d1(c) = g1 * e(c);
-                d2(c) = g2 * e(c);
-              }
-              Internal::surfaceCross(c1, d1, x2, sdim);
-              Internal::surfaceCross(c2, x1, d2, sdim);
-              for (size_t c = 0; c < sdim; ++c)
-                dcr(c) = c1(c) + ((m_kin.faceDim == 2) ? c2(c) : 0.0);
+              d2(component) =
+                Internal::getFaceBasisDerivative(trialFE, tr / vdim, vdim, rc, 1);
+            }
+            Internal::surfaceCross(c1, d1, m_kin.getTangent(1), sdim);
+            Internal::surfaceCross(c2, m_kin.getTangent(0), d2, sdim);
+            for (size_t c = 0; c < sdim; ++c)
+              dcr(c) = c1(c) + ((faceDimension == 2) ? c2(c) : 0.0);
 
-              const size_t tr = b * vdim + cb;
-              for (size_t a = 0; a < nv; ++a) // test vertex
+            for (size_t a = 0; a < testFE.getCount() / vdim; ++a)
+            {
+              const Real phi = Internal::getFaceBasis(testFE, a, vdim, rc);
+              for (size_t c = 0; c < vdim; ++c)
               {
-                const Real phi = Internal::p1FaceBasis(a, rc, m_kin.faceDim);
-                for (size_t ca = 0; ca < vdim; ++ca)
-                {
-                  m_matrix(a * vdim + ca, tr) +=
-                    wq * m_kin.orientation * p * dcr(ca) * phi;
-                }
+                m_matrix(a * vdim + c, tr) +=
+                  wq * m_kin.getOrientation() * p * dcr(c) * phi;
               }
             }
           }

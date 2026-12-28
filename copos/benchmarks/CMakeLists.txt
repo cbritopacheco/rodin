@@ -68,6 +68,12 @@ copos_benchmark(ResidenceTimeTest SUBJECT transport
   SOURCES transport/ResidenceTimeTest.cpp)
 copos_benchmark(KaplanMeierTest SUBJECT transport
   SOURCES transport/KaplanMeierTest.cpp)
+copos_benchmark(IncompressibleSolidTest SUBJECT solid PETSC
+  SOURCES solid/IncompressibleSolidTest.cpp)
+copos_benchmark(SolidBenchmarkTest SUBJECT solid PETSC
+  SOURCES solid/SolidBenchmarkTest.cpp)
+copos_benchmark(GeneralizedAlphaTest SUBJECT solid PETSC
+  SOURCES solid/GeneralizedAlphaTest.cpp)
 copos_benchmark(CirculationTest SUBJECT ventricle SOURCES ventricle/CirculationTest.cpp)
 copos_benchmark(ThickSphereTest SUBJECT ventricle SOURCES ventricle/ThickSphereTest.cpp)
 copos_benchmark(TerminalCompartmentTest SUBJECT ventricle

@@ -11,14 +11,17 @@
  *
  * The wall is neo-Hookean and has inertia, rho u_tt - div P(I + grad u) = 0, with P2
  * displacements. Time integration is Newmark with gamma = 0.6, which damps the fast
- * vibrations of the mesh and is of first order.
+ * vibrations of the mesh and is of first order. With -coronary_spectral_radius it is the
+ * generalized alpha method, of second order: each step multiplies the fast vibrations by
+ * that number, from zero to one, and the slow ones lose much less than with Newmark.
  *
  * The inlet end is clamped and the outlet ends rest on springs and dampers. On the
  * whole outer surface a penalty imposes the displacement y of the wall of the ventricle
  * along the normal, u.n = y. This surface goes round the vessels, so a positive y
  * widens them everywhere. It does not carry them, as the wall of the heart does.
  *
- * Options: -coronary_mesh, -coronary_dt (s), -coronary_nsteps. The output is
+ * Options: -coronary_mesh, -coronary_dt (s), -coronary_nsteps,
+ * -coronary_spectral_radius (a common value is 0.5). The output is
  * CoronarySolid.{xdmf,h5} and the history of the ventricle, ccmlc2014_0d_cycle.csv.
  *
  *   mpirun -n 8 CoronaryArterySolid_PETSc_MPI -coronary_nsteps 850 -snes_monitor
@@ -41,6 +44,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Coronary/GeneralizedAlpha.h"
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Run/DistributedMesh.h"
@@ -71,6 +75,12 @@ int main(int argc, char** argv)
     size_t nSteps = 2550;
     Copos::Run::readOption("-coronary_mesh", meshFile);
     Copos::Run::readTimeSteps("-coronary_dt", "-coronary_nsteps", dt, nSteps);
+
+    // Newmark with gamma > 1/2 and the beta that damps the fast vibrations the most.
+    GeneralizedAlphaParameters parameters{getNewmarkParameters(0.6)};
+    Real radius = 0;
+    if (Copos::Run::readOption("-coronary_spectral_radius", radius, 0, 1))
+      parameters = getGeneralizedAlphaParameters(radius);
 
     // Labels of the ends of the vessels and of the outer surface.
     constexpr Attribute Inlet = 17, Outer = 102;
@@ -106,33 +116,29 @@ int main(int argc, char** argv)
     const Real mu = E / (2.0 * (1.0 + nu));
     Solid::NeoHookean law(lambda, mu);
 
-    // Newmark with damping, gamma > 1/2. This beta gives the largest damping of the
-    // fast modes without oscillation.
     const Real rho = 1060.;
-    const Real gamma = 0.6;
-    const Real beta = (gamma + 0.5) * (gamma + 0.5) / 4.0;
-    const Real aMass = rho / (beta * dt * dt);
 
     // Penalty of the contact, and springs and dampers of the outlets.
     const Real k = 1e5;
     const Real a = 1e5;
     const Real b = 5e4;
-    const Real aVel = b * gamma / (beta * dt);
 
-    // The wall starts at rest: a new grid function is zero.
+    // The wall starts at rest: a new grid function is zero. Newton solves for u, the
+    // displacement at the stage of the method, which for Newmark is the end of the step.
     PETSc::Variational::GridFunction u(Vh);
-    PETSc::Variational::GridFunction vel(Vh);
-    PETSc::Variational::GridFunction acc(Vh);
-    PETSc::Variational::GridFunction uPred(Vh);
-    PETSc::Variational::GridFunction vPred(Vh);
-    PETSc::Variational::GridFunction tmp(Vh);
+    GeneralizedAlpha time(u, dt, parameters);
+    const Real aMass = time.getMass(rho);
+    const Real aVel = time.getDamping(b);
+    const auto& aPred = time.getInertiaPredictor();
+    const auto& uPred = time.getDisplacementPredictor();
+    const auto& vPred = time.getVelocityPredictor();
     const auto zero = VectorFunction{Zero(), Zero(), Zero()};
 
     IO::XDMF xdmf(world, "CoronarySolid", RootRank);
     xdmf.setMesh(mesh);
-    xdmf.add("Displacement", u);
-    xdmf.add("Velocity", vel);
-    xdmf.add("Acceleration", acc);
+    xdmf.add("Displacement", time.getDisplacement());
+    xdmf.add("Velocity", time.getVelocity());
+    xdmf.add("Acceleration", time.getAcceleration());
     xdmf.write(0.0).flush();
 
     // Newton solves for the correction du.
@@ -140,7 +146,8 @@ int main(int argc, char** argv)
     PETSc::Variational::TestFunction w(Vh);
 
     const auto normal = BoundaryNormal(mesh);
-    const RealFunction y = [&](const Point&) { return ventricle.getState().y; };
+    Real yStage = 0; // displacement of the ventricle at the stage
+    const RealFunction y = [&](const Point&) { return yStage; };
 
     Solid::InternalVirtualWorkTangent tangent(law, du, w, u);
     Solid::InternalVirtualWorkResidual internal(law, w, u);
@@ -149,7 +156,7 @@ int main(int argc, char** argv)
     newton = tangent + aMass * Integral(du, w) + internal + aMass * Integral(u, w) +
       k * BoundaryIntegral(Dot(du, normal), Dot(w, normal)).over(Outer) +
       k * BoundaryIntegral(Dot(u, normal), Dot(w, normal)).over(Outer) -
-      k * BoundaryIntegral(y, Dot(w, normal)).over(Outer) - aMass * Integral(uPred, w) +
+      k * BoundaryIntegral(y, Dot(w, normal)).over(Outer) - aMass * Integral(aPred, w) +
       DirichletBC(du, zero).on(Inlet) + a * BoundaryIntegral(du, w).over(Outlets) +
       aVel * BoundaryIntegral(du, w).over(Outlets) +
       a * BoundaryIntegral(u, w).over(Outlets) +
@@ -166,24 +173,13 @@ int main(int argc, char** argv)
 
     for (size_t step = 1; step <= nSteps; ++step)
     {
+      const Real yLast = ventricle.getState().y;
       advance(ventricle, dt);
+      yStage = time.getStage(yLast, ventricle.getState().y);
       if (isRoot)
         writeHistory(history, ventricle, in);
 
-      // uPred = u + dt vel + dt^2 (1/2 - beta) acc
-      uPred = u;
-      tmp = vel;
-      tmp *= dt;
-      uPred += tmp;
-      tmp = acc;
-      tmp *= dt * dt * (0.5 - beta);
-      uPred += tmp;
-      // vPred = vel + dt (1 - gamma) acc
-      vPred = vel;
-      tmp = acc;
-      tmp *= dt * (1.0 - gamma);
-      vPred += tmp;
-
+      time.predict();
       snes.solve();
       if (!snes.converged())
         throw std::runtime_error(
@@ -195,14 +191,7 @@ int main(int argc, char** argv)
                   << step * dt << ", Newton iterations = " << snes.getIterationNumber() << std::endl;
       }
 
-      acc = u;
-      acc -= uPred;
-      acc *= 1.0 / (beta * dt * dt);
-      vel = vPred;
-      tmp = acc;
-      tmp *= gamma * dt;
-      vel += tmp;
-
+      time.advance(u);
       xdmf.write(step * dt).flush();
     }
 

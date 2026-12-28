@@ -255,6 +255,92 @@ sustentación −12 ± 438 N/m. `*VortexShedding`, P1/P1 con Euler implícito, s
 arrastre 370,1 con 2 784 celdas y 416,6 con 11 136, con Δt = 2 ms. FSI3 (`*Oscillation`) en la malla gruesa es estable pero
 tampoco vibra: la viga queda a −0,19 mm en lugar de moverse ± 34 mm. FSI2 (`-case 2`) no se ha corrido.
 
+## Sólido
+
+| prueba | demuestra | control que falla |
+|---|---|---|
+| `IncompressibleSolidTest` | el paso de `Copos/Solid/IncompressibleSolid.h` con una deformación grande exacta que conserva el volumen: P2/P1 y P3/P2 tienen orden K + 1 en $u$, K en $\nabla u$ y en $p$; P1/P1 con $\tau$, 2, 1 y al menos 1. La tangente, con presión seguidora y en P2 y P3, es la derivada del residuo (1e-10). La ley de Guccione es la derivada de su energía | P2/P1 con el $\tau$ de P1/P1: orden 1,9 en lugar de 3; P1/P1 sin $\tau$: error de la presión 18 000 veces mayor; tangente de otro estado; otra fibra |
+| `SolidBenchmarkTest` | membrana de Cook compresible, 14,736 mm (publicado: 14,74), y casi incompresible; problemas 1 y 2 de Land et al. (2015): viga, 4,141 mm (pulse: 4,155), y vértice del elipsoide, −26,34 y −28,09 mm (pulse: −26,54 y −28,19) | P1 sin presión se bloquea: 3,87 en lugar de 6,92 en la membrana y 1,18 mm en la viga |
+| `GeneralizedAlphaTest` | alfa generalizado (`Copos/Coronary/GeneralizedAlpha.h`): orden 2 para cualquier radio, también en un bloque incompresible con desplazamientos del 28 %; ningún autovalor mayor que uno para pasos de cualquier tamaño, y el de las vibraciones rápidas es el radio pedido; la energía de una pared lineal que parte de una velocidad no crece; con radio 0,5 la energía de un bloque suelto no crece en 200 pasos | Newmark 0,6: orden 1, y pierde el 30 % de la energía en lugar del 1,2 %; la que parte estirada gana energía; Newmark con β = 0,15: la energía se multiplica por 83 en siete pasos |
+
+Los estudios finos se corren a mano (`--gtest_also_run_disabled_tests --gtest_filter='*DISABLED*'`). Todos los tiempos
+son de un núcleo de CPU, con ensamblaje y MUMPS, en una máquina compartida.
+
+Solución exacta en el cuadrado, error en $L^2$ con las mallas más finas:
+
+| elemento | celdas por lado | orden de $u$ | $\nabla u$ | $p$ | error de $u$ | error de $p$ |
+|---|---|---|---|---|---|---|
+| P1/P1 | 128 | 2,00 | 1,00 | 1,95 | 1,0·10⁻⁵ | 6,1·10⁻⁴ |
+| P2/P1 | 64 | 3,00 | 2,00 | 2,00 | 1,0·10⁻⁷ | 2,0·10⁻⁴ |
+| P3/P2 | 32 | 3,94 | 2,96 | 2,96 | 1,1·10⁻⁸ | 1,7·10⁻⁵ |
+
+Membrana de Cook, desplazamiento vertical de la esquina superior con carga 100, E = 240,565 y ν = 0,4999. El límite
+lineal, con una carga 10 000 veces menor, llega a 8,066 con P2/P1 y 64 celdas por lado, y sigue subiendo.
+Para la carga entera no se encontró una tabla que se pudiera leer: el valor, 6,93, es aquel al que se acercan P1/P1,
+P2/P1 y P3/P2. Un programa aparte de P2/P1, escrito con numpy desde la energía, da las mismas cifras con 8, 16 y 32 celdas.
+
+| celdas por lado | P1 sin presión | P1/P1 | P2/P1 | P2/P1 con ν = 1/2 | P3/P2 |
+|---|---|---|---|---|---|
+| 8 | 3,593 | 6,764 | 6,882 | 6,881 | 6,906 |
+| 16 | 3,869 | 6,858 (0,2 s) | 6,911 (0,5 s) | 6,910 | 6,920 (1,1 s) |
+| 32 | 4,382 | 6,898 | 6,923 | 6,922 | 6,928 (8,8 s) |
+| 64 | 5,190 | 6,917 | 6,929 (9,4 s) | 6,928 | — |
+| 128 | 6,015 | 6,926 (16 s) | — | — | — |
+
+Viga de Land, altura del extremo con n celdas en el espesor (pulse: 4,155 mm con 30 × 3 × 3):
+
+| elemento | n | celdas | incógnitas | altura (mm) | tiempo (s) |
+|---|---|---|---|---|---|
+| P2/P1 | 1 | 60 | 611 | 4,068 | 1 |
+| P2/P1 | 2 | 480 | 3 264 | 4,141 | 2,7 |
+| P2/P1 | 4 | 3 840 | 20 708 | 4,159 | 31 |
+| P1/P1 | 4 | 3 840 | 4 100 | 3,782 | 4,1 |
+| P1/P1 | 8 | 30 720 | 26 244 | 4,059 | 48 |
+| P1/P1 | 12 | 103 680 | 81 796 | 4,119 | 192 |
+| P1 sin presión | 6 | 12 960 | 8 967 | 1,785 | 9 |
+
+Elipsoide de Land, un cuarto, altura del vértice por dentro y por fuera (pulse: −26,54 y −28,19 mm):
+
+| elemento | anillos × capas | celdas | incógnitas | alturas (mm) | tiempo (s) |
+|---|---|---|---|---|---|
+| P2/P1 con penalización de 50 kPa | 8 × 1 | 192 | 1 467 | −26,34 / −28,09 | 2,6 |
+| | 12 × 2 | 864 | 5 148 | −26,50 / −28,21 | 12 |
+| | 16 × 2 | 1 536 | 8 874 | −26,55 / −28,24 | 26 |
+| P1/P1 | 16 × 2 | 1 536 | 1 836 | −26,39 / −28,08 | 3 |
+| | 24 × 4 | 6 912 | 6 500 | −26,53 / −28,22 | 15 |
+| P2/P1 sin penalización | 12 × 2 | 864 | 5 148 | no converge | — |
+| | 16 × 2 | 1 536 | 8 874 | −26,67 / −28,38, con la carga en pasos menores | 79 |
+| P1 sin presión, 1 MPa | 8 × 1 | 192 | 270 | −19,56 / −22,15 | 0,4 |
+
+- Aquí **P1/P1 cuesta menos que P2/P1 al mismo error**, porque el elipsoide se estira más que se dobla. En la viga es
+  al revés: P2/P1 con una celda en el espesor da en 1 s el error (2 %) que P1/P1 da en 48 s con ocho.
+- P2/P1 solo conserva el volumen en promedio y la ley de Guccione no se opone a que un punto lo pierda. Sin la
+  penalización de `Copos/Solid/Penalized.h`, que se anula si J = 1, algunas celdas se pliegan y Newton se detiene.
+
+Energía de un bloque de 1 × 1, P2/P1, que se suelta con una velocidad y no recibe trabajo, sobre la inicial. Con
+desplazamientos grandes **solo está medida**. Para una pared lineal, Chung y Hulbert acotan los autovalores, no la
+energía: con un radio menor que uno, una vibración rápida que parte estirada gana energía en los primeros pasos (con 0,5,
+hasta (ωΔt/16)² veces la inicial) y luego decae. Si parte de una velocidad no la gana. `GeneralizedAlphaTest` mide ambas.
+
+| método | velocidad 0,4, Δt = 0,1, 1000 pasos: máxima / final | velocidad 1, Δt = 0,1, 1000 pasos |
+|---|---|---|
+| radio 0 | 0,989 / 0,717 | 0,989 / 0,497 |
+| radio 0,5 | 0,998 / 0,961 | 1,005 / 0,720 |
+| radio 0,8 | 1,000 / 0,996 | se detiene en 47 pasos |
+| radio 1 | 9,95, se detiene en 211 pasos | se detiene en 47 pasos |
+| Newmark 0,5, el de `CoronarySolid` | 2,89, se detiene en 164 pasos (P1/P1: 17,4, en 283) | se detiene en 46 pasos |
+| Newmark 0,6, el de `CoronaryArterySolid_PETSc_MPI` | 0,996 / 0,199 | 0,996 / 0,163 |
+
+- Un método que no disipa nada, como el de `CoronarySolid`, no sirve para movimientos grandes de un sólido
+  incompresible: Newton deja de converger, casi siempre después de ganar energía. Conservar el volumen es una vibración de
+  frecuencia infinita, y ahí el autovalor −1 es doble: los errores se suman. El paso en que se detiene depende de Newton.
+  Un radio de 0,5 es el que aguantó todos los casos y quita menos.
+- En `CoronarySolid`, con un tubo pequeño y pasos de 1 ms, la aceleración de fábrica cambia de signo en cada paso
+  (correlación −0,97 entre un paso y el siguiente): es ruido. Con `-coronary_spectral_radius 0.5` es suave (0,87).
+- La aceleración del método solo tiene orden 1 si el radio es menor que uno. El desplazamiento y la velocidad, 2.
+- La búsqueda a lo largo del paso que PETSc usa de fábrica corta los pasos de Newton a la vigésima parte en estos problemas:
+  la viga pasa de 25 a 144 iteraciones. Las pruebas usan pasos enteros.
+
 ## Fluidos viscoelásticos
 
 | prueba | demuestra | control que falla |
@@ -505,7 +591,7 @@ leyéndolo.
 | `AtriumFSI_Theta_PETSc_MPI` | las de flujo y malla móvil, `CouplingEnergyTest`, `CouplingConvergenceTest`, `ThickWallTest`, `AtriumChamber*` | un latido en la geometría real |
 | poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
-| `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
+| `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | `GeneralizedAlphaTest` prueba su paso de tiempo e `IncompressibleSolidTest`, la forma débil del primero | sin prueba del programa entero |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real; los órdenes 2 y 3 del implícito se midieron a mano |
 | `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `PlaneWomersley*`, `AxisymmetricWallViscosity*`, `ConfinedCylinder*`, `planar_contraction.py`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
 | `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |

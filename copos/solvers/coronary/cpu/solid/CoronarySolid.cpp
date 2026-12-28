@@ -13,15 +13,24 @@
  *   rho u_tt - div(P(F) + p J F^{-T}) = 0,   J = 1,
  * where P has no volumetric part. Displacement and pressure are P1. This pair is not
  * stable, so the equation of the pressure has the term tau (grad p, grad q) of Brezzi
- * and Pitkaranta. Time integration is Newmark with the average acceleration.
+ * and Pitkaranta. With -coronary_degree 2 the displacement is P2: this pair, of Taylor
+ * and Hood, is stable and has no tau.
+ *
+ * Time integration is Newmark with the average acceleration, which damps nothing. In a
+ * large motion of an incompressible block it gains energy until Newton fails, see
+ * GeneralizedAlphaTest. With -coronary_spectral_radius it is the generalized alpha method,
+ * also of second order, which multiplies the fast vibrations by that number in each step.
+ * Its pressure belongs to the stage of the method, inside the step.
  *
  * The ends of the vessels are clamped. On the two parts of the outer surface that touch
  * the ventricle, a penalty imposes the displacement y of its wall along the normal, u.n
  * = y. These parts go round the vessels, so a positive y widens them everywhere. It does
  * not carry them, as the wall of the heart does.
  *
- * Options: -coronary_mesh, -coronary_dt (s), -coronary_nsteps. The output is
- * CoronarySolid.{xdmf,h5} and the history of the ventricle, ccmlc2014_0d_cycle.csv.
+ * Options: -coronary_mesh, -coronary_dt (s), -coronary_nsteps, -coronary_degree (of
+ * the displacement, 1 or 2), -coronary_spectral_radius (from zero to one; a common value
+ * is 0.5). The output is CoronarySolid.{xdmf,h5} and the history of
+ * the ventricle, ccmlc2014_0d_cycle.csv.
  */
 #include <cmath>
 #include <cstdlib>
@@ -29,6 +38,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include <Rodin/Assembly.h>
 #include <Rodin/Geometry.h>
@@ -37,11 +47,13 @@
 #include <Rodin/Solver/SparseLU.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Coronary/GeneralizedAlpha.h"
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Progress.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Solid/IncompressibleSolid.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -50,35 +62,35 @@ using namespace Rodin::Solver;
 using namespace Copos::Coronary;
 using Copos::Run::loadMesh;
 
-int main(int argc, char** argv)
+namespace
 {
-  return Copos::Run::program(argc, argv, [&] {
-    Copos::Run::requireOneProcess();
+  // Labels of the ends and of the two parts that touch the ventricle.
+  constexpr Attribute Ends = 100, Contact1 = 101, Contact2 = 105;
 
-    std::string meshFile = "../resources/examples/Heart/CoronaryArtery/Solid.mesh";
-    Real dt = 1e-3;
-    size_t nSteps = 2550;
-    Copos::Run::readOption("-coronary_mesh", meshFile);
-    Copos::Run::readTimeSteps("-coronary_dt", "-coronary_nsteps", dt, nSteps);
+  /// @brief Ventricle that pushes the wall, and the steps of the run.
+  struct Movement
+  {
+    Ventricle& ventricle;
+    const Ventricle::Input& in;
+    std::ofstream& history;
+    Real dt;
+    size_t nSteps;
+    GeneralizedAlphaParameters parameters; ///< Time integration.
+  };
 
-    // Labels of the ends and of the two parts that touch the ventricle.
-    constexpr Attribute Ends = 100, Contact1 = 101, Contact2 = 105;
-
-    const Ventricle::Input in =
-      makeVentricleInput(Heart::CCMLC2014::Model::WindkesselRheology::Quemada);
-    Ventricle ventricle(in);
-    initializeVentricle(ventricle, in);
-
-    std::ofstream history;
-    history.exceptions(std::ios::failbit | std::ios::badbit);
-    history.open("ccmlc2014_0d_cycle.csv");
-    writeHistoryColumns(history);
-
-    const LocalMesh mesh = loadMesh(meshFile, 1.e-3, 3);
-    requireFaces(mesh, {Ends, Contact1, Contact2});
-
-    P1 Vh(mesh, mesh.getSpaceDimension());
-    P1 Qh(mesh);
+  /**
+   * @brief Moves the wall with the ventricle and writes both.
+   * @param[in] Vh Space of the displacement.
+   * @param[in] Qh Space of the pressure.
+   * @param[in] tau Stabilization of the pressure (m^2/Pa).
+   * @param[in] movement Ventricle and steps.
+   */
+  template <class DisplacementSpace, class PressureSpace>
+  void moveWall(const DisplacementSpace& Vh, const PressureSpace& Qh, Real tau,
+    const Movement& movement)
+  {
+    const auto& [ventricle, in, history, dt, nSteps, parameters] = movement;
+    const auto& mesh = Vh.getMesh();
 
     // The pressure has the volumetric response, so the law takes lambda = 0.
     const Real E = 5e5;
@@ -88,30 +100,29 @@ int main(int argc, char** argv)
 
     const Real rho = 1060.;
     const Real k = 1.e4; // Penalty of the contact.
-    const Real tau = 1e-6; // Stabilization of the pressure.
 
-    // Newmark with the average acceleration.
-    const Real beta = 0.25;
-    const Real gamma = 0.5;
-    const Real aMass = rho / (beta * dt * dt);
-
-    // The wall starts at rest: a new grid function is zero.
+    // The wall starts at rest: a new grid function is zero. Newton solves for u, the
+    // displacement at the stage of the method, which for Newmark is the end of the step.
     GridFunction u(Vh);
-    GridFunction vel(Vh);
-    GridFunction acc(Vh);
     GridFunction p(Qh);
-    GridFunction uPred(Vh);
-    GridFunction vPred(Vh);
+    GeneralizedAlpha time(u, dt, parameters);
+    const Real aMass = time.getMass(rho);
+    const auto& aPred = time.getInertiaPredictor();
 
-    u.setName("Displacement");
-    vel.setName("Velocity");
-    acc.setName("Acceleration");
+    time.getDisplacement().setName("Displacement");
+    time.getVelocity().setName("Velocity");
+    time.getAcceleration().setName("Acceleration");
     p.setName("Pressure");
 
     const auto zero = VectorFunction{Zero(), Zero(), Zero()};
 
     IO::XDMF xdmf("CoronarySolid");
-    xdmf.grid().setMesh(mesh).add(u).add(vel).add(acc).add(p);
+    xdmf.grid()
+      .setMesh(mesh)
+      .add(time.getDisplacement())
+      .add(time.getVelocity())
+      .add(time.getAcceleration())
+      .add(p);
     xdmf.write(0.0);
 
     // Newton solves for the corrections (du, dp).
@@ -120,32 +131,29 @@ int main(int argc, char** argv)
     TrialFunction dp(Qh);
     TestFunction q(Qh);
 
-    Solid::InternalVirtualWorkTangent tangent(law, du, w, u, p);
-    Solid::InternalVirtualWorkTangentUP tangentUP(dp, w, u);
-    Solid::InternalVirtualWorkTangentPU tangentPU(du, q, u);
-    Solid::InternalVirtualWorkResidual internal(law, w, u, p);
-    Solid::InternalVirtualWorkResidualP incompressibility(q, u);
-
     const auto normal = BoundaryNormal(mesh);
 
     for (size_t step = 1; step <= nSteps; ++step)
     {
+      const Real yLast = ventricle.getState().y;
       advance(ventricle, dt);
       writeHistory(history, ventricle, in);
-      const auto y = RealFunction{ventricle.getState().y};
+      const auto y = RealFunction{time.getStage(yLast, ventricle.getState().y)};
 
-      uPred = u + dt * vel + (dt * dt * (0.5 - beta)) * acc;
-      vPred = vel + (dt * (1.0 - gamma)) * acc;
-      u = uPred;
+      time.predict();
+      u = time.getDisplacementPredictor();
 
       Problem newton(du, dp, w, q);
-      newton = tangent + tangentUP + tangentPU + aMass * Integral(du, w) + internal +
-        aMass * Integral(u, w) +
-        k * BoundaryIntegral(Dot(du, normal), Dot(w, normal)).over(Contact1, Contact2) +
-        k * BoundaryIntegral(Dot(u, normal), Dot(w, normal)).over(Contact1, Contact2) -
-        k * BoundaryIntegral(y, Dot(w, normal)).over(Contact1, Contact2) -
-        aMass * Integral(uPred, w) + DirichletBC(du, zero).on(Ends) + incompressibility -
-        tau * Integral(Grad(dp), Grad(q)) - tau * Integral(Dot(Grad(p), Grad(q)));
+      Copos::Solid::addIncompressibleWork(newton, law, du, dp, w, q, u, p, {tau});
+      newton += aMass * Integral(du, w);
+      newton += aMass * Integral(u, w);
+      newton +=
+        k * BoundaryIntegral(Dot(du, normal), Dot(w, normal)).over(Contact1, Contact2);
+      newton +=
+        k * BoundaryIntegral(Dot(u, normal), Dot(w, normal)).over(Contact1, Contact2);
+      newton -= k * BoundaryIntegral(y, Dot(w, normal)).over(Contact1, Contact2);
+      newton -= aMass * Integral(aPred, w);
+      newton += DirichletBC(du, zero).on(Ends);
 
       SparseLU linearSolver(newton);
       constexpr size_t MaxIterations = 50;
@@ -170,13 +178,59 @@ int main(int argc, char** argv)
       std::cout << Copos::Run::progress(step, nSteps) << "Step " << step << ", time " << step * dt
                 << ", Newton iterations = " << it << std::endl;
 
-      acc = (1.0 / (beta * dt * dt)) * (u - uPred);
-      vel = vPred + (gamma * dt) * acc;
-
+      time.advance(u);
       xdmf.write(step * dt).flush();
     }
 
     xdmf.close();
+  }
+}
+
+int main(int argc, char** argv)
+{
+  return Copos::Run::program(argc, argv, [&] {
+    Copos::Run::requireOneProcess();
+
+    std::string meshFile = "../resources/examples/Heart/CoronaryArtery/Solid.mesh";
+    Real dt = 1e-3;
+    size_t nSteps = 2550;
+    size_t degree = 1;
+    Copos::Run::readOption("-coronary_mesh", meshFile);
+    Copos::Run::readTimeSteps("-coronary_dt", "-coronary_nsteps", dt, nSteps);
+    Copos::Run::readOption("-coronary_degree", degree, 1, 2);
+
+    // Newmark with the average acceleration.
+    GeneralizedAlphaParameters parameters{getNewmarkParameters(0.5)};
+    Real radius = 0;
+    if (Copos::Run::readOption("-coronary_spectral_radius", radius, 0, 1))
+      parameters = getGeneralizedAlphaParameters(radius);
+
+    const Ventricle::Input in =
+      makeVentricleInput(Heart::CCMLC2014::Model::WindkesselRheology::Quemada);
+    Ventricle ventricle(in);
+    initializeVentricle(ventricle, in);
+
+    std::ofstream history;
+    history.exceptions(std::ios::failbit | std::ios::badbit);
+    history.open("ccmlc2014_0d_cycle.csv");
+    writeHistoryColumns(history);
+
+    const LocalMesh mesh = loadMesh(meshFile, 1.e-3, 3);
+    requireFaces(mesh, {Ends, Contact1, Contact2});
+
+    const Movement movement{ventricle, in, history, dt, nSteps, parameters};
+    const P1 Qh(mesh);
+    if (degree == 1)
+    {
+      constexpr Real Stabilization = 1e-6; // m^2/Pa
+      const P1 Vh(mesh, mesh.getSpaceDimension());
+      moveWall(Vh, Qh, Stabilization, movement);
+    }
+    else
+    {
+      const H1 Vh(std::integral_constant<size_t, 2>{}, mesh, mesh.getSpaceDimension());
+      moveWall(Vh, Qh, 0, movement);
+    }
     return EXIT_SUCCESS;
   });
 }
