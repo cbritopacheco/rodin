@@ -25,6 +25,8 @@ PYTHON="${PYTHON:-python3}"
 SCRIPTS=(render_3d.py sections_3d.py plot_poroelastic.py)
 [[ "${SKIP_3D:-0}" == "1" ]] && SCRIPTS=(plot_poroelastic.py)
 export PYVISTA_OFF_SCREEN=true
+# Through ssh -X, VTK would draw on the screen of the other computer and stop.
+unset DISPLAY
 for script in "${SCRIPTS[@]}"; do
   echo "== $script"
   "$PYTHON" "$HERE/$script" "$RESULTS" "$FIGURES"
