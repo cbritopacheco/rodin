@@ -30,6 +30,14 @@ inline void setSchurOptions()
   Copos::Run::checkPETSc(PCRegister("wall", createWallBlock));
   Copos::Run::setSchurSolver("",
     {.velocity = "u", .pressure = "p", .factorization = "upper", .velocityPC = "wall"});
+  // The smoother of the multigrid of the pressure. The convection of a filling
+  // atrium gives its matrix complex eigenvalues (1.0 + 0.8i), and Chebyshev, the
+  // default, diverges on them: FGMRES went from 20 to 900 iterations. Two
+  // iterations of GMRES never increase the residual.
+  const std::string smoother = "-fieldsplit_p_mg_levels_";
+  Copos::Run::setDefaultOption(smoother + "ksp_type", "gmres");
+  Copos::Run::setDefaultOption(smoother + "ksp_max_it", "2");
+  Copos::Run::setDefaultOption(smoother + "pc_type", "jacobi");
   Copos::Run::setDefaultOption("-ksp_gmres_restart", "100");
 }
 
@@ -158,6 +166,8 @@ void configureSolver(Solver& solver, Rodin::Real tolerance, size_t iterations)
  * @brief Solves the flow problem; a solve that breaks down is done again with
  *        GMRES from a zero guess, with as many vectors as a GiB takes (100 at
  *        most). One that failed with a kept preconditioner first tries a new one.
+ *        The preconditioner of solver=schur is not a fixed operator, so there the
+ *        method stays FGMRES.
  * @param kept The preconditioner policy, prepared for this step.
  * @param fallbacks Counts the solves done again.
  * @return The reason of the last solve and its iterations.
@@ -186,8 +196,10 @@ std::pair<KSPConvergedReason, PetscInt> solveFlow(
         PETSC_NULLPTR, PETSC_NULLPTR, "-ksp_type", type, sizeof(type), &given));
     std::cerr << "Step " << step << ": " << KSPConvergedReasons[reason]
               << ", solving again with GMRES" << std::endl;
+    const ::KSPType method =
+      std::string(type) == KSPFGMRES ? KSPFGMRES : KSPGMRES;
     PetscCallAbort(
-      PETSC_COMM_SELF, PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_type", KSPGMRES));
+      PETSC_COMM_SELF, PetscOptionsSetValue(PETSC_NULLPTR, "-ksp_type", method));
     PetscBool restart = PETSC_FALSE;
     PetscCallAbort(PETSC_COMM_SELF,
       PetscOptionsHasName(PETSC_NULLPTR, PETSC_NULLPTR, "-ksp_gmres_restart", &restart));
@@ -208,7 +220,7 @@ std::pair<KSPConvergedReason, PetscInt> solveFlow(
           PETSC_NULLPTR, "-ksp_gmres_restart", std::to_string(vectors).c_str()));
     }
     PetscCallAbort(PETSC_COMM_SELF, VecSet(flow.getLinearSystem().getSolution(), 0));
-    solver.setType(KSPGMRES);
+    solver.setType(method);
     flow.solve(solver);
     solver.setType(KSPBCGSL);
     if (given)

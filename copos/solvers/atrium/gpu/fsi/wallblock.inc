@@ -12,6 +12,10 @@
   // the flow follow the error on it: 647 with a polynomial of 16 products, 49
   // with these gradients, 43 with the exact inverse. The preconditioner is not a
   // fixed operator, so the method must be a flexible one, as FGMRES is.
+  // The gradients need a symmetric matrix. The convection of the blood next to
+  // the wall is antisymmetric: small in the norm, but up to 5 % of the diagonal
+  // in the soft direction. With it they stopped too soon once the mitral valve
+  // opened (39 of 40 times) and FGMRES stalled. The wall takes the symmetric part.
   // Included inside the anonymous namespace of the programs, after
   // rheology/fused.inc.
 
@@ -20,7 +24,7 @@
   /// Most products with the matrix of the wall in one application.
   constexpr int wallProducts = 1000;
 
-  /// @brief Inverse of the 3x3 block of the velocity of a vertex.
+  /// @brief Inverse of the symmetric part of the 3x3 block of the velocity of a vertex.
   /// @param offsets, columns, values The CSR matrix, by components: entry
   ///        (i + r nodes, j + c nodes) couples vertices i and j.
   /// @param nodes Vertices. @param i Vertex. @param out The inverse.
@@ -36,6 +40,11 @@
         const PetscInt e = locate(offsets, columns, i + r * nodes, i + c * nodes);
         B[r][c] = e < 0 ? Real(0) : values(e);
       }
+    }
+    for (int r = 0; r < 3; ++r)
+    {
+      for (int c = 0; c < r; ++c)
+        B[r][c] = B[c][r] = Real(0.5) * (B[r][c] + B[c][r]);
     }
     const Real det = determinant(B);
     adjugate(B, out);
@@ -230,7 +239,7 @@
       *field = RealView("WallBlock::field", 3 * static_cast<size_t>(n));
   }
 
-  /// @brief Copies the values of the wall and the inverses of the vertices.
+  /// @brief Copies the symmetric part of the wall and the inverses of the vertices.
   template <class Values>
   void fillWall(WallBlock& wall, const PetscInt* offsets, const PetscInt* columns,
     const Values& values)
@@ -260,7 +269,9 @@
             for (int c = 0; c < 3; ++c)
             {
               const PetscInt k = locate(offsets, columns, i + r * N, j + c * N);
-              blocks(9 * e + 3 * r + c) = k < 0 ? Real(0) : values(k);
+              const PetscInt t = locate(offsets, columns, j + c * N, i + r * N);
+              blocks(9 * e + 3 * r + c) = Real(0.5) *
+                ((k < 0 ? Real(0) : values(k)) + (t < 0 ? Real(0) : values(t)));
             }
           }
         }
