@@ -60,8 +60,8 @@
  * hundredth of the mass of the wall.
  *
  * In both schemes the difference @f$ u - w @f$ of a step is a change of traction over
- * @f$ \alpha @f$. It vanishes with the time step, or with more iterations in each step,
- * and both reach the same solution.
+ * @f$ \alpha @f$. For a fixed coefficient it vanishes with the time step, or with more
+ * iterations in each step, and both reach the same solution.
  */
 #ifndef COPOS_COUPLING_EXPLICITCOUPLING_H
 #define COPOS_COUPLING_EXPLICITCOUPLING_H
@@ -115,6 +115,56 @@ namespace Copos::Coupling
   constexpr Rodin::Real getSmallestNewmarkGamma(Scheme scheme)
   {
     return scheme == Scheme::Theta ? 1.0 : 0.5;
+  }
+
+  /**
+   * @brief Traction that a wall needs for a unit velocity in one time step (Pa s/m).
+   *
+   * An elastic layer of thickness @f$ h @f$, with one wet side and the other one free,
+   * answers in a step with
+   * @f[
+   *   W = \sqrt{\rho M / \beta} \,
+   *     \tanh \frac{h}{\sqrt{\beta M / \rho} \, \Delta t} + k \Delta t ,
+   * @f]
+   * where @f$ M @f$ is its P-wave modulus and @f$ k @f$ the stiffness of a thin wall. It
+   * is the inertia @f$ \rho h / (\beta \Delta t) @f$ when the waves cross the wall in less
+   * than a step, and an impedance @f$ \sqrt{\rho M / \beta} @f$ when they do not.
+   *
+   * With @f$ F = m_a / \Delta t @f$, the same quantity of a fluid with the added mass
+   * @f$ m_a @f$, an iteration multiplies the error by
+   * @f[
+   *   r_\theta = \frac{(\alpha - F)(\alpha - W)}{(\alpha + F)(\alpha + W)}
+   *   \quad \text{and} \quad r = \frac{1 + r_\theta}{2}
+   * @f]
+   * with Scheme::Theta and Scheme::Robin. With @f$ \alpha = W @f$ they are zero and one
+   * half, for any fluid. It is the coefficient for Scheme::Theta, and for Scheme::Robin
+   * with iterations until the end, with the @f$ \beta @f$ of the Newmark scheme.
+   *
+   * Scheme::Robin with two or three iterations follows the slow bending of a thin wall in
+   * a heavy fluid better with less, and @f$ \beta = 1 @f$ is then a better choice. A small
+   * coefficient lets more fluid cross the wall.
+   *
+   * @warning The result grows as @f$ 1 / \Delta t @f$ while the waves cross the wall in a
+   * step. A fixed number of iterations of Scheme::Robin does not converge with the time
+   * step for such a coefficient: iterate until the end, or keep the coefficient constant
+   * when the time step is refined.
+   *
+   * @param[in] density Density of the wall @f$ \rho @f$ (kg/m^3).
+   * @param[in] modulus P-wave modulus @f$ \lambda + 2 \mu @f$ (Pa).
+   * @param[in] thickness Thickness of the wall (m), or one half of it if the fluid is on
+   *            both sides.
+   * @param[in] stiffness Pressure per displacement @f$ k @f$ (Pa/m). For a tube of radius
+   *            @f$ R @f$ it is @f$ E h / ((1 - \nu^2) R^2) @f$, and zero for a flat wall.
+   * @param[in] dt Time step (s).
+   * @param[in] beta Parameter @f$ \beta @f$ of the Newmark scheme.
+   * @return Coefficient for Parameters::coefficient.
+   */
+  inline Rodin::Real getWallResponse(Rodin::Real density, Rodin::Real modulus,
+    Rodin::Real thickness, Rodin::Real stiffness, Rodin::Real dt, Rodin::Real beta = 1.0)
+  {
+    const Rodin::Real impedance = std::sqrt(density * modulus / beta);
+    return impedance * std::tanh(density * thickness / (beta * dt * impedance)) +
+      stiffness * dt;
   }
 
   /// @brief Data of the coupling.

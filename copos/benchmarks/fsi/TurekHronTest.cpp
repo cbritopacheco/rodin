@@ -539,29 +539,45 @@ namespace
   /**
    * @brief Beam that the vortices should move, FSI2 or FSI3 with -case.
    *
-   * It prints the time and the displacement of the end.
+   * With -speed 0 the fluid is at rest, and -push moves the beam: an acceleration (m/s^2)
+   * that lasts until -release. It is the test of the coefficient of the coupling, because
+   * the beam swings without vortices.
+   *
+   * It prints the time, the displacement of the end, the iterations of the step and the
+   * last change of the wall.
    */
   TEST(Copos_TurekHron, DISABLED_Oscillation)
   {
     size_t n = 16, number = 3;
-    Real dt = 0.002, end = 6;
+    Real dt = 0.002, end = 6, gamma = 0.5, push = 0, release = 0.02;
     Copos::Coupling::Parameters coupling{.coefficient = 5e4};
     using Copos::Run::readOption;
     readOption("-n", n);
     readOption("-case", number);
     readOption("-dt", dt);
     readOption("-T", end);
+    readOption("-gamma", gamma);
+    readOption("-push", push);
+    readOption("-release", release);
     readOption("-alpha", coupling.coefficient);
     readOption("-iterations", coupling.iterations);
+    readOption("-tolerance", coupling.tolerance);
+    std::string scheme = getName(coupling.scheme);
+    readOption("-scheme", scheme);
+    coupling.scheme = Copos::Coupling::getScheme(scheme);
     const bool isStiff = number == 3;
-    const auto data = makeData(isStiff ? 2 : 1, getRamp);
+    Real speed = isStiff ? 2 : 1;
+    readOption("-speed", speed);
+    const auto data = makeData(speed, getRamp);
     PlaneInteraction flow =
-      makeInteraction(data, {n}, dt, isStiff ? StiffBeam : HeavyBeam, coupling, 0.5);
-    while (flow.time < end)
+      makeInteraction(data, {n}, dt, isStiff ? StiffBeam : HeavyBeam, coupling, gamma);
+    while (flow.time < end - 0.5 * dt)
     {
-      flow.interact();
+      flow.push = {0, flow.time < release - 0.5 * dt ? push : 0};
+      const auto report = flow.interact();
       const Vector tip = getValueAt(flow.getDisplacement(), End);
-      std::cout << flow.time << ' ' << tip(0) << ' ' << tip(1) << std::endl;
+      std::cout << flow.time << ' ' << tip(0) << ' ' << tip(1) << ' ' << report.iterations
+                << ' ' << report.change << std::endl;
     }
   }
 }

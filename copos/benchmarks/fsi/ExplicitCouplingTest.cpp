@@ -385,6 +385,48 @@ namespace
     EXPECT_GT(std::abs(state.d), 1);
   }
 
+  // The response of a wall in a step goes from its inertia to its impedance.
+  TEST(Copos_ExplicitCoupling, WallResponseHasTheTwoLimits)
+  {
+    constexpr Real Rho = 1000, Modulus = 1.2e7, Spring = 1e6;
+    for (const Real beta : {0.25, 1.0})
+    {
+      constexpr Real Thin = 1e-5, Thick = 10, Dt = 1e-3;
+      EXPECT_NEAR(getWallResponse(Rho, Modulus, Thin, Spring, Dt, beta) /
+          (Rho * Thin / (beta * Dt) + Spring * Dt),
+        1, 1e-4);
+      EXPECT_NEAR(getWallResponse(Rho, Modulus, Thick, 0, Dt, beta) /
+          std::sqrt(Rho * Modulus / beta),
+        1, 1e-12);
+    }
+  }
+
+  // With that coefficient Theta gives the coupled step in two iterations, and Robin
+  // halves the error in each one, for any fluid. Control: another coefficient.
+  TEST(Copos_ExplicitCoupling, WallResponseIsTheBestCoefficientOfTheta)
+  {
+    constexpr Real Dt = 1e-3, Thickness = 5e-4, Load = 1000;
+    // A modulus so large that the waves cross the wall in no time.
+    const Real response =
+      getWallResponse(WallMass / Thickness, 1e15, Thickness, Stiffness, Dt);
+    const State old{.d = 1e-5, .w = 0.01, .u = -0.02, .lambda = 300};
+    const Real exact = advanceTogether(old, Load, Dt).d;
+    const auto getError = [&](Scheme scheme, Real alpha, std::size_t iterations) {
+      const ExplicitCoupling coupling({.scheme = scheme,
+                                        .coefficient = alpha,
+                                        .iterations = iterations,
+                                        .tolerance = 0},
+        0);
+      return std::abs(advance(coupling, old, Load, Dt).d - exact);
+    };
+    const Real first = getError(Scheme::Theta, response, 1);
+    EXPECT_LT(getError(Scheme::Theta, response, 2), 1e-6 * first);
+    EXPECT_GT(getError(Scheme::Theta, 0.3 * response, 2), 1e-2 * first);
+    EXPECT_NEAR(
+      getError(Scheme::Robin, response, 6) / getError(Scheme::Robin, response, 5), 0.5,
+      1e-6);
+  }
+
   TEST(Copos_ExplicitCoupling, WrongDataThrow)
   {
     EXPECT_THROW(getScheme("Theta "), std::invalid_argument);

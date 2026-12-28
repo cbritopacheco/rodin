@@ -238,6 +238,9 @@ namespace Copos::Benchmarks
 
       bool updatesTraction = true; ///< False in a control.
 
+      /// @brief Force on the wall per unit of mass (m/s^2). It may change between steps.
+      std::array<Real, 2> push{0, 0};
+
     private:
       /// @brief Newton for the wall, with the last velocity and traction of the fluid.
       Real solveWall(const Velocity& fluid)
@@ -268,7 +271,8 @@ namespace Copos::Benchmarks
         wall = m_material.density / (m_parameters.beta * dt * dt) * Integral(d, v) +
           Rodin::Solid::InternalVirtualWorkTangent(law, d, v, m_wall) +
           alpha / dt * robin +
-          m_material.density * Integral(m_newmark.getAcceleration(), v) +
+          m_material.density *
+            Integral(m_newmark.getAcceleration() - VectorFunction(push[0], push[1]), v) +
           Rodin::Solid::InternalVirtualWorkResidual(law, v, m_wall) + load +
           DirichletBC(d, getZero()).on(m_labels.clamp);
 
