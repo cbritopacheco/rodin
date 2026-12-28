@@ -11,9 +11,12 @@
 #ifndef COPOS_RUN_SETTINGS_H
 #define COPOS_RUN_SETTINGS_H
 
+#include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstdlib>
 #include <exception>
+#include <initializer_list>
 #include <iostream>
 #include <map>
 #include <set>
@@ -113,6 +116,76 @@ namespace Copos::Run
       std::string get(const std::string& name, const char* fallback) const
       {
         return get(name, std::string(fallback));
+      }
+
+      /**
+       * @brief Replaces a value by the setting, when it was given.
+       * @tparam T Type of the value.
+       * @param[in] name Name of the setting.
+       * @param[in,out] value Its default, and then the setting.
+       */
+      template <class T>
+      void read(const std::string& name, T& value) const
+      {
+        value = get(name, value);
+      }
+
+      /**
+       * @brief Returns a setting that is one of several words.
+       * @param[in] name Name of the setting.
+       * @param[in] words Words that it can be. The first one is the default.
+       * @return Word given. Another one stops the program, with the list of them.
+       */
+      std::string choose(
+        const std::string& name, std::initializer_list<const char*> words) const
+      {
+        const std::string given = get(name, *words.begin());
+        std::string all;
+        for (const char* word : words)
+        {
+          if (given == word)
+            return given;
+          all += (all.empty() ? "" : ", ") + std::string(word);
+        }
+        throw std::invalid_argument(name + " is one of: " + all + ".");
+      }
+
+      /**
+       * @brief Returns a setting that is a list of numbers.
+       * @param[in] name Name of the setting.
+       * @return Numbers, which commas or spaces separate. Empty when it was not given.
+       *         A text that is not a number stops the program.
+       */
+      std::vector<double> getNumbers(const std::string& name) const
+      {
+        std::string text = get(name, "");
+        std::replace(text.begin(), text.end(), ',', ' ');
+        std::istringstream stream(text);
+        std::vector<double> numbers;
+        for (double number; stream >> number;)
+          numbers.push_back(number);
+        if (!stream.eof())
+          throw std::invalid_argument(name + "=" + get(name, "") + " is not a list.");
+        return numbers;
+      }
+
+      /**
+       * @brief Replaces some numbers by the setting that lists them, when it was given.
+       * @tparam N How many numbers it takes.
+       * @param[in] name Name of the setting.
+       * @param[in] form What the numbers are, as `x,y,z,r`. Fewer stop the program.
+       * @param[in,out] values Their defaults, and then the setting.
+       */
+      template <std::size_t N>
+      void readNumbers(
+        const std::string& name, const char* form, std::array<double, N>& values) const
+      {
+        if (!has(name))
+          return;
+        const std::vector<double> numbers = getNumbers(name);
+        if (numbers.size() < N)
+          throw std::invalid_argument(name + " is " + form + ".");
+        std::copy_n(numbers.begin(), N, values.begin());
       }
 
       /**

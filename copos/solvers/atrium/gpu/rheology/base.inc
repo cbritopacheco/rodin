@@ -241,11 +241,11 @@ struct HostVertices
    *        scalar space, which is not the index of the vertex.
    * @param mesh Receives the mesh. @param host Mesh on the host.
    * @param qh Scalar P1 space. @param vh Vector P1 space.
-   * @return The same data on the host, or nothing (with a message) if the
-   *         spaces do not number the vertices by components.
+   * @return The same data on the host. Spaces that do not number the vertices by
+   *         components stop the program.
    */
 template <class Mesh, class ScalarSpace, class VectorSpace>
-std::optional<HostVertices> setupMesh(
+HostVertices setupMesh(
   P1Mesh& mesh, const Mesh& host, const ScalarSpace& qh, const VectorSpace& vh)
 {
   const size_t nodes = host.getVertexCount();
@@ -267,8 +267,8 @@ std::optional<HostVertices> setupMesh(
         valid = static_cast<size_t>(vector(r)) == d + r * nodes;
       if (!valid)
       {
-        std::cerr << "Unexpected numbering of the P1 spaces at vertex " << i << std::endl;
-        return std::nullopt;
+        throw std::runtime_error(
+          "Unexpected numbering of the P1 spaces at vertex " + std::to_string(i) + ".");
       }
       taken[d] = 1;
       dof[i] = static_cast<int>(d);

@@ -765,11 +765,10 @@ struct FlowData : P1Mesh
    * @param tracers Whether the tracers are carried.
    * @param scalarStress Whether tau_s is computed.
    * @param modes Conformation tensors of a vertex: more than one for PTT.
-   * @return The host data, or nothing (with a message) on a mesh that is not
-   *         an atrium.
+   * @return The host data.
    */
   template <class Mesh, class ScalarSpace, class VectorSpace>
-  std::optional<FlowMesh> setupFlow(FlowData& nodal, const Mesh& host, const ScalarSpace& qh,
+  FlowMesh setupFlow(FlowData& nodal, const Mesh& host, const ScalarSpace& qh,
     const VectorSpace& vh, Real scale, const std::array<Real, 4>& region, bool tracers,
     bool scalarStress, int modes = 1)
   {
@@ -781,12 +780,10 @@ struct FlowData : P1Mesh
     res.interior.assign(nodes, 1);
     res.region.assign(nodes, 0);
     const auto vertices = setupMesh(nodal, host, qh, vh);
-    if (!vertices)
-      return std::nullopt;
-    const std::vector<int>& dof = vertices->dof;
-    const std::vector<int>& cv = vertices->cellVertices;
-    const std::vector<Real>& x = vertices->coordinates;
-    res.lumpedVolume = vertices->volume;
+    const std::vector<int>& dof = vertices.dof;
+    const std::vector<int>& cv = vertices.cellVertices;
+    const std::vector<Real>& x = vertices.coordinates;
+    res.lumpedVolume = vertices.volume;
     std::vector<int> offsets(nodes + 1, 0);
     for (const int i : cv)
       ++offsets[i + 1];
@@ -805,10 +802,7 @@ struct FlowData : P1Mesh
     // Cell across each face, for the walk of locateFeet(): faces are matched by
     // their sorted vertices; the unmatched ones are on the boundary.
     if (nodes >= (size_t(1) << 21))
-    {
-      std::cerr << "More than 2^21 vertices." << std::endl;
-      return std::nullopt;
-    }
+      throw std::runtime_error("More than 2^21 vertices.");
     const auto faceKey = [](std::uint64_t a, std::uint64_t b, std::uint64_t c) {
       if (a > b)
         std::swap(a, b);

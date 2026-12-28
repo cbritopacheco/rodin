@@ -1,7 +1,7 @@
   // The statistics of AtriumRheology.cpp: the stagnant volume and the means of
   // the region of every step, on the device, and the indices of the wall shear
   // stress of a cycle, on the host. Included verbatim inside its anonymous
-  // namespace, after rheology/flow.inc and rheology/indices.inc.
+  // namespace, after rheology/blood.inc and rheology/indices.inc.
 
   /// @brief Volumes and integrals off the wall and in the region of a step.
   struct RegionSums
@@ -55,6 +55,50 @@
         v.viscosity += w * eta(i);
       }
   };
+
+  /// Columns of writeRegion().
+  constexpr const char* regionColumns =
+    ",stasis,regionStasis,regionShearRate,regionKineticEnergy,regionAggregateSize,"
+    "regionViscosity";
+
+  /// @brief Uploads the vertices of RegionSums: 0 on the wall, 1 off it, 2 also in the
+  ///        region.
+  IntView regionMask(const FlowMesh& mesh)
+  {
+    std::vector<int> mask(mesh.interior.size());
+    for (size_t i = 0; i < mask.size(); ++i)
+      mask[i] = mesh.interior[i] ? (mesh.region[i] ? 2 : 1) : 0;
+    return upload("AtriumRheology::regionMask", mask.data(), mask.size());
+  }
+
+  /**
+   * @brief Writes the stagnant fraction of the volume off the wall and the means of the
+   *        region in the table of the run. The viscosity is mu, eta(gd) or the effective
+   *        one of the elastic fluids.
+   * @param stasisRate Shear rate below which the blood counts as stagnant.
+   * @param mask regionMask(). @param velocity Velocity of the step.
+   */
+  void writeRegion(std::ostream& csv, const FlowData& d, const FlowParameters& P,
+    Real stasisRate, const IntView& mask, const RealView& velocity)
+  {
+    RegionSums::value_type r;
+    ::Kokkos::parallel_reduce("AtriumRheology::regionSums",
+      ::Kokkos::RangePolicy<Exec>(0, d.nodes),
+      RegionSums{d.nodes, stasisRate, mask, d.volume, d.shearRate, velocity, d.size,
+        isElastic(P.fluid) ? d.effective : d.viscosity},
+      r);
+    csv << ',' << ratio(r.stagnant, r.volume) << ','
+        << ratio(r.regionStagnant, r.regionVolume) << ','
+        << ratio(r.shearRate, r.regionVolume) << ','
+        << ratio(0.5 * P.rho * r.speed2, r.regionVolume) << ','
+        << (P.fluid == Fluid::Thixotropic ? ratio(r.size, r.regionVolume) : Real(1)) << ','
+        << ratio(r.viscosity, r.regionVolume);
+  }
+
+  /// Columns of the table of the cycles: ECAP is the ratio of the means of OSI and TAWSS.
+  constexpr const char* cycleColumns =
+    "cycle,tawss,osi,ecap,regionTawss,regionOsi,regionEcap,lowTawssArea,"
+    "regionLowTawssArea";
 
   /// @brief TAWSS and OSI of a cycle, by vertex, and their row of cycles.csv.
   struct WallCycle

@@ -47,11 +47,11 @@
  * Keys: cycles (2), steps (850, per cycle), period (0.85), rho (1060),
  * mu (0.0049), p_in (1200), p_in_amplitude (200), ramp (0.25, cycles),
  * z_in (1000), lv (1), p_out (0), output (AtriumFlow), output_every (17),
- * scale (1e-3). Those of the iterative solvers: tolerance (1e-8),
- * max_iterations (5000) and, for the native GMRES, restart (200). With PETSc,
- * solver (jacobi; schur, whose tolerance is 1e-10) and check_assembly (0: the
- * step whose fused system is compared with the generic one). An unknown key
- * stops the program.
+ * scale (1e-3), t_end (stop at that time). Those of the iterative solvers: tolerance
+ * (1e-8), max_iterations (5000) and, for the native GMRES, restart (200). With PETSc,
+ * solver (jacobi; schur, whose tolerance is 1e-10), pc_lag (1; 50 with schur: most steps
+ * between two set-ups of the preconditioner) and check_assembly (0: the step whose fused
+ * system is compared with the generic one). An unknown key stops the program.
  * Output: <output>.xdmf (velocity, pressure) and <output>.csv, one row per step.
  *
  * Linear solver. KokkosAtriumFlowPETSc (this file with RODIN_ATRIUM_PETSC) is
@@ -70,12 +70,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <Rodin/Assembly.h>
@@ -124,6 +126,7 @@ namespace
   using IntView = ::Kokkos::View<int*, Memory>;
 
 #include "rheology/base.inc"
+#include "rheology/run.inc"
 #ifdef RODIN_ATRIUM_PETSC
 #include "rheology/fused.inc"
 #include "fsi/wallblock.inc"
@@ -136,27 +139,9 @@ namespace
 #endif
 
   /// @brief Run parameters, set by key=value arguments.
-  struct Parameters
+  struct Parameters : RunParameters
   {
-    Real scale = 1e-3;
-    Real period = 0.85;
-    size_t cycles = 2;
-    size_t steps = 850;
-    Real rho = 1060;
-    Real mu = 0.0049;
-    Real inletPressureMean = 1200;
-    Real inletPressureAmplitude = 200;
-    Real rampCycles = 0.25;
-    Real inletImpedance = 1000;
-    bool ventricle = true;
-    Real outletPressure = 0;
-    std::string output = "AtriumFlow";
-    size_t outputEvery = 17;
-    Real tolerance = 1e-8;
-    size_t restart = 200;
-    size_t maxIterations = 5000;
-    std::string solver = "jacobi"; ///< jacobi or schur.
-    size_t checkAssembly = 0; ///< Step whose fused system is compared, 0: none.
+    size_t restart = 200; ///< Of the native GMRES.
   };
 
   /**
@@ -169,37 +154,16 @@ namespace
   {
     Parameters P;
     const Copos::Run::Settings settings(argc - 1, argv + 1);
-    P.scale = settings.get("scale", P.scale);
-    P.period = settings.get("period", P.period);
-    P.cycles = settings.get("cycles", P.cycles);
-    P.steps = settings.get("steps", P.steps);
-    P.rho = settings.get("rho", P.rho);
-    P.mu = settings.get("mu", P.mu);
-    P.inletPressureMean = settings.get("p_in", P.inletPressureMean);
-    P.inletPressureAmplitude = settings.get("p_in_amplitude", P.inletPressureAmplitude);
-    P.rampCycles = settings.get("ramp", P.rampCycles);
-    P.inletImpedance = settings.get("z_in", P.inletImpedance);
-    P.ventricle = settings.get("lv", P.ventricle);
-    P.outletPressure = settings.get("p_out", P.outletPressure);
-    P.output = settings.get("output", P.output);
-    P.outputEvery = settings.get("output_every", P.outputEvery);
-#ifndef DEVICE_SOLVER
-#ifdef RODIN_ATRIUM_PETSC
-    P.solver = settings.get("solver", P.solver);
-    if (P.solver != "jacobi" && P.solver != "schur")
-      throw std::invalid_argument("solver is jacobi or schur.");
-    if (P.solver == "schur")
-      P.tolerance = schurTolerance;
-    P.checkAssembly = settings.get("check_assembly", P.checkAssembly);
-#else
-    P.restart = settings.get("restart", P.restart);
-#endif
-    P.tolerance = settings.get("tolerance", P.tolerance);
-    P.maxIterations = settings.get("max_iterations", P.maxIterations);
+    P.output = "AtriumFlow";
+    P.read(settings);
+#if defined(RODIN_ATRIUM_PETSC)
+    P.readSolver(settings);
+#elif !defined(DEVICE_SOLVER)
+    P.tolerance = settings.get("tolerance", 1e-8);
+    settings.read("max_iterations", P.maxIterations);
+    settings.read("restart", P.restart);
 #endif
     settings.requireAllRead();
-    if (P.steps == 0 || P.outputEvery == 0)
-      throw std::invalid_argument("steps and output_every must be positive.");
     return P;
   }
 
@@ -246,19 +210,7 @@ namespace
     using namespace Rodin::Geometry;
     using namespace Rodin::Variational;
 
-    Mesh host;
-    host.load(meshPath, IO::FileFormat::MEDIT);
-    if (host.getDimension() != 3 || host.getCellCount() == 0 ||
-      host.getPolytopeCount(Polytope::Type::Tetrahedron) != host.getCellCount())
-    {
-      throw std::runtime_error(meshPath +
-        " is not a tetrahedral mesh of the fluid (a Git LFS pointer, "
-        "or a combined fluid-solid mesh?).");
-    }
-    host.scale(P.scale);
-    // Vertices and cells near in space, near in memory.
-    host = host.renumber(Ordering::Morton{});
-    computeIncidences(host);
+    const auto host = loadAtrium(meshPath, P.scale, true);
     const Mesh<DeviceContext> mesh(DeviceContext{}, host);
 
     H1 vh(std::integral_constant<size_t, 1>{}, mesh, 3);
@@ -270,7 +222,7 @@ namespace
     PETSc::Variational::TestFunction q(qh);
     u.setName("u");
     p.setName("p");
-    // Device test functions of the diagnostic forms, kept on the host.
+    // Device test functions of the functionals of the openings.
     TestFunction vk(vh);
     TestFunction qk(qh);
 #else
@@ -285,75 +237,29 @@ namespace
     GridFunction pressure(qh);
     velocity = Zero(3);
     pressure = 0.0;
-    std::cout << "[mesh] " << meshPath << "  cells=" << host.getCellCount()
-              << " vertices=" << host.getVertexCount()
-              << " unknowns=" << (vh.getSize() + qh.getSize()) << std::endl;
-
     P1Mesh vertices;
-    if (!setupMesh(vertices, host, qh, vh))
-      throw std::runtime_error("The P1 spaces are not numbered by vertex.");
-
-    // Areas of the openings, and the functionals that give the flow rates and
-    // the mean pressure of the mitral plane: int_G phi n and int_G psi, assembled
-    // once.
+    setupMesh(vertices, host, qh, vh);
     const BoundaryNormal normal(mesh);
-    LinearForm veinFlux(vk);
-    LinearForm mitralFlux(vk);
-    LinearForm veinMean(qk);
-    LinearForm mitralMean(qk);
-    veinFlux = BoundaryIntegral(normal, vk).over(veins[0], veins[1], veins[2], veins[3]);
-    mitralFlux = BoundaryIntegral(normal, vk).over(mitral);
-    veinMean =
-      BoundaryIntegral(RealFunction(1), qk).over(veins[0], veins[1], veins[2], veins[3]);
-    mitralMean = BoundaryIntegral(RealFunction(1), qk).over(mitral);
-    veinFlux.assemble();
-    mitralFlux.assemble();
-    veinMean.assemble();
-    mitralMean.assemble();
-    const Real veinArea = veinMean.getVector().download().sum();
-    const Real mitralArea = mitralMean.getVector().download().sum();
-    const Real volume = host.getVolume();
-    const Real h = std::cbrt(volume / static_cast<Real>(host.getCellCount()));
-    std::cout << "[boundary] venous area = " << veinArea
-              << " m^2  mitral area = " << mitralArea << " m^2  volume = " << 1e6 * volume
-              << " mL  mean cell size = " << 1e3 * h << " mm" << std::endl;
-    if (!(veinArea > 0) || !(mitralArea > 0))
-    {
-      throw std::runtime_error(
-        "No venous or mitral faces: labels 1, 2, 3, 5 and 6 are expected.");
-    }
+    const Openings openings = makeOpenings(host, normal, vk, qk);
+    Circulation circulation(P, openings.mitralArea, {});
 
-    // Lumped ventricle, on the host. It reads the mean pressure of the mitral
-    // plane at the last step as its atrial pressure.
-    Real atrialPressure = P.rampCycles > 0 ? Real(0) : P.inletPressureMean;
-    const Ventricle::Input input = ventricleInput(P.period, &atrialPressure);
-    Ventricle ventricle(input);
-    startVentricle(ventricle, input);
-
-    IO::XDMF xdmf(P.output);
-    xdmf.grid().setMesh(mesh).add("velocity", velocity).add("pressure", pressure);
+    const HostSpaces onHost(host, qh, vh);
+    FieldRecorder xdmf(P.output, onHost);
+    xdmf.add("velocity", velocity).add("pressure", pressure);
     xdmf.write(0).flush();
     std::ofstream csv(P.output + ".csv");
-    csv << "t,cycle,pVenous,pOut,valveOpen,qIn,qOut,pInletMean,pOutletMean,"
-           "maxSpeedComponent,kineticEnergy,timeDissipation,"
-           "assembly,solve,iterations\n";
+    csv << balanceColumns << ",assembly,solve,iterations\n";
 
     // The problem and the solver outlive the time loop: the sparsity pattern is
     // the same at every step, so a direct device solver keeps its analysis.
 #if defined(RODIN_ATRIUM_PETSC)
     Problem flow(u, p, v, q);
-    if (P.solver == "schur")
-      setSchurOptions();
-    PETSc::Solver::KSP solver(flow);
-    configureSolver(solver, P.tolerance, P.maxIterations);
-    KeptPreconditioner kept(P.solver == "schur" ? KeptPreconditioner::schurLag : 1);
+    FlowSolver solver(flow, u, p, q, P);
     // The fused assembly takes the viscosity and the increment by vertex.
     std::optional<FusedFlow> fused = makeFusedFlow(vertices, host, qh, 2);
     const RealView constantViscosity("AtriumFlow::viscosity", vertices.nodes);
     const RealView noIncrement("AtriumFlow::increment", vertices.nodes);
     ::Kokkos::deep_copy(constantViscosity, P.mu);
-    size_t fallbacks = 0;
-    bool fieldSplits = false;
 #elif defined(DEVICE_SOLVER)
     using System = Math::LinearSystem<Rodin::Kokkos::Math::SparseMatrix<Real, Backend>,
       Rodin::Kokkos::Math::Vector<Real, Backend>>;
@@ -371,40 +277,19 @@ namespace
       .setRestart(P.restart);
 #endif
 
-    const Real dt = P.period / static_cast<Real>(P.steps);
+    const Real dt = P.getStep();
     const Real rho = P.rho;
     const Real mu = P.mu;
     const Real nu = mu / rho;
     const RealView next("AtriumFlow::next", 3 * static_cast<size_t>(vertices.nodes));
-    const Real pi = Math::Constants::pi();
-    const size_t total = P.cycles * P.steps;
-    std::chrono::duration<double> assembly{0}, solve{0};
+    const RealView un = coefficients(velocity);
+    const RealView pn = coefficients(pressure);
+    const size_t total = P.getStepCount();
+    StageTimes totalTimes;
     for (size_t step = 1; step <= total; ++step)
     {
       const Real time = step * dt;
-      const Real rampTime = P.rampCycles * P.period;
-      const Real ramp = rampTime > 0 && time < rampTime
-        ? 0.5 * (1 - std::cos(pi * time / rampTime))
-        : Real(1);
-      const Real pIn = ramp *
-        (P.inletPressureMean +
-          P.inletPressureAmplitude * std::sin(2 * pi * time / P.period));
-
-      // Mitral plane: ventricular pressure and valve law, or a prescribed pressure.
-      Real pOut = ramp * P.outletPressure;
-      Real mitralImpedance = 0;
-      bool valveOpen = true;
-      if (P.ventricle)
-      {
-        if (!ventricle.step(dt).converged)
-        {
-          throw std::runtime_error(
-            "The lumped ventricle did not converge at t = " + std::to_string(time) + ".");
-        }
-        pOut = ventricle.getState().pv;
-        valveOpen = atrialPressure > pOut;
-        mitralImpedance = mitralArea / (valveOpen ? input.Kat : input.Kp);
-      }
+      const OpeningStep opening = circulation.step(time, dt);
 
       using Velocity =
         ::Rodin::Kokkos::Variational::View<std::decay_t<decltype(velocity)>>;
@@ -412,7 +297,7 @@ namespace
       const RealFunction tau(StabilisationTime<Velocity>{w, dt, nu, 1});
       const RealFunction pressureTau(StabilisationTime<Velocity>{w, dt, nu, rho});
 
-      const auto setProblem = [&] {
+      const auto assemble = [&] {
         flow = (rho / dt) * Integral(u, v) +
           (0.5 * rho) * Integral(Dot(Mult(Jacobian(u), velocity), v)) -
           (0.5 * rho) * Integral(Dot(u, Mult(Jacobian(v), velocity))) +
@@ -422,67 +307,36 @@ namespace
             Integral(
               Dot(Mult(tau, Mult(Jacobian(u), velocity)), Mult(Jacobian(v), velocity))) +
           Integral(Dot(Mult(pressureTau, Grad(p)), Grad(q))) +
-          pIn * BoundaryIntegral(normal, v).over(veins[0], veins[1], veins[2], veins[3]) +
-          pOut * BoundaryIntegral(normal, v).over(mitral) +
+          opening.pIn *
+            BoundaryIntegral(normal, v).over(veins[0], veins[1], veins[2], veins[3]) +
+          opening.pOut * BoundaryIntegral(normal, v).over(mitral) +
           P.inletImpedance *
             BoundaryIntegral(u, v).over(veins[0], veins[1], veins[2], veins[3]) +
-          mitralImpedance *
+          opening.mitralImpedance *
             BoundaryIntegral(Dot(normal, u), Dot(normal, v)).over(mitral) -
           (rho / dt) * Integral(velocity, v) + DirichletBC(u, Zero(3)).on(wall);
+        flow.assemble();
       };
 
-      auto t0 = std::chrono::steady_clock::now();
+      Stopwatch watch;
+      StageTimes times;
 #ifdef RODIN_ATRIUM_PETSC
-      const RealView un = coefficients(velocity);
-      copy(un, u.getSolution().getData());
-      copy(coefficients(pressure), p.getSolution().getData());
-      const FlowCoefficients k{rho, dt, pIn, pOut, P.inletImpedance, mitralImpedance,
-        Fluid::Newtonian, false, 4 / (dt * dt)};
-      assembleStep(
-        flow, fused, !fieldSplits, step == P.checkAssembly,
-        [&] {
-          // Few terms: only the vectors, the type and the size of the matrix.
-          flow = BoundaryIntegral(p, q).over(mitral);
-          flow.assemble();
-        },
-        [&] {
-          setProblem();
-          flow.assemble();
-        },
-        FusedFields{un, un, un, constantViscosity, noIncrement, {}, {}, {}},
-        coefficients(pressure), k);
-      if (!fieldSplits)
-      {
-        // Named splits u and p for -pc_type fieldsplit; harmless otherwise.
-        flow.setFieldSplits();
-        fieldSplits = true;
-      }
+      const FlowCoefficients k{rho, dt, opening.pIn, opening.pOut, P.inletImpedance,
+        opening.mitralImpedance, Fluid::Newtonian, false, 4 / (dt * dt)};
+      solver.assemble(step, fused, assemble,
+        FusedFields{un, un, un, constantViscosity, noIncrement, {}, {}, {}}, pn, k);
+      times.assembly = watch.lap();
+      const long iterations = solver.solve(step, opening.valveOpen, next, pn);
 #else
-      setProblem();
-      flow.assemble();
-#endif
-      auto t1 = std::chrono::steady_clock::now();
+      assemble();
+      times.assembly = watch.lap();
 #ifdef DEVICE_SOLVER
       solver.factorize(flow.getLinearSystem());
       if (!solver.success())
         throw std::runtime_error(
           "Factorisation failed at step " + std::to_string(step) + ".");
 #endif
-#ifdef RODIN_ATRIUM_PETSC
-      kept.prepare(solver.getHandle(), valveOpen);
-      const auto [reason, iterations] = solveFlow(flow, solver, kept, step, fallbacks);
-      auto t2 = std::chrono::steady_clock::now();
-      if (reason < 0)
-      {
-        throw std::runtime_error("The linear solver failed at step " +
-          std::to_string(step) + ": " + KSPConvergedReasons[reason] + " after " +
-          std::to_string(iterations) + " iterations.");
-      }
-      copy(u.getSolution().getData(), next);
-      copy(p.getSolution().getData(), coefficients(pressure));
-#else
       solver.solve();
-      auto t2 = std::chrono::steady_clock::now();
       if (!solver.success())
       {
         throw std::runtime_error(
@@ -490,65 +344,30 @@ namespace
       }
       const long iterations = -1;
       ::Kokkos::deep_copy(next, coefficients(u.getSolution()));
-      pressure.setData(p.getSolution().getData());
+      ::Kokkos::deep_copy(pn, coefficients(p.getSolution()));
 #endif
-      assembly += t1 - t0;
-      solve += t2 - t1;
+      times.solve = watch.lap();
+      totalTimes += times;
 
-      // Flow rates, pressures and energies of the step, on the device. n is
-      // outward: the venous flux is negated to read as the inflow.
-      FlowSums::value_type sums;
-      ::Kokkos::parallel_reduce("AtriumFlow::sums",
-        ::Kokkos::RangePolicy<Exec>(0, vertices.nodes),
-        FlowSums{vertices.nodes, false, next, coefficients(velocity), next,
-          coefficients(pressure), vertices.volume, veinFlux.getVector().getView(),
-          mitralFlux.getVector().getView(), veinMean.getVector().getView(),
-          mitralMean.getVector().getView()},
-        sums);
-      ::Kokkos::deep_copy(coefficients(velocity), next);
-      const Real qIn = -sums.veinFlux;
-      const Real qOut = sums.mitralFlux;
-      const Real pVein = sums.veinPressure / veinArea;
-      const Real planePressure = sums.mitralPressure / mitralArea;
-      // Kinetic energy, and the energy that backward Euler removes per unit time.
-      const Real kinetic = 0.5 * rho * sums.kinetic;
-      const Real timeDissipation = 0.5 * rho / dt * sums.jump;
-      // With the skew-symmetric convection, the natural condition of the mitral
-      // plane balances p + rho (u.n)^2/2, not p, against p_out + Z u.n. The
-      // ventricle reads the mean of that balance, p_out + Q/K: its inflow
-      // K (p_at - p_v) is then the flow rate of the plane, and the valve
-      // closes when the flow reverses rather than when the jet lowers p.
-      atrialPressure =
-        P.ventricle ? pOut + mitralImpedance * qOut / mitralArea : planePressure;
-      const Real speed = sums.speed;
-      if (!std::isfinite(speed) || speed > 50)
-      {
-        throw std::runtime_error("Diverged at step " + std::to_string(step) +
-          ": max |u_i| = " + std::to_string(speed) + " m/s.");
-      }
-      const size_t cycle = (step - 1) / P.steps + 1;
-      csv << time << ',' << cycle << ',' << pIn << ',' << pOut << ','
-          << (valveOpen ? 1 : 0) << ',' << qIn << ',' << qOut << ',' << pVein << ','
-          << planePressure << ',' << speed << ',' << kinetic << ',' << timeDissipation
-          << ',' << std::chrono::duration<double>(t1 - t0).count() << ','
-          << std::chrono::duration<double>(t2 - t1).count() << ',' << iterations << '\n';
+      const StepBalance balance =
+        balanceStep(vertices, openings, step, false, rho, dt, next, un, next, pn);
+      circulation.close(balance.qOut, balance.pMitral);
+      ::Kokkos::deep_copy(un, next);
+
+      writeBalance(csv, time, (step - 1) / P.steps + 1, opening, balance);
+      csv << ',' << times.assembly << ',' << times.solve << ',' << iterations << '\n';
       if (step % P.outputEvery == 0 || step == total)
       {
         xdmf.write(time).flush();
         csv.flush();
-        std::cout << Copos::Run::progress(step, total) << "Step " << step << " / " << total
-                  << "  t=" << time
-                  << " s  p_pv=" << pIn << "  p_out=" << pOut << " Pa  valve "
-                  << (valveOpen ? "open" : "closed") << "  qIn=" << qIn
-                  << "  qOut=" << qOut << " m^3/s  max|u_i|=" << speed
-                  << " m/s  assembly " << std::chrono::duration<double>(t1 - t0).count()
-                  << " s  solve " << std::chrono::duration<double>(t2 - t1).count()
+        printStep(step, total, time, opening, balance);
+        std::cout << "  assembly " << times.assembly << " s  solve " << times.solve
                   << " s  its=" << iterations << std::endl;
       }
       else
         Copos::Run::tick(step, total);
     }
-    std::cout << "Assembly " << assembly.count() << " s, solve " << solve.count()
+    std::cout << "Assembly " << totalTimes.assembly << " s, solve " << totalTimes.solve
               << " s in " << total << " steps" << std::endl;
   }
 }

@@ -636,8 +636,8 @@
      "role": "Parámetros y claves."
     },
     {
-     "part": "`rheology/base.inc`, `fused.inc` y `solver.inc`",
-     "role": "Malla en el dispositivo, sumas del paso, ensamblaje y solver, comunes a los programas de la aurícula."
+     "part": "`rheology/base.inc`, `run.inc`, `fused.inc` y `solver.inc`",
+     "role": "Malla en el dispositivo, claves, aberturas y archivos de la corrida, sumas del paso, ensamblaje y solver, comunes a los programas de la aurícula."
     },
     {
      "part": "`ventricle.inc`",

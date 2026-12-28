@@ -1,7 +1,7 @@
 // The linear system of a step, shared by the flow programs of the atrium on a
 // device: the solver and its preconditioner, and the choice between the fused
-// and the generic assembly. Included verbatim after the anonymous namespace of
-// the drivers, after rheology/fused.inc and fsi/wallblock.inc.
+// and the generic assembly (FlowSolver). Included verbatim after the anonymous namespace
+// of the drivers, after rheology/run.inc, rheology/fused.inc and fsi/wallblock.inc.
 
 /**
  * @brief solver=schur: the solver of Copos/Run/SchurSolver.h with an upper
@@ -68,6 +68,12 @@ class KeptPreconditioner
     explicit KeptPreconditioner(size_t lag)
       : m_lag(lag)
     {}
+
+    /// @return Most steps between two set-ups.
+    size_t getLag() const
+    {
+      return m_lag;
+    }
 
     /// @brief Before the solve of a step. @param valveOpen State of the valve.
     void prepare(::KSP ksp, bool valveOpen)
@@ -241,67 +247,161 @@ std::pair<KSPConvergedReason, PetscInt> solveFlow(
 }
 
 /**
- * @brief Assembles the flow problem of a step: with the fused assembly of
- *        rheology/fused.inc or, if fused is empty, the generic way
- *        (assembleFlow()). A matrix that is not of the sequential Kokkos type,
- *        or an entry out of its pattern, empties fused.
- * @param first Whether this is the first assembly of the run.
- * @param check Whether to compare the fused system with the generic one.
- * @param prepare Sizes the system, of type and size those of the problem.
- * @param generic Assembles the generic way.
- * @param fields Fields read by the fused assembly. @param pressure p^n, the guess.
+ * @brief The linear system of the flow along a run: it assembles and solves each step.
+ *
+ * The solver starts from the guess that the driver gives, and the sparsity pattern is the
+ * same at every step.
+ *
+ * @tparam Problem Problem of the velocity and the pressure. @tparam Trial Velocity.
+ * @tparam PressureTrial Pressure. @tparam PressureTest Its test function.
  */
-template <class Problem, class Prepare, class Generic>
-void assembleStep(Problem& flow, std::optional<FusedFlow>& fused, bool first, bool check,
-  Prepare&& prepare, Generic&& generic, const FusedFields& fields,
-  const RealView& pressure, const FlowCoefficients& k)
+template <class Problem, class Trial, class PressureTrial, class PressureTest>
+class FlowSolver
 {
-  auto& system = flow.getLinearSystem();
-  // The generic assembly has no moving mesh: a moving wall cannot fall back.
-  const auto noFallback = [&](const char* why) {
-    if (fused && fused->moving)
+  public:
+    /**
+     * @brief Sets the solver that the settings choose.
+     * @param flow Problem. @param u Velocity. @param p Pressure.
+     * @param q Test function of the pressure. @param P Settings of the run.
+     */
+    FlowSolver(
+      Problem& flow, Trial& u, PressureTrial& p, PressureTest& q, const RunParameters& P)
+      : m_flow(flow),
+        m_u(u),
+        m_p(p),
+        m_q(q),
+        m_checkAssembly(P.checkAssembly),
+        m_solver(prepareOptions(flow, P.schur)),
+        m_kept(P.preconditionerLag > 0 ? P.preconditionerLag
+            : P.schur                  ? KeptPreconditioner::schurLag
+                                       : 1)
     {
-      std::cerr << "wall=membrane needs the fused assembly, but " << why << std::endl;
-      std::exit(EXIT_FAILURE);
+      const Real tolerance = P.tolerance > 0 ? P.tolerance
+        : P.schur                            ? schurTolerance
+                                             : jacobiTolerance;
+      configureSolver(m_solver, tolerance, P.maxIterations);
+      std::cout << "[solver] " << (P.schur ? "schur" : "jacobi") << ", tolerance "
+                << tolerance << ", pc_lag " << m_kept.getLag() << std::endl;
     }
-  };
-  if (first && fused)
-  {
-    prepare();
-    if (fusable(system.getOperator()))
-      setFusedPattern(*fused, system.getOperator());
-    else
+
+    /**
+     * @brief Assembles a step: with the fused assembly of rheology/fused.inc or, if fused
+     *        is empty, the generic way.
+     *
+     * A matrix that is not of the sequential Kokkos type, or an entry out of its pattern,
+     * empties fused.
+     *
+     * @param step Number of the step.
+     * @param fused Fused assembly. @param generic Assembles the generic way.
+     * @param fields Fields that the fused assembly reads. @param pressure p^n.
+     * @param k Scalars of the step.
+     */
+    template <class Generic>
+    void assemble(size_t step, std::optional<FusedFlow>& fused, const Generic& generic,
+      const FusedFields& fields, const RealView& pressure, const FlowCoefficients& k)
     {
-      noFallback("the matrix is not of type " MATSEQAIJKOKKOS);
-      std::cout << "[assembly] the matrix is not of type " << MATSEQAIJKOKKOS
-                << ": generic assembly" << std::endl;
+      auto& system = m_flow.getLinearSystem();
+      // The guess of the solver: u* and p^n.
+      copy(fields.advecting, m_u.getSolution().getData());
+      copy(pressure, m_p.getSolution().getData());
+      if (m_first && fused)
+      {
+        // Few terms: only the vectors, the type and the size of the matrix.
+        m_flow = Rodin::Variational::BoundaryIntegral(m_p, m_q).over(mitral);
+        m_flow.assemble();
+        if (fusable(system.getOperator()))
+          setFusedPattern(*fused, system.getOperator());
+        else
+          leaveFused(fused, "the matrix is not of type " MATSEQAIJKOKKOS);
+      }
+      std::optional<std::pair<RealView, RealView>> reference;
+      if (!fused || step == m_checkAssembly)
+        generic();
+      if (fused && step == m_checkAssembly)
+        reference = copySystem(system.getOperator(), system.getVector());
+      if (fused &&
+        !assembleFused(*fused, system.getOperator(), system.getVector(),
+          system.getSolution(), fields, pressure, k))
+      {
+        leaveFused(fused, "an entry is not in the pattern of the matrix");
+        generic();
+      }
+      else if (reference)
+      {
+        compareSystems(system.getOperator(), system.getVector(), reference->first,
+          reference->second, fused->nodes);
+      }
+      if (m_first)
+        m_flow.setFieldSplits(); // Splits u and p for -pc_type fieldsplit.
+      m_first = false;
+    }
+
+    /**
+     * @brief Solves a step. A solve that fails stops the program.
+     * @param step Number of the step. @param valveOpen State of the mitral valve.
+     * @param[out] velocity u^{n+1}. @param[out] pressure p^{n+1}.
+     * @return Iterations.
+     */
+    PetscInt solve(
+      size_t step, bool valveOpen, const RealView& velocity, const RealView& pressure)
+    {
+      m_kept.prepare(m_solver.getHandle(), valveOpen);
+      const auto [reason, iterations] =
+        solveFlow(m_flow, m_solver, m_kept, step, m_fallbacks);
+      if (reason < 0)
+      {
+        throw std::runtime_error("The linear solver failed at step " +
+          std::to_string(step) + ": " + KSPConvergedReasons[reason] + " after " +
+          std::to_string(iterations) + " iterations.");
+      }
+      copy(m_u.getSolution().getData(), velocity);
+      copy(m_p.getSolution().getData(), pressure);
+      return iterations;
+    }
+
+    /// @return Handle of PETSc.
+    ::KSP getHandle()
+    {
+      return m_solver.getHandle();
+    }
+
+    /// @return Solves done again with GMRES.
+    size_t getFallbacks() const
+    {
+      return m_fallbacks;
+    }
+
+  private:
+    static constexpr Rodin::Real jacobiTolerance = 1e-8;
+
+    /// @brief Sets the options of solver=schur, which the solver reads when it starts.
+    static Problem& prepareOptions(Problem& flow, bool schur)
+    {
+      if (schur)
+        setSchurOptions();
+      return flow;
+    }
+
+    /// @brief Goes on with the generic assembly. It has no moving mesh: a moving wall
+    ///        stops the program.
+    static void leaveFused(std::optional<FusedFlow>& fused, const std::string& why)
+    {
+      if (fused->moving)
+      {
+        throw std::runtime_error(
+          "wall=membrane needs the fused assembly, but " + why + ".");
+      }
+      std::cerr << "[assembly] " << why << ": generic assembly" << std::endl;
       fused.reset();
     }
-  }
-  if (!fused)
-  {
-    generic();
-    return;
-  }
-  std::optional<std::pair<RealView, RealView>> reference;
-  if (check)
-  {
-    generic();
-    reference = copySystem(system.getOperator(), system.getVector());
-  }
-  if (!assembleFused(*fused, system.getOperator(), system.getVector(),
-        system.getSolution(), fields, pressure, k))
-  {
-    noFallback("an entry of the fused assembly is not in the pattern of the matrix");
-    std::cerr << "An entry of the fused assembly is not in the pattern of the matrix; "
-              << "the generic assembly takes over." << std::endl;
-    fused.reset();
-    generic();
-    return;
-  }
-  if (reference)
-  {
-    compareSystems(system.getOperator(), system.getVector(), reference->first,
-      reference->second, fused->nodes);
-  }
-}
+
+    Problem& m_flow;
+    Trial& m_u;
+    PressureTrial& m_p;
+    PressureTest& m_q;
+    size_t m_checkAssembly;
+    Rodin::PETSc::Solver::KSP m_solver;
+    KeptPreconditioner m_kept;
+    size_t m_fallbacks = 0;
+    bool m_first = true;
+};

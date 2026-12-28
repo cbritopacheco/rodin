@@ -20,11 +20,28 @@ Kokkos (`Rodin::Kokkos::PETSc`). Each solve starts from the previous step.
 `KokkosAtriumRheologyPETSc` (`AtriumRheology.cpp`, PETSc path only) adds the
 fluids of the CPU driver: see [Rheology](#rheology). The PETSc flow is its case
 `fluid=N order=1 stab=split` with the term of the time step in $\tau$, and both
-use the same assembly, solver and sums (`rheology/base.inc`, `fused.inc`,
-`solver.inc`). With one CPU thread on 2 261 vertices, a step takes 0.030 s with
-`solver=schur` in the solve and 0.021 s in the assembly; with an integrator per
-term, BiCGStab and Jacobi, it took 0.127 and 0.113 s, for the same printed
-digits.
+use the same pieces (see [Source](#source)). With one CPU thread on 2 261
+vertices, a step takes 0.030 s with `solver=schur` in the solve and 0.021 s in
+the assembly; with an integrator per term, BiCGStab and Jacobi, it took 0.127
+and 0.113 s, for the same printed digits.
+
+## Source
+
+Each program reads as its scheme: the spaces, the time loop and what it writes.
+The pieces are in `rheology/`, one subject per file, and the three programs call
+the same ones:
+
+| file | what it has |
+|---|---|
+| `base.inc` | labels of the mesh, vertex data on the device, sums of a step |
+| `run.inc` | settings of a run, mesh, openings, `Circulation` (veins, ventricle and valve), balance of a step, `FieldRecorder` (XDMF) and CSV |
+| `fused.inc`, `problem.inc`, `solver.inc` | system of a step: one kernel per cell, the same with the integrators of Rodin (the weak form as it is written), and `FlowSolver`, which assembles and solves it; also the checkpoint |
+| `owens.inc`, `flow.inc`, `transport.inc` | fluids and their local updates, kernels by vertex, advection |
+| `blood.inc` | settings of the blood, and the order of those kernels in a step: `predictBlood`, `correctBlood` |
+| `statistics.inc`, `indices.inc`, `walltraction.inc`, `verify.inc` | statistics of the region and the cycle, wall indices, wall shear stress, checks |
+
+A fluid is added in `owens.inc` and `blood.inc`, a key that every program takes in
+`run.inc`.
 
 ## Domain and openings
 
@@ -268,11 +285,11 @@ build-cuda/copos/bin/KokkosAtriumFlow /path/to/Coarse.mesh \
 
 Keys: `cycles`, `steps` (per cycle), `period`, `rho`, `mu`, `p_in`,
 `p_in_amplitude`, `ramp`, `z_in`, `lv` (0: prescribed `p_out`), `output`,
-`output_every`, `scale` and, for the iterative solvers, `tolerance`,
+`output_every`, `scale`, `t_end` and, for the iterative solvers, `tolerance`,
 `max_iterations` and `restart`. The last one belongs to the native GMRES: with
-PETSc it is `-ksp_gmres_restart`. PETSc adds `solver` (`jacobi`, `schur`) and
-`check_assembly`, the step whose system is compared with that of the generic
-assembly. An unknown key stops the program.
+PETSc it is `-ksp_gmres_restart`. PETSc adds `solver` (`jacobi`, `schur`),
+`pc_lag` and `check_assembly`, the step whose system is compared with that of
+the generic assembly. An unknown key stops the program.
 
 ```sh
 build-cuda/copos/bin/KokkosAtriumFlowPETSc /path/to/Coarse.mesh \
@@ -282,9 +299,9 @@ build-cuda/copos/bin/KokkosAtriumRheologyPETSc /path/to/Coarse.mesh \
 ```
 
 Keys of `KokkosAtriumRheologyPETSc`, besides those above: `fluid`, `stab`,
-`order`, `inlet`, `t_end`, `n_in`, `n_init`, `devss`, `implicit`, `ptt`,
-`eta_plasma`, `lambda_h`, `pc_lag`, `restart`, `checkpoint_every`, and those of
-the paragraphs above. Its flow solver is BiCGStab(4) with Jacobi unless PETSc
+`order`, `inlet`, `n_in`, `n_init`, `devss`, `implicit`, `ptt`,
+`eta_plasma`, `lambda_h`, `restart`, `checkpoint_every`, and those of the
+paragraphs above. Its flow solver is BiCGStab(4) with Jacobi unless PETSc
 options say otherwise; `solver=schur` sets FGMRES with a Schur factorisation and
 algebraic multigrid on the pressure.
 
