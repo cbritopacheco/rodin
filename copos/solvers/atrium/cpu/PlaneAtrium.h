@@ -260,17 +260,18 @@ namespace Rodin::Examples::Heart
        *
        * @tparam Problem Type of the problem.
        * @param[in,out] flow Problem of the unknowns m_u and m_p, among others.
+       * @param[in] transport Velocity that convects the fluid.
        */
       template <class Problem>
-      void addBoundaryConditions(Problem& flow)
+      void addBoundaryConditions(Problem& flow, const VectorGridFunctionType& transport)
       {
         using namespace Rodin::Variational;
         using Rodin::Geometry::Point;
         const auto normal = BoundaryNormal(m_mesh);
         const auto uNormal = Dot(m_u, normal) * normal;
         const auto uTangential = m_u - uNormal;
-        const auto damping =
-          0.5 * m_cfg.rho * m_cfg.backflowScale * Copos::Flow::entering(m_uOld, normal);
+        const auto damping = 0.5 * m_cfg.rho * m_cfg.backflowScale *
+          Copos::Flow::entering(transport, normal);
         // The forms read these pressures each time they are assembled.
         const RealFunction pIn([this](const Point&) { return m_pIn; });
         const RealFunction pOut([this](const Point&) { return m_pOut; });

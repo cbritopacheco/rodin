@@ -13,7 +13,8 @@
  * of its variants. The formulation is that of Castillo, Moreno, Baiges and Codina,
  * "Stabilised variational multi-scale finite element formulations for viscoelastic
  * fluids". All the unknowns are of degree one and one linear system holds them. The
- * time scheme is BDF1, and the velocity u^n of the last step advects.
+ * time scheme is BDF1, and the velocity u^n of the last step advects. A solver can ask
+ * for BDF2 or BDF3, with a velocity extrapolated to the new time.
  *
  * The split orthogonal subscales (Eqs. 51-54) add for each term b of the equations
  *
@@ -45,8 +46,12 @@
 #include <string>
 
 #include "../PlaneAtrium.h"
+#include "Copos/Flow/ExtrapolatedProjection.h"
 #include "Copos/Flow/OrthogonalProjection.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Flow/SubscaleParameters.h"
+#include "Copos/Run/BackwardDifferences.h"
+#include "Copos/Run/FieldHistory.h"
 
 namespace Rodin::Examples::Heart
 {
@@ -71,14 +76,26 @@ namespace Rodin::Examples::Heart
         Real lambda = 0.06;  ///< Relaxation time (s).
       };
 
+      /// @brief Backward differences of a solver. The blood was at rest before the run,
+      ///        so the first step has the order too.
+      struct TimeScheme
+      {
+          std::size_t order = 1; ///< From 1 to 3.
+
+          /// @brief Projections that an order above one extrapolates, a sum of
+          ///        Copos::Flow::SplitTerm.
+          unsigned extrapolated = Copos::Flow::SplitStrain;
+      };
+
       /**
        * @brief Reads the options of the fluid and prepares the subscales.
        * @param[in] context Processes of the run.
        * @param[in] name Name of the solver and of its output files.
        * @param[in] unknown Name of the unknown of the stress equation.
+       * @param[in] time Scheme in time.
        */
       ViscoelasticPlaneAtrium(const Rodin::Context::MPI& context, const std::string& name,
-        const std::string& unknown);
+        const std::string& unknown, const TimeScheme& time);
 
       /// @brief Momentum and continuity, then the terms of the stress, then the
       ///        boundary.
@@ -99,20 +116,40 @@ namespace Rodin::Examples::Heart
         return 1.0;
       }
 
-      /// @brief Computes the parameters of a step, at its advecting velocity m_uOld.
+      /// @return The velocity that convects a step: the last ones, extrapolated. With
+      ///         BDF1 it is m_uOld.
+      const VectorGridFunctionType& getTransport() const
+      {
+        return m_uHistory.getExtrapolation();
+      }
+
+      /// @brief Order in time of a projection of the subscales.
+      /// @param[in] term Term that it projects.
+      /// @return That of the scheme if the projection is extrapolated, or 1.
+      std::size_t getOrder(Copos::Flow::SplitTerm term) const
+      {
+        return (m_time.extrapolated & term) ? m_time.order : 1;
+      }
+
+      /// @brief Computes the parameters of a step, at its advecting velocity.
       void updateParameters();
 
       /**
        * @brief Hands the subscales of the step just solved to the next one.
        *
-       * It reads m_u and m_p, and m_uOld, which must still advect the step.
+       * It reads m_u and m_p, and it goes before @ref advanceHistory.
        */
       void advanceSubscales();
+
+      /// @brief Moves the last values to the solutions of m_u and m_tau.
+      void advanceHistory();
 
       /// @brief Projects the split terms that contain the stress.
       virtual void projectStressTerms() = 0;
 
       Fluid m_fluid;
+      TimeScheme m_time;
+      Copos::Run::BackwardDifferences m_scheme;
       Real m_stressDivScale = 1.0; ///< Factor of the subscale of div sigma.
       Real m_stressScale = 1.0; ///< Factor of the subscales of S3.
 
@@ -121,7 +158,8 @@ namespace Rodin::Examples::Heart
 
       VectorTrialFunctionType m_tau; ///< Unknown of the stress equation.
       VectorTestFunctionType m_chi;
-      VectorGridFunctionType m_tauOld; ///< m_tau of the last step.
+      Copos::Run::FieldHistory<VectorGridFunctionType> m_uHistory;
+      Copos::Run::FieldHistory<VectorGridFunctionType> m_tauHistory;
 
       Rodin::Variational::Problem<LinearSystemType, VectorTrialFunctionType,
         ScalarTrialFunctionType, VectorTrialFunctionType, VectorTestFunctionType,
@@ -136,11 +174,11 @@ namespace Rodin::Examples::Heart
       CellGridFunctionType m_alpha3; ///< alpha of S3.
 
       Copos::Flow::ConvectiveSubscale m_subscale;
-      OrthogonalProjection<VectorFESType> m_piConv;
-      OrthogonalProjection<ScalarFESType> m_piDiv;
-      OrthogonalProjection<VectorFESType> m_piGradP;
-      OrthogonalProjection<VectorFESType> m_piDivSigma;
-      OrthogonalProjection<VectorFESType> m_piEps;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piConv;
+      Copos::Flow::ExtrapolatedProjection<ScalarFESType> m_piDiv;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piGradP;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piDivSigma;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piEps;
   };
 }
 

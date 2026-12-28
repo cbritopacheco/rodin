@@ -20,9 +20,9 @@ namespace Rodin::Examples::Heart
   using namespace Copos::Flow;
   using namespace Copos::Flow::Planar;
 
-  LogarithmicPlaneAtrium::LogarithmicPlaneAtrium(
-    const Context::MPI& context, const std::string& name, int iterations, Real tolerance)
-    : ViscoelasticPlaneAtrium(context, name, "logConformation"),
+  LogarithmicPlaneAtrium::LogarithmicPlaneAtrium(const Context::MPI& context,
+    const std::string& name, int iterations, Real tolerance, const TimeScheme& time)
+    : ViscoelasticPlaneAtrium(context, name, "logConformation", time),
       m_model([this] {
         Real factor = 1.0;
         Real minimum = 0.0;
@@ -51,7 +51,8 @@ namespace Rodin::Examples::Heart
 
   Real LogarithmicPlaneAtrium::getRelaxationFactor(const Point& p) const
   {
-    // A step begins with psi^k = psi^n. The third eigenvalue of exp(psi) is one.
+    // The parameters take psi^k = psi^n, before the new step moves it. The third
+    // eigenvalue of exp(psi) is one.
     return logPTTFactor(m_model, m_law.at(p, LogDexp).exp.trace() + 1.0);
   }
 
@@ -71,6 +72,9 @@ namespace Rodin::Examples::Heart
   bool LogarithmicPlaneAtrium::solveFlow()
   {
     updateParameters();
+    m_uIt.setData(getTransport().getData());
+    m_psi.setData(m_tauHistory.getExtrapolation().getData());
+    ++m_revision;
 
     bool converged = false;
     for (m_iterations = 0; !converged && m_iterations < m_maxIterations; ++m_iterations)
@@ -103,8 +107,7 @@ namespace Rodin::Examples::Heart
     m_u.getSolution().setData(m_uIt.getData());
     m_tau.getSolution().setData(m_psi.getData());
     advanceSubscales();
-    m_uOld.setData(m_uIt.getData());
-    m_tauOld.setData(m_psi.getData());
+    advanceHistory();
 
     m_sigma.project(
       VectorFunction(size_t(3), [this](const Point& p) -> Math::SpatialVector<Real> {

@@ -52,7 +52,7 @@ namespace Rodin::Examples::Heart
   {
     public:
       explicit LeftAtrium2DViscous(const Context::MPI& context)
-        : ViscoelasticPlaneAtrium(context, "LeftAtrium2D_viscous", "elasticStress"),
+        : ViscoelasticPlaneAtrium(context, "LeftAtrium2D_viscous", "elasticStress", {}),
           m_conformation(m_sh),
           m_piAdvection(m_tauh, "la2d_proj_"),
           m_piStretch(m_tauh, "la2d_proj_")
@@ -74,7 +74,7 @@ namespace Rodin::Examples::Heart
         m_flow += Integral(S, symV);
 
         m_flow += (1.0 / (2.0 * etaP) + k / dt) * Integral(S, X);
-        m_flow -= (k / dt) * Integral(tensor(m_tauOld), X);
+        m_flow -= (k / dt) * Integral(tensor(m_tauHistory.getHistory()), X);
         m_flow -= Integral(symU, X);
         m_flow += k * Integral(advection(m_tau, m_uOld), X);
         m_flow -= k * Integral(stretch(S, m_uOld), X);
@@ -102,13 +102,13 @@ namespace Rodin::Examples::Heart
         if (!solveOnce(m_flow, m_flowKSP))
           return false;
         advanceSubscales();
-        m_uOld.setData(m_u.getSolution().getData());
-        m_tauOld.setData(m_tau.getSolution().getData());
-        m_maxSigma = std::max(std::abs(m_tauOld.max()), std::abs(m_tauOld.min()));
+        advanceHistory();
+        const auto& tau = m_tau.getSolution();
+        m_maxSigma = std::max(std::abs(tau.max()), std::abs(tau.min()));
 
         // The smallest eigenvalue of I + (lambda/eta_p) sigma at each node.
-        m_conformation.project(RealFunction([this](const Point& p) {
-          const auto sigma = m_tauOld.getValue(p);
+        m_conformation.project(RealFunction([this, &tau](const Point& p) {
+          const auto sigma = tau.getValue(p);
           const Real mean = 0.5 * (sigma(0) + sigma(2));
           const Real radius = std::hypot(0.5 * (sigma(0) - sigma(2)), sigma(1));
           return 1.0 + m_fluid.lambda / m_fluid.etaP * (mean - radius);

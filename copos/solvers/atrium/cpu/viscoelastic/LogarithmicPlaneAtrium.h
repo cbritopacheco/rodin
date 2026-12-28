@@ -64,9 +64,10 @@ namespace Rodin::Examples::Heart
        * @param[in] name Name of the solver and of its output files.
        * @param[in] iterations Default value of -la2d_conformation_its.
        * @param[in] tolerance Default value of -la2d_conformation_tol.
+       * @param[in] time Scheme in time.
        */
       LogarithmicPlaneAtrium(const Rodin::Context::MPI& context, const std::string& name,
-        int iterations, Real tolerance);
+        int iterations, Real tolerance, const TimeScheme& time);
 
       /// @brief Adds to m_flow the terms of the equation of psi.
       virtual void addConstitutiveEquation() = 0;

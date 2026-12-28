@@ -180,6 +180,43 @@ if (TARGET test_viscoelastic_implicit)
     PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
   set_tests_properties(ViscoelasticEnergyVelocityControl
     PROPERTIES PASS_REGULAR_EXPRESSION "A TERM GIVES MORE THAN IT KEPT")
+
+  # P2/P1 with BDF2 and BDF3 at Wi = 10: the orders in time, and that of BDF2 in space. In
+  # the control all the projections but that of eps(u) are those of the last step.
+  set(HIGH_ORDER_STUDY test_viscoelastic_implicit -vt_velocity_degree 2 -vt_lambda 10
+    -vt_iterate_projections 0 -vt_order_slack 0.1)
+  set(TIME_ORDER_STUDY ${HIGH_ORDER_STUDY} -vt_study manufactured_time -vt_vms_scale 0
+    -vt_n 4 -vt_steps0 10 -vt_levels 2 -vt_warm_up 0.5)
+  foreach (order 2 3)
+    add_test(NAME ViscoelasticOrder${order}Test
+      COMMAND ${TIME_ORDER_STUDY} -vt_time_order ${order})
+  endforeach()
+  add_test(NAME ViscoelasticOrder3Control
+    COMMAND ${TIME_ORDER_STUDY} -vt_time_order 3 -vt_extrapolate 8)
+  set_tests_properties(ViscoelasticOrder3Control
+    PROPERTIES PASS_REGULAR_EXPRESSION "Order of p L2 is")
+  # The order in space needs psi of degree two: with degree one the stress cannot follow
+  # the gradient of the velocity on these meshes.
+  set(TAYLOR_HOOD_STUDY ${HIGH_ORDER_STUDY} -vt_study manufactured -vt_time_order 2
+    -vt_n0 4 -vt_levels 2 -vt_dt0 0.1 -vt_step_ratio 2)
+  add_test(NAME ViscoelasticTaylorHoodTest
+    COMMAND ${TAYLOR_HOOD_STUDY} -vt_stress_degree 2)
+  add_test(NAME ViscoelasticTaylorHoodControl
+    COMMAND ${TAYLOR_HOOD_STUDY} -vt_stress_degree 1)
+  set_tests_properties(ViscoelasticTaylorHoodControl
+    PROPERTIES PASS_REGULAR_EXPRESSION "Order of sigma L2 is")
+  # The energy of BDF2, with the projections of the new time and with extrapolated ones.
+  add_test(NAME ViscoelasticSecondOrderEnergyTest COMMAND test_viscoelastic_implicit
+    -vt_study energy -vt_time_order 2 -vt_velocity_degree 2)
+  add_test(NAME ViscoelasticSecondOrderEnergyControl COMMAND test_viscoelastic_implicit
+    -vt_study energy -vt_time_order 2 -vt_velocity_degree 2 -vt_iterate_projections 0)
+  set_tests_properties(ViscoelasticOrder2Test ViscoelasticOrder3Test
+    ViscoelasticOrder3Control ViscoelasticTaylorHoodTest ViscoelasticTaylorHoodControl
+    PROPERTIES LABELS "copos;arteries")
+  set_tests_properties(ViscoelasticSecondOrderEnergyTest
+    ViscoelasticSecondOrderEnergyControl PROPERTIES LABELS "copos;energy")
+  set_tests_properties(ViscoelasticSecondOrderEnergyControl
+    PROPERTIES PASS_REGULAR_EXPRESSION "GAINS ENERGY")
 endif()
 
 # The Kolmogorov flow from rest to its laminar fixed point, with one forcing period
@@ -294,6 +331,17 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   copos_solver_womersley(AxisymmetricOldroydControl --deborah 0.3 --exact-deborah 0)
   if (TEST AxisymmetricWomersleyControl)
     set_tests_properties(AxisymmetricWomersleyControl AxisymmetricOldroydControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "THE FLOW IS WRONG")
+  endif()
+
+  # The same in a channel, with an Oldroyd-B fluid and BDF2. The control compares with
+  # the Newtonian solution.
+  copos_solver_test(PlaneWomersleyTest arteries plane_womersley
+    ArterialLesion2D_viscous_logarithmic_implicit)
+  copos_solver_test(PlaneWomersleyControl arteries plane_womersley
+    ArterialLesion2D_viscous_logarithmic_implicit --exact-deborah 0)
+  if (TEST PlaneWomersleyControl)
+    set_tests_properties(PlaneWomersleyControl
       PROPERTIES PASS_REGULAR_EXPRESSION "THE FLOW IS WRONG")
   endif()
 
@@ -514,6 +562,9 @@ foreach (name LogConformationTest ViscoelasticChannelTest ViscoelasticChannelCon
     ViscoelasticLowWeissenbergControl ViscoelasticHighWeissenbergTest
     ViscoelasticHighWeissenbergControl ViscoelasticEnergyTest
     ViscoelasticEnergyControl ViscoelasticEnergyVelocityControl
+    ViscoelasticOrder2Test ViscoelasticOrder3Test ViscoelasticOrder3Control
+    ViscoelasticTaylorHoodTest ViscoelasticTaylorHoodControl
+    ViscoelasticSecondOrderEnergyTest ViscoelasticSecondOrderEnergyControl
     ViscoelasticKolmogorovTest ViscoelasticKolmogorovControl)
   if (TEST ${name})
     set_tests_properties(${name} PROPERTIES

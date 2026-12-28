@@ -45,6 +45,12 @@
  *   newton_max_step      largest increment of psi in an iteration
  *   inlet_conformation   whether the blood that enters is relaxed; without it the
  *                        value of psi there is left free
+ *   time_order           1, 2 or 3: backward differences of that order. BDF3 is not
+ *                        stable for an undamped oscillation: see BackwardDifferences.h
+ *   bdf2_extrapolate     projections of the subscales that an order above 1 extrapolates,
+ *                        as a sum of Copos::Flow::SplitTerm. The default is 8, that of
+ *                        eps(u). In a flow from rest the viscosity of the solvent pays
+ *                        for its sum if beta >= 1/9, but not in each step
  */
 #include "LogarithmicPlaneAtrium.h"
 #include "Copos/Flow/SubscaleParameters.h"
@@ -61,11 +67,11 @@ namespace Rodin::Examples::Heart
   {
     public:
       explicit LeftAtrium2DViscousLogImplicit(const Context::MPI& context)
-        : LogarithmicPlaneAtrium(
-            context, "LeftAtrium2D_viscous_logarithmic_implicit", 6, 1.0e-6),
+        : LogarithmicPlaneAtrium(context, "LeftAtrium2D_viscous_logarithmic_implicit", 6,
+            1.0e-6, readTimeScheme()),
           m_advectionWeight(Copos::Flow::getAdvectionWeight(
             m_fluid.etaP, m_fluid.lambda, m_model.lambda0)),
-          m_piAdvection(m_tauh, "la2d_proj_")
+          m_piAdvection(m_tauh, "la2d_proj_", getOrder(Copos::Flow::SplitAdvection))
       {
         m_maxStep = 2.0;
         Copos::Run::readOption("-la2d_newton_max_step", m_maxStep);
@@ -73,9 +79,20 @@ namespace Rodin::Examples::Heart
       }
 
     private:
+      /// @return The scheme that the command line asks for.
+      static TimeScheme readTimeScheme()
+      {
+        TimeScheme time;
+        Copos::Run::readOption("-la2d_time_order", time.order, 1,
+          Copos::Run::BackwardDifferences::MaximumOrder);
+        Copos::Run::readOption("-la2d_bdf2_extrapolate", time.extrapolated);
+        return time;
+      }
+
       void addConstitutiveEquation() override
       {
-        const Real dt = m_cfg.dt;
+        const Real dt = m_scheme.getMassStep();
+        const auto& a = getTransport();
         const auto X = tensor(m_chi);
 
         // With N the right hand side at (psi^k, u^k), with the opposite sign, JN its
@@ -87,7 +104,7 @@ namespace Rodin::Examples::Heart
           X);
         m_flow += Integral(advection(m_psi, m_u) + m_law.velocityMap(m_u), X);
         m_flow += Integral(m_law.N() - m_law.jacobianN(m_psi) - m_law.velocityMap(m_uIt) -
-            (1.0 / dt) * tensor(m_tauOld) - advection(m_psi, m_uIt),
+            (1.0 / dt) * tensor(m_tauHistory.getHistory()) - advection(m_psi, m_uIt),
           X);
 
         // S1, the stress, with the exact derivative of div exp(psi)
@@ -99,9 +116,9 @@ namespace Rodin::Examples::Heart
         m_flow -= scale * Integral(Sqrt(m_alpha1) * m_piDivSigma.get(), divX);
 
         // S3, the advection of psi
-        const auto advectionX = advection(m_chi, m_uOld);
+        const auto advectionX = advection(m_chi, a);
         m_flow +=
-          m_advectionWeight * Integral(m_alpha3 * advection(m_tau, m_uOld), advectionX);
+          m_advectionWeight * Integral(m_alpha3 * advection(m_tau, a), advectionX);
         m_flow -= m_advectionWeight *
           Integral(Sqrt(m_alpha3) * tensor(m_piAdvection.get()), advectionX);
 
@@ -109,7 +126,7 @@ namespace Rodin::Examples::Heart
         {
           auto openings = m_inletSet;
           openings.insert(m_cfg.labels.outlet);
-          const auto inflow = Copos::Flow::entering(m_uOld, BoundaryNormal(m_mesh));
+          const auto inflow = Copos::Flow::entering(a, BoundaryNormal(m_mesh));
           m_flow += BoundaryIntegral(inflow * tensor(m_tau), X).over(openings);
         }
       }
@@ -117,12 +134,12 @@ namespace Rodin::Examples::Heart
       void projectStressTerms() override
       {
         LogarithmicPlaneAtrium::projectStressTerms();
-        m_piAdvection.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psi), m_uOld));
+        m_piAdvection.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psi), getTransport()));
       }
 
       Real m_advectionWeight; ///< Of alpha3 in the subscale of the advection.
       bool m_relaxedInflow = true;
-      OrthogonalProjection<VectorFESType> m_piAdvection;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piAdvection;
   };
 }
 

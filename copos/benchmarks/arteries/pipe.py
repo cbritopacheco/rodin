@@ -1,4 +1,4 @@
-"""Runs the axisymmetric solver of the arteries in a straight pipe."""
+"""Runs the solvers of the arteries on a plane mesh in a straight vessel."""
 
 import glob
 import os
@@ -13,14 +13,16 @@ LENGTH, RADIUS = 3.0, 0.5  # in diameters
 INLET, OUTLET, WALL, AXIS = 1, 2, 3, 4
 
 
-def write_mesh(name, cells_z, cells_r):
-    """The meridian half plane of the pipe, with the axis at r = 0."""
+def write_mesh(name, cells_z, cells_r, is_channel=False):
+    """The meridian half plane of a pipe, with the axis at r = 0, or a channel."""
+    bottom, side = (-RADIUS, WALL) if is_channel else (0.0, AXIS)
+
     def node(i, j):
         return j * (cells_z + 1) + i + 1
 
-    vertices = [(LENGTH * i / cells_z, RADIUS * j / cells_r, 0)
+    vertices = [(LENGTH * i / cells_z, bottom + (RADIUS - bottom) * j / cells_r, 0)
                 for j in range(cells_r + 1) for i in range(cells_z + 1)]
-    edges = [(node(i, 0), node(i + 1, 0), AXIS) for i in range(cells_z)]
+    edges = [(node(i, 0), node(i + 1, 0), side) for i in range(cells_z)]
     edges += [(node(i + 1, cells_r), node(i, cells_r), WALL) for i in range(cells_z)]
     edges += [(node(0, j + 1), node(0, j), INLET) for j in range(cells_r)]
     edges += [(node(cells_z, j), node(cells_z, j + 1), OUTLET) for j in range(cells_r)]
@@ -43,9 +45,9 @@ def write_medit(name, vertices, edges, triangles):
         mesh.write("End\n")
 
 
-def run(program, directory, options, cells_z=18, cells_r=16):
-    """Runs the solver in a pipe. It writes the fields of every step."""
-    run_on(program, directory, lambda name: write_mesh(name, cells_z, cells_r),
+def run(program, directory, options, cells_z=18, cells_r=16, is_channel=False):
+    """Runs the solver in a pipe or a channel. It writes the fields of every step."""
+    run_on(program, directory, lambda name: write_mesh(name, cells_z, cells_r, is_channel),
            ["-al_output_every", "1", *options])
 
 

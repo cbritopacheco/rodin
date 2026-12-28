@@ -6,7 +6,7 @@
  */
 /**
  * @file ArterialLesion2D_viscous_logarithmic_implicit.cpp
- * @brief The lesion of PlaneArtery.h in a channel, with BDF1.
+ * @brief The lesion of PlaneArtery.h in a channel.
  *
  * The channel is not the axisymmetric pipe, which needs the hoop components of the
  * strain and of psi and the weight r in the integrals. In the plane the same profile
@@ -83,7 +83,13 @@ namespace Rodin::Examples::ViscoelasticFluids
       {
         // The third eigenvalue of exp(psi) is one.
         return logPTTFactor(
-          m_model, planarExp(unpack(m_psiOld.getValue(p))).trace() + 1.0);
+          m_model, planarExp(unpack(m_psiHistory.getLast().getValue(p))).trace() + 1.0);
+      }
+
+      /// @return The velocity that convects a step: the last ones, extrapolated.
+      const VectorGridFunctionType& getTransport() const
+      {
+        return m_uHistory.getExtrapolation();
       }
 
       /// @return The law of psi, at the Newton iterate.
@@ -97,24 +103,26 @@ namespace Rodin::Examples::ViscoelasticFluids
         const auto normal = BoundaryNormal(m_mesh);
         const Real rho = m_cfg.rho;
         const Real dt = m_dt;
+        const Real dtM = m_scheme.getMassStep();
         const Real s = m_modulus;
         const auto law = getLaw();
 
         const auto symU = 0.5 * (Jacobian(m_u) + Transpose(Jacobian(m_u)));
         const auto symV = 0.5 * (Jacobian(m_v) + Transpose(Jacobian(m_v)));
-        const auto convU = Mult(Jacobian(m_u), m_uOld);
-        const auto streamV = Mult(Jacobian(m_v), m_uOld);
+        const auto& a = getTransport();
+        const auto convU = Mult(Jacobian(m_u), a);
+        const auto streamV = Mult(Jacobian(m_v), a);
         const auto X = tensor(m_chi);
         const auto divX = divergence(m_chi);
-        const auto advectionX = advection(m_chi, m_uOld);
+        const auto advectionX = advection(m_chi, a);
         const auto I =
           MatrixFunction<Math::Matrix<Real>>(Math::Matrix<Real>::Identity(2, 2));
 
         // Momentum. Newton takes exp(psi) = exp(psi^k) + Dexp[psi - psi^k].
-        m_flow += (rho / dt) * Integral(m_u, m_v);
-        m_flow -= (rho / dt) * Integral(m_uOld, m_v);
+        m_flow += (rho / dtM) * Integral(m_u, m_v);
+        m_flow -= (rho / dtM) * Integral(m_uHistory.getHistory(), m_v);
         m_flow += rho * Integral(Dot(convU, m_v));
-        m_flow += 0.5 * rho * Integral(Div(m_uOld) * Dot(m_u, m_v));
+        m_flow += 0.5 * rho * Integral(Div(a) * Dot(m_u, m_v));
         m_flow += 2.0 * m_cfg.oldroydB.etaS * Integral(symU, symV);
         m_flow += s * Integral(law.dexp(m_psi), symV);
         m_flow += s * Integral(law.exp() - law.dexp(m_psiIt), symV);
@@ -127,10 +135,11 @@ namespace Rodin::Examples::ViscoelasticFluids
 
         // psi, linearised at (psi^k, u^k): the terms in psi, in u and the known ones.
         m_flow += Integral(
-          (1.0 / dt) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt), X);
+          (1.0 / dtM) * tensor(m_psi) + law.jacobianN(m_psi) + advection(m_psi, m_uIt),
+          X);
         m_flow += Integral(advection(m_psiIt, m_u) + law.velocityMap(m_u), X);
         m_flow += Integral(law.N() - law.jacobianN(m_psiIt) - law.velocityMap(m_uIt) -
-            (1.0 / dt) * tensor(m_psiOld) - advection(m_psiIt, m_uIt),
+            (1.0 / dtM) * tensor(m_psiHistory.getHistory()) - advection(m_psiIt, m_uIt),
           X);
 
         // S1, the momentum. The equation of psi is twice that of the stress, hence the
@@ -156,14 +165,14 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_flow -= Integral(Sqrt(m_alpha3) * tensor(m_piEps.get()), symV);
         const Real weight =
           getAdvectionWeight(m_cfg.oldroydB.etaP, m_model.lambda, m_model.lambda0);
-        m_flow += weight * Integral(m_alpha3 * advection(m_psi, m_uOld), advectionX);
+        m_flow += weight * Integral(m_alpha3 * advection(m_psi, a), advectionX);
         m_flow -=
           weight * Integral(Sqrt(m_alpha3) * tensor(m_piAdvPsi.get()), advectionX);
 
         const auto& [inlet, outlet, lesion, wall] = m_cfg.labels;
         m_flow += m_cfg.outletPressure * BoundaryIntegral(Dot(m_v, normal)).over(outlet);
-        m_flow += BoundaryIntegral(0.5 * rho * entering(m_uOld, normal) * Dot(m_u, m_v))
-                    .over(outlet);
+        m_flow +=
+          BoundaryIntegral(0.5 * rho * entering(a, normal) * Dot(m_u, m_v)).over(outlet);
         m_flow += DirichletBC(m_u, getInletVelocity()).on(inlet);
         m_flow += DirichletBC(m_u, Zero(size_t(2))).on(m_wallSet);
         if (m_cfg.inletConformation)
@@ -176,21 +185,25 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       bool solveFlow() override
       {
-        updateParameters();
+        updateParameters(getTransport());
+        m_uIt.setData(getTransport().getData());
+        m_psiIt.setData(m_psiHistory.getExtrapolation().getData());
+        ++m_revision;
         if (!solveNewton(
               m_flow, m_flowKSP, {{&m_psi.getSolution().getData(), &m_psiIt.getData()}}))
           return false;
         advanceSubscales();
-        m_uOld.setData(m_uIt.getData());
-        m_psiOld.setData(m_psiIt.getData());
+        m_uHistory.advance(m_uIt, m_scheme);
+        m_psiHistory.advance(m_psiIt, m_scheme);
         updateStress();
         return true;
       }
 
-      /// @brief Hands the subscales of the step to the next one, before m_uOld moves.
+      /// @brief Hands the subscales of the step to the next one, before its
+      ///        convecting velocity moves.
       void advanceSubscales()
       {
-        const auto convection = Mult(Jacobian(m_uIt), m_uOld);
+        const auto convection = Mult(Jacobian(m_uIt), getTransport());
         m_subscale.advance(
           m_mesh, convection - m_piConv.get(),
           [this](
@@ -202,7 +215,7 @@ namespace Rodin::Examples::ViscoelasticFluids
         m_piDivSigma.project(Sqrt(m_alpha1) * (m_modulus * getLaw().divExp(m_psiIt)));
         m_piEps.project(
           Sqrt(m_alpha3) * voigt(0.5 * (Jacobian(m_uIt) + Transpose(Jacobian(m_uIt)))));
-        m_piAdvPsi.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psiIt), m_uOld));
+        m_piAdvPsi.project(Sqrt(m_alpha3) * Mult(Jacobian(m_psiIt), getTransport()));
       }
 
       PulsatileChannelInflow m_inflow;

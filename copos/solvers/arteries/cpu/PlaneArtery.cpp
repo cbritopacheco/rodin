@@ -39,6 +39,7 @@ namespace Rodin::Examples::ViscoelasticFluids
   PlaneArtery::PlaneArtery(
     const Context::MPI& context, const std::string& name, const std::string& mesh)
     : m_cfg(readConfig(name, mesh)),
+      m_scheme(m_cfg.timeOrder),
       m_mesh(Copos::Run::loadMesh(context, m_cfg.meshPath, m_cfg.diameter, 2)),
       m_xdmf(context.getCommunicator(), m_cfg.xdmfBasename),
       m_wallSet(m_cfg.labels.wall.begin(), m_cfg.labels.wall.end()),
@@ -52,8 +53,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_v(m_vh),
       m_q(m_sh),
       m_chi(m_tauh),
-      m_uOld(m_vh),
-      m_psiOld(m_tauh),
+      m_uHistory(m_vh, m_cfg.timeOrder),
+      m_psiHistory(m_tauh, m_cfg.timeOrder),
       m_uIt(m_vh),
       m_psiIt(m_tauh),
       m_sigma(m_tauh),
@@ -62,12 +63,12 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_alpha1(m_ch),
       m_alpha2(m_ch),
       m_alpha3(m_ch),
-      m_piDiv(m_sh, "al_proj_"),
-      m_piGradP(m_vh, "al_proj_"),
-      m_piDivSigma(m_vh, "al_proj_"),
-      m_piEps(m_tauh, "al_proj_"),
-      m_piAdvPsi(m_tauh, "al_proj_"),
-      m_piConv(m_vh, "al_proj_"),
+      m_piDiv(m_sh, "al_proj_", getOrder(SplitDivergence)),
+      m_piGradP(m_vh, "al_proj_", getOrder(SplitPressure)),
+      m_piDivSigma(m_vh, "al_proj_", getOrder(SplitStress)),
+      m_piEps(m_tauh, "al_proj_", getOrder(SplitStrain)),
+      m_piAdvPsi(m_tauh, "al_proj_", getOrder(SplitAdvection)),
+      m_piConv(m_vh, "al_proj_", getOrder(SplitConvection)),
       m_subscale(m_mesh),
       m_wallShear(m_vh, m_sh, m_wallSet, "al_"),
       m_boundary(m_sh),
@@ -120,6 +121,9 @@ namespace Rodin::Examples::ViscoelasticFluids
     readOption("-al_ramp_cycles", cfg.rampCycles, 0);
     readOption("-al_cycles", cfg.cycles, 1);
     readOption("-al_steps_per_cycle", cfg.stepsPerCycle, 1);
+    readOption(
+      "-al_time_order", cfg.timeOrder, 1, Copos::Run::BackwardDifferences::MaximumOrder);
+    readOption("-al_bdf2_extrapolate", cfg.extrapolated);
     readOption("-al_output_every", cfg.outputEvery, 0);
     readOption("-al_outlet_pressure", cfg.outletPressure);
     readOption("-al_vms", cfg.useVMS);
@@ -155,6 +159,7 @@ namespace Rodin::Examples::ViscoelasticFluids
     m_omega = 4.0 * m_cfg.womersley * m_cfg.womersley * viscosity / (m_cfg.rho * D * D);
     const Real period = 2.0 * M_PI / m_omega;
     m_dt = period / static_cast<Real>(m_cfg.stepsPerCycle);
+    m_scheme = Copos::Run::makeConstantScheme(m_cfg.timeOrder, m_dt);
 
     m_model.lambda = m_cfg.deborah > 0.0 ? m_cfg.deborah * period
       : m_cfg.weissenberg > 0.0          ? m_cfg.weissenberg * D / m_meanVelocity
@@ -198,10 +203,10 @@ namespace Rodin::Examples::ViscoelasticFluids
     return m_t < duration ? 0.5 * (1.0 - std::cos(M_PI * m_t / duration)) : 1.0;
   }
 
-  void PlaneArtery::updateParameters()
+  void PlaneArtery::updateParameters(const VectorGridFunctionType& transport)
   {
-    const auto speed = [this](const Point& p) {
-      const auto u = m_uOld.getValue(p);
+    const auto speed = [&transport](const Point& p) {
+      const auto u = transport.getValue(p);
       return std::sqrt(Math::dot(u, u));
     };
     projectParameters(m_tauK, m_alphaP, m_alpha1, m_alpha2,
@@ -214,10 +219,10 @@ namespace Rodin::Examples::ViscoelasticFluids
 
     const Real etaP = m_cfg.oldroydB.etaP;
     if (etaP > 0.0)
-      m_alpha3.project(RealFunction([this, speed, etaP](const Point& p) {
+      m_alpha3.project(RealFunction([this, &transport, speed, etaP](const Point& p) {
         return m_cfg.stressScale *
           getStressParameter(cellSize(p), getPTTFactor(p), etaP, m_model.lambda, speed(p),
-            Jacobian(m_uOld).getValue(p).norm());
+            Jacobian(transport).getValue(p).norm());
       }));
   }
 
@@ -304,9 +309,9 @@ namespace Rodin::Examples::ViscoelasticFluids
       Alert::Exception() << "[flow] stopped at step " << (m_step + 1)
                          << ": the linear solver did not converge or psi is not finite."
                          << Alert::Raise;
-    m_u.getSolution().setData(m_uOld.getData());
+    m_u.getSolution().setData(m_uHistory.getLast().getData());
     // A direct solver never fails, so the velocity is checked too.
-    m_speed = Copos::Run::getLargestEntry(m_uOld.getData());
+    m_speed = Copos::Run::getLargestEntry(m_u.getSolution().getData());
     if (!(m_speed <= m_maxSpeed))
       Alert::Exception() << "[flow] diverged at step " << (m_step + 1)
                          << ": max|u| = " << m_speed

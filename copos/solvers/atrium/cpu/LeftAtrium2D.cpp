@@ -77,7 +77,7 @@ namespace Rodin::Examples::Heart
         m_flow = FlowBilinearIntegrator(step, m_u, m_v) -
           FlowLinearIntegrator(step, m_v) - Integral(m_p, Div(m_v)) +
           Integral(Div(m_u), m_q) + m_cfg.pressurePenalty * Integral(m_p, m_q);
-        addBoundaryConditions(m_flow);
+        addBoundaryConditions(m_flow, m_uOld);
         addPressureStabilization(m_flow, m_subscales, m_p, m_q);
 
         const auto& u = m_u.getSolution();

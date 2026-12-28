@@ -67,6 +67,38 @@ namespace Copos::Flow
     return 0.5 * lambda * lambda / (etaP * lambda0);
   }
 
+  /**
+   * @brief Terms b of the split subscales, as bits of a sum.
+   *
+   * A step holds @f$ (\sqrt\alpha b - \Pi^*, \sqrt\alpha b) @f$ with @f$ \Pi^* @f$ made
+   * of the projections @f$ \Pi^n = \Pi_h[\sqrt{\alpha^n} b^n] @f$ of the last steps. The
+   * last one leaves an error of the length of the step times the weight of the term,
+   * which spoils a scheme of higher order. One extrapolated to the new time does not.
+   *
+   * **Energy.** The last projection gives a step at most what the step before kept. No
+   * other combination of the last ones does so with a higher order. With z the shift of
+   * one step it would be a polynomial q(z) = 1 - c_1 z - c_2 z^2 - ... with
+   * q(1) = q'(1) = 0 and Re q >= 0 in the unit disc, and the derivative of a harmonic
+   * function at its minimum on the boundary is not zero (Hopf). By the identity of
+   * Parseval the products of an extrapolated term add up to at least
+   * @f$ -\frac12 \sum_n |\sqrt\alpha b^n|^2 @f$ with order two, the smallest real part of
+   * (1 - z)^2 on the unit circle, and -2 times that sum with order three. The viscosity
+   * of the solvent pays that of eps(u) if @f$ 4 \eta_s \ge \alpha_3 @f$, or
+   * @f$ \eta_s \ge \alpha_3 @f$ with order three, where @f$ \alpha_3 \le \eta_p/2 @f$.
+   * No term of the equations is sure to pay the others. This bounds the energy of a flow
+   * that starts from rest, but it can still grow in a step.
+   */
+  enum SplitTerm : unsigned
+  {
+    SplitDivergence = 1u,     ///< div u
+    SplitPressure = 2u,       ///< grad p
+    SplitStress = 4u,         ///< div sigma
+    SplitStrain = 8u,         ///< eps(u)
+    SplitAdvection = 16u,     ///< (a . grad) psi, a the convecting velocity
+    SplitHoopAdvection = 32u, ///< a . grad psi_t, in an axisymmetric flow
+    SplitConvection = 64u     ///< (a . grad) u
+  };
+
   /// @brief Data of the parameters of the momentum and of the continuity.
   struct FlowParameters
   {

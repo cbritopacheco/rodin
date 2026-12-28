@@ -45,7 +45,8 @@ namespace Rodin::Examples::Heart
   {
     public:
       explicit LeftAtrium2DViscousLog(const Context::MPI& context)
-        : LogarithmicPlaneAtrium(context, "LeftAtrium2D_viscous_logarithmic", 1, 1.0e-4),
+        : LogarithmicPlaneAtrium(
+            context, "LeftAtrium2D_viscous_logarithmic", 1, 1.0e-4, {}),
           m_piAdvection(m_tauh, "la2d_proj_"),
           m_piStretch(m_tauh, "la2d_proj_")
       {}
@@ -68,7 +69,9 @@ namespace Rodin::Examples::Heart
         const auto T = m_law.dexp(m_tau);
         const auto C = m_law.exp() - m_law.dexp(m_psi);
         const auto oldE = PointwiseTensor(
-          [this](const Point& p) { return planarExp(unpack(m_tauOld.getValue(p))); },
+          [this](const Point& p) {
+            return planarExp(unpack(m_tauHistory.getLast().getValue(p)));
+          },
           LawOrder);
         const auto relaxation = m_law.scalarAt(
           LogDexp,

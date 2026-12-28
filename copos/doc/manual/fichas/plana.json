@@ -524,6 +524,16 @@
      "meaning": "Paso de tiempo en s. Si no divide el período, el programa usa el más cercano que lo divide y avisa."
     },
     {
+     "option": "-la2d_time_order",
+     "default_value": "1",
+     "meaning": "Orden de las diferencias retrógradas: 1 es Euler implícito, 2 es BDF2 y 3 es BDF3, que no es estable para una oscilación sin amortiguamiento."
+    },
+    {
+     "option": "-la2d_bdf2_extrapolate",
+     "default_value": "8",
+     "meaning": "Con orden mayor que 1, suma de las proyecciones que se extrapolan en el tiempo: 1 $\\nabla\\cdot u$, 2 $\\nabla p$, 4 $\\nabla\\cdot\\sigma$, 8 $\\varepsilon(u)$, 16 advección de $\\psi$ y 64 convección. La de $\\varepsilon(u)$ la paga la viscosidad del solvente si es al menos 1/9 de la total, en la suma de los pasos y no en cada uno; las demás pueden crear energía, y la de $\\nabla p$ es inestable en un flujo pulsátil."
+    },
+    {
      "option": "-la2d_conformation_its",
      "default_value": "6",
      "meaning": "Máximo de iteraciones de Newton por paso."
@@ -680,6 +690,16 @@
      "option": "-al_steps_per_cycle",
      "default_value": "400",
      "meaning": "Pasos por ciclo."
+    },
+    {
+     "option": "-al_time_order",
+     "default_value": "1",
+     "meaning": "Orden de las diferencias retrógradas: 1 es Euler implícito, 2 es BDF2 y 3 es BDF3, que no es estable para una oscilación sin amortiguamiento."
+    },
+    {
+     "option": "-al_bdf2_extrapolate",
+     "default_value": "8",
+     "meaning": "Con orden mayor que 1, suma de las proyecciones que se extrapolan en el tiempo: 1 $\\nabla\\cdot u$, 2 $\\nabla p$, 4 $\\nabla\\cdot\\sigma$, 8 $\\varepsilon(u)$, 16 advección de $\\psi$ y 64 convección. La de $\\varepsilon(u)$ la paga la viscosidad del solvente si es al menos 1/9 de la total, en la suma de los pasos y no en cada uno; las demás pueden crear energía, y la de $\\nabla p$ es inestable en un flujo pulsátil."
     },
     {
      "option": "-al_cycles y -al_ramp_cycles",
@@ -876,7 +896,7 @@
     {
      "option": "-al_time_order",
      "default_value": "1",
-     "meaning": "1 es Euler implícito; 2 es BDF2."
+     "meaning": "1 es Euler implícito, 2 es BDF2 y 3 es BDF3, que no es estable para una oscilación sin amortiguamiento."
     },
     {
      "option": "-al_steps_per_cycle, -al_cycles, -al_ramp_cycles",

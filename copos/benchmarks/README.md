@@ -52,6 +52,40 @@ reciba como mucho lo que guardó el paso anterior (medido: 0,97).
 | control: parámetros del paso nuevo dentro de Π | 4 de 6 | 73 % de la energía inicial |
 | control: velocidad nueva en la proyección de la advección | 0 de 6, pero en 3 un término da hasta 2,9 veces lo que guardó | ninguno |
 
+`ViscoelasticSecondOrderEnergyTest` repite los seis casos con BDF2 y P2/P1. Con BDF2 la energía cinética y la elástica
+son la media de las de $x^n$ y $2x^n-x^{n-1}$: con la cinética es la norma G, que el esquema no aumenta; con la elástica
+es solo una analogía, medida y no demostrada. El control las extrapola.
+
+| proyecciones | qué se sabe | P1/P1/P1, casos que crecen | P2/P1/P1 |
+|---|---|---|---|
+| BDF1, las del paso anterior | demostrado: cada una da como mucho lo que guardó | 0 de 6 | 0 de 6 |
+| BDF2, las del paso nuevo, por iteración (≤ 10 de Newton) | demostrado si la iteración converge: $(X-\Pi X,X)=\|X-\Pi X\|^2$ | 1 de 6 (0,9 %, sin converger) | 0 de 6 |
+| BDF2, lo mismo hasta converger (≤ 200) | lo mismo | 0 de 6 | 0 de 6 |
+| BDF2, extrapolada la de $\varepsilon(u)$, las demás retrasadas | si $4\eta_s\ge\alpha_3$ (basta β ≥ 1/9) la viscosidad del solvente la paga en la suma de los pasos de un flujo desde el reposo, no en cada paso; estos casos tienen β ≤ 0,1 | 1 de 6 (12 %) | 4 de 6 (hasta 567 %); con β = 0,5, 1 de 6 (0,4 %) |
+| BDF2, todas extrapoladas | nadie paga: ninguna extrapolación de orden 2 disipa por sí sola | 5 de 6 | 4 de 6 (hasta 2080 %): es el control |
+| BDF3, por iteración hasta converger | sin norma: no es A-estable | 1 de 6 (1,6 %) | 1 de 6 (1,8 %) |
+
+Con ψ de grado 2 y las proyecciones por iteración hasta converger, BDF3 crece en 3 de 6 (hasta 7 %). Con solo 10
+iteraciones crece en 4, y uno explota.
+
+`-vt_study waves` (a mano) quita casi todo el amortiguamiento: λ = 100, viscosidad 100, β = 10⁻⁶ y 200 pasos de 0,4 a
+0,025, con P2/P1 y las proyecciones por iteración. Con hasta 100 iteraciones de Newton (`-vt_conformation_its 100`, varios
+minutos por esquema) la energía baja en todos los pasos, con BDF2 y con BDF3 y los cinco Δt. Con las 10 por defecto, 1 min
+por esquema, las proyecciones no llegan a converger, y crece. Mayor aumento en un paso, sobre la inicial:
+
+| Δt | BDF1 | BDF2 | BDF3 |
+|---|---|---|---|
+| 0,4 | ninguno | 5,3 % | 1,4 % |
+| 0,2 | ninguno | 0,7 % | 1,0 % |
+| 0,1 | ninguno | 0,01 % | 0,25 % |
+| 0,05 | ninguno | ninguno | 0,02 % |
+| 0,025 | ninguno | ninguno | ninguno |
+
+La energía nunca pasa de la inicial. Así que con pasos largos a Wi muy alto hay que mirar si las iteraciones convergen.
+BDF1 con las proyecciones del paso anterior, las de los solvers, no crece con P1/P1, sus elementos; con P2/P1 crece un
+1,3 % en un paso con Δt = 0,4, también con 100 iteraciones. Con las proyecciones extrapoladas BDF3 explota con los cinco
+pasos.
+
 En un barrido más amplio, hecho a mano, la fórmula $\alpha\,\Pi[b^n]$ gana energía en 11 de 36 casos (hasta 137 %
 en un paso) y la de los solvers en ninguno, tampoco con la malla deformada.
 
@@ -232,9 +266,12 @@ tampoco vibra: la viga queda a −0,19 mm en lugar de moverse ± 34 mm. FSI2 (`-
 | `ViscoelasticChannelTest` | órdenes del canal estacionario | entrada con el esfuerzo relajado |
 | `ViscoelasticPressureTest` | la presión de un canal pulsátil baja con orden 1 con pasos menores que $\tau_1$ | $\tau_p$ sin inercia: orden −1,2 |
 | `Viscoelastic{Low,High}WeissenbergTest` | solución manufacturada transitoria con vórtices y conformación positiva por construcción, Wi = 0,1 (β = 0,5) y 100 (β = 0,9): el error de $u$ baja con orden 1,9 a 2,1 y los de $\nabla u$, $p$, $\sigma$ y $\psi$ con 1,0 a 1,8, con h/2 y Δt/4. Las fuentes coinciden con diferencias finitas de las ecuaciones | fuente sin los términos convectivos superiores: ningún error baja (órdenes de −0,4 a 0,2) |
+| `ViscoelasticOrder{2,3}Test` | BDF2 y BDF3 con P2/P1 y Wi = 10: los errores del tiempo de $u$, $\nabla u$, $p$, $\sigma$ y $\psi$ bajan con orden 2 y 3, con las proyecciones extrapoladas | BDF3 y solo se extrapola la de $\varepsilon(u)$: orden 1 |
+| `ViscoelasticTaylorHoodTest` | P2/P1 con ψ de grado 2, BDF2 y Wi = 10, de 4 a 8 celdas y Δt/2: orden 3 en $u$ y 2 en los demás | ψ de grado 1: órdenes de 0,7 a 1,2 en $u$, $\nabla u$, $p$ y $\sigma$ |
 | `ViscoelasticKolmogorovTest` | el flujo de Kolmogorov, periódico y en 2 procesos, llega desde el reposo a su solución laminar: distancia menor que el 4 % | un paso de tiempo, sin polímero estirado: 88 % |
 | `AxisymmetricWomersley*` | `ArterialLesionAxi` da el flujo pulsátil exacto de un tubo newtoniano; con BDF2 la mitad del paso baja el error de 1,6 % a 0,7 %. No llega a dividirlo entre 4, porque las proyecciones del paso anterior dejan un error de orden 1 que baja con la malla | BDF1: de 3,1 % a 1,8 % |
 | `AxisymmetricOldroyd*` | lo mismo con un fluido de Oldroyd-B, con la mitad de la viscosidad en el polímero y λ = 0,3 períodos: de 11,5 % a 4,7 % con 8 celdas en el radio | la solución newtoniana: de 12,5 % a 7,9 % |
+| `PlaneWomersley*` | `ArterialLesion2D` con BDF2 da el flujo pulsátil exacto de un canal con el mismo fluido, lejos de los extremos: de 12,8 % a 4,2 % con la mitad del paso. El orden 1 daría lo mismo en esta malla | la solución newtoniana: de 14,3 % a 7,0 % |
 | `AxisymmetricWallViscosity*` | con Carreau–Yasuda y BDF2, el esfuerzo de pared que escribe `ArterialLesionAxi` es η(g) g con la velocidad del propio paso (al 5 %, por la malla), y una presión de salida de 10 kPa no mueve la sangre | la viscosidad de 2uⁿ⁺¹ − uⁿ, la velocidad que advecta el paso siguiente: entre 0,50 y 1,36 veces |
 | `PlaneAtrium*Channel` | los tres solvers viscoelásticos planos dan el esfuerzo exacto de un canal desarrollado, con error que baja a la mitad al refinar (del 10 a 16 % al 5 a 7 %); la salida, también por las venas, no crea esfuerzo | λ exacto de 0,04 s en lugar de 0,06. El límite de la salida no tiene control en CTest: con ψ = 0 impuesto donde el fluido sale, el esfuerzo es 2,7 veces el de la pared (medido a mano) |
 | `ConfinedCylinder*` | `ArterialLesion2D` da el arrastre publicado de un cilindro en un canal, a la mitad de su ancho, con un fluido de Oldroyd-B en flujo lento: al 0,7 % para Wi = 0,5 con 8 celdas en el semiancho | fluido sPTT con ε = 0,1, el valor de fábrica: 8,4 % menos |
@@ -315,6 +352,111 @@ De 24 a 48 celdas (`-vt_n0 12 -vt_levels 3 -vt_dt0 0.0555555555555555555`, de 6 
   Wi = 0,1 y 8 celdas, de 0,52 (Δt = 1/10) a 1,33 (Δt = 1/320). El de $u$ casi no cambia (0,056 y 0,057). Con $\tau_p$
   sin inercia el error se queda en 0,59 (Δt = 1/160), pero entonces falla `ViscoelasticPressureTest`.
 
+### Orden dos y tres, y P2/P1
+
+`test_viscoelastic_implicit` toma con `-vt_time_order 1|2|3`, `-vt_velocity_degree 1|2` y `-vt_stress_degree 1|2` órdenes
+que los solvers de la aurícula y las arterias no tienen por defecto. Errores del tiempo en t = 1 frente a una referencia de
+la misma malla con Δt = 1/320, P2/P1/P1, 4 celdas, sin la subescala convectiva (`-vt_vms_scale 0`), con
+`-vt_warm_up 1`; orden entre Δt = 1/40 y 1/80 y error con Δt = 1/80. Con esa referencia un método de orden 1, 2 y 3
+da 1,22, 2,07 y 3,02.
+
+| Wi | β | esquema | orden de $u$ | $p$ | $\sigma$ | $\psi$ | error de $u$ | de $p$ | de $\sigma$ |
+|---|---|---|---|---|---|---|---|---|---|
+| 0,1 | 0,5 | BDF1 | 1,23 | 1,22 | 1,23 | 1,23 | 2,9·10⁻⁴ | 3,5·10⁻³ | 2,5·10⁻³ |
+| | | BDF2, extrapoladas | 2,06 | 2,06 | 2,05 | 2,05 | 5,7·10⁻⁶ | 3,4·10⁻⁵ | 4,3·10⁻⁵ |
+| | | BDF3, extrapoladas | 3,05 | 3,04 | 3,05 | 3,05 | 5,7·10⁻⁸ | 5,0·10⁻⁷ | 5,0·10⁻⁷ |
+| 1 | 0,5 | BDF1 | 1,23 | 1,22 | 1,22 | 1,22 | 4,0·10⁻⁴ | 3,2·10⁻³ | 1,7·10⁻³ |
+| | | BDF2, extrapoladas | 2,05 | 2,06 | 2,06 | 2,06 | 7,5·10⁻⁶ | 3,4·10⁻⁵ | 3,0·10⁻⁵ |
+| | | BDF3, extrapoladas | 3,05 | 3,03 | 3,05 | 3,04 | 9,3·10⁻⁸ | 4,0·10⁻⁷ | 4,2·10⁻⁷ |
+| 10 | 0,5 | BDF1 | 1,28 | 1,18 | 1,23 | 1,22 | 4,3·10⁻⁴ | 1,1·10⁻² | 4,3·10⁻³ |
+| | | BDF2, solo la de $\varepsilon(u)$ | 1,19 | 1,20 | 1,25 | 1,26 | 3,6·10⁻⁴ | 6,9·10⁻³ | 2,8·10⁻³ |
+| | | BDF2, extrapoladas | 2,10 | 2,10 | 2,10 | 2,10 | 1,8·10⁻⁵ | 5,3·10⁻⁴ | 1,8·10⁻⁴ |
+| | | BDF2, por iteración | 2,05 | 2,05 | 2,09 | 2,08 | 8,4·10⁻⁶ | 5,4·10⁻⁵ | 1,9·10⁻⁵ |
+| | | BDF3, extrapoladas | 3,04 | 3,01 | 3,02 | 3,06 | 4,3·10⁻⁷ | 1,3·10⁻⁵ | 4,5·10⁻⁶ |
+| | | BDF3, por iteración | 3,09 | 3,01 | 3,04 | 3,04 | 2,5·10⁻⁷ | 2,7·10⁻⁶ | 1,2·10⁻⁶ |
+| 100 | 0,9 | BDF1 | 1,16 | 1,05 | 1,12 | 1,20 | 6,1·10⁻⁴ | 2,2·10⁻² | 8,8·10⁻³ |
+| | | BDF2, extrapoladas | 2,08 | 2,08 | 2,07 | 2,08 | 2,6·10⁻⁵ | 9,3·10⁻⁴ | 3,4·10⁻⁴ |
+| | | BDF3, extrapoladas | 3,01 | 2,98 | 3,02 | 3,03 | 6,3·10⁻⁷ | 1,9·10⁻⁵ | 9,8·10⁻⁶ |
+
+- **Lo que limita el orden son las proyecciones** de las subescalas: con las del paso anterior todos los esquemas son de
+  orden 1. Extrapolarlas no cuesta nada pero puede crear energía; proyectar de nuevo en cada iteración de Newton da un
+  error de 4 a 10 veces menor, solo disipa, y multiplica por 2 a 3 los sistemas lineales.
+- **A igual coste**, Wi = 10: para un error de $p$ de un 1 %, BDF1 tarda 1,3 s y BDF2 0,3 s; en esos 0,3 s BDF3 da un
+  0,08 %. BDF2 por iteración da un 0,09 % en 1,1 s (tiempo de un núcleo de CPU, sin contar la referencia).
+- **P1/P1 no pasa de orden 1** en un flujo con vórtices: su subescala de $\nabla p$ lleva $\tau_p$, que depende de Δt. Con
+  Wi = 1, 4 celdas y Δt = 1/80 el error de $p$ es 0,58 con BDF1, BDF2 y BDF3. Con $\tau_p$ sin inercia baja a 0,009, con
+  orden 1,3; con la proyección de $\nabla p$ extrapolada el flujo explota. P2/P1 no tiene esa subescala, y con ella
+  desaparece también el error de la presión que crece cuando Δt baja.
+- La subescala dinámica de la convección deja, con P2/P1, 4 celdas y Δt = 1/80, una parte de orden 1 de 2,2·10⁻⁵ en $u$ y
+  1,4·10⁻⁴ en $p$: es una sola por celda y la convección no es constante en ella. El error de esa malla es mil veces
+  mayor.
+
+Errores en el espacio, solución manufacturada en t = 1, Δt = 0,1, 0,025 y 0,00625 con 4, 8 y 16 celdas, y tiempo de un
+núcleo de CPU (P1 con BDF1; P2 con BDF2 y las proyecciones extrapoladas):
+
+| Wi | β | elementos de $u/p/\psi$ | celdas | tiempo | $u$ | $\nabla u$ | $p$ | $\sigma$ | $\psi$ | órdenes de 8 a 16 celdas |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0,1 | 0,5 | P1/P1/P1 | 16 | 20 s | 0,0147 | 0,115 | 0,213 | 0,154 | 0,155 | 1,93, 1,01, 1,69, 1,78, 1,78 |
+| | | P2/P1/P1 | 8 | 2 s | 0,0026 | 0,031 | 0,034 | 0,030 | 0,030 | 3,13, 1,98, 2,85, 2,47, 2,47 |
+| | | P2/P1/P2 | 8 | 5 s | 0,0025 | 0,031 | 0,032 | 0,074 | 0,075 | 3,07, 1,97, 2,81, 2,07, 2,06 |
+| 1 | 0,5 | P1/P1/P1 | 16 | 24 s | 0,0182 | 0,116 | 0,208 | 0,061 | 0,061 | 1,86, 1,03, 1,71, 1,78, 1,82 |
+| | | P2/P1/P1 | 8 | 2,5 s | 0,0031 | 0,032 | 0,054 | 0,082 | 0,076 | 2,44, 1,96, 2,01, 1,88, 2,01 |
+| | | P2/P1/P2 | 8 | 5 s | 0,0027 | 0,031 | 0,031 | 0,021 | 0,022 | 3,12, 1,96, 2,76, 2,07, 1,97 |
+| 10 | 0,5 | P1/P1/P1 | 16 | 22 s | 0,0164 | 0,117 | 0,265 | 0,076 | 0,044 | 2,01, 1,07, 1,66, 1,73, 2,03 |
+| | | P2/P1/P1 | 8 | 2,4 s | 0,0333 | 0,070 | 0,546 | 0,190 | 0,104 | 2,35, 1,88, 1,60, 1,72, 1,95 |
+| | | P2/P1/P2 | 8 | 4 s | 0,0030 | 0,032 | 0,038 | 0,019 | 0,013 | 3,13, 1,99, 2,72, 1,90, 2,12 |
+| 100 | 0,9 | P1/P1/P1 | 16 | 24 s | 0,0174 | 0,117 | 0,464 | 0,096 | 0,048 | 2,09, 1,13, 1,60, 1,96, 1,95 |
+| | | P2/P1/P1 | 8 | 2,5 s | 0,0381 | 0,083 | 1,16 | 0,288 | 0,107 | 2,90, 2,13, 2,07, 1,96, 1,60 |
+| | | P2/P1/P2 | 8 | 4 s | 0,0037 | 0,033 | 0,111 | 0,037 | 0,016 | 3,30, 2,03, 3,09, 2,19, 2,07 |
+
+Con Wi ≥ 1, P2/P1/P2 en 8 celdas da errores de 2,6 a 7 veces menores que P1/P1/P1 en 16 y tarda unas 5 veces menos. A Wi
+alto ψ tiene que ser de grado 2: con grado 1 el esfuerzo no representa $\nabla u$ y el error de todos los campos se
+multiplica por 2 a 14. Con Wi = 0,1 es al revés: ψ de grado 2 da el mismo flujo y un error del esfuerzo 2,5 veces mayor
+que ψ de grado 1.
+
+### El orden dos en los programas
+
+`ArterialLesion2D` tiene `-al_time_order` de 1 a 3, como `ArterialLesionAxi`; con 1, el valor por defecto, los resultados
+no cambian en ningún bit. Error de la velocidad en la sección central del canal de `PlaneWomersleyTest`, en el segundo
+ciclo (Oldroyd-B, De = 0,3):
+
+| celdas (largo × alto) | pasos por ciclo | BDF1 | BDF2 | BDF3 |
+|---|---|---|---|---|
+| 36 × 32 | 16 | 2,8 % | 1,5 % | 1,3 % |
+| 36 × 32 | 32 | 1,5 % | 0,6 % | 0,6 % |
+| 9 × 16 | 16 | 4,4 % | 4,3 % | 4,2 % |
+| 9 × 16 | 32 | 1,6 % | 1,4 % | 1,4 % |
+
+- En la malla fina BDF2 llega al error de BDF1 con la mitad de los pasos, y cada paso cuesta casi lo mismo. No divide el
+  error entre 4: quedan las proyecciones del paso anterior, y en la malla gruesa mandan ellas. BDF3 no aporta nada más.
+- Con todas las proyecciones extrapoladas (`-al_bdf2_extrapolate 95`) y 9 × 16 celdas el error crece al reducir el paso:
+  13, 32 y 122 % con 8, 16 y 32. La culpable es la de $\nabla p$: con ella y la de $\varepsilon(u)$ es casi el mismo.
+- En la salida el error es de un 4 a un 7 % en la malla fina, y no baja con el paso ni con el orden: allí se impone la tracción $-p\,n$ del esfuerzo
+  entero, que no es la del flujo exacto.
+- Balance de `lesion_energy.py`, dos ciclos desde el reposo con Re = 60, Wi = 5, 18 × 16 celdas y 32 pasos por ciclo: el
+  esquema se queda con el 31 % del trabajo con BDF1 y con el 20 % con BDF2, y ninguno crea energía en la suma. Con BDF2
+  un paso suelto puede dar hasta un 1 % del trabajo.
+
+`LeftAtrium2D_viscous_logarithmic_implicit` tiene `-la2d_time_order`, con el mismo valor por defecto y tampoco cambia
+ningún bit. Un ciclo desde el reposo en el canal de `plane_atrium_energy.py`, 48 × 8 celdas y presión de 300 Pa que se
+invierte. Diferencia con BDF2 y 320 pasos en todos los tiempos de la salida, que no contiene el error de la malla:
+
+| campo | pasos | BDF1 | BDF2 | BDF3 |
+|---|---|---|---|---|
+| $u$ | 20 | 10,5 % | 2,2 % | 1,2 % |
+| | 40 | 5,4 % | 0,54 % | 0,38 % |
+| | 80 | 2,7 % | 0,18 % | 0,16 % |
+| $p$ | 20 | 0,75 % | 1,4 % | 1,4 % |
+| | 80 | 0,24 % | 0,34 % | 0,42 % |
+| $\psi$ | 20 | 13 % | 5,6 % | 4,9 % |
+| | 80 | 3,9 % | 0,84 % | 0,61 % |
+
+- BDF2 con 20 pasos da una velocidad mejor que BDF1 con 80. La presión no mejora: su error es el de las proyecciones del
+  paso anterior y sigue con orden 1. Con todas extrapoladas el error de $u$ sube de 0,6 % a 0,9 % entre 40 y 80 pasos.
+- Energía de `plane_atrium_energy.py` con 600 Pa y 40 pasos: como mucho se usa el 90 % del trabajo con BDF1, el 93 % con
+  BDF2 y el 94 % con BDF3; con BDF2 y sin el amortiguamiento de la entrada, el control, el 123 %, y el programa se para.
+  El esfuerzo del canal estacionario es el mismo con BDF2 (4,8 % con 32 × 16 celdas, y 4,9 % con BDF1).
+
 ## Transporte de un escalar
 
 Solo el operador, con reacciones lineales genéricas. Las cinéticas están congeladas y ninguna prueba las juzga.
@@ -364,8 +506,8 @@ leyéndolo.
 | poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | — | sin prueba manufacturada propia |
-| `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real |
-| `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `AxisymmetricWallViscosity*`, `ConfinedCylinder*`, `planar_contraction.py`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
+| `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real; los órdenes 2 y 3 del implícito se midieron a mano |
+| `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `PlaneWomersley*`, `AxisymmetricWallViscosity*`, `ConfinedCylinder*`, `planar_contraction.py`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
 | `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
 | `Atrium`, CPU y dispositivo | las de flujo, `AtriumRunTest`; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía y el modo Newton se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFlow_*`, `AtriumRheology_*`, `AtriumFSI_*`, `PTAGX_*` | GPU real; el fluido PTT de varios modos frente a una solución exacta |

@@ -115,7 +115,8 @@ method.
 
 ## Time integrator: BDF2 (`-al_time_order 2`)
 
-The 3D and axisymmetric drivers take `-al_time_order 1|2`. The default, 1, is
+The 3D driver takes `-al_time_order 1|2`, and the axisymmetric and plane ones
+also 3, which is BDF3. The default, 1, is
 the BDF1 scheme the production runs used, and it is unchanged bit for bit. With
 BDF2:
 

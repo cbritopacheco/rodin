@@ -53,34 +53,29 @@ def get_velocity(r, phase, deborah):
     return mean * (2 * (1 - r**2) + AMPLITUDE * np.imag(mode * np.exp(1j * phase)))
 
 
-def get_error(directory, steps, deborah):
-    """The relative error of the second cycle, with a number of steps in a cycle."""
-    r = pipe.read_mesh(directory)[0][:, 1]
-    velocity = pipe.read_field(directory, "velocity")[steps:, :, 0]
-    exact = np.array([get_velocity(r / r.max(), 2 * np.pi * (i + 1) / steps, deborah)
+def get_error(directory, steps, exact_velocity, end=0.0):
+    """The relative error of the second cycle, with a number of steps in a cycle.
+
+    It leaves out the nodes nearer than a fraction of the length to the inlet or outlet.
+    """
+    z, r = pipe.read_mesh(directory)[0][:, :2].T
+    inner = np.abs(z / z.max() - 0.5) <= 0.5 - end
+    r = r[inner]
+    velocity = pipe.read_field(directory, "velocity")[steps:, inner, 0]
+    exact = np.array([exact_velocity(r / r.max(), 2 * np.pi * (i + 1) / steps)
                       for i in range(steps)])
     return np.linalg.norm(velocity - exact) / np.linalg.norm(exact)
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("program")
-    parser.add_argument("directory")
-    parser.add_argument("--deborah", type=float, default=0.0)
-    parser.add_argument("--exact-deborah", type=float, help="of the exact solution")
-    args, options = parser.parse_known_args()
-    exact = args.deborah if args.exact_deborah is None else args.exact_deborah
-    if args.deborah > 0:
-        half = str(VISCOSITY / 2)
-        fluid = ["-al_fluid", "sptt", "-al_ptt_epsilon", "0", "-al_eta_s", half,
-                 "-al_eta_p", half, "-al_de", str(args.deborah)]
-        cells_z, cells_r, largest_error = 9, 8, 0.06
-    else:
-        fluid = ["-al_fluid", "cy", "-al_cy_eta_zero", str(VISCOSITY),
-                 "-al_cy_eta_inf", str(VISCOSITY)]
-        cells_z, cells_r, largest_error = 36, 32, 0.01
+def compare(args, options, vessel):
+    """Runs a program with two time steps and compares it with the exact flow.
 
+    vessel holds the profile get_velocity(r, phase, deborah), the options of the program,
+    the cells along and across the vessel, whether it is a channel, the fraction of the
+    length left out at each end, and the largest error with the shorter step.
+    """
+    get_exact, fluid, cells_z, cells_r, is_channel, end, largest_error = vessel
+    exact = args.deborah if args.exact_deborah is None else args.exact_deborah
     errors = []
     for steps in (STEPS, 2 * STEPS):
         directory = os.path.join(args.directory, f"run{steps}")
@@ -88,8 +83,9 @@ def main():
             *fluid, "-al_time_order", "2", "-al_diameter", str(DIAMETER),
             "-al_rho", str(DENSITY), "-al_re", str(REYNOLDS), "-al_wo", str(WOMERSLEY),
             "-al_amplitude", str(AMPLITUDE), "-al_ramp_cycles", "0", "-al_cycles", "2",
-            "-al_steps_per_cycle", str(steps), *options], cells_z, cells_r)
-        errors.append(get_error(directory, steps, exact))
+            "-al_steps_per_cycle", str(steps), *options], cells_z, cells_r, is_channel)
+        errors.append(get_error(
+            directory, steps, lambda r, phase: get_exact(r, phase, exact), end))
         print(f"{steps} steps per cycle: error of the velocity {errors[-1]:.4f}")
     ratio = errors[0] / errors[1]
     print(f"half the time step divides the error by {ratio:.2f}")
@@ -98,6 +94,37 @@ def main():
               f"error below {largest_error}")
         return 1
     return 0
+
+
+def get_oldroyd_fluid(deborah):
+    """The options of an Oldroyd-B fluid with half of its viscosity in the polymer."""
+    half = str(VISCOSITY / 2)
+    return ["-al_ptt_epsilon", "0", "-al_eta_s", half, "-al_eta_p", half,
+            "-al_de", str(deborah)]
+
+
+def read_arguments(description, deborah):
+    """The arguments of the script and the options for the program."""
+    parser = argparse.ArgumentParser(
+        description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("program")
+    parser.add_argument("directory")
+    parser.add_argument("--deborah", type=float, default=deborah)
+    parser.add_argument("--exact-deborah", type=float, help="of the exact solution")
+    return parser.parse_known_args()
+
+
+def main():
+    args, options = read_arguments(__doc__, 0.0)
+    if args.deborah > 0:
+        fluid = ["-al_fluid", "sptt", *get_oldroyd_fluid(args.deborah)]
+        cells_z, cells_r, largest_error = 9, 8, 0.06
+    else:
+        fluid = ["-al_fluid", "cy", "-al_cy_eta_zero", str(VISCOSITY),
+                 "-al_cy_eta_inf", str(VISCOSITY)]
+        cells_z, cells_r, largest_error = 36, 32, 0.01
+    return compare(
+        args, options, (get_velocity, fluid, cells_z, cells_r, False, 0.0, largest_error))
 
 
 if __name__ == "__main__":

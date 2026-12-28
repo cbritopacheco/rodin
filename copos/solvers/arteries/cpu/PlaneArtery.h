@@ -55,6 +55,15 @@
  *                                   in place of the sine, and harmonics kept
  *   ramp_cycles, cycles             cycles of the start from rest, and of the run
  *   steps_per_cycle                 time steps of a cycle
+ *   time_order                      1, 2 or 3: backward differences of that order. The
+ *                                   blood was at rest before the run, so the first step
+ *                                   has it too. BDF3 is not stable for an undamped
+ *                                   oscillation: see BackwardDifferences.h
+ *   bdf2_extrapolate                projections of the subscales that an order above 1
+ *                                   extrapolates, as a sum of Copos::Flow::SplitTerm.
+ *                                   The default is 8, that of eps(u). The viscosity of
+ *                                   the solvent pays for its sum if beta >= 1/9, but not
+ *                                   in each step. That of grad p, 2, is unstable
  *   output_every                    steps between two outputs of the fields
  *   outlet_pressure                 p_out (Pa)
  *   vms                             subscales of the convection and of the divergence
@@ -96,11 +105,14 @@
 
 #include "Copos/Flow/BoundaryFunctional.h"
 #include "Copos/Flow/DampedNewton.h"
-#include "Copos/Flow/OrthogonalProjection.h"
+#include "Copos/Flow/ExtrapolatedProjection.h"
 #include "Copos/Flow/PlanarLogConformation.h"
 #include "Copos/Flow/PlanarWallShear.h"
 #include "Copos/Flow/PulsatileInflow.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Flow/SubscaleParameters.h"
+#include "Copos/Run/BackwardDifferences.h"
+#include "Copos/Run/FieldHistory.h"
 #include "Copos/Run/LinearSolve.h"
 
 namespace Rodin::Examples::ViscoelasticFluids
@@ -195,6 +207,11 @@ namespace Rodin::Examples::ViscoelasticFluids
         Real rampCycles = 1.0;
         int cycles = 5;
         int stepsPerCycle = 400;
+        std::size_t timeOrder = 1; ///< Order of the backward differences.
+
+        /// @brief Projections that an order above one extrapolates, a sum of
+        ///        Copos::Flow::SplitTerm.
+        unsigned extrapolated = Copos::Flow::SplitStrain;
 
         /// @brief Steps between two outputs. The end of each cycle is always
         ///        written, and with 0 nothing else.
@@ -255,7 +272,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       ///        of psi in the output.
       virtual void setupFlow() = 0;
 
-      /// @brief Solves the flow of a step and moves m_uOld to its velocity.
+      /// @brief Solves the flow of a step, and moves the histories and the solution of
+      ///        the velocity to it.
       /// @return Whether the linear solver converged and psi is finite.
       virtual bool solveFlow() = 0;
 
@@ -285,8 +303,17 @@ namespace Rodin::Examples::ViscoelasticFluids
           });
       }
 
-      /// @brief Computes the parameters of the subscales, at the velocity m_uOld.
-      void updateParameters();
+      /// @brief Computes the parameters of the subscales.
+      /// @param[in] transport Velocity that convects them.
+      void updateParameters(const VectorGridFunctionType& transport);
+
+      /// @brief Order in time of a projection of the subscales.
+      /// @param[in] term Term that it projects.
+      /// @return That of the scheme if the projection is extrapolated, or 1.
+      std::size_t getOrder(Copos::Flow::SplitTerm term) const
+      {
+        return (m_cfg.extrapolated & term) ? m_cfg.timeOrder : 1;
+      }
 
       /**
        * @brief Newton iterations on the velocity and on psi, from their iterates.
@@ -336,6 +363,7 @@ namespace Rodin::Examples::ViscoelasticFluids
       Real m_meanVelocity = 0.0; ///< Ubar (m/s).
       Real m_omega = 0.0; ///< Angular frequency (1/s).
       Real m_dt = 0.0; ///< Time step (s).
+      Copos::Run::BackwardDifferences m_scheme;
       Copos::Flow::LogModel m_model;
       Real m_modulus = 0.0; ///< eta_p/lambda0 (Pa).
 
@@ -355,8 +383,8 @@ namespace Rodin::Examples::ViscoelasticFluids
       ScalarTestFunctionType m_q;
       VectorTestFunctionType m_chi;
 
-      VectorGridFunctionType m_uOld; ///< Velocity of the last step.
-      VectorGridFunctionType m_psiOld; ///< psi of the last step.
+      Copos::Run::FieldHistory<VectorGridFunctionType> m_uHistory;
+      Copos::Run::FieldHistory<VectorGridFunctionType> m_psiHistory;
       VectorGridFunctionType m_uIt; ///< Newton iterate of the velocity.
       VectorGridFunctionType m_psiIt; ///< Newton iterate of psi.
       Copos::Flow::Planar::LogRevision m_revision;
@@ -368,17 +396,17 @@ namespace Rodin::Examples::ViscoelasticFluids
       CellGridFunctionType m_alpha2; ///< alpha of div u.
       CellGridFunctionType m_alpha3; ///< alpha of eps(u) and of the advection of psi.
 
-      /// @brief Projections Pi_h[sqrt(alpha) b] of the terms b of the last step.
+      /// @brief Projections Pi_h[sqrt(alpha) b] of the terms b of the last steps.
       /// @details A projection does not increase a norm. So the energy
       ///          dt/2 |sqrt(alpha^n) b^n|^2 that a step stores bounds what the next
-      ///          one receives, if the projection keeps the parameters and the
-      ///          advecting velocity of its own step.
-      Heart::OrthogonalProjection<ScalarFESType> m_piDiv;
-      Heart::OrthogonalProjection<VectorFESType> m_piGradP;
-      Heart::OrthogonalProjection<VectorFESType> m_piDivSigma;
-      Heart::OrthogonalProjection<VectorFESType> m_piEps;
-      Heart::OrthogonalProjection<VectorFESType> m_piAdvPsi;
-      Heart::OrthogonalProjection<VectorFESType> m_piConv; ///< Without its root.
+      ///          one receives, if the projection is the last one and it keeps the
+      ///          parameters and the advecting velocity of its own step.
+      Copos::Flow::ExtrapolatedProjection<ScalarFESType> m_piDiv;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piGradP;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piDivSigma;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piEps;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piAdvPsi;
+      Copos::Flow::ExtrapolatedProjection<VectorFESType> m_piConv; ///< Without its root.
       Copos::Flow::ConvectiveSubscale m_subscale;
 
       Copos::Flow::PlanarWallShear m_wallShear;

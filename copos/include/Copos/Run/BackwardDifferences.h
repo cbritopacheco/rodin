@@ -82,6 +82,7 @@ namespace Copos::Run
         for (size_t k = 0; k < order; ++k)
           age[k] = sum += m_steps[k];
 
+        // Over the last step, so that order one gives dt and 1 to the last bit.
         Real mass = 0;
         for (size_t k = 0; k < order; ++k)
         {
@@ -91,9 +92,9 @@ namespace Copos::Run
             if (j != k)
               m_extrapolation[k] *= age[j] / (age[j] - age[k]);
           }
-          mass += 1 / age[k];
+          mass += dt / age[k];
         }
-        m_massStep = 1 / mass;
+        m_massStep = dt / mass;
         for (size_t k = 0; k < order; ++k)
           m_history[k] = m_extrapolation[k] * m_massStep / age[k];
       }
@@ -117,7 +118,8 @@ namespace Copos::Run
         return m_massStep;
       }
 
-      /// @return @f$ h_k @f$, the weights of @f$ x^n, x^{n-1}, \dots @f$ in the derivative.
+      /// @return @f$ h_k @f$, the weights of @f$ x^n, x^{n-1}, \dots @f$ in the
+      /// derivative.
       std::span<const Real> getHistory() const
       {
         return {m_history.data(), getOrder()};
