@@ -372,6 +372,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -1441,6 +1442,94 @@ namespace
 
 #include "ptagx/residence_measure.inc"
 
+  /// @brief tau_R at the end of its spin-up.
+  struct ResidenceState
+  {
+    Real region = 0;      ///< Mean on the wall of the region (s).
+    Real body = 0;        ///< Mean on the rest of the wall (s).
+    Real drift = 1;       ///< Rate of change of the means between two checks.
+    Real time = 0;        ///< Seconds of blood advected.
+    size_t steps = 0;     ///< Steps advected.
+    bool settled = false; ///< Whether the drift fell below tau_tol.
+  };
+
+  /**
+   * @brief Advects tau_R alone, from zero, until its cycle repeats.
+   *
+   * It stops when the drift rate of its wall means, d<tau_R>/dt, falls below tau_tol.
+   * The rate is dimensionless and starts at exactly 1 (every parcel ages a second per
+   * second). A relative change per period would not do, since it shrinks with the
+   * window. A field still drifting would move E and the denominator of I_dist during
+   * the chemistry.
+   *
+   * Two means are compared at the same phase of the cycle. With a step of s snapshots
+   * in a cycle of n, the phase comes back after n / gcd(n, s) steps, which can be
+   * several cycles. At other phases the difference is the beat of the field and says
+   * nothing about its drift.
+   *
+   * @param[in,out] d Vertex data, with the area of the wall. Its residence is written.
+   * @param[in] replay Velocity of the stored cycle.
+   * @param[in] snapshots Snapshots of the cycle. @param[in] substeps Snapshots per step.
+   * @param[in] replayDt Time between two snapshots (s).
+   * @param[in] P Parameters: tau_max, tau_spin and tau_tol.
+   */
+  ResidenceState settleResidence(Nodal& d, const RealView& replay, int snapshots,
+    int substeps, Real replayDt, const Parameters& P)
+  {
+    ResidenceState state;
+    const Real dt = substeps * replayDt;
+    const size_t repeat = static_cast<size_t>(snapshots / std::gcd(snapshots, substeps));
+    // A whole number of repeats, so that the last mean is of the same phase too.
+    const size_t most = repeat *
+      std::max<size_t>(
+        1, static_cast<size_t>(std::llround(P.residenceSpin / (repeat * dt))));
+    ::Kokkos::deep_copy(d.residence, Real(0));
+    while (state.steps < most && !state.settled)
+    {
+      ++state.steps;
+      const int phase = static_cast<int>(
+        (state.steps * static_cast<size_t>(substeps)) % static_cast<size_t>(snapshots));
+      advectResidence(d, replay, snapshots, phase, substeps, replayDt, dt, P.residenceMax,
+        d.feet.get(d, replay, snapshots, phase, substeps, replayDt, P.footCache));
+      wallResidence(d);
+      if (state.steps % repeat)
+        continue;
+      const Real region = state.region, body = state.body;
+      measureResidence(d, state.region, state.body);
+      state.drift =
+        std::max(std::fabs(state.region - region), std::fabs(state.body - body)) /
+        (repeat * dt);
+      state.settled = state.steps > repeat && state.drift < P.residenceTol;
+    }
+    state.time = state.steps * dt;
+    return state;
+  }
+
+  /// @brief Prints tau_R and warns when it still drifts or lies at its ceiling.
+  void printResidence(const ResidenceState& state, const Parameters& P)
+  {
+    std::cout << "[species] tau_R " << (state.settled ? "converged" : "DID NOT CONVERGE")
+              << " after " << state.time << " s of blood (" << state.steps
+              << " steps), cap " << P.residenceMax << " s: " << state.region
+              << " s on the wall of the region, " << state.body << " s off it, ratio "
+              << (state.body > 0 ? state.region / state.body : Real(0)) << ", drift "
+              << state.drift << " s/s" << std::endl;
+    if (!state.settled)
+    {
+      std::cout << "[species] tau_R: STILL DRIFTING at " << state.drift
+                << " s/s; raise tau_spin (now " << P.residenceSpin
+                << " s). Both the denominator of I_dist and E(tau_R) would "
+                   "move under the run."
+                << std::endl;
+    }
+    if (state.region > 0.95 * P.residenceMax)
+    {
+      std::cout << "[species] tau_R: the region is pinned at the ceiling, so its "
+                   "true residence is longer; raise tau_max to measure it"
+                << std::endl;
+    }
+  }
+
   /// @brief measure() with the film: maxima, deposit and conversion of both.
   Coagulation measureAll(const Nodal& nodal, const Chemistry& chem, FilmMeasure& film)
   {
@@ -2147,71 +2236,15 @@ namespace
       }
 
       // 2. tau_R, spun up to its cyclic steady state and then frozen.
-      Real tauRegion = 0, tauBody = 0;
-      bool settled = false;
       {
         std::vector<Real> area(nodes);
         for (size_t i = 0; i < nodes; ++i)
           area[i] = wallAreaHost(i);
         nodal.wallArea = upload("AtriumThrombosis::wallArea", area.data(), nodes);
-        // tau_R starts at zero (section 5.1b) and is advected alone until the
-        // drift rate of its wall means, d<tau_R>/dt, falls below tau_tol. The
-        // rate is dimensionless and starts at exactly 1 (every parcel ages a
-        // second per second); a relative change per period would not do, since
-        // it shrinks with the window. A field still drifting would move E and
-        // the denominator of I_dist during the chemistry.
-        ::Kokkos::deep_copy(nodal.residence, Real(0));
-        const size_t perPeriod =
-          std::max<size_t>(1, static_cast<size_t>(std::llround(P.period / dtChem)));
-        const size_t most =
-          std::max<size_t>(perPeriod,
-            static_cast<size_t>(std::llround(P.residenceSpin / dtChem)));
-        Real wasRegion = 0, wasBody = 0;
-        Real drift = 1;
-        size_t k = 0, checked = 0;
-        while (k < most && !settled)
-        {
-          ++k;
-          const long phase = static_cast<long>(std::llround(k * dtChem / replayDt)) %
-            static_cast<long>(snapshots);
-          advectResidence(nodal, replay, static_cast<int>(snapshots),
-            static_cast<int>(phase), static_cast<int>(substeps), replayDt, dtChem,
-            P.residenceMax,
-            nodal.feet.get(nodal, replay, static_cast<int>(snapshots),
-              static_cast<int>(phase), static_cast<int>(substeps), replayDt, P.footCache));
-          wallResidence(nodal);
-          if (k % perPeriod)
-            continue;
-          measureResidence(nodal, tauRegion, tauBody);
-          const Real elapsed = (k - checked) * dtChem;
-          drift = std::max(std::fabs(tauRegion - wasRegion),
-                           std::fabs(tauBody - wasBody)) / elapsed;
-          settled = checked > 0 && drift < P.residenceTol;
-          wasRegion = tauRegion;
-          wasBody = tauBody;
-          checked = k;
-        }
-        measureResidence(nodal, tauRegion, tauBody);
-        std::cout << "[species] tau_R " << (settled ? "converged" : "DID NOT CONVERGE")
-                  << " after " << k * dtChem << " s of blood (" << k << " steps), cap "
-                  << P.residenceMax << " s: " << tauRegion
-                  << " s on the wall of the region, " << tauBody << " s off it, ratio "
-                  << (tauBody > 0 ? tauRegion / tauBody : Real(0))
-                  << ", drift " << drift << " s/s" << std::endl;
-        if (!settled)
-        {
-          std::cout << "[species] tau_R: STILL DRIFTING at " << drift
-                    << " s/s; raise tau_spin (now " << P.residenceSpin
-                    << " s). Both the denominator of I_dist and E(tau_R) would "
-                       "move under the run." << std::endl;
-        }
-        if (tauRegion > 0.95 * P.residenceMax)
-        {
-          std::cout << "[species] tau_R: the region is pinned at the ceiling, so its "
-                       "true residence is longer; raise tau_max to measure it"
-                    << std::endl;
-        }
       }
+      const ResidenceState age = settleResidence(nodal, replay,
+        static_cast<int>(snapshots), static_cast<int>(substeps), replayDt, P);
+      printResidence(age, P);
 
       // 3. Activation and wall, with the converged tau_R.
       HostVector wallActivation;
@@ -2231,7 +2264,7 @@ namespace
       {
         writeIndices(P, cycleSummary, wallIndex, interiorMask, regionMask, wallAreaHost,
           lumpedVolume, toHost(nodal.wallShear), toHost(nodal.speedMean), wallActivation,
-          tauRegion, tauBody, settled);
+          age.region, age.body, age.settled);
         if (speciesSteps == 0)
         {
           // Flow only: one frame with the wall that the species would see.

@@ -193,6 +193,28 @@ namespace H
     }
   }
 
+  /// Mean velocity at a snapshot of the cycle.
+  Real pulse(Real U, int snapshot, int snapshots)
+  {
+    return U * (1 + 0.5 * std::sin(2 * M_PI * snapshot / snapshots));
+  }
+
+  /// Velocity of all the snapshots, as main() keeps it.
+  RealView storeCycle(const Box& m, Real U, int snapshots)
+  {
+    RealView replay("replay", 3 * m.nodes * snapshots);
+    std::vector<Real> u(3 * m.nodes);
+    auto host = ::Kokkos::create_mirror_view(replay);
+    for (int s = 0; s < snapshots; ++s)
+    {
+      velocity(m, pulse(U, s, snapshots), u.data());
+      for (int k = 0; k < 3 * m.nodes; ++k)
+        host(3L * s * m.nodes + k) = u[k];
+    }
+    ::Kokkos::deep_copy(replay, host);
+    return replay;
+  }
+
   Nodal upload(const Box& m)
   {
     Nodal d;
@@ -248,15 +270,11 @@ namespace H
     // the analytic profile (|du/dn| at the wall, mu = 3.5 mPa s).
     const int snapshots = 85;
     const Real period = 0.85, replayDt = period / snapshots;
-    RealView replay("replay", 3 * m.nodes * snapshots);
-    std::vector<Real> u(3 * m.nodes), tw(m.nodes, 0), gw(m.nodes, 0);
-    auto hostReplay = ::Kokkos::create_mirror_view(replay);
+    const RealView replay = storeCycle(m, U, snapshots);
+    std::vector<Real> tw(m.nodes, 0), gw(m.nodes, 0);
     for (int s = 0; s < snapshots; ++s)
     {
-      const Real Ut = U * (1 + 0.5 * std::sin(2 * M_PI * s / snapshots));
-      velocity(m, Ut, u.data());
-      for (int k = 0; k < 3 * m.nodes; ++k)
-        hostReplay(3L * s * m.nodes + k) = u[k];
+      const Real Ut = pulse(U, s, snapshots);
       for (int v = 0; v < m.nodes; ++v)
       {
         if (m.interior[v])
@@ -270,21 +288,10 @@ namespace H
         tw[v] += 3.5e-3 * g / snapshots;
       }
     }
-    ::Kokkos::deep_copy(replay, hostReplay);
     toDevice(tw.data(), d.tawss);
     toDevice(gw.data(), d.wallShear);
-    // tau_R spun up as main() does, from zero to its cyclic steady state.
-    {
-      const int substeps = static_cast<int>(std::lround(0.1 / replayDt));
-      const Real dtChem = substeps * replayDt;
-      for (long k = 1; k <= std::lround(300 / dtChem); ++k)
-      {
-        const long phase = std::llround(k * dtChem / replayDt) % snapshots;
-        advectResidence(d, replay, snapshots, static_cast<int>(phase), substeps, replayDt,
-          dtChem, P.residenceMax);
-        wallResidence(d);
-      }
-    }
+    settleResidence(
+      d, replay, snapshots, static_cast<int>(std::lround(0.1 / replayDt)), replayDt, P);
     // Steps 1-2, the solver's own code.
     Rodin::Math::Vector<Real> E;
     std::streambuf* old = nullptr;
@@ -465,6 +472,39 @@ int main(int argc, char** argv)
         worst = larger(worst, difference);
       check(worst < 1e-12, "feet kept by phase = traced every step (max rel. difference)",
         worst, 0);
+    }
+
+    // 5. The spin-up of tau_R with a step that is no divisor of the cycle: ten of 85
+    //    snapshots, so the phase comes back after 17 steps, in two cycles. The control
+    //    goes on for eight steps, about one cycle, and compares another phase.
+    {
+      const int snapshots = 85, substeps = 10;
+      const Real replayDt = 0.01, dt = substeps * replayDt;
+      const RealView replay = H::storeCycle(m, 0.05, snapshots);
+      Nodal d = H::upload(m);
+      const auto age = settleResidence(d, replay, snapshots, substeps, replayDt, P);
+      check(age.settled && age.steps % 17 == 0,
+        "tau_R settles with a step that is no divisor of the cycle (s)", age.time, 0);
+      const auto advance = [&](size_t steps) {
+        for (size_t k = age.steps + 1; k <= age.steps + steps; ++k)
+        {
+          advectResidence(d, replay, snapshots,
+            static_cast<int>(k * substeps % snapshots), substeps, replayDt, dt,
+            P.residenceMax);
+          wallResidence(d);
+        }
+        Real region = 0, body = 0;
+        measureResidence(d, region, body);
+        return std::max(std::fabs(region - age.region), std::fabs(body - age.body)) /
+          (steps * dt);
+      };
+      const auto kept = toHost(d.residence);
+      const Real same = advance(17);
+      toDevice(kept.data(), d.residence);
+      const Real other = advance(8);
+      check(same <= P.residenceTol, "drift of tau_R at the same phase (s/s)", same, 0);
+      check(other > 10 * P.residenceTol,
+        "control: at another phase it looks like a drift", other, P.residenceTol);
     }
   }
   ::Kokkos::finalize();
