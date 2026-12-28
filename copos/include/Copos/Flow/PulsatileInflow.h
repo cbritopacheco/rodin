@@ -105,6 +105,7 @@ namespace Copos::Flow
       {
         m_omega = omega;
         m_radius = radius;
+        m_lambda = lambda;
         m_k.assign(m_c.size(), Complex(0.0, 0.0));
         for (std::size_t n = 1; n < m_c.size(); ++n)
         {
@@ -137,12 +138,70 @@ namespace Copos::Flow
         Real out = m_c[0].real() * meanProfile(r);
         for (std::size_t n = 1; n < m_c.size(); ++n)
         {
-          // At a very low frequency the ratios of the profile are 0/0.
-          constexpr Real QuasiSteady = 1.0e-3;
-          const Complex phi = std::abs(m_k[n] * m_radius) < QuasiSteady
-            ? Complex(parabola(r), 0.0)
-            : profile(m_k[n], r);
+          const Complex phi =
+            isQuasiSteady(n) ? Complex(parabola(r), 0.0) : profile(m_k[n], r);
           out += 2.0 * (m_c[n] * phi * rotation(n, t)).real();
+        }
+        return out;
+      }
+
+      /// @brief Conformation of the polymer, the identity at rest.
+      struct Conformation
+      {
+        Real shear;  ///< Component of the direction of the flow and of r.
+        Real normal; ///< Component of the direction of the flow, minus one.
+      };
+
+      /**
+       * @brief Conformation of an Oldroyd-B fluid once the flow is periodic.
+       *
+       * With the shear rate @f$g = \bar u\, \partial_r \sum_n c_n \phi_n e^{i n \omega
+       * t}@f$ the two components that are not those of the identity solve
+       * @f[
+       *   a_{xr} + \lambda \partial_t a_{xr} = \lambda g, \qquad
+       *   a_{xx} + \lambda \partial_t a_{xx} = 1 + 2 \lambda g a_{xr},
+       * @f]
+       * one linear equation per harmonic. The mean flow is the parabola, that of a fluid
+       * of constant viscosity.
+       *
+       * @param[in] r Distance to the axis or to the middle plane.
+       * @param[in] t Time.
+       * @param[in] meanVelocity Mean velocity @f$\bar u@f$ of the section.
+       * @return The conformation.
+       */
+      Conformation getConformation(Real r, Real t, Real meanVelocity) const
+      {
+        assert(m_k.size() == m_c.size());
+        r = std::min(std::abs(r), m_radius);
+        const std::size_t size = m_c.size();
+        const auto relax = [this](std::size_t n) {
+          return m_lambda / Complex(1.0, static_cast<Real>(n) * m_omega * m_lambda);
+        };
+        std::vector<Complex> g(size), a(size);
+        for (std::size_t n = 0; n < size; ++n)
+        {
+          g[n] = meanVelocity * m_c[n] *
+            (isQuasiSteady(n) ? Complex(parabolaSlope(r), 0.0) : slope(m_k[n], r));
+          a[n] = relax(n) * g[n];
+        }
+        // Harmonic m of the product of two real series: sum_j g_j a_{m-j} over the
+        // harmonics of both signs, with a_{-n} the conjugate of a_n.
+        const int last = static_cast<int>(size) - 1;
+        const auto at = [](const std::vector<Complex>& x, int n) {
+          return n < 0 ? std::conj(x[static_cast<std::size_t>(-n)])
+                       : x[static_cast<std::size_t>(n)];
+        };
+        Conformation out{a[0].real(), 0.0};
+        for (std::size_t n = 1; n < size; ++n)
+          out.shear += 2.0 * (a[n] * rotation(n, t)).real();
+        for (int m = 0; m <= 2 * last; ++m)
+        {
+          Complex product(0.0, 0.0);
+          for (int j = m - last; j <= last; ++j)
+            product += at(g, j) * at(a, m - j);
+          const auto n = static_cast<std::size_t>(m);
+          out.normal +=
+            (m > 0 ? 2.0 : 1.0) * (2.0 * relax(n) * product * rotation(n, t)).real();
         }
         return out;
       }
@@ -179,9 +238,29 @@ namespace Copos::Flow
       /// @return Complex velocity @f$\phi_n(r)@f$, with mean one.
       virtual Complex profile(Complex k, Real r) const = 0;
 
+      /// @brief Derivative of parabola().
+      /// @param[in] r Distance to the axis or to the middle plane.
+      /// @return Derivative along r.
+      virtual Real parabolaSlope(Real r) const = 0;
+
+      /// @brief Derivative of profile().
+      /// @param[in] k Its wave number @f$k_n@f$.
+      /// @param[in] r Distance to the axis or to the middle plane.
+      /// @return @f$\phi_n'(r)@f$.
+      virtual Complex slope(Complex k, Real r) const = 0;
+
       Real m_radius = 1.0; ///< Radius of the pipe, or half width of the channel.
 
     private:
+      /// @brief Whether a harmonic has the parabola of a steady flow.
+      /// @param[in] n Number of the harmonic.
+      /// @return True at a very low frequency, where the ratios of its profile are 0/0.
+      bool isQuasiSteady(std::size_t n) const
+      {
+        constexpr Real Smallest = 1.0e-3;
+        return std::abs(m_k[n] * m_radius) < Smallest;
+      }
+
       /// @brief Phase of a harmonic.
       /// @param[in] n Number of the harmonic.
       /// @param[in] t Time.
@@ -193,8 +272,9 @@ namespace Copos::Flow
       }
 
       std::vector<Complex> m_c{Complex(1.0)}; ///< Coefficients of the flow rate.
-      std::vector<Complex> m_k;               ///< Wave number of each harmonic.
-      Real m_omega = 0.0;                     ///< Angular frequency.
+      std::vector<Complex> m_k; ///< Wave number of each harmonic.
+      Real m_omega = 0.0; ///< Angular frequency.
+      Real m_lambda = 0.0; ///< Relaxation time of the polymer.
   };
 
   /**
@@ -212,6 +292,11 @@ namespace Copos::Flow
         return 1.5 * (1.0 - y * y / (m_radius * m_radius));
       }
 
+      Real parabolaSlope(Real y) const override
+      {
+        return -3.0 * y / (m_radius * m_radius);
+      }
+
       Complex profile(Complex k, Real y) const override
       {
         // Decaying exponentials only (Re k > 0, 0 <= y <= R): nothing overflows at
@@ -222,6 +307,16 @@ namespace Copos::Flow
           (std::exp(k * (y - m_radius)) + std::exp(-k * (y + m_radius))) / (1.0 + e2);
         const Complex tanhKR = (1.0 - e2) / (1.0 + e2);
         return (1.0 - ratio) / (1.0 - tanhKR / kR);
+      }
+
+      Complex slope(Complex k, Real y) const override
+      {
+        const Complex kR = k * m_radius;
+        const Complex e2 = std::exp(-2.0 * kR);
+        const Complex ratio =
+          (std::exp(k * (y - m_radius)) - std::exp(-k * (y + m_radius))) / (1.0 + e2);
+        const Complex tanhKR = (1.0 - e2) / (1.0 + e2);
+        return -k * ratio / (1.0 - tanhKR / kR);
       }
   };
 
@@ -305,6 +400,11 @@ namespace Copos::Flow
         return 2.0 * (1.0 - r * r / (m_radius * m_radius));
       }
 
+      Real parabolaSlope(Real r) const override
+      {
+        return -4.0 * r / (m_radius * m_radius);
+      }
+
       Real meanProfile(Real r) const override
       {
         if (m_meanR.empty())
@@ -326,6 +426,15 @@ namespace Copos::Flow
           std::exp(k * (r - m_radius)) * besselIScaled(0, k * r) / i0R;
         const Complex i1Ratio = besselIScaled(1, kR) / i0R;
         return (1.0 - ratio) / (1.0 - 2.0 * i1Ratio / kR);
+      }
+
+      Complex slope(Complex k, Real r) const override
+      {
+        const Complex kR = k * m_radius;
+        const Complex i0R = besselIScaled(0, kR);
+        const Complex ratio =
+          std::exp(k * (r - m_radius)) * besselIScaled(1, k * r) / i0R;
+        return -k * ratio / (1.0 - 2.0 * besselIScaled(1, kR) / i0R / kR);
       }
 
     private:

@@ -251,8 +251,15 @@ namespace Rodin::Examples::ViscoelasticFluids
       Eigen::Matrix2d getSteadyLogConformation(Real g, Real lambda) const
       {
         const Real a = lambda * g / getPTTFactor(std::abs(g));
+        return getLogConformation(a, 2.0 * a * a);
+      }
+
+      /// @brief log c in the plane (flow, gradient) of a shear flow, in which c = I but for
+      ///        the shear component and the first normal difference.
+      static Eigen::Matrix2d getLogConformation(Real shear, Real normal)
+      {
         Eigen::Matrix2d c;
-        c << 1.0 + 2.0 * a * a, a, a, 1.0;
+        c << 1.0 + normal, shear, shear, 1.0;
         const Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> eigen(c);
         return eigen.eigenvectors() *
           eigen.eigenvalues().array().log().matrix().asDiagonal() *

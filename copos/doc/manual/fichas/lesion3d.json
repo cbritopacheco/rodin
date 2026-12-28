@@ -76,6 +76,11 @@
      "meaning": "1: BDF1; 2: BDF2."
     },
     {
+     "option": "-al_inlet_pulsatile_conformation, -al_start_developed",
+     "default_value": "0 y 0",
+     "meaning": "Para comparar con el flujo exacto de un tubo recto, solo con Oldroyd-B (`sptt` con $\\epsilon=0$). La primera impone en la entrada la conformación del flujo pulsátil desarrollado en lugar de $\\boldsymbol{\\psi}=0$. La segunda empieza con el flujo de la entrada en todo el tubo; pide `-al_ramp_cycles 0`, porque con rampa ese flujo es el reposo. No se usan en una lesión."
+    },
+    {
      "option": "-al_psi_order",
      "default_value": "4",
      "meaning": "Grado de cuadratura de los términos de $\\boldsymbol{\\psi}$. Con 2 hay 4 puntos por tetraedro y el ensamblaje cuesta menos; con 4 hay 11."

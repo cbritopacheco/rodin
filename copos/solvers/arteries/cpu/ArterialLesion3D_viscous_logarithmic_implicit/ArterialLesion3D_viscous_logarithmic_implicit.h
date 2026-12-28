@@ -88,7 +88,9 @@
  * pipe profile with the complex viscosity eta*(n omega) = eta_s + eta_p/(1 +
  * i n omega lambda). As in 2D, the shear stress of unidirectional flow obeys
  * the linear Maxwell equation, so the profile is exact for Oldroyd-B and the
- * linear-viscoelastic limit for sPTT. psi = 0 is imposed on the inlet.
+ * linear-viscoelastic limit for sPTT. psi = 0 is imposed on the inlet, unless
+ * Config::inletDevelopedConformation or Config::inletPulsatileConformation says
+ * otherwise.
  *
  * Outlet. Traction p_out n plus the directional do-nothing (backflow) term.
  *
@@ -276,6 +278,18 @@ namespace Rodin::Examples::ViscoelasticFluids
     ///        the developed mean profile instead of psi = 0 (requires
     ///        lambda0 = lambda).
     bool inletDevelopedConformation = false;
+
+    /// @brief Impose on the inlet the conformation of the developed pulsatile flow, that
+    ///        of the inlet velocity once it is periodic, instead of psi = 0. It is exact
+    ///        for Oldroyd-B and only written for it: "sptt" with ptt_epsilon 0 and
+    ///        lambda0 = lambda.
+    bool inletPulsatileConformation = false;
+
+    /// @brief Start from the flow of the inlet in the whole pipe instead of from rest;
+    ///        only with rampCycles = 0. In a straight pipe with the exact conformation
+    ///        on the inlet it is the exact flow at t = 0, and there is no transient to
+    ///        wait for. The pressure and the subscales start at zero.
+    bool startsDeveloped = false;
 
     /// @brief Scale that inlet log-conformation by the inflow ramp,
     ///        psi_in(t) = ramp(t) psi_dev, as the inlet velocity. The flow
@@ -529,8 +543,17 @@ namespace Rodin::Examples::ViscoelasticFluids
       ///        (Config::inletPerturbation).
       Eigen::Vector3d getInletVelocity(const Point& p) const;
 
-      /// @brief log c of the steady simple shear of the developed mean profile.
+      /// @brief log c at the inlet: zero, getMeanLogConformation() or
+      ///        getPulsatileLogConformation(), turned to the plane of the axis and p.
       Eigen::Matrix3d getInletLogConformation(const Point& p) const;
+
+      /// @brief log c of the steady simple shear of the developed mean profile, in the
+      ///        plane (x, r).
+      Eigen::Matrix2d getMeanLogConformation(Real r) const;
+
+      /// @brief The same for the developed pulsatile flow at the time m_t
+      ///        (Config::inletPulsatileConformation).
+      Eigen::Matrix2d getPulsatileLogConformation(Real r) const;
 
       /// @brief Owens: n_st at the shear rate of the developed mean profile.
       Real getInletAggregateSize(const Point& p) const;
@@ -676,6 +699,9 @@ namespace Rodin::Examples::ViscoelasticFluids
 
       // ---- Time loop --------------------------------------------------------
       void initialize();
+
+      /// @brief Takes the flow of the inlet as the initial state (Config::startsDeveloped).
+      void setDevelopedFlow();
 
       /// @brief Takes a step, with as many attempts as it needs.
       /// @param[in] control Size of the step.

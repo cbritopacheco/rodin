@@ -412,6 +412,7 @@ hasta (ωΔt/16)² veces la inicial) y luego decae. Si parte de una velocidad no
 | `ViscoelasticKolmogorovTest` | el flujo de Kolmogorov, periódico y en 2 procesos, llega desde el reposo a su solución laminar: distancia menor que el 4 % | un paso de tiempo, sin polímero estirado: 88 % |
 | `AxisymmetricWomersley*` | `ArterialLesionAxi` da el flujo pulsátil exacto de un tubo newtoniano; con BDF2 la mitad del paso baja el error de 1,6 % a 0,7 %. No llega a dividirlo entre 4, porque las proyecciones del paso anterior dejan un error de orden 1 que baja con la malla | BDF1: de 3,1 % a 1,8 % |
 | `AxisymmetricOldroyd*` | lo mismo con un fluido de Oldroyd-B, con la mitad de la viscosidad en el polímero y λ = 0,3 períodos: de 11,5 % a 4,7 % con 8 celdas en el radio | la solución newtoniana: de 12,5 % a 7,9 % |
+| `ArteryTube{Steady,Pulsatile}`, `ArteryTubeControl` | `ArterialLesion3D` da los dos flujos exactos de un fluido de Oldroyd-B en un tubo con Wi = 1, y no solo la velocidad: Poiseuille, con el esfuerzo normal $2\eta_p\lambda\dot\gamma^2$, y el pulsátil con De = 0,3. De 2 a 3 anillos de celdas el error baja, en el estacionario, de 13,9 a 6,6 % en $u$, de 16,8 a 5,2 % en el esfuerzo cortante, de 12,7 a 6,7 % en el normal y de 6,2 a 2,2 % en la caída de presión; en el pulsátil, de 18,8 a 9,4, de 20,1 a 7,9, de 10,1 a 4,7 y de 4,1 a 2,0 % | en cada corrida, otro fluido: λ un 50 % mayor (49 y 53 % en el esfuerzo normal) y el newtoniano de la misma viscosidad (101 % en el normal, 37 % en el cortante). Aparte, el polímero relajado en la entrada, el valor por defecto, y al empezar: 46 %, y 43 % después de cuatro ciclos |
 | `PlaneWomersley*` | `ArterialLesion2D` con BDF2 da el flujo pulsátil exacto de un canal con el mismo fluido, lejos de los extremos: de 12,8 % a 4,2 % con la mitad del paso. El orden 1 daría lo mismo en esta malla | la solución newtoniana: de 14,3 % a 7,0 % |
 | `AxisymmetricWallViscosity*` | con Carreau–Yasuda y BDF2, el esfuerzo de pared que escribe `ArterialLesionAxi` es η(g) g con la velocidad del propio paso (al 5 %, por la malla), y una presión de salida de 10 kPa no mueve la sangre | la viscosidad de 2uⁿ⁺¹ − uⁿ, la velocidad que advecta el paso siguiente: entre 0,50 y 1,36 veces |
 | `PlaneAtrium*Channel` | los tres solvers viscoelásticos planos dan el esfuerzo exacto de un canal desarrollado, con error que baja a la mitad al refinar (del 10 a 16 % al 5 a 7 %); la salida, también por las venas, no crea esfuerzo | λ exacto de 0,04 s en lugar de 0,06. El límite de la salida no tiene control en CTest: con ψ = 0 impuesto donde el fluido sale, el esfuerzo es 2,7 veces el de la pared (medido a mano) |
@@ -598,6 +599,86 @@ invierte. Diferencia con BDF2 y 320 pasos en todos los tiempos de la salida, que
   BDF2 y el 94 % con BDF3; con BDF2 y sin el amortiguamiento de la entrada, el control, el 123 %, y el programa se para.
   El esfuerzo del canal estacionario es el mismo con BDF2 (4,8 % con 32 × 16 celdas, y 4,9 % con BDF1).
 
+### El tubo de Oldroyd-B en tres dimensiones
+
+`arteries/lesion3d_tube.py` compara `ArterialLesion3D` con el flujo exacto entre 1/2 y 3/2 diámetros de la entrada de un
+tubo de 2,5. En la entrada se imponen la velocidad y la conformación exactas (`-al_inlet_pulsatile_conformation`, y
+`-al_start_developed` para empezar desde ese flujo). La salida no admite el flujo exacto: impone la tracción $-p\,n$ del
+esfuerzo entero, y en el último diámetro el esfuerzo cortante se desvía un 30 % con 3 anillos y un 53 % con 6: no es un
+error de la malla. La mitad de la viscosidad es del polímero y Wi = λU/D; en la pared λγ̇ = 8 Wi y el esfuerzo normal es
+16 Wi veces el cortante. Los errores son relativos y en norma L², y «anillos» son las celdas en el radio.
+
+```bash
+S=copos/benchmarks/arteries/lesion3d_tube.py; P=build/copos/bin/ArterialLesion3D_viscous_logarithmic_implicit
+python3 $S $P salida steady --rings 3 6 --steps 10 -al_formulation exp
+python3 $S $P salida pulsatile --rings 3 6 --steps 32 -al_time_order 1
+python3 $S $P salida pulsatile --rings 3 --steps 16 32 64     # orden en el tiempo
+python3 $S $P salida steady --weissenberg 3 --cycles 3 --rings 3 6 --steps 10
+```
+
+Espacio, Wi = 1: error en % con 3 y 6 anillos (1296 y 9720 tetraedros) y orden. El estacionario dura 40 λ con pasos de
+2 λ; el pulsátil, un ciclo de 32 pasos. El script integra los términos de ψ con grado 2, como `run_3d.sh`; el grado 4,
+que es el del programa sin opciones, da los mismos errores con 3 anillos, hasta en Wi = 3 (50 % en el cortante, por 51).
+
+| flujo | formulación | $u$ | esfuerzo cortante | esfuerzo normal | caída de presión |
+|---|---|---|---|---|---|
+| estacionario | `psi_rb` | 6,6 → 1,7 (2,0) | 5,2 → 1,6 (1,7) | 6,7 → 3,1 (1,1) | 2,2 → 0,1 (4,2) |
+| | `exp` | 6,5 → 1,7 (1,9) | 5,7 → 2,1 (1,4) | 10,7 → 4,0 (1,4) | 1,9 → 0,7 (1,4) |
+| | `psi` | 7,0 → 1,7 (2,0) | 7,0 → 3,9 (0,9) | 5,7 → 4,2 (0,4) | 3,1 → 0,7 (2,2) |
+| pulsátil, BDF2 | `psi_rb` | 8,3 → 2,2 (1,9) | 7,6 → 2,6 (1,6) | 4,6 → 2,0 (1,2) | 3,5 → 0,3 (3,5) |
+| | `exp` | 8,1 → 2,2 (1,9) | 5,7 → 2,0 (1,5) | 6,9 → 2,3 (1,6) | 1,6 → 0,7 (1,2) |
+| | `psi` | 8,2 → 2,3 (1,8) | 7,4 → 4,2 (0,8) | 5,4 → 3,2 (0,8) | 2,3 → 1,8 (0,3) |
+| pulsátil, BDF1 | `psi_rb` | 8,4 → 2,5 (1,7) | 7,1 → 3,9 (0,8) | 5,0 → 4,3 (0,2) | 4,0 → 5,3 (−0,4) |
+
+Tiempo, pulsátil con Wi = 1: diferencia en % entre 16 y 32 pasos por ciclo y entre 32 y 64, que no contiene el error de
+la malla, y orden.
+
+| anillos | formulación | | $u$ | esfuerzo cortante | esfuerzo normal | caída de presión |
+|---|---|---|---|---|---|---|
+| 3 | `psi_rb` | BDF1 | 1,4, 0,7 (1,0) | 1,9, 1,4 (0,4) | 3,2, 2,0 (0,7) | 7,0, 3,7 (0,9) |
+| | | BDF2 | 1,4, 0,6 (1,1) | 1,4, 1,0 (0,6) | 1,1, 0,6 (1,0) | 3,4, 1,5 (1,2) |
+| | `exp` | BDF1 | 1,4, 0,6 (1,1) | 1,2, 1,0 (0,3) | 1,9, 1,1 (0,7) | 7,0, 3,7 (0,9) |
+| | | BDF2 | 1,4, 0,6 (1,1) | 1,4, 0,8 (0,7) | 0,7, 0,4 (1,0) | 2,7, 1,2 (1,2) |
+| | `psi` | BDF1 | 1,5, 0,7 (1,2) | 5,5, 3,6 (0,6) | 5,8, 3,9 (0,6) | 8,6, 4,3 (1,0) |
+| | | BDF2 | 1,6, 0,6 (1,4) | 4,6, 3,0 (0,6) | 4,3, 2,7 (0,6) | 5,1, 2,3 (1,1) |
+| 6 | `psi_rb` | BDF2 | 0,6, 0,2 (1,4) | 1,1, 0,5 (1,1) | 1,0, 0,3 (1,9) | 1,8, 0,5 (1,9) |
+
+- **BDF2 no llega al orden 2 en mallas gruesas.** Las proyecciones ortogonales de la estabilización son las del paso
+  anterior y dejan un error de orden 1 que baja con la malla. Se ve quitándoles peso, con 3 anillos: con la de $\nabla p$
+  al 10 % (`-al_pressure_scale 0.1`) la diferencia de $u$ entre 16 y 32 pasos baja de 1,4 a 0,35 %; con la de
+  $\nabla\cdot\sigma$ al 10 %, la del cortante entre 32 y 64 baja de 1,0 a 0,55 %. Las otras tres no bajan
+  ninguna de las dos. En `psi`, extrapolarlas todas no sirve: con 64 pasos la caída de presión falla en un 147 %. Lo que
+  BDF2 sí gana está en la presión y en el esfuerzo normal: con 6 anillos y 16 pasos, 2,1 y 2,6 % frente a 10,1 y 7,2 %
+  de BDF1.
+- **Los órdenes de la caída de presión, 4,2 y 3,5, no son los del esquema.** En el pulsátil los errores del paso y de la
+  malla se compensan: con BDF2 y 3 anillos, el error sube de 2,0 a 3,5 y a 5,1 % con 16, 32 y 64 pasos; con 6 anillos y
+  64 pasos es de 0,25 %. El del estacionario no se ha explicado.
+- **El esfuerzo es de orden entre 1 y 2**, como toca a un gradiente de P1. `psi` es la peor porque le pesa más el paso:
+  su estacionario no ha acabado a los 40 λ, y a los 80 λ el cortante baja de 3,9 a 1,8 % y el normal de 4,2 a 2,7 %.
+- **Hasta qué Wi sirve.** Estacionario y pulsátil con `psi_rb`, de 3 a 6 anillos, error en % y orden:
+
+  | flujo | Wi | $u$ | esfuerzo cortante | esfuerzo normal | caída de presión |
+  |---|---|---|---|---|---|
+  | estacionario, 60 λ | 3 | 9,8 → 2,2 (2,2) | 51 → 13 (2,0) | 24 → 5,1 (2,2) | 12 → 2,5 (2,3) |
+  | | 5 | 19 → 4,5 (2,1) | 374 → 49 (2,9) | 85 → 13 (2,7) | 7,6 → 17 (−1,2) |
+  | pulsátil, 2 ciclos | 3 | 11 → 2,9 (1,9) | 37 → 6,6 (2,5) | 16 → 2,8 (2,6) | 17 → 0,8 (4,4) |
+  | | 5 | 14 → 3,7 (1,9) | 66 → 17 (2,0) | 19 → 4,0 (2,3) | 26 → 2,1 (3,6) |
+
+  El cortante es lo primero que se pierde: con Wi = 3 el normal es 48 veces mayor en la pared, y basta con que el
+  tensor gire 0,003 radianes para errar el cortante en un 13 %. Los dos ciclos del pulsátil duran 2,2 y 1,3 λ y empiezan
+  en el flujo exacto, así que lo favorecen.
+- **Estabilidad del estacionario.** Con 3 anillos `psi_rb` aguanta 120 λ con Wi = 3. Con Wi = 4, 5, 7 y 10 Newton deja
+  de converger, aun con pasos 64 veces menores, a los 100, 70, 45 y 60 λ: el esfuerzo de un vértice del borde de la
+  salida, donde esta se une a la pared, crece sin límite. Es la salida: en un tubo de 5 diámetros con celdas del
+  mismo tamaño aguanta 120 λ hasta con Wi = 10, aunque el cortante ya falla en un 86 % con Wi = 5, y con 6 anillos el
+  tubo corto aguanta Wi = 5 (cortante, 55 %). `exp` se para con Wi = 4 y `psi` con Wi = 7, a los 34 y 54 λ. En un
+  cálculo con ε = 0, Wi = 3 es el límite de lo fiable, y con 6 anillos; el pulsátil no se paró hasta Wi = 10, pero
+  solo se corrieron 2,7 λ.
+- Cada paso con 6 anillos cuesta de 5 a 10 s de CPU, y hasta 19 s en los primeros de un estacionario, casi todo en el
+  ensamblaje; con 3, menos de 1 s.
+- El programa reduce el paso cuando Newton tarda 5 iteraciones, aunque converja. En un estudio de órdenes hay que
+  quitarlo con `-al_newton_hard 100`, como hace el script; sin ello los «10 pasos» del estacionario eran 18.
+
 ## Transporte de un escalar
 
 Solo el operador, con reacciones lineales genéricas. Las cinéticas están congeladas y ninguna prueba las juzga.
@@ -649,7 +730,7 @@ leyéndolo.
 | `CoronarySolid`, `CoronaryArterySolid_PETSc_MPI` | `GeneralizedAlphaTest` prueba su paso de tiempo e `IncompressibleSolidTest`, la forma débil del primero | sin prueba del programa entero |
 | `LeftAtrium2D` y sus tres variantes viscoelásticas | las de flujo, las de su tabla, `PlaneAtrium*Energy`, `PlaneAtrium*Channel` | la geometría real; los órdenes 2 y 3 del implícito se midieron a mano |
 | `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `PlaneWomersley*`, `AxisymmetricWallViscosity*`, `ConfinedCylinder*`, `planar_contraction.py`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
-| `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado |
+| `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryTube*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado; los órdenes, `exp`, `psi` y Wi > 1 en el tubo se miden a mano, y con ε = 0 y Wi > 3 no es fiable; `gsptt` y `owens` frente a una solución exacta |
 | `Atrium`, CPU y dispositivo | las de flujo, `AtriumRunTest`; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía y el modo Newton se miden a mano; GPU real |
 | solvers `KokkosAtrium*` | `AtriumFlow_*`, `AtriumRheology_*`, `AtriumFSI_*`, `PTAGX_*` | GPU real; el fluido PTT de varios modos frente a una solución exacta |
 | `Pathlines3D` | `KaplanMeierTest`, `PathlinesShearTest` | una velocidad que no sea paralela; su trazador, `Variational::Flow`, tiene pruebas en `tests/unit` |

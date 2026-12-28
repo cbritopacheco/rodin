@@ -25,7 +25,8 @@
  *               owens_n_inlet
  *   inflow      re, wo, amplitude, wi, de, ramp_cycles, harmonics,
  *               inlet_perturbation, perturbation_cycles, inlet_conformation,
- *               inlet_developed_conformation, inlet_conformation_ramp
+ *               inlet_developed_conformation, inlet_pulsatile_conformation,
+ *               inlet_conformation_ramp, start_developed
  *   outflow     outlet_pressure, outlet_conformation_inflow
  *   time        time_order, steps_per_cycle, dt (s, over steps_per_cycle), cycles,
  *               max_steps, adaptive_dt, max_step_retries, dt_shrink, dt_grow,
@@ -217,9 +218,17 @@ namespace Rodin::Examples::ViscoelasticFluids
         "the two-field system (cy, newtonian) is written for formulation psi_rb.");
       m_cfg.inletDevelopedConformation = false;
     }
-    require((blood.fluid != "gsptt" && !m_cfg.inletDevelopedConformation) ||
+    require(!m_cfg.startsDeveloped || !(m_cfg.rampCycles > 0.0),
+      "start_developed needs ramp_cycles 0: with a ramp the inlet starts at rest.");
+    require(!m_cfg.inletPulsatileConformation ||
+        (blood.fluid == "sptt" && blood.oldroydB.pttEpsilon == 0.0 &&
+          !m_cfg.inletDevelopedConformation),
+      "inlet_pulsatile_conformation is that of Oldroyd-B (sptt with ptt_epsilon 0), and "
+      "excludes inlet_developed_conformation.");
+    require((blood.fluid != "gsptt" && !m_cfg.inletDevelopedConformation &&
+              !m_cfg.inletPulsatileConformation) ||
         (blood.oldroydB.lambda0Factor == 1.0 && blood.oldroydB.lambda0Min <= 0.0),
-      "gsptt and inlet_developed_conformation require lambda0 = lambda "
+      "gsptt and a conformation of the inlet that is not zero require lambda0 = lambda "
       "(lambda0_factor 1, lambda0_min 0).");
   }
 
@@ -424,21 +433,35 @@ namespace Rodin::Examples::ViscoelasticFluids
       m_meanVelocity * getRamp() * m_inflow.velocity(getRadius(p), m_t) * seed, 0.0, 0.0};
   }
 
-  Eigen::Matrix3d Driver::getInletLogConformation(const Point& p) const
+  Eigen::Matrix2d Driver::getPulsatileLogConformation(Real r) const
   {
-    const Real r = getRadius(p);
-    // On the axis there is no shear, and no direction.
-    if (!m_cfg.inletDevelopedConformation || r <= 1.0e-14 * m_cfg.diameter)
-      return Eigen::Matrix3d::Zero();
+    const auto c = m_inflow.getConformation(r, m_t, m_meanVelocity);
+    return BloodModel::getLogConformation(c.shear, c.normal);
+  }
+
+  Eigen::Matrix2d Driver::getMeanLogConformation(Real r) const
+  {
     const BloodModel& blood = m_cfg.blood;
     const Real shear = getInletShearRate(r);
     // Owens with a fixed size at the inlet: the relaxation time of that size.
     const Real lambda = blood.isOwens() && blood.owens.nInlet > 0.0
       ? blood.getAggregateTime(blood.owens.nInlet, shear)
       : blood.getRelaxationTime(shear);
+    return blood.getSteadyLogConformation(-shear, lambda);
+  }
+
+  Eigen::Matrix3d Driver::getInletLogConformation(const Point& p) const
+  {
+    const Real r = getRadius(p);
+    // On the axis there is no shear, and no direction.
+    if (!(m_cfg.inletDevelopedConformation || m_cfg.inletPulsatileConformation) ||
+      r <= 1.0e-14 * m_cfg.diameter)
+      return Eigen::Matrix3d::Zero();
     // In the plane (x, r), with du_x/dr < 0:
     // log c = L_xx e_x e_x + L_xr (e_x e_r + e_r e_x) + L_rr e_r e_r.
-    const Eigen::Matrix2d L = blood.getSteadyLogConformation(-shear, lambda);
+    const Eigen::Matrix2d L = m_cfg.inletPulsatileConformation
+      ? getPulsatileLogConformation(r)
+      : getMeanLogConformation(r);
     const auto& x = p.getPhysicalCoordinates();
     const Real y = x(1) / r;
     const Real z = x(2) / r;
@@ -1315,7 +1338,10 @@ namespace Rodin::Examples::ViscoelasticFluids
                          << Alert::Raise;
     }
 
-    // The fluid starts at rest with psi = 0, the initial value of every field.
+    // Without startsDeveloped the fluid starts at rest with psi = 0, the initial value of
+    // every field.
+    if (m_cfg.startsDeveloped)
+      setDevelopedFlow();
     m_law.history = [this](const Point& p) -> Eigen::Matrix3d {
       Eigen::Matrix3d E = m_scheme.now * logEig(m_psiSteps.now.getValue(p)).exp();
       if (m_scheme.order == 2)
@@ -1364,6 +1390,24 @@ namespace Rodin::Examples::ViscoelasticFluids
       }
       m_csv << '\n';
     }
+  }
+
+  void Driver::setDevelopedFlow()
+  {
+    const auto project = [this](
+                           Real t, VectorField& u, SymmetricTensor<VectorField>& psi) {
+      m_t = t;
+      u.project(pointwiseVector([this](const Point& p) { return getInletVelocity(p); }));
+      for (const Block B : Blocks)
+        psi[B].project(pointwiseVector(
+          [this, B](const Point& p) { return pack(B, getInletLogConformation(p)); }));
+    };
+    // BDF2 reads the step before the first one too, and its size if the first one is
+    // shorter.
+    m_lastStep = m_period / m_cfg.stepsPerCycle;
+    project(-m_lastStep, m_uSteps.before, m_psiSteps.before);
+    project(0.0, m_uSteps.now, m_psiSteps.now);
+    m_oldLaw.update();
   }
 
   int Driver::run()
@@ -1970,7 +2014,9 @@ int main(int argc, char** argv)
     readOption("-al_cy_n", cfg.blood.carreauYasuda.n);
     readOption("-al_cy_a", cfg.blood.carreauYasuda.a);
     readOption("-al_inlet_developed_conformation", cfg.inletDevelopedConformation);
+    readOption("-al_inlet_pulsatile_conformation", cfg.inletPulsatileConformation);
     readOption("-al_inlet_conformation_ramp", cfg.inletConformationRamp);
+    readOption("-al_start_developed", cfg.startsDeveloped);
     readOption("-al_bdf2_extrapolate", cfg.bdf2Extrapolate);
     readOption("-al_output_every", cfg.outputEvery);
 
