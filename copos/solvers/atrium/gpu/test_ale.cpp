@@ -1052,6 +1052,32 @@ int main(int argc, char** argv)
         wallTolerance);
       check(blocks > wallTolerance, "control: the blocks of the vertices leave more",
         blocks, wallTolerance);
+
+      // The convection next to the wall adds an antisymmetric part. The gradients
+      // stop too soon with it, so the preconditioner has to leave it out.
+      const Rodin::Math::Vector<Real> still = apply(load);
+      Real added = 0;
+      for (int row = 0; row < 3 * N; ++row)
+      {
+        for (PetscInt e = offsets[row]; e < offsets[row + 1]; ++e)
+        {
+          const int column = static_cast<int>(columns[e]);
+          if (column == row || column / N != row / N)
+            continue;
+          const Real convection =
+            Real(0.3) * (column > row ? 1 : -1) * std::cos(row % N + column % N);
+          values[e] += convection;
+          added = larger(added, std::abs(convection));
+        }
+      }
+      PetscCallAbort(PETSC_COMM_SELF,
+        MatSeqAIJSetPreallocationCSR(
+          matrix, offsets.data(), columns.data(), values.data()));
+      PetscCallAbort(PETSC_COMM_SELF, PCSetUp(pc));
+      const Real change =
+        (apply(load) - still).lpNorm<Eigen::Infinity>() / still.lpNorm<Eigen::Infinity>();
+      check(change < 1e-9 && added > 0.1, "it takes only the symmetric part of the wall",
+        change, 0);
       PetscCallAbort(PETSC_COMM_SELF, PCDestroy(&pc));
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&in));
       PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&out));

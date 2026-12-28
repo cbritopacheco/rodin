@@ -24,11 +24,12 @@
   /// Most products with the matrix of the wall in one application.
   constexpr int wallProducts = 1000;
 
-  /// @brief Inverse of the symmetric part of the 3x3 block of the velocity of a vertex.
+  /// @brief Inverse of the 3x3 block of the velocity of a vertex, or of its symmetric part.
+  /// @tparam Symmetric Whether to take the symmetric part, as conjugate gradients need.
   /// @param offsets, columns, values The CSR matrix, by components: entry
   ///        (i + r nodes, j + c nodes) couples vertices i and j.
   /// @param nodes Vertices. @param i Vertex. @param out The inverse.
-  template <class Values>
+  template <bool Symmetric = false, class Values>
   KOKKOS_INLINE_FUNCTION void invertVertexBlock(const PetscInt* offsets,
     const PetscInt* columns, const Values& values, int nodes, int i, Real (&out)[3][3])
   {
@@ -41,10 +42,13 @@
         B[r][c] = e < 0 ? Real(0) : values(e);
       }
     }
-    for (int r = 0; r < 3; ++r)
+    if constexpr (Symmetric)
     {
-      for (int c = 0; c < r; ++c)
-        B[r][c] = B[c][r] = Real(0.5) * (B[r][c] + B[c][r]);
+      for (int r = 0; r < 3; ++r)
+      {
+        for (int c = 0; c < r; ++c)
+          B[r][c] = B[c][r] = Real(0.5) * (B[r][c] + B[c][r]);
+      }
     }
     const Real det = determinant(B);
     adjugate(B, out);
@@ -249,7 +253,7 @@
     ::Kokkos::parallel_for(
       "WallBlock::invert", ::Kokkos::RangePolicy<Exec>(0, N), KOKKOS_LAMBDA(const int i) {
         Real B[3][3];
-        invertVertexBlock(offsets, columns, values, N, i, B);
+        invertVertexBlock<true>(offsets, columns, values, N, i, B);
         for (int r = 0; r < 3; ++r)
         {
           for (int c = 0; c < 3; ++c)
