@@ -27,6 +27,9 @@
  * numbers above one, up to a hundred steps.
  *
  * - Closed box, on a fixed and on a moving mesh: E never grows.
+ * - The same with BDF2 (FlowHistory.h), where the kinetic part of E is the G-norm
+ *   3 rho/4 (|u|^2 - |u^n|^2 / 3 + 2 |u - u^n|^2 / 3), each norm on its own mesh. It is
+ *   a theorem for the Galerkin terms on a fixed mesh, and a measure for the rest.
  * - Open box under a pressure that reverses: the kinetic energy never exceeds
  *   what the pressure has given.
  *
@@ -53,6 +56,7 @@
 #include "../Box.h"
 #include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
+#include "Copos/Flow/FlowHistory.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -104,6 +108,9 @@ namespace
 
     /// @brief Projects with the parameters of the next step, not of this one.
     bool updateBeforeProjecting = false;
+
+    /// @brief Order in time. Above one the step is that of FlowHistory.
+    size_t order = 1;
   };
 
   struct History
@@ -205,17 +212,20 @@ namespace
     parameters.pressureScale = K == 1 ? 1 : 0;
     parameters.viscosity = [mu = data.viscosity](Real) { return mu; };
     Heart::SplitSubscales<Velocity, Pressure, MeshVelocity> subscales(parameters, ph, wh);
-    const Heart::OseenStep step(uOld, w, subscales);
+    const bool multistep = data.order > 1;
+    Copos::Flow::FlowHistory past(data.order, uOld, w);
+    // The velocity that convects.
+    const Velocity& uStar = multistep ? past.getExtrapolated() : uOld;
 
     const BoundaryNormal n(mesh);
     Real pressure = 0;
     const RealFunction applied([&](const Point&) { return pressure; });
-    const auto reversed = Max(Dot(uOld, n), 0.0);
-    const auto entering = Copos::Flow::entering(uOld, n);
+    const auto reversed = Max(Dot(uStar, n), 0.0);
+    const auto entering = Copos::Flow::entering(uStar, n);
 
     PETSc::Variational::TrialFunction u(uh), p(ph);
     PETSc::Variational::TestFunction v(uh), q(ph);
-    auto missing = Integral(0.5 * Density * (data.temam - 1) * Div(uOld) * u, v);
+    auto missing = Integral(0.5 * Density * (data.temam - 1) * Div(uStar) * u, v);
     auto left = BoundaryIntegral(
       0.5 * Density * (data.reversedInlet ? 0.0 : 1.0) * entering * u, v);
     auto leftReversed = BoundaryIntegral(
@@ -234,10 +244,20 @@ namespace
       wall.on(bottom, top);
     else
       wall.on(bottom, top, Left, Right);
-    flow = Heart::FlowBilinearIntegrator(step, u, v) -
-      Heart::FlowLinearIntegrator(step, v) - Integral(p, Div(v)) + Integral(Div(u), q) +
-      PressurePenalty * Integral(p, q) + missing + left + leftReversed + right +
-      BoundaryIntegral(applied * n, v).over(Left) + wall;
+    const auto setFlow = [&](const auto& step) {
+      flow = Heart::FlowBilinearIntegrator(step, u, v) -
+        Heart::FlowLinearIntegrator(step, v) - Integral(p, Div(v)) + Integral(Div(u), q) +
+        PressurePenalty * Integral(p, q) + missing + left + leftReversed + right +
+        BoundaryIntegral(applied * n, v).over(Left) + wall;
+    };
+    if (multistep)
+    {
+      setFlow(Heart::OseenStep(
+        Copos::Flow::MultistepGalerkinStep(past, Density, parameters.viscosity),
+        subscales));
+    }
+    else
+      setFlow(Heart::OseenStep(uOld, w, subscales));
     if constexpr (K == 1)
       Heart::addPressureStabilization(flow, subscales, p, q);
 
@@ -253,6 +273,16 @@ namespace
           return 0.5 * Density * square(velocity.getValue(ip));
         });
     };
+    // Twice the kinetic energy at a point, or its G-norm once the scheme has order two.
+    // The volume ratio takes the old velocity to its own mesh.
+    const auto inertia = [&](const Velocity& velocity, const IntegrationPoint& ip) {
+      const auto value = velocity.getValue(ip);
+      if (data.order != 2 || &velocity == &uOld)
+        return square(value);
+      const auto old = uOld.getValue(ip);
+      return 1.5 * square(value) +
+        past.getMotion(ip).ratios[0] * (square(value - old) - 0.5 * square(old));
+    };
     const auto total = [&](const Velocity& velocity, const Pressure& scalar) {
       const auto gradient = Jacobian(velocity);
       const auto slope = Grad(scalar);
@@ -264,8 +294,7 @@ namespace
             subscales.getSqrtDivergenceParameter(cell) * (g(0, 0) + g(1, 1));
           const Real sqrtPressure = subscales.getSqrtPressureParameter(cell);
           const auto& s = subscales.getSubscale(cell);
-          return 0.5 * Density *
-            (square(velocity.getValue(ip)) + s[0] * s[0] + s[1] * s[1]) +
+          return 0.5 * Density * (inertia(velocity, ip) + s[0] * s[0] + s[1] * s[1]) +
             0.5 * dt * divergence * divergence +
             0.5 * dt * sqrtPressure * sqrtPressure * square(slope.getValue(ip));
         });
@@ -313,7 +342,10 @@ namespace
         }
       }
       pressure = data.pressure * std::sin(3 * t);
-      subscales.setTransport(uOld, w);
+      if (multistep)
+        past.beginStep(dt);
+      const MeshVelocity& motion = multistep ? past.getMeshVelocity() : w;
+      subscales.setTransport(uStar, motion);
       flow.assemble();
       Solver::KSP(flow).solve();
       PETSc::Variational::LinearForm load(flux);
@@ -323,15 +355,16 @@ namespace
       VecDot(load.getVector(), u.getSolution().getData(), &power);
 
       if (!data.updateBeforeProjecting)
-        subscales.advance(uOld, u.getSolution(), p.getSolution(), w);
+        subscales.advance(uStar, u.getSolution(), p.getSolution(), motion);
       // The energy that the step stores, with the parameters that it used.
       const Real energy = total(u.getSolution(), p.getSolution());
       if (data.updateBeforeProjecting)
       {
-        subscales.setTransport(u.getSolution(), w);
-        subscales.advance(uOld, u.getSolution(), p.getSolution(), w);
+        subscales.setTransport(u.getSolution(), motion);
+        subscales.advance(uStar, u.getSolution(), p.getSolution(), motion);
       }
       uOld.setData(u.getSolution().getData());
+      past.advance(uOld);
       history.work.push_back(history.work.back() - dt * PetscRealPart(power));
       history.total.push_back(energy);
       history.kinetic.push_back(kinetic(uOld));
@@ -406,6 +439,47 @@ namespace
     const History quadratic = run<2>({.steps = 45, .pressure = 1});
     EXPECT_EQ(quadratic.kinetic.size(), 46);
     EXPECT_LE(quadratic.getLargestExcess(), 0);
+  }
+
+  TEST(Copos_StabilizedFlowEnergy, SecondOrderOnlyLosesEnergy)
+  {
+    for (const Real amplitude : {0.0, 0.15})
+    {
+      Case data{.steps = 30, .stabilization = 0, .meshAmplitude = amplitude, .order = 2};
+      EXPECT_LT(run<2>(data).getLargestGrowth(), 0);
+      data.temam = 0;
+      const auto control = run<2>(data);
+      EXPECT_GT(control.getPeak(), BlowUp * control.kinetic.front());
+    }
+    EXPECT_LT(
+      run<1>({.steps = 60, .meshAmplitude = 0.15, .order = 2}).getLargestGrowth(), 0);
+    EXPECT_LT(run<2>({.timeStep = 10, .steps = 30, .convection = 0, .order = 2})
+                .getLargestGrowth(),
+      0);
+
+    Case open{.steps = 60, .pressure = 4, .order = 2};
+    const History history = run<1>(open);
+    EXPECT_EQ(history.kinetic.size(), 61);
+    EXPECT_LE(history.getLargestExcess(), 0);
+    open.reversedInlet = true;
+    EXPECT_GT(run<1>(open).getLargestExcess(), 1);
+  }
+
+  // BDF3 is not A-stable. Without the subscales nothing hides it: the energy grows.
+  TEST(Copos_StabilizedFlowEnergy, ThirdOrderMayGainEnergy)
+  {
+    Case data{.timeStep = 0.02,
+      .steps = 60,
+      .stabilization = 0,
+      .meshAmplitude = 0.15,
+      .order = 3};
+    const History third = run<2>(data);
+    data.order = 2;
+    const History second = run<2>(data);
+    std::cout << "final energy, BDF3 " << third.total.back() / third.total.front()
+              << ", BDF2 " << second.total.back() / second.total.front() << '\n';
+    EXPECT_GT(third.total.back(), 1.3 * third.total.front());
+    EXPECT_LT(second.getLargestGrowth(), 0);
   }
 
   // Without this a run that fails at one step would look stable.

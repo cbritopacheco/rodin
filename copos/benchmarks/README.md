@@ -26,7 +26,9 @@ una prueba que lo exige.
 | caja cerrada, Δt 0,1 y 1 | $E$ baja en cada paso | sin término antisimétrico ni la estabilización que lo tapa (P2): energía cinética × 10⁵ en 30 pasos |
 | caja cerrada, Δt 3, 10 y 100 | $E$ baja en cada paso | proyectar con los parámetros del paso nuevo, sin subescala convectiva: crece un 3,4, 7,2 y 2,1 % en un paso |
 | malla móvil, celdas hasta 0,45 de su tamaño | $E$ baja en cada paso | el mismo que el primero: × 7·10³ |
-| entrada y salida con presión que se invierte | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale: energía 2·10³ veces el trabajo en 60 pasos (P1), 3·10⁴ veces en 39 (P2) |
+| BDF2, caja cerrada con Δt 0,1 y 10, y malla móvil | la norma G de $E$ baja en cada paso | sin término antisimétrico: explota |
+| BDF3 con P2/P1, malla móvil, sin subescalas | no es estable para todo paso: con Δt 0,02 la energía llega a 1,60 veces la inicial en 60 pasos | BDF2 acaba en 0,50 veces |
+| entrada y salida con presión que se invierte (también con BDF2) | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale: energía 2·10³ veces el trabajo en 60 pasos (P1), 3·10⁴ veces en 39 (P2) |
 
 `CouplingEnergyTest` suelta una pared elástica deformada sobre un canal de fluido de la misma densidad, 200 pasos, con
 Δt = 0,2, 0,05 y 0,01 y el parámetro Robin × 0,1, 1 y 10.
@@ -149,7 +151,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `BackflowTest` | la amortiguación cancela justo la energía que entra, para cada modo de P1 y P2, también en malla móvil; su derivada de Newton | la fórmula con el signo de la entrada cambiado; cuadratura de orden 2K; en Newton, la velocidad del paso anterior |
 | `StabilizedFlowTest` | integradores tabulados = formas; balance de energía en malla móvil; recursión de la subescala; parámetros por valor; presión de orden 1 al acelerar | $\tau_p$ sin inercia: orden 0,43 |
 | `ConvectiveSubscaleTest` | la subescala de cada celda: su media con radio, su recursión y el orden que declara | media sin el radio; sin memoria; función sin orden |
-| `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille; una presión lineal es exacta en P1/P1 | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge |
+| `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille; una presión lineal es exacta en P1/P1. Con P2/P1 y BDF2 (`FlowHistory.h`), sin subescala convectiva: en tiempo, orden 2,1 y 2,0 en la velocidad y de 1,6 a 1,7 en la presión; en espacio, con Δt ∝ h^{3/2}, 2,7 a 2,8 y 2,1 a 2,4 | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge. En P2/P1: Euler implícito, orden 1; la subescala convectiva, que usa la proyección del paso anterior, baja BDF2 a orden 1 |
 | `GeneralizedNewtonianTest` | perfil exacto de un fluido que se adelgaza al cortar, orden 2 | exponente 1 % mayor: el error se estanca |
 | `WallRecoveryTest` | esfuerzo de pared (P1 y P2) y gradiente recuperado (P2) exactos en su espacio | orden de cuadratura inferido |
 | `PlanarWallShearTest` | esfuerzo de pared, TAWSS y OSI de un flujo de gradiente constante que se invierte en un paso de cuatro, igual con 1 y 2 procesos | sin inversión: OSI cero |
@@ -163,10 +165,11 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 
 | prueba | demuestra | control que falla |
 |---|---|---|
-| `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos |
+| `MovingMeshTest` | un flujo uniforme lo sigue siendo sobre una malla que se mueve; flujo de energía de la pared; par Robin; tracción de una presión; con BDF2 y pasos distintos de la malla, el balance de energía se cumple hasta el redondeo | $\nabla\cdot w$ en la malla nueva; velocidad nodal de la malla; órdenes sin fijar; $p\,n$ promediado en los nodos; en BDF2, el transporte del último paso: defecto de orden 1 |
 | `WindkesselTest` | la salida de dos tubos y una capacidad da el paso exacto con sangre newtoniana (1e-6), la resistencia de Poiseuille, y se detiene sin solución | sin la presión del músculo la presión cambia más de un 10 % |
 | `InterfaceTest` | parejas de caras y de vértices entre las mallas de sangre y pared, con otra numeración; un punto conserva su posición al cambiar de malla, y su partícula cuando los vértices de una se deslizan (1e-12) | una malla desplazada una milésima: se rechaza; el punto más cercano en el espacio se aleja 0,1 |
 | `ExplicitCouplingTest` | los dos métodos en un modo de un tubo con 50 veces más masa de sangre que de pared: la energía no crece, solo Robin-Robin disipa en la interfaz, error de orden 1, θ es el del artículo y deja la mitad de diferencia entre las velocidades, y al iterar se llega a la solución acoplada | θ con una pared sin amortiguar; θ con dos correcciones y sangre muy ligera; Dirichlet-Neumann |
+| `MultistepCouplingTest` | BDF2 en la sangre, la malla y la pared, en un modo de un tubo y sangre 50 veces más pesada: iterado hasta converger da orden 2 (unas 3 iteraciones con aceleración IQN-ILS) y la norma G no crece para Δt de 1 ms a 10 s (es un teorema). Una membrana P2 bajo una caja de fluido P2/P1: la norma G baja en cada paso (medido), y la energía final no depende del coeficiente de Robin (α y 10 α, 1e-3) | BDF1: orden 1; BDF3: la energía crece; una sola resolución por paso: orden 1 y explota, en el modo y en la membrana |
 | `CouplingConvergenceTest` | los dos métodos con la solución manufacturada de He, Wick, Yue y Zheng: el error baja de 4 a 7 veces con h/2 y Δt/4 | sin actualizar la reacción el error no baja |
 | `ThickWallTest` | la pared extruida es exacta sobre una cara plana y no se pliega sobre un surco; la ley con tensión previa es la derivada de su energía; la carga de la imagen no mueve la pared (1e-9) | la misma carga sin la tensión previa |
 | `TurekHronTest` | el banco de pruebas de Turek y Hron, un canal con una viga elástica detrás de un círculo. CFD1, viga rígida: arrastre y sustentación a un 0,6 y un 0,8 % de la referencia, orden mayor que 1,6. CSM1, viga bajo su peso, P2: extremo a un 0,16 y un 0,09 %, orden 1,85. FSI1, acoplado con la misma densidad en los dos lados: a un 2 % en las fuerzas y a un 4 y un 7 % en el desplazamiento con la malla gruesa | gradiente de presión sin proyectar: error del arrastre 1,8 veces mayor (la sustentación no lo nota); elasticidad lineal: la viga no se acorta; viga P1: se dobla un 41 % menos; sin actualizar la tracción el fluido cruza la viga y la sustentación falla un 23 % |
@@ -175,6 +178,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `AtriumChamber`, `…Parallel`, `…Robin` | `AtriumFSI_Theta_PETSc_MPI` en una cámara pequeña, 40 pasos: el volumen que gana la luz es la sangre que entra (0,6 % del caudal con las tres correcciones de fábrica), y lo que falta es lo que cruza la pared | coeficiente de Robin 20 veces menor: 16 % |
 | `AtriumChamberBeat` | el mismo programa, un latido entero con pasos de 5 ms: la pared no se pandea cuando la presión baja de la media (se mueve menos de un 10 % del radio) | sin la tensión previa se movía 5 cm (medido a mano) |
 | `CoronaryTubeP1P1`, `…P2P1`, `…Aitken` | los programas explícitos de `solvers/coronary/cpu/fsi`, seis pasos en un tubo: las mallas de sangre y pared siguen juntas (2·10⁻¹⁶ del desplazamiento); el volumen que gana la luz es la sangre que entra (10, 9 y 0,3 % del caudal con seis correcciones); la presión de las salidas no oscila; el corazón que crece empuja la pared | una corrección por paso: 51 % en P1/P1; salida sin resistencia implícita: cada paso deshace el 74 % del cambio anterior; corazón con el signo contrario; Newton con una iteración: el programa se detiene con error |
+| `CoronaryTubeSecondOrder`, `CoronaryJacobianSecondOrder` | el mismo tubo con `-coronary_time_order 2` (BDF2 en la sangre, la malla y la pared): las mismas cuatro comprobaciones, con un 11 % en el volumen; la tangente de la pared es la derivada de su residuo (2·10⁻¹⁰) | la tangente de un estado a un 10 %: 7·10⁻⁴ |
 | `CoronaryTubeVolume`, `…Poroelastic`, `…PoroelasticSerial`, `…Monolithic` | el mismo tubo con las dos caras de acuerdo (40 correcciones, u ocho pasadas de geometría): el volumen que gana la luz es la sangre que entra menos la que cruza las salidas, que se mueven con la pared (0,006 a 0,3 % del caudal) | con el flujo ∫u·n y el área de referencia en las salidas el error es del 8 al 22 % (medido a mano) |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
 | `AtriumFlow_box`, `AtriumRheology_boxCY`, `…boxVE` | los programas de flujo en dispositivo, enteros, en una caja (solo si se compila con Kokkos): el ensamblaje fusionado es el genérico hasta el redondeo, los dos solvers lineales dan el mismo flujo y lo que entra sale | tolerancia 1e-2: los dos solvers difieren un 15 % |
@@ -250,10 +254,61 @@ En 32 × 32, un paso de 0,025 s cambia el máximo un 0,04 %: lo que falta es de 
 queda corto más que los otros dos: en 64 × 64 el máximo de Kratos es 0,2850 y el de solids4foam 0,2870. El mínimo no
 converge en estas mallas: está un 1,5 % por encima en las tres.
 
-**Lo que no se reproduce todavía.** Con la viga rígida a Reynolds 200 (CFD3) la referencia oscila: arrastre 439 ± 6 y
-sustentación −12 ± 438 N/m. `*VortexShedding`, P1/P1 con Euler implícito, se queda en un estado estacionario hasta 6 s:
-arrastre 370,1 con 2 784 celdas y 416,6 con 11 136, con Δt = 2 ms. FSI3 (`*Oscillation`) en la malla gruesa es estable pero
-tampoco vibra: la viga queda a −0,19 mm en lugar de moverse ± 34 mm. FSI2 (`-case 2`) no se ha corrido.
+### Turek-Hron que oscila: CFD3, FSI2 y FSI3
+
+Reynolds 200 y 100, con la entrada que crece en 2 s. El paso es el de `FlowHistory.h` y `MultistepInteraction.h`: P2/P1
+con estabilización de la divergencia y sin subescala convectiva, BDF2 en el fluido, la malla y la viga, y las dos caras
+iteradas hasta un cambio relativo de 10⁻⁵ (de 4 a 5 iteraciones de media, 21 como mucho). A mano, en un núcleo de CPU:
+
+```
+TurekHronTest --gtest_also_run_disabled_tests --gtest_filter=*Shedding -degree 2 -order 2 -convection 0 -n 16 -dt 0.005 -T 10
+TurekHronTest --gtest_also_run_disabled_tests --gtest_filter=*Oscillation -case 3 -degree 2 -order 2 -convection 0 \
+  -n 16 -dt 0.005 -T 7 -iterations 30 -tolerance 1e-5 -alpha 1e4      (FSI2: -case 2 -dt 0.01 -T 16)
+```
+
+CFD3, viga rígida. La referencia es la tabla de Turek y Hron (2006); la frecuencia, la de la sustentación.
+
+| elemento y tiempo | celdas | Δt (ms) | arrastre (N/m) | sustentación (N/m) | Hz | CPU (min) |
+|---|---|---|---|---|---|---|
+| P1/P1, Euler implícito | 2 784 | 5 | 369,4, no oscila | 10,5 | 0 | 1,8 |
+| P1/P1, BDF2 | 2 784 | 5 | 369,4, no oscila | 10,5 | 0 | 2,1 |
+| P2/P1, Euler implícito | 2 784 | 5 | 433,0 ± 0,01 | −91 ± 1,3 | 3,9 | 5,4 |
+| P2/P1, BDF2 | 2 784 | 5 | 433,1 ± 4,6 | −14 ± 402 | 4,34 | 5,5 |
+| P2/P1, BDF2 | 11 136 | 5 | 442,1 ± 3,5 | 11 ± 351 | **8,3** | 21 |
+| P2/P1, BDF2 | 11 136 | 2,5 | 439,1 ± 5,7 | −13 ± 436 | 4,43 | 50 |
+| referencia | | | 439,45 ± 5,62 | −11,89 ± 437,8 | 4,396 | |
+
+Hacen falta las dos cosas: P1/P1 estabilizado amortigua la estela con cualquier esquema de tiempo (en 11 136 celdas
+tampoco oscila, ni con 0,5 ms) y también sin la subescala convectiva (359,6 y 11,3 N/m, quieto), y Euler implícito la
+apaga en P2/P1. Las filas de BDF2 son del último segundo, cuando la amplitud ya no cambia: a 8 s todavía va un 10 % (malla
+gruesa) por encima, así que hay que llegar a 10 u 11 s. En la malla fina un paso de 5 ms cae en otro ritmo, el doble, y a
+9 s su amplitud aún cambia: con esa malla hay que usar 2,5 ms.
+
+FSI, 2 784 celdas en el fluido y 96 en la viga:
+
+| caso | $u_x$ (mm) | $u_y$ (mm) | arrastre (N/m) | sustentación (N/m) | Hz de $u_x$ y $u_y$ | CPU (min) |
+|---|---|---|---|---|---|---|
+| FSI3, P1/P1, BDF2, Δt 5 ms | −0,034 | −0,13, no vibra | 369 | 15 | 0 | 2,4 |
+| FSI3, P2/P1, Euler implícito, 5 ms | −1,57 ± 1,49 | 1,3 ± 24,7 | 439,1 ± 16,9 | 9,1 ± 148 | 10,2 y 5,08 | 8,3 |
+| FSI3, P2/P1, BDF2, 5 ms | −3,27 ± 3,08 | 1,29 ± 37,2 | 463,0 ± 27,6 | 3,2 ± 157 | 10,7 y 5,35 | 7,6 |
+| lo mismo, 2,5 ms | −3,14 ± 2,97 | 1,28 ± 36,4 | 454,4 ± 32,3 | 2,9 ± 172 | 10,8 y 5,42 | 11,1 |
+| lo mismo, 2,5 ms, malla de 11 136 y 384 celdas | −2,93 ± 2,76 | 1,39 ± 35,2 | 461,0 ± 26,5 | 2,7 ± 153 | 10,9 y 5,44 | 49 |
+| referencia FSI3 | −2,69 ± 2,53 | 1,48 ± 34,38 | 457,3 ± 22,66 | 2,22 ± 149,78 | 10,9 y 5,3 | |
+| FSI2, P2/P1, BDF2, 10 ms | −14,9 ± 13,1 | 1,3 ± 79,8 | 210,8 ± 75,6 | 1,2 ± 227 | 3,77 y 1,89 | 9,9 |
+| referencia FSI2 | −14,58 ± 12,44 | 1,23 ± 80,6 | 208,83 ± 73,75 | 0,88 ± 234,2 | 3,8 y 2,0 | |
+
+Con P1/P1 la viga queda quieta aunque el tiempo sea de orden 2. Con P2/P1 y Euler implícito vibra, pero tarda el doble en
+empezar y se queda en un 72 % de la amplitud. La amplitud de FSI3 baja hacia la referencia al refinar: 37,2, 36,4 y
+35,2 mm frente a 34,4. En la malla fina, la media del arrastre está a un 0,8 % de la referencia, y las amplitudes del
+arrastre y la sustentación a un 17 % y un 2 %. Con α = 10⁵ en lugar de 10⁴ (5 ms) el resultado es el mismo: 37,2 mm,
+463,2 ± 27,6 y 3,0 ± 157 N/m. Para eso el fluido recibe la velocidad P2 de la viga; con la de la malla, que es P1, la
+sustentación bajaba a ± 133 N/m con α = 10⁵.
+
+`CoronaryArtery_FSI_Explicit_PETSc_Seq -coronary_time_order 2`, en el tubo de `CoronaryTubeP2P1`, sin subescala convectiva
+e iterado hasta 10⁻⁷, con pasos de 2, 1, 0,5 y 0,25 ms hasta 20 ms: las diferencias del caudal entre pasos sucesivos bajan
+con orden 2,3 y 2,3, y con orden 0,1 y 1,3 el esquema de fábrica. En este arranque brusco los errores de BDF2 no son
+menores hasta 0,5 ms: con 1 ms, un 2,0 % del caudal frente a un 1,3 %. Necesita de 6 a 9 iteraciones por
+paso en lugar de 16 a 22, por la aceleración.
 
 ## Sólido
 
@@ -587,7 +642,7 @@ leyéndolo.
 | ventrículo 0D | `CirculationTest`, `HeartBeatTest`, las de `tests/unit` | — |
 | `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TubeViscosityTest`, `TerminalCompartmentTest`, `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
-| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `TurekHronTest`, `FlexibleCavityTest`, `CoronaryTube*`; su energía, a mano | la geometría real |
+| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `MultistepCouplingTest`, `TurekHronTest`, `FlexibleCavityTest`, `CoronaryTube*`; su energía, a mano | la geometría real |
 | `AtriumFSI_Theta_PETSc_MPI` | las de flujo y malla móvil, `CouplingEnergyTest`, `CouplingConvergenceTest`, `ThickWallTest`, `AtriumChamber*` | un latido en la geometría real |
 | poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |

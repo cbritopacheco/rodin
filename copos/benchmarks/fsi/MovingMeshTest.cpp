@@ -37,6 +37,16 @@
  * @f$\hat w@f$ of @ref meshTransport. The negative control uses the nodal
  * velocity @f$w@f$, which leaves a power of first order in @f$\Delta t@f$.
  *
+ * **Backward differences of order two.** The same balance for the step of FlowHistory,
+ * after two motions of different lengths. The power is
+ * @f[
+ *   \tfrac{\rho}{2\Delta t_m}\Bigl(\|u\|^2_{n+1}
+ *   +\sum_k h_k\bigl(\|u-u^{n-k}\|^2-\|u^{n-k}\|^2\bigr)_{n-k}\Bigr).
+ * @f]
+ * The controls convect with the velocity of the nodes, which leaves a power of second
+ * order in @f$\Delta t@f$, and with the transport of the last step alone, that of
+ * backward Euler, which leaves one of first order.
+ *
  * **Robin pair.** The two sides of
  * @f$\int_\Gamma\frac{\alpha}{J}(u-w)\cdot v@f$ cancel at @f$u=w@f$ for an affine
  * @f$w@f$. The stretch @f$J@f$ of a face is a callable, which has no known
@@ -51,6 +61,7 @@
  * over the faces.
  */
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -63,6 +74,7 @@
 #include <Rodin/Variational.h>
 
 #include "../Box.h"
+#include "Copos/Flow/FlowHistory.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
@@ -330,6 +342,127 @@ namespace
     EXPECT_GT(fine, 1e-3);
     EXPECT_NEAR(std::log2(coarse / fine), 1, OrderTolerance);
     record(defect, coarse, fine);
+  }
+
+  /// @brief Velocity of the mesh in a step of second order.
+  enum class Transport
+  {
+    Exact, ///< That of FlowHistory.
+    Nodal, ///< Velocity of the nodes at the new time.
+    LastStep ///< That of backward Euler.
+  };
+
+  /// @brief A step that convects with another velocity of the mesh.
+  template <class Step, class History>
+  struct ChangedTransport
+  {
+    Step step;
+    const History& history;
+    const MovingCube& cube;
+    Transport transport;
+
+    size_t getOrder(const Polytope& cell) const
+    {
+      return step.getOrder(cell);
+    }
+
+    /// @brief Velocity of the mesh at a point, also of the boundary.
+    Math::SpatialVector<Real> getTransport(const Point& x) const
+    {
+      if (transport == Transport::Nodal)
+        return history.getMeshVelocity().getValue(x);
+      if (transport == Transport::LastStep)
+        return Copos::Flow::meshTransport(cube.w, cube.timeStep).getValue(x);
+      return history.getMotion(x).transport;
+    }
+
+    template <int N>
+    auto getCoefficients(const IntegrationPoint& ip) const
+    {
+      auto k = step.template getCoefficients<N>(ip);
+      const auto& point = ip.getPoint();
+      const auto exactTransport = history.getMotion(point).transport;
+      const auto used = getTransport(point);
+      for (int i = 0; i < N; ++i)
+        k.convection(i) += Density * (exactTransport(i) - used(i));
+      return k;
+    }
+  };
+
+  /**
+   * @brief Defect of the energy balance of a step of order two, relative to its power.
+   * @param[in] timeStep Length of the first step. The second one is shorter.
+   * @param[in] transport Velocity of the mesh.
+   */
+  Real getSecondOrderDefect(Real timeStep, Transport transport)
+  {
+    using Field = MovingCube::VectorField;
+    MovingCube cube(timeStep);
+    Field velocity(cube.uh);
+    velocity = wave(1.0, 2.1, 1.3);
+    std::array<Field, 2> old{Field(cube.uh), Field(cube.uh)};
+    old[0] = wave(0.7, 1.2, 2.3);
+    old[1] = wave(0.8, 1.6, 1.1);
+    const auto measure = [&](const Field& u) {
+      const auto increment = velocity - u;
+      return cube.integrate(Dot(increment, increment)) - cube.integrate(Dot(u, u));
+    };
+
+    // Each old field is measured on its own mesh. The mesh speeds up.
+    constexpr Real Acceleration = 8;
+    Copos::Flow::FlowHistory history(2, old[1], cube.w);
+    std::array<Real, 2> stored;
+    stored[1] = measure(old[1]);
+    history.beginStep(timeStep);
+    cube.move();
+    history.advance(old[0]);
+    stored[0] = measure(old[0]);
+    cube.timeStep = 0.7 * timeStep;
+    cube.w *= 1 + Acceleration * timeStep;
+    history.beginStep(cube.timeStep);
+    cube.move();
+
+    const ChangedTransport step{
+      Copos::Flow::MultistepGalerkinStep(history, Density, [](Real) { return Real(0); }),
+      history, cube, transport};
+    PETSc::Variational::TrialFunction u(cube.uh);
+    PETSc::Variational::TestFunction v(cube.uh);
+    PETSc::Variational::BilinearForm a(u, v);
+    PETSc::Variational::LinearForm l(v);
+    // In a control only the cells change.
+    a = Heart::FlowBilinearIntegrator(step, u, v) -
+      0.5 * Density *
+        exact(BoundaryIntegral(
+          Dot(history.getExtrapolated() - Copos::Flow::MultistepTransport(history),
+            BoundaryNormal(cube.mesh)) *
+          Dot(u, v)));
+    l = Heart::FlowLinearIntegrator(step, v);
+    a.assemble();
+    l.assemble();
+    ::Vec residual = getResidual(a.getOperator(), l.getVector(), velocity);
+    PetscScalar power = 0;
+    VecDot(residual, velocity.getData(), &power);
+    VecDestroy(&residual);
+    const auto& scheme = history.getScheme();
+    const Real energy = cube.integrate(Dot(velocity, velocity));
+    const Real expected = Density / (2 * scheme.getMassStep()) *
+      (energy + scheme.getHistory()[0] * stored[0] + scheme.getHistory()[1] * stored[1]);
+    return std::abs(PetscRealPart(power) - expected) / (Density * energy);
+  }
+
+  TEST(Copos_MovingMesh, SecondOrderStep)
+  {
+    const Real defect = getSecondOrderDefect(TimeStep, Transport::Exact);
+    EXPECT_LT(defect, Rounding / TimeStep);
+    record(defect);
+    const auto getControlOrder = [](Transport transport) {
+      const Real coarse = getSecondOrderDefect(TimeStep / 2, transport);
+      const Real fine = getSecondOrderDefect(TimeStep / 4, transport);
+      record(coarse, fine);
+      return std::log2(coarse / fine);
+    };
+    EXPECT_NEAR(getControlOrder(Transport::Nodal), 2, 2 * OrderTolerance);
+    EXPECT_NEAR(getControlOrder(Transport::LastStep), 1, 2 * OrderTolerance);
   }
 
   TEST(Copos_MovingMesh, RobinPair)

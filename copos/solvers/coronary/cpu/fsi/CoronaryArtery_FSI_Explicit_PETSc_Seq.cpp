@@ -25,16 +25,30 @@
  * `CoronaryArtery_FSI_Explicit_PETSc_MPI` has a simpler wall, no contact with the heart
  * and no stabilization.
  *
+ * With `-coronary_time_order 2` the blood, its mesh and the wall take BDF2 with the same
+ * coefficients (FlowHistory.h, BackwardWall.h) in place of backward Euler and Newmark.
+ * The first iteration takes the data of the interface extrapolated to the new time, and
+ * the next ones are accelerated (AcceleratedInterface.h). It needs `robin` and at least two
+ * iterations, and it is better to iterate until the tolerance: with a few of them the
+ * energy may grow in long steps (MultistepCouplingTest). The wall and the blood start
+ * from rest. Terms of first order remain: the pressure and the resistance of the outlets,
+ * the ventricle, and the convective subscale, that `-coronary_vms_scale 0` removes. P2/P1
+ * does not need it for the pressure.
+ *
  * Labels of the blood: 2 interface, 4 inlet, 7 to 10, 14 and 15 outlets. Labels of the
  * wall: 2 interface, 17 inlet, 18 to 22 and 31 outlets, 110 to 120 contact with the
  * heart. The faces of the interface that touch an end get the label 99 and do not move.
  */
 
 #include <format>
+#include <stdexcept>
 
 #include "ExplicitArtery.h"
 
+#include "Copos/Coronary/BackwardWall.h"
 #include "Copos/Coronary/Windkessel.h"
+#include "Copos/Coupling/AcceleratedInterface.h"
+#include "Copos/Flow/FlowHistory.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -59,6 +73,9 @@ namespace
 
     Real pressurePenalty = 1.0e-9;
 
+    /// Order in time of the blood, its mesh and the wall, 1 or 2. See the file.
+    std::size_t timeOrder = 1;
+
     Real rcrTau = 0.2; ///< Time constant of the outlets (s).
     Real proximalResistanceFraction = 0.05; ///< Proximal part of the resistance.
 
@@ -77,6 +94,13 @@ namespace
     {
       BeatingArtery::readOptions();
       Copos::Run::readOption("-coronary_rcr_tau", rcrTau, 1.0e-6);
+      Copos::Run::readOption("-coronary_time_order", timeOrder, 1, 2);
+      if (timeOrder == 2 &&
+        (coupling.iterations < 2 || coupling.scheme != Copos::Coupling::Scheme::Robin))
+      {
+        throw std::invalid_argument("-coronary_time_order 2 needs -coronary_coupling "
+                                    "robin and two iterations or more.");
+      }
     }
   };
 
@@ -208,28 +232,37 @@ int main(int argc, char** argv)
     const Real yeohKappa = 1400000.0;
     const Solid::Yeoh law(yeohC1, yeohC2, yeohC3, yeohKappa);
     const auto normalSolid = BoundaryNormal(meshSolid);
+    // One of the two schemes advances the wall.
+    const bool isSecondOrder = cfg.timeOrder == 2;
     Newmark newmark(dState, dt, cfg.newmark);
+    BackwardWall backward(cfg.timeOrder, dState);
+    const DisplacementField& wallAcceleration =
+      isSecondOrder ? backward.getAcceleration() : newmark.getAcceleration();
+    const DisplacementField& wallVelocity =
+      isSecondOrder ? backward.getVelocity() : newmark.getVelocity();
 
     const Copos::Coupling::ExplicitCoupling coupling(cfg.coupling,
       std::sqrt(cfg.solidDensity * getYoungModulus(2.0 * yeohC1, yeohKappa)));
     coupling.print();
     const Real robinAlpha = coupling.getCoefficient();
-    TwinInterface interface(
-      uCur, BoundaryFluid::FSI, dIter, BoundarySolid::FSI, robinAlpha);
-    const auto& interfaceTraction = interface.getTraction();
+    VelocityField receivedVelocity(uh); // of the blood, accelerated; only with BDF2
+    TwinInterface interface(isSecondOrder ? receivedVelocity : uCur, BoundaryFluid::FSI,
+      dIter, BoundarySolid::FSI, robinAlpha);
+    auto& interfaceTraction = interface.getTraction();
 
     // ---- Mesh of the blood ----
     MeshLift lift(meshFluid, dfh, interface.getWallDisplacement(), BoundaryFluid::FSI,
       fixedFluidFaces, cfg.aleStiffPower);
-    const auto& meshVelocity = lift.getVelocity();
+    Copos::Flow::FlowHistory history(cfg.timeOrder, uOld, lift.getVelocity());
+    history.rest(dt);
+    const DisplacementField& meshVelocity =
+      isSecondOrder ? history.getMeshVelocity() : lift.getVelocity();
 
     // ---- Blood ----
     const auto normalFluid = BoundaryNormal(meshFluid);
-    // Velocity relative to the mesh, averaged over the step as in the cells.
-    const auto transport = uOld - Copos::Flow::meshTransport(meshVelocity, dt);
+    // Velocity that the convection takes.
+    const VelocityField& advecting = isSecondOrder ? history.getExtrapolated() : uOld;
     const auto slip = uCur - meshVelocity; // of the blood on the wall
-    const auto backflow =
-      0.5 * cfg.fluidDensity * Copos::Flow::entering(transport, normalFluid);
     const auto normalVelocity = Dot(u, normalFluid) * normalFluid;
 
     const SplitSubscalesParameters flowParameters{.density = cfg.fluidDensity,
@@ -241,7 +274,6 @@ int main(int argc, char** argv)
       }};
     SplitSubscales<VelocityField, PressureField, DisplacementField> subscales(
       flowParameters, ph, dfh);
-    const OseenStep oseenStep(uOld, meshVelocity, subscales);
 
     // Resistance of the outlets on the change of the flow.
     auto outletReaction = BoundaryIntegral(
@@ -253,28 +285,55 @@ int main(int argc, char** argv)
 
     // The last integrals are the Robin condition of the interface, see TwinInterface.h:
     // sigma n + alpha u = alpha w - lambda, with the velocity w of the mesh.
+    //
+    // The step in the cells and the mean velocity of the mesh over it change with the
+    // order in time.
     Problem flow(u, p, v, q);
-    flow = FlowBilinearIntegrator(oseenStep, u, v) - FlowLinearIntegrator(oseenStep, v) -
-      Integral(p, Div(v)) + Integral(Div(u), q) + cfg.pressurePenalty * Integral(p, q) +
-      BoundaryIntegral(backflow * Dot(u, v)).over(openFaces) +
-      BoundaryIntegral(byLabel(facePressure) * Dot(v, normalFluid)).over(openFaces) +
-      outletReaction - outletLoad +
-      cfg.inletImpedance *
-        BoundaryIntegral(Dot(normalVelocity, v)).over(BoundaryFluid::Inlet) +
-      cfg.inletTangentialDamping *
-        BoundaryIntegral(Dot(u - normalVelocity, v)).over(BoundaryFluid::Inlet) +
-      interface.getBloodReaction(
-        u, v, 0.5 * cfg.fluidDensity * Dot(transport, normalFluid)) -
-      interface.getBloodLoad(v, meshVelocity) +
-      DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
+    const auto setFlow = [&](const auto& oseenStep, const auto& meshTransport) {
+      const auto transport = advecting - meshTransport; // relative to the mesh
+      const auto backflow =
+        0.5 * cfg.fluidDensity * Copos::Flow::entering(transport, normalFluid);
+      flow = FlowBilinearIntegrator(oseenStep, u, v) -
+        FlowLinearIntegrator(oseenStep, v) - Integral(p, Div(v)) + Integral(Div(u), q) +
+        cfg.pressurePenalty * Integral(p, q) +
+        BoundaryIntegral(backflow * Dot(u, v)).over(openFaces) +
+        BoundaryIntegral(byLabel(facePressure) * Dot(v, normalFluid)).over(openFaces) +
+        outletReaction - outletLoad +
+        cfg.inletImpedance *
+          BoundaryIntegral(Dot(normalVelocity, v)).over(BoundaryFluid::Inlet) +
+        cfg.inletTangentialDamping *
+          BoundaryIntegral(Dot(u - normalVelocity, v)).over(BoundaryFluid::Inlet) +
+        interface.getBloodReaction(
+          u, v, 0.5 * cfg.fluidDensity * Dot(transport, normalFluid)) -
+        interface.getBloodLoad(v, meshVelocity) +
+        DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
+    };
+    if (isSecondOrder)
+    {
+      setFlow(OseenStep(Copos::Flow::MultistepGalerkinStep(
+                          history, cfg.fluidDensity, flowParameters.viscosity),
+                subscales),
+        Copos::Flow::MultistepTransport(history));
+    }
+    else
+    {
+      setFlow(OseenStep(uOld, meshVelocity, subscales),
+        Copos::Flow::meshTransport(meshVelocity, dt));
+    }
     Solver::KSP flowSolver(flow);
     flowSolver.setPrefix("coronary_fluid_");
     Copos::Run::ReusedFactors blood(flowSolver);
 
     // ---- Equations of the wall ----
     // On the interface the velocity of the wall is the one that moves the mesh of the
-    // blood, (d - d^n) / dt, and not the one of Newmark.
-    //
+    // blood, (d - d^n) / dt, and not the one of Newmark. With BDF2 they are the same.
+    const VectorFunction interfaceVelocity(dim, [&](const Point& x) {
+      using Vector = Math::SpatialVector<Real>;
+      if (isSecondOrder)
+        return Vector(wallVelocity.getValue(x));
+      return Vector((dState.getValue(x) - dOld.getValue(x)) / dt);
+    });
+
     // The outward normal of the contact faces points to the heart. A heart that grows by
     // heartMotion pushes them the other way.
     Real heartMotion = 0.0;
@@ -283,35 +342,64 @@ int main(int argc, char** argv)
       Dot(w, normalSolid));
     contactResidual.over(contactFaces).setOrder(2);
 
+    // Derivatives of the inertia and of the velocities with respect to the displacement.
+    // BDF2 has the same ones in all the steps.
+    backward.rest(dState, dt);
+    backward.beginStep(dt);
+    const Real rate = 1 / backward.getMassStep();
+    const Real inertiaRate = isSecondOrder
+      ? cfg.solidDensity * rate * rate
+      : cfg.solidDensity / (cfg.newmark.beta * dt * dt);
+    const Real viscosityRate = isSecondOrder
+      ? cfg.solidViscosity * rate
+      : cfg.solidViscosity * cfg.newmark.gamma / (cfg.newmark.beta * dt);
+    const Real robinRate = isSecondOrder ? robinAlpha * rate : robinAlpha / dt;
     Problem wall(d, w);
-    wall = cfg.solidDensity / (cfg.newmark.beta * dt * dt) * Integral(d, w) +
+    wall = inertiaRate * Integral(d, w) +
       Solid::InternalVirtualWorkTangent(law, d, w, dState) +
-      cfg.solidDensity * Integral(newmark.getAcceleration(), w) +
+      cfg.solidDensity * Integral(wallAcceleration, w) +
       Solid::InternalVirtualWorkResidual(law, w, dState) +
       cfg.heartDisplacementPenalty *
         BoundaryIntegral(Dot(d, normalSolid), Dot(w, normalSolid)).over(contactFaces) +
       cfg.heartDisplacementPenalty * contactResidual +
-      robinAlpha / dt * interface.getWallTangent(d, w) +
-      interface.getWallResidual(w, (dState - dOld) / dt) +
+      robinRate * interface.getWallTangent(d, w) +
+      interface.getWallResidual(w, interfaceVelocity) +
       DirichletBC(d, zero).on(clampedFaces);
     if (cfg.solidViscosity > 0.0)
     {
-      wall += cfg.solidViscosity * cfg.newmark.gamma / (cfg.newmark.beta * dt) *
-        Integral(Jacobian(d), Jacobian(w));
-      wall += cfg.solidViscosity * Integral(Jacobian(newmark.getVelocity()), Jacobian(w));
+      wall += viscosityRate * Integral(Jacobian(d), Jacobian(w));
+      wall += cfg.solidViscosity * Integral(Jacobian(wallVelocity), Jacobian(w));
     }
-    WallStep wallStep(wall, dState, dOld, dIter,
-      [&](const DisplacementField& state) { newmark.update(state); });
+    WallStep wallStep(wall, dState, dOld, dIter, [&](const DisplacementField& state) {
+      if (isSecondOrder)
+        backward.update(state);
+      else
+        newmark.update(state);
+    });
 
     // ---- Pieces of a coupling iteration ----
     const auto solveWall = [&] {
       wallStep.solve();
       return wallStep.accept();
     };
-    const auto moveMesh = [&] { lift.move(dt); };
-    const auto updateTraction = [&] { interface.updateTraction(slip); };
+    Copos::Coupling::AcceleratedInterface accelerated(
+      interfaceTraction, BoundaryFluid::FSI, robinAlpha);
+    const auto moveMesh = [&] {
+      lift.move(dt);
+      if (isSecondOrder)
+        history.setMotion();
+    };
+    const auto updateTraction = [&] {
+      if (isSecondOrder)
+      {
+        accelerated.advance(
+          interface.getNewTraction(slip), uCur, interfaceTraction, receivedVelocity);
+      }
+      else
+        interface.updateTraction(slip);
+    };
     const auto solveBlood = [&] {
-      subscales.setTransport(uOld, meshVelocity);
+      subscales.setTransport(advecting, meshVelocity);
       flow.assemble().setFieldSplits();
       if (!blood.solve())
         Copos::Run::checkConverged(flowSolver.getHandle());
@@ -329,7 +417,7 @@ int main(int argc, char** argv)
     IO::XDMF solidFile(output + "solid");
     solidFile.setMesh(meshSolid)
       .add("Displacement", dState)
-      .add("SolidVelocity", newmark.getVelocity());
+      .add("SolidVelocity", wallVelocity);
     const auto writeFields = [&](Real t) {
       fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
       fluidFile.write(t).flush();
@@ -353,9 +441,12 @@ int main(int argc, char** argv)
       if (cfg.subtractHeartHandoffOffset)
         dHandoff = dState;
       lift.start();
-      Copos::Flow::setPressureTraction(interface.getTraction(), pressure, normalFluid,
-        RealFunction(1.0), BoundaryFluid::FSI);
+      Copos::Flow::setPressureTraction(
+        interfaceTraction, pressure, normalFluid, RealFunction(1.0), BoundaryFluid::FSI);
     }
+
+    backward.rest(dState, dt);
+    VelocityField oldTraction(interfaceTraction); // at the start of the step before
 
     // ---- Time steps ----
     Real heartStart = 0.0;
@@ -376,8 +467,23 @@ int main(int argc, char** argv)
           tubes.getResistance(cfg.viscosity, outletFlow[outlet]) * outletArea[outlet];
       }
 
-      newmark.predict(dOld);
-      wallStep.begin(newmark.getDisplacementPredictor());
+      if (isSecondOrder)
+      {
+        history.beginStep(dt);
+        backward.beginStep(dt);
+        wallStep.begin(backward.getDisplacementPredictor());
+        const VelocityField lastTraction(interfaceTraction);
+        interfaceTraction *= 2;
+        interfaceTraction -= oldTraction;
+        oldTraction = lastTraction;
+        receivedVelocity = advecting;
+        accelerated.beginStep(interfaceTraction, receivedVelocity);
+      }
+      else
+      {
+        newmark.predict(dOld);
+        wallStep.begin(newmark.getDisplacementPredictor());
+      }
       const auto report =
         coupling.advance(solveWall, moveMesh, updateTraction, solveBlood);
 
@@ -400,7 +506,12 @@ int main(int argc, char** argv)
         std::format("power of the slip {:g} W, displacement of the heart {:g} m, ",
           slipPower, heartMotion));
 
-      subscales.advance(uOld, uCur, pCur, meshVelocity);
+      subscales.advance(advecting, uCur, pCur, meshVelocity);
+      if (isSecondOrder)
+      {
+        history.advance(uCur);
+        backward.advance(dState);
+      }
       uOld = uCur;
       dOld = dState;
       lift.commit();

@@ -496,23 +496,39 @@ namespace Rodin::Examples::Heart
   };
 
   /**
-   * @brief Coefficients of one backward Euler Oseen step on a moving mesh.
+   * @brief Coefficients of one Oseen step on a moving mesh.
    *
    * The time derivative and the mesh transport use the exact geometric
    * conservation law of @ref ALE::MeshStepGeometry, so no matrix or vector is
    * assembled on the old mesh. The convection carries half the divergence of
    * the lagged velocity.
+   *
+   * @tparam Galerkin Coefficients without subscales: @ref GalerkinStep, of backward
+   * Euler, or Copos::Flow::MultistepGalerkinStep.
+   * @tparam Subscales Type of the stabilization.
    */
-  template <class Velocity, class MeshVelocity, class Subscales>
+  template <class Galerkin, class Subscales>
   class OseenStep
   {
     public:
       /**
-       * @brief Binds the borrowed state.
+       * @brief Adds the subscales to a step, which must convect with the velocity that
+       * SplitSubscales::setTransport received.
+       * @param galerkin Coefficients of the step.
+       * @param subscales Stabilization with parameters for the current mesh.
+       */
+      OseenStep(Galerkin galerkin, const Subscales& subscales)
+        : m_galerkin(std::move(galerkin)),
+          m_subscales(subscales)
+      {}
+
+      /**
+       * @brief Binds the borrowed state of a backward Euler step.
        * @param u Velocity @f$u^n@f$, carried by the mesh.
        * @param w Mesh velocity of the step, a P1 field.
        * @param subscales Stabilization with parameters for the current mesh.
        */
+      template <class Velocity, class MeshVelocity>
       OseenStep(const Velocity& u, const MeshVelocity& w, const Subscales& subscales)
         : m_galerkin(u, w, subscales.getParameters().density,
             subscales.getParameters().timeStep, subscales.getParameters().viscosity),
@@ -550,9 +566,14 @@ namespace Rodin::Examples::Heart
       }
 
     private:
-      GalerkinStep<Velocity, MeshVelocity> m_galerkin;
+      Galerkin m_galerkin;
       std::reference_wrapper<const Subscales> m_subscales;
   };
+
+  /// @brief The step with a velocity and a mesh velocity is backward Euler.
+  template <class Velocity, class MeshVelocity, class Subscales>
+  OseenStep(const Velocity&, const MeshVelocity&,
+    const Subscales&) -> OseenStep<GalerkinStep<Velocity, MeshVelocity>, Subscales>;
 
   /**
    * @brief Newton linearisation of the convection of a step about an iterate.

@@ -52,6 +52,8 @@ endif()
 copos_benchmark(TubeViscosityTest SUBJECT flow SOURCES flow/TubeViscosityTest.cpp)
 copos_benchmark(InterfaceTest SUBJECT fsi SOURCES fsi/InterfaceTest.cpp)
 copos_benchmark(ExplicitCouplingTest SUBJECT fsi SOURCES fsi/ExplicitCouplingTest.cpp)
+copos_benchmark(MultistepCouplingTest SUBJECT fsi PETSC SOURCES
+  fsi/MultistepCouplingTest.cpp)
 copos_benchmark(CouplingConvergenceTest SUBJECT fsi SOURCES fsi/CouplingConvergenceTest.cpp)
 copos_benchmark(ThickWallTest SUBJECT fsi PETSC SOURCES fsi/ThickWallTest.cpp)
 copos_benchmark(WindkesselTest SUBJECT fsi SOURCES fsi/WindkesselTest.cpp)
@@ -455,6 +457,8 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   endfunction()
   copos_coronary_tube(CoronaryTubeP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq p1p1)
   copos_coronary_tube(CoronaryTubeP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1)
+  copos_coronary_tube(CoronaryTubeSecondOrder CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
+    -coronary_time_order 2)
   copos_coronary_tube(CoronaryTubeAitken CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1)
   # Without relaxation and with six exchanges in each step, several times less blood goes
   # through the wall with Theta than with Robin, which is the control of the limit.
@@ -488,6 +492,8 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     p1p1 -copos_jacobian_check 3)
   copos_coronary_tube(CoronaryJacobianP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
     -copos_jacobian_check 3)
+  copos_coronary_tube(CoronaryJacobianSecondOrder CoronaryArtery_FSI_Explicit_PETSc_Seq
+    p2p1 -copos_jacobian_check 3 -coronary_time_order 2)
   copos_coronary_tube(CoronaryJacobianMPI CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1
     -copos_jacobian_check 3)
   # This wall starts in equilibrium: in the first solves it moves too little.

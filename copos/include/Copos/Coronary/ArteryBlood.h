@@ -258,7 +258,8 @@ namespace Copos::Coronary
     private:
       using Subscales =
         Rodin::Examples::Heart::SplitSubscales<VectorField, ScalarField, VectorField>;
-      using Step = Rodin::Examples::Heart::OseenStep<VectorField, VectorField, Subscales>;
+      using Step = Rodin::Examples::Heart::OseenStep<
+        Rodin::Examples::Heart::GalerkinStep<VectorField, VectorField>, Subscales>;
 
       /**
        * @brief Gives the data of the artery to the stabilization.

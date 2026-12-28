@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <utility>
 
 #include <gtest/gtest.h>
@@ -24,6 +25,7 @@
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
 
+#include "Copos/Flow/FlowHistory.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -40,6 +42,10 @@ namespace Copos::Benchmarks
   /// @brief Degree used for the data and the errors.
   constexpr size_t DataOrder = 5;
 
+  /// @brief Prefix of the solver of a pair without a block of the pressure. Its matrix
+  /// needs pivots.
+  constexpr const char* TaylorHoodPrefix = "taylor_hood_";
+
   /// @brief Dynamic viscosity as a function of the squared shear rate.
   using ViscosityLaw = std::function<Real(Real)>;
 
@@ -49,6 +55,9 @@ namespace Copos::Benchmarks
     Real inertia = 1;                ///< Factor of rho (u - u^n) / dt.
     bool pressureProjection = true;  ///< Subtracts Pi(sqrt(tau) grad p).
     ViscosityLaw viscosity;          ///< Law used instead of the exact one.
+    size_t order = 1;                ///< Order in time. Above one, FlowHistory.
+    Real convection = 1;             ///< Factor of the convective subscale.
+    Real divergence = 1;             ///< Factor of the subscale of the pressure.
   };
 
   /// @brief A flow in closed form. Without a load it solves the equations alone.
@@ -107,13 +116,20 @@ namespace Copos::Benchmarks
     }
   };
 
-  /// @brief The scheme on a fixed mesh, started from the exact flow.
-  template <int D>
+  /**
+   * @brief The scheme on a fixed mesh, started from the exact flow.
+   * @tparam D Dimension.
+   * @tparam Degree Degree of the velocity. The pressure is P1, and above degree one it
+   *         needs no stabilization (Taylor and Hood).
+   */
+  template <int D, size_t Degree = 1>
   struct FixedMeshFlow
   {
-    using VelocityFES = H1<1, Math::SpatialVector<Real>, MeshType>;
+    using VelocityFES = H1<Degree, Math::SpatialVector<Real>, MeshType>;
+    using MeshVelocityFES = H1<1, Math::SpatialVector<Real>, MeshType>;
     using PressureFES = H1<1, Real, MeshType>;
     using Velocity = PETSc::Variational::GridFunction<VelocityFES>;
+    using MeshVelocity = PETSc::Variational::GridFunction<MeshVelocityFES>;
     using Pressure = PETSc::Variational::GridFunction<PressureFES>;
     using Vector = Math::SpatialVector<Real>;
 
@@ -122,12 +138,16 @@ namespace Copos::Benchmarks
     Scheme scheme;
     MeshType mesh;
     Real time = 0;
-    VelocityFES vh{std::integral_constant<size_t, 1>{}, mesh, D};
+    VelocityFES vh{std::integral_constant<size_t, Degree>{}, mesh, D};
+    MeshVelocityFES wh{std::integral_constant<size_t, 1>{}, mesh, D};
     PressureFES ph{std::integral_constant<size_t, 1>{}, mesh};
-    Velocity u{vh}, rest{vh};
+    Velocity u{vh};
+    Velocity rate{vh}; ///< Time derivative of the velocity in the last step.
+    MeshVelocity rest{wh};
     Pressure p{ph};
-    Heart::SplitSubscales<Velocity, Pressure, Velocity> subscales{
-      getParameters(), ph, vh};
+    Heart::SplitSubscales<Velocity, Pressure, MeshVelocity> subscales{
+      getParameters(), ph, wh};
+    std::optional<Flow::FlowHistory<Velocity, MeshVelocity>> history;
 
     FixedMeshFlow(
       const ExactFlow<D>& flow, MeshType&& box, Real step, const Scheme& s = {})
@@ -143,6 +163,7 @@ namespace Copos::Benchmarks
       // The projections of the initial state; its subscale fades in a few steps.
       subscales.setTransport(u, rest);
       subscales.advance(u, u, p, rest);
+      history.emplace(scheme.order, u, rest);
     }
 
     auto getParameters() const
@@ -150,7 +171,9 @@ namespace Copos::Benchmarks
       Heart::SplitSubscalesParameters parameters;
       parameters.density = exact.density;
       parameters.timeStep = dt;
-      parameters.pressureScale = 1;
+      parameters.convectionScale = scheme.convection;
+      parameters.divergenceScale = scheme.divergence;
+      parameters.pressureScale = Degree == 1 ? 1 : 0;
       parameters.viscosity = scheme.viscosity ? scheme.viscosity : exact.viscosity;
       return parameters;
     }
@@ -168,13 +191,43 @@ namespace Copos::Benchmarks
      */
     void step(const FlatSet<Attribute>& walls, const FlatSet<Attribute>& open)
     {
+      if (scheme.order == 1)
+      {
+        // The parameters are those of the present velocity, as in the solvers.
+        subscales.setTransport(u, rest);
+        rate = u;
+        step(ScaledInertia{Heart::OseenStep(u, rest, subscales), exact.density / dt,
+               scheme.inertia},
+          u, walls, open);
+        rate -= u;
+        rate *= -1 / dt;
+        return;
+      }
+      history->beginStep(dt);
+      const auto& extrapolated = history->getExtrapolated();
+      subscales.setTransport(extrapolated, rest);
+      step(Heart::OseenStep(Flow::MultistepGalerkinStep(*history, exact.density,
+                              subscales.getParameters().viscosity),
+             subscales),
+        extrapolated, walls, open);
+      rate = history->getRate(u);
+      history->advance(u);
+    }
+
+    /**
+     * @brief Solves a step with given coefficients.
+     * @param[in] terms Coefficients of the velocity block.
+     * @param[in] convecting Velocity that convects in the coefficients.
+     * @param[in] walls Faces where the exact velocity is imposed.
+     * @param[in] open Faces where the exact stress is imposed.
+     */
+    template <class Step>
+    void step(const Step& terms, const Velocity& convecting,
+      const FlatSet<Attribute>& walls, const FlatSet<Attribute>& open)
+    {
       const Real next = time + dt;
-      // The parameters are those of the present velocity, as in the solvers.
-      subscales.setTransport(u, rest);
       PETSc::Variational::TrialFunction du(vh), dp(ph);
       PETSc::Variational::TestFunction v(vh), q(ph);
-      const ScaledInertia terms{
-        Heart::OseenStep(u, rest, subscales), exact.density / dt, scheme.inertia};
       const BoundaryNormal normal(mesh);
       auto load =
         Integral(VectorFunction(size_t(D),
@@ -194,7 +247,8 @@ namespace Copos::Benchmarks
         Heart::FlowLinearIntegrator(terms, v) - Integral(dp, Div(v)) +
         Integral(Div(du), q) - load - traction +
         DirichletBC(du, getVelocity(next)).on(walls);
-      Heart::addPressureStabilization(flow, subscales, dp, q);
+      if constexpr (Degree == 1)
+        Heart::addPressureStabilization(flow, subscales, dp, q);
       if (!scheme.pressureProjection)
       {
         const RealFunction weight([this](const Point& x) {
@@ -202,12 +256,21 @@ namespace Copos::Benchmarks
         });
         flow += Integral(weight * subscales.getPressureGradient(), Grad(q));
       }
-      Solver::KSP(flow).solve();
+      Solver::KSP solver(flow);
+      if constexpr (Degree > 1)
+        solver.setPrefix(TaylorHoodPrefix);
+      solver.solve();
 
-      subscales.advance(u, du.getSolution(), dp.getSolution(), rest);
+      subscales.advance(convecting, du.getSolution(), dp.getSolution(), rest);
       u.setData(du.getSolution().getData());
       p.setData(dp.getSolution().getData());
       time = next;
+    }
+
+    /// @brief Returns the velocity of the nodes of the mesh, zero on a fixed mesh.
+    const MeshVelocity& getMeshVelocity() const
+    {
+      return history->getMeshVelocity();
     }
 
     /// @brief Error of the velocity in L2 over the square root of the volume.
@@ -257,7 +320,8 @@ namespace Copos::Benchmarks
    * @param[in,out] flow Flow along the first axis, driven by the stress at the ends.
    * @param[in] steps Number of steps.
    */
-  inline void advanceChannel(FixedMeshFlow<2>& flow, size_t steps)
+  template <size_t Degree>
+  void advanceChannel(FixedMeshFlow<2, Degree>& flow, size_t steps)
   {
     for (size_t i = 0; i < steps; ++i)
     {
@@ -279,6 +343,7 @@ namespace Copos::Benchmarks
       // The symmetric part of the matrix is positive, so LU needs no pivots.
       Copos::Run::setDefaultOption("-ksp_type", "preonly");
       Copos::Run::setDefaultOption("-pc_type", "lu");
+      Copos::Run::setDirectSolver(TaylorHoodPrefix);
       return RUN_ALL_TESTS();
     });
   }

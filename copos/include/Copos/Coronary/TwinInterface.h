@@ -177,10 +177,21 @@ namespace Copos::Coronary
       template <class Slip>
       void updateTraction(const Slip& slip)
       {
+        m_traction = getNewTraction(slip);
+      }
+
+      /**
+       * @brief Computes the traction of @ref updateTraction and leaves the present one.
+       * @param[in] slip Difference @f$ u - w @f$ of the velocities.
+       * @return New traction (Pa), zero outside the interface.
+       */
+      template <class Slip>
+      Velocity getNewTraction(const Slip& slip) const
+      {
         Velocity traction(m_traction.getFiniteElementSpace());
         traction.project(Rodin::Geometry::Region::Faces,
           m_traction + m_coefficient * slip, m_fluidLabel);
-        m_traction = traction;
+        return traction;
       }
 
     private:

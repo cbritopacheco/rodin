@@ -1176,6 +1176,18 @@
    "notes": "En cada pasada, `add` toma los datos y su imagen y devuelve el residuo relativo; `getNext` da los datos de la siguiente. `start` abre el paso."
   },
   {
+   "file": "copos/include/Copos/Coupling/InterfaceAcceleration.h",
+   "role": "Aceleración IQN-ILS de las iteraciones de la interfaz, sobre un vector pequeño.",
+   "used_by": "`AcceleratedInterface.h`; `MultistepCouplingTest`.",
+   "notes": "El punto fijo no cambia. `InterfaceQuasiNewton.h` hace lo mismo con campos repartidos entre procesos."
+  },
+  {
+   "file": "copos/include/Copos/Coupling/AcceleratedInterface.h",
+   "role": "Aplica `InterfaceAcceleration.h` a la tracción y a la velocidad de la sangre en los nodos de la interfaz.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `TurekHronTest`.",
+   "notes": "Para un solo proceso. La velocidad va multiplicada por el coeficiente de Robin, y así las dos partes tienen la misma unidad."
+  },
+  {
    "file": "copos/include/Copos/Flow/Backflow.h",
    "role": "Funciones de frontera para presiones impuestas. `entering` da la velocidad con que entra el fluido, `enters` indica dónde entra y `enteringTangent` da la derivada para Newton.",
    "used_by": "Los solvers de flujo de aurícula, salvo los `KokkosAtrium*`, y los de arterias y coronarias; `BackflowTest`, `ResidenceTimeTest`, `StabilizedFlowEnergyTest` y `test_viscoelastic_implicit`.",
@@ -1650,6 +1662,12 @@
    "notes": "La presión, la continuidad y las fronteras quedan en el programa."
   },
   {
+   "file": "copos/include/Copos/Flow/FlowHistory.h",
+   "role": "Paso de flujo con BDF de orden 1 a 3 en una malla que se mueve, con la ley de conservación geométrica del esquema.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `ExactFlowTest`, `MovingMeshTest`, `TurekHronTest`.",
+   "notes": "Con BDF2, malla fija y paso constante la energía G no crece. En una malla que se mueve queda un término sin signo, y BDF3 no tiene esa ley. La subescala de la convección es de orden 1."
+  },
+  {
    "file": "copos/include/Copos/Run/BackwardDifferences.h",
    "role": "Los coeficientes de BDF1, BDF2 y BDF3 con pasos de cualquier tamaño, escritos como un Euler implícito con otro paso y otro valor anterior.",
    "used_by": "`FieldHistory.h`, `ArterialLesion2D`, `ArterialLesionAxi`, los solvers viscoelásticos planos de la aurícula y `BackwardDifferencesTest`.",
@@ -1696,6 +1714,12 @@
    "role": "Newton de la pared en las correcciones de un paso, con la tangente reutilizada.",
    "used_by": "Los programas explícitos de `fsi/` y `AtriumFSI_Theta_PETSc_MPI`.",
    "notes": "El programa le da la función que calcula la velocidad y la aceleración, como `Newmark::update`. Si Newton no converge, el error dice el paso y la corrección."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/BackwardWall.h",
+   "role": "La pared con los mismos coeficientes BDF que la sangre, para que las dos caras compartan una sola velocidad.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `MultistepCouplingTest`, `TurekHronTest`.",
+   "notes": "Ocupa el lugar de Newmark. Con `rest` el primer paso ya tiene el orden del esquema, si la pared parte quieta."
   }
  ]
 }

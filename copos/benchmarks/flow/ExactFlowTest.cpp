@@ -25,6 +25,10 @@
  *   to one percent of the error, and whose affine pressure is exact. Control:
  *   the whole pressure gradient in the stabilization.
  *
+ * - The vortices with BDF2 and P2/P1 (FlowHistory.h): order two in time, three in
+ *   space for the velocity and two for the pressure. Controls: backward Euler, and the
+ *   convective subscale with its lagged projection, both of order one in time.
+ *
  * These orders do not see the skew term of the convection, the dynamic part of
  * the subscale nor the projection of the divergence: without them the errors
  * change by less than a fifth. StabilizedFlowTest checks those terms.
@@ -89,23 +93,29 @@ namespace
   {
     std::vector<Real> velocity, pressure;
 
-    template <int D>
-    void add(const FixedMeshFlow<D>& flow)
+    template <int D, size_t Degree>
+    void add(const FixedMeshFlow<D, Degree>& flow)
     {
       velocity.push_back(flow.getVelocityError());
       pressure.push_back(flow.getPressureError());
     }
   };
 
-  /// @brief Errors at t = 1/2 with a step proportional to h^2.
-  Errors solveVortices(const std::vector<size_t>& cells, const Scheme& scheme = {})
+  /**
+   * @brief Errors at t = 1/2.
+   * @tparam Degree Degree of the velocity.
+   * @param[in] resolutions Cells along a side and steps of each run.
+   * @param[in] scheme Scheme.
+   */
+  template <size_t Degree = 1>
+  Errors solveVortices(
+    const std::vector<std::array<size_t, 2>>& resolutions, const Scheme& scheme = {})
   {
     const auto exact = makeVortices();
     Errors errors;
-    for (size_t n : cells)
+    for (const auto& [n, steps] : resolutions)
     {
-      const size_t steps = n * n / 16;
-      FixedMeshFlow<2> flow(exact, makeUnitBox<2>(n), 0.5 / steps, scheme);
+      FixedMeshFlow<2, Degree> flow(exact, makeUnitBox<2>(n), 0.5 / steps, scheme);
       for (size_t i = 0; i < steps; ++i)
       {
         flow.step(
@@ -118,14 +128,48 @@ namespace
 
   TEST(Copos_ExactFlow, Vortices)
   {
-    const Errors errors = solveVortices({8, 16, 32});
+    const Errors errors = solveVortices({{8, 4}, {16, 16}, {32, 64}});
     for (Real order : getOrders("vortices, velocity", errors.velocity))
       EXPECT_GT(order, 1.8);
     for (Real order : getOrders("vortices, pressure", errors.pressure))
       EXPECT_GT(order, 1.8);
     // The whole pressure gradient leaves tau_p grad p, of size h, in the equations.
-    const Errors control = solveVortices({8, 16}, {.pressureProjection = false});
+    const Errors control =
+      solveVortices({{8, 4}, {16, 16}}, {.pressureProjection = false});
     EXPECT_LT(getOrders("vortices, control", control.velocity).back(), 1.3);
+  }
+
+  /**
+   * @brief BDF2 with P2/P1, order two in time.
+   *
+   * The convective subscale takes the projection of the last step. That lag leaves an
+   * error of order one, so this pair keeps the subscale of the pressure alone.
+   */
+  TEST(Copos_ExactFlow, VorticesInTimeWithTaylorHood)
+  {
+    const Errors errors =
+      solveVortices<2>({{32, 5}, {32, 10}, {32, 20}}, {.order = 2, .convection = 0});
+    for (Real order : getOrders("BDF2, velocity", errors.velocity))
+      EXPECT_NEAR(order, 2, 0.2);
+    for (Real order : getOrders("BDF2, pressure", errors.pressure))
+      EXPECT_GT(order, 1.4);
+    const Errors euler = solveVortices<2>({{16, 10}, {16, 20}}, {.convection = 0});
+    EXPECT_LT(getOrders("backward Euler, control", euler.velocity).back(), 1.1);
+    const Errors lagged = solveVortices<2>({{16, 10}, {16, 20}}, {.order = 2});
+    EXPECT_LT(getOrders("lagged subscale, control", lagged.velocity).back(), 1.1);
+  }
+
+  /// @brief Orders of P2/P1 with a step proportional to h^(3/2).
+  TEST(Copos_ExactFlow, VorticesInSpaceWithTaylorHood)
+  {
+    const std::vector<std::array<size_t, 2>> resolutions{{4, 8}, {8, 23}, {16, 64}};
+    const Errors errors = solveVortices<2>(resolutions, {.order = 2, .convection = 0});
+    for (Real order : getOrders("P2/P1, velocity", errors.velocity))
+      EXPECT_GT(order, 2.6);
+    for (Real order : getOrders("P2/P1, pressure", errors.pressure))
+      EXPECT_GT(order, 1.9);
+    const Errors control = solveVortices<2>(resolutions, {.convection = 0});
+    EXPECT_LT(getOrders("backward Euler, control", control.velocity).back(), 2);
   }
 
   /**

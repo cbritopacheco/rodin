@@ -490,6 +490,11 @@
      "meaning": "Factor $\\gamma$ del coeficiente de Robin. `-coronary_robin_alpha` fija $\\alpha$ directamente, en Pa s/m."
     },
     {
+     "option": "-coronary_time_order",
+     "default_value": "1",
+     "meaning": "Orden en tiempo de la sangre, su malla y la pared: 1 (Euler implícito y Newmark) o 2 (BDF2 en los tres, con iteraciones aceleradas). El 2 exige `-coronary_coupling robin` y dos correcciones o más; conviene iterar hasta la tolerancia, porque con pocas la energía puede crecer si el paso es grande. La subescala de la convección es de orden 1: para que el esquema sea de orden 2 hace falta también `-coronary_vms_scale 0`."
+    },
+    {
      "option": "-coronary_vms_scale",
      "default_value": "1 (sin unidad)",
      "meaning": "Factor de la subescala de la convección. Con 0 se apaga. La de la divergencia tiene su propia opción, `-coronary_graddiv_scale`."

@@ -37,9 +37,22 @@
  *   the lift. Control: without the update of the traction, the Robin conditions let the
  *   fluid cross the beam with a velocity that is the traction over the coefficient.
  *
- * The other tests are run by hand, with --gtest_also_run_disabled_tests.
+ * The other tests are run by hand, with --gtest_also_run_disabled_tests. VortexShedding is
+ * CFD3 and Oscillation is FSI3 or FSI2, where the beam vibrates. The tables of Turek and
+ * Hron (2006) give, with mean and amplitude,
+ *
+ *   CFD3: drag 439.45 +- 5.6183, lift -11.893 +- 437.81, 4.3956 Hz;
+ *   FSI2: x -14.58 +- 12.44 mm, 3.8 Hz; y 1.23 +- 80.6 mm, 2.0 Hz;
+ *         drag 208.83 +- 73.75, lift 0.88 +- 234.2;
+ *   FSI3: x -2.69 +- 2.53 mm, 10.9 Hz; y 1.48 +- 34.38 mm, 5.3 Hz;
+ *         drag 457.3 +- 22.66, lift 2.22 +- 149.78.
+ *
+ * They were read in articles and reports that copy them. The beam vibrates with P2/P1 and
+ * BDF2, -degree 2 -order 2 -convection 0, and not with the stabilized pair P1/P1. The
+ * measurements are in the README of the benchmarks.
  */
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -48,6 +61,7 @@
 
 #include "Copos/Coronary/Harmonic.h"
 
+#include "MultistepInteraction.h"
 #include "PlaneInteraction.h"
 
 using namespace Copos::Benchmarks;
@@ -245,9 +259,10 @@ namespace
   }
 
   /// @brief Field that is one on the circle and the beam and zero on the other edges.
-  auto makeWeight(const FixedMeshFlow<2>& flow)
+  template <class Flow>
+  auto makeWeight(const Flow& flow)
   {
-    FixedMeshFlow<2>::Pressure weight(flow.ph);
+    typename Flow::Pressure weight(flow.ph);
     Copos::Coronary::setHarmonic(
       weight, {{Inlet, 0}, {Outlet, 0}, {Wall, 0}, {Circle, 1}, {Interface, 1}}, "");
     return weight;
@@ -257,11 +272,10 @@ namespace
    * @brief Force of the flow on the circle and the beam, see CylinderTest.cpp.
    * @param[in] flow Flow after a step, whose mesh does not move any more.
    * @param[in] weight Field of @ref makeWeight.
-   * @param[in] old Velocity before the step, or the present one in a steady flow.
+   * @param[in] inertia Factor of the time derivative, zero in a steady flow.
    */
-  template <class Weight>
-  Vector getForce(const FixedMeshFlow<2>& flow, const Weight& weight,
-    const FixedMeshFlow<2>::Velocity& old)
+  template <class Flow, class Weight>
+  Vector getForce(const Flow& flow, const Weight& weight, Real inertia = 1)
   {
     Vector force = Vector::Zero(2);
     const auto gradient = Jacobian(flow.u);
@@ -270,14 +284,15 @@ namespace
       const Vector u = flow.u.getValue(ip);
       const Matrix g = gradient.getValue(ip);
       const Real p = flow.p.getValue(ip), value = weight.getValue(ip);
-      const Vector s = slope.getValue(ip), rate = (u - old.getValue(ip)) / flow.dt;
+      const Vector s = slope.getValue(ip), rate = inertia * flow.rate.getValue(ip);
+      const Vector relative = u - flow.getMeshVelocity().getValue(ip);
       for (int i = 0; i < 2; ++i)
       {
         Real density = Density * rate(i) * value - p * s(i);
         for (int j = 0; j < 2; ++j)
         {
-          density +=
-            Viscosity * (g(i, j) + g(j, i)) * s(j) + Density * u(j) * g(i, j) * value;
+          density += Viscosity * (g(i, j) + g(j, i)) * s(j) +
+            Density * relative(j) * g(i, j) * value;
         }
         force(i) -= scale * density;
       }
@@ -364,7 +379,7 @@ namespace
     for (size_t i = 1; i <= MaximumSteps; ++i)
     {
       const Vector end = step();
-      const Steady now{getForce(flow, weight, flow.u), end};
+      const Steady now{getForce(flow, weight, 0), end};
       const bool isSteady =
         (now.force - last.force).norm() < Tolerance * now.force.norm() &&
         (now.end - last.end).norm() <= Tolerance * now.end.norm();
@@ -509,31 +524,141 @@ namespace
     getOrders("y", errors[3]);
   }
 
+  /// @brief Mean, amplitude and frequency of an oscillation, as the benchmark takes them.
+  struct Oscillation
+  {
+    Real mean, amplitude, frequency;
+  };
+
   /**
-   * @brief Flow around the rigid beam at Reynolds 200 (CFD3).
+   * @brief Measures the last periods of a signal.
    *
-   * It prints the time and the forces, which should be 439.45 +- 5.62 and
-   * -11.89 +- 437.81.
+   * The mean and the amplitude come from the extremes, and the frequency from the times
+   * at which the signal rises through its mean.
+   *
+   * @param[in] signal Values at a constant step.
+   * @param[in] dt Step.
+   * @param[in] window Duration of the end that counts.
    */
-  TEST(Copos_TurekHron, DISABLED_VortexShedding)
+  Oscillation measureOscillation(const std::vector<Real>& signal, Real dt, Real window)
+  {
+    const size_t first = signal.size() -
+      std::min(signal.size(), static_cast<size_t>(std::llround(window / dt)));
+    const auto [low, high] = std::minmax_element(signal.begin() + first, signal.end());
+    Oscillation result{(*high + *low) / 2, (*high - *low) / 2, 0};
+    std::vector<Real> crossings;
+    for (size_t i = first + 1; i < signal.size(); ++i)
+    {
+      const Real a = signal[i - 1] - result.mean, b = signal[i] - result.mean;
+      if (a < 0 && b >= 0)
+        crossings.push_back((i + a / (a - b)) * dt);
+    }
+    if (crossings.size() > 1)
+      result.frequency = (crossings.size() - 1) / (crossings.back() - crossings.front());
+    return result;
+  }
+
+  /// @brief Prints an oscillation in the way of the tables of the benchmark.
+  void printOscillation(const char* name, const Oscillation& value)
+  {
+    std::cout << name << ": " << value.mean << " +- " << value.amplitude << " ["
+              << value.frequency << " Hz]" << std::endl;
+  }
+
+  /**
+   * @brief Runs the flow around the rigid beam at Reynolds 200 (CFD3).
+   * @tparam Degree Degree of the velocity.
+   * @param[in] scheme Scheme.
+   */
+  template <size_t Degree>
+  void runVortexShedding(const Scheme& scheme)
   {
     size_t n = 16;
-    Real dt = 0.002, end = 6;
+    Real dt = 0.002, end = 6, window = 1;
     using Copos::Run::readOption;
     readOption("-n", n);
     readOption("-dt", dt);
     readOption("-T", end);
+    readOption("-window", window);
     const auto data = makeData(2, getRamp);
-    FixedMeshFlow<2> flow(data, Grid{n}.makeFluid(), dt);
+    FixedMeshFlow<2, Degree> flow(data, Grid{n}.makeFluid(), dt, scheme);
     const auto weight = makeWeight(flow);
-    FixedMeshFlow<2>::Velocity old(flow.vh);
-    while (flow.time < end)
+    std::vector<Real> drag, lift;
+    while (flow.time < end - dt / 2)
     {
-      old = flow.u;
       flow.step({Inlet, Wall, Circle, Interface}, {Outlet});
-      const Vector force = getForce(flow, weight, old);
+      const Vector force = getForce(flow, weight);
       std::cout << flow.time << ' ' << force(0) << ' ' << force(1) << std::endl;
+      drag.push_back(force(0));
+      lift.push_back(force(1));
     }
+    printOscillation("drag", measureOscillation(drag, dt, window));
+    printOscillation("lift", measureOscillation(lift, dt, window));
+  }
+
+  /**
+   * @brief Flow around the rigid beam at Reynolds 200 (CFD3).
+   *
+   * It prints the time and the forces, which should be 439.45 +- 5.62 and
+   * -11.89 +- 437.81 at 4.396 Hz. -degree 2 takes P2/P1, -order the order in time and
+   * -convection the factor of the convective subscale.
+   */
+  TEST(Copos_TurekHron, DISABLED_VortexShedding)
+  {
+    size_t degree = 1;
+    Scheme scheme;
+    using Copos::Run::readOption;
+    readOption("-degree", degree);
+    readOption("-order", scheme.order);
+    readOption("-convection", scheme.convection);
+    readOption("-divergence", scheme.divergence);
+    if (degree == 1)
+      runVortexShedding<1>(scheme);
+    else
+      runVortexShedding<2>(scheme);
+  }
+
+  /**
+   * @brief Runs the beam that the vortices move with the coupling of any order.
+   * @tparam Degree Degree of the velocity.
+   * @param[in] grid Resolution.
+   * @param[in] dt Time step.
+   * @param[in] end End of the run.
+   * @param[in] isStiff Whether it is FSI3 or FSI2.
+   * @param[in] scheme Scheme of the fluid, with the order in time of both sides.
+   * @param[in] coupling Data of the coupling.
+   */
+  template <size_t Degree>
+  void runOscillation(const Grid& grid, Real dt, Real end, bool isStiff,
+    const Scheme& scheme, const Copos::Coupling::Parameters& coupling)
+  {
+    Real window = 1;
+    Copos::Run::readOption("-window", window);
+    const auto data = makeData(isStiff ? 2 : 1, getRamp);
+    MultistepInteraction<Degree> flow(data, grid.makeFluid(), grid.makeBeam(), dt, scheme,
+      isStiff ? StiffBeam : HeavyBeam,
+      {.interface = Interface,
+        .clamp = Circle,
+        .walls = {Inlet, Wall, Circle},
+        .open = {Outlet}},
+      coupling);
+    const auto weight = makeWeight(flow);
+    std::array<std::vector<Real>, 4> signals;
+    flow.interact(std::llround(end / dt), [&](const auto& report) {
+      const Vector tip = getValueAt(flow.getDisplacement(), End);
+      const Vector force = getForce(flow, weight);
+      std::cout << flow.time << ' ' << tip(0) << ' ' << tip(1) << ' ' << force(0) << ' '
+                << force(1) << ' ' << report.iterations << ' ' << report.change
+                << std::endl;
+      signals[0].push_back(tip(0));
+      signals[1].push_back(tip(1));
+      signals[2].push_back(force(0));
+      signals[3].push_back(force(1));
+    });
+    printOscillation("x", measureOscillation(signals[0], dt, window));
+    printOscillation("y", measureOscillation(signals[1], dt, window));
+    printOscillation("drag", measureOscillation(signals[2], dt, window));
+    printOscillation("lift", measureOscillation(signals[3], dt, window));
   }
 
   /**
@@ -545,6 +670,9 @@ namespace
    *
    * It prints the time, the displacement of the end, the iterations of the step and the
    * last change of the wall.
+   *
+   * With -order the step is that of MultistepInteraction.h, -degree 2 takes P2/P1, and the
+   * forces are printed too.
    */
   TEST(Copos_TurekHron, DISABLED_Oscillation)
   {
@@ -566,6 +694,19 @@ namespace
     readOption("-scheme", scheme);
     coupling.scheme = Copos::Coupling::getScheme(scheme);
     const bool isStiff = number == 3;
+    Scheme step;
+    if (readOption("-order", step.order))
+    {
+      size_t degree = 2;
+      readOption("-degree", degree);
+      readOption("-convection", step.convection);
+      readOption("-divergence", step.divergence);
+      if (degree == 1)
+        runOscillation<1>({n}, dt, end, isStiff, step, coupling);
+      else
+        runOscillation<2>({n}, dt, end, isStiff, step, coupling);
+      return;
+    }
     Real speed = isStiff ? 2 : 1;
     readOption("-speed", speed);
     const auto data = makeData(speed, getRamp);
