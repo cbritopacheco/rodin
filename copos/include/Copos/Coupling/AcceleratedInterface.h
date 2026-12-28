@@ -12,26 +12,29 @@
 #define COPOS_COUPLING_ACCELERATEDINTERFACE_H
 
 #include <cstddef>
-#include <utility>
 #include <vector>
+
+#include <Eigen/Core>
 
 #include <Rodin/Geometry.h>
 #include <Rodin/Types.h>
 #include <Rodin/Variational.h>
 
-#include "Copos/Coupling/InterfaceAcceleration.h"
+#include "Copos/Coupling/InterfaceQuasiNewton.h"
 
 namespace Copos::Coupling
 {
   /**
-   * @brief Applies InterfaceAcceleration to two fields of the fluid on the interface.
+   * @brief Applies InterfaceQuasiNewton to two fields of the fluid on the interface.
    *
    * Both go in one vector, the velocity times the Robin coefficient, so that they have the
    * same unit. A degree of freedom outside the interface does not change.
    *
-   * @tparam Field Vector grid function of one process, for the traction and the velocity.
+   * @tparam Traction Vector grid function of one process.
+   * @tparam Velocity Vector grid function of one process. It may be in the space of the
+   *         wall.
    */
-  template <class Field>
+  template <class Traction, class Velocity>
   class AcceleratedInterface
   {
     public:
@@ -39,13 +42,56 @@ namespace Copos::Coupling
 
       /**
        * @brief Finds the degrees of freedom of the interface.
-       * @param[in] field Any field of the space.
-       * @param[in] interface Label of the faces of the interface.
+       * @param[in] traction Any field of the space of the traction.
+       * @param[in] velocity Any field of the space of the velocity.
+       * @param[in] interface Label of the faces of the interface, in both meshes.
        * @param[in] coefficient Robin coefficient (Pa s/m).
        */
-      AcceleratedInterface(
-        const Field& field, Rodin::Geometry::Attribute interface, Real coefficient)
-        : m_coefficient(coefficient)
+      AcceleratedInterface(const Traction& traction, const Velocity& velocity,
+        Rodin::Geometry::Attribute interface, Real coefficient)
+        : m_coefficient(coefficient),
+          m_tractionIndices(findIndices(traction, interface)),
+          m_velocityIndices(findIndices(velocity, interface))
+      {}
+
+      /**
+       * @brief Begins a time step with the data that the wall receives first.
+       * @param[in] traction Traction (Pa).
+       * @param[in] velocity Velocity of the fluid (m/s).
+       */
+      void beginStep(const Traction& traction, const Velocity& velocity)
+      {
+        m_acceleration.start();
+        m_iterate = gather(traction, velocity);
+      }
+
+      /**
+       * @brief Computes the next data for the wall.
+       * @param[in] newTraction Traction that the fluid has returned (Pa).
+       * @param[in] newVelocity Velocity that it has returned (m/s).
+       * @param[out] traction Next traction.
+       * @param[out] velocity Next velocity.
+       */
+      void advance(const Traction& newTraction, const Velocity& newVelocity,
+        Traction& traction, Velocity& velocity)
+      {
+        m_acceleration.add(m_iterate, gather(newTraction, newVelocity));
+        m_iterate = m_acceleration.getNext();
+        Eigen::Index i = 0;
+        for (const auto index : m_tractionIndices)
+          traction[index] = m_iterate(i++);
+        for (const auto index : m_velocityIndices)
+          velocity[index] = m_iterate(i++) / m_coefficient;
+        traction.flush();
+        velocity.flush();
+      }
+
+    private:
+      using Indices = std::vector<Rodin::Index>;
+
+      /// @brief Finds the degrees of freedom of a space on the faces with a label.
+      template <class Field>
+      static Indices findIndices(const Field& field, Rodin::Geometry::Attribute interface)
       {
         using Vector = Rodin::Math::SpatialVector<Real>;
         const auto& space = field.getFiniteElementSpace();
@@ -59,71 +105,35 @@ namespace Copos::Coupling
             dimension, [&](const Rodin::Geometry::Point&) { return one; }),
           interface);
         const Field& marked = mark;
+        Indices indices;
         for (size_t i = 0; i < space.getSize(); ++i)
         {
           if (marked[i] != 0)
-            m_indices.push_back(i);
+            indices.push_back(i);
         }
         marked.flush();
+        return indices;
       }
-
-      /**
-       * @brief Begins a time step with the data that the wall receives first.
-       * @param[in] traction Traction (Pa).
-       * @param[in] velocity Velocity of the fluid (m/s).
-       */
-      void beginStep(const Field& traction, const Field& velocity)
-      {
-        m_acceleration.beginStep();
-        m_iterate = gather(traction, velocity);
-      }
-
-      /**
-       * @brief Computes the next data for the wall.
-       * @param[in] newTraction Traction that the fluid has returned (Pa).
-       * @param[in] newVelocity Velocity that it has returned (m/s).
-       * @param[out] traction Next traction.
-       * @param[out] velocity Next velocity.
-       */
-      void advance(const Field& newTraction, const Field& newVelocity, Field& traction,
-        Field& velocity)
-      {
-        m_iterate = m_acceleration.advance(m_iterate, gather(newTraction, newVelocity));
-        const Eigen::Index count = m_indices.size();
-        for (Eigen::Index i = 0; i < count; ++i)
-        {
-          traction[m_indices[i]] = m_iterate(i);
-          velocity[m_indices[i]] = m_iterate(count + i) / m_coefficient;
-        }
-        traction.flush();
-        velocity.flush();
-      }
-
-    private:
-      using Data = InterfaceAcceleration::Vector;
 
       /// @brief Puts both fields in one vector.
-      Data gather(const Field& traction, const Field& velocity) const
+      Eigen::VectorXd gather(const Traction& traction, const Velocity& velocity) const
       {
-        const Eigen::Index count = m_indices.size();
-        Data data(2 * count);
-        for (Eigen::Index i = 0; i < count; ++i)
-        {
-          data(i) = traction[m_indices[i]];
-          data(count + i) = m_coefficient * velocity[m_indices[i]];
-        }
+        Eigen::VectorXd data(m_tractionIndices.size() + m_velocityIndices.size());
+        Eigen::Index i = 0;
+        for (const auto index : m_tractionIndices)
+          data(i++) = traction[index];
+        for (const auto index : m_velocityIndices)
+          data(i++) = m_coefficient * velocity[index];
         traction.flush();
         velocity.flush();
         return data;
       }
 
-      /// @brief Past steps whose iterations accelerate those of a step.
-      static constexpr size_t ReusedSteps = 4;
-
       Real m_coefficient;
-      std::vector<Rodin::Index> m_indices;
-      InterfaceAcceleration m_acceleration{ReusedSteps};
-      Data m_iterate; ///< Data that the wall has received last.
+      Indices m_tractionIndices;
+      Indices m_velocityIndices;
+      InterfaceQuasiNewton<Eigen::VectorXd> m_acceleration;
+      Eigen::VectorXd m_iterate; ///< Data that the wall has received last.
   };
 }
 

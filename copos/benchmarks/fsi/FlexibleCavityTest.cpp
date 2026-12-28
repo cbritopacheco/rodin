@@ -31,6 +31,10 @@
  * The coupling is that of PlaneInteraction.h, with a wall that weighs as much as the
  * fluid over it. Control: without the update of the traction, the Robin conditions let
  * the fluid cross the membrane.
+ *
+ * CoefficientDoesNotMatter iterates each step until the end with two coefficients, and the
+ * bottom moves in the same way. Control: a wall that receives the velocity of the P1 fluid
+ * alone, which is not its own inside the edges.
  */
 
 #include <algorithm>
@@ -130,52 +134,84 @@ namespace
 
   constexpr Cycle Reference{.peak = 0.2839, .trough = 0.2059, .mean = 0.2442};
 
+  /// @brief Resolution of a run.
+  struct Resolution
+  {
+    size_t cells; ///< On each side of the cavity.
+    size_t steps; ///< In each period.
+    size_t cycles; ///< Number of periods.
+  };
+
+  constexpr Copos::Coupling::Parameters Robin{.coefficient = 5};
+
   /**
    * @brief Advances from rest and gives the last period.
-   * @param[in] n Cells on each side of the cavity.
-   * @param[in] steps Time steps in each period.
-   * @param[in] cycles Number of periods.
-   * @param[in] updatesTraction False in the control.
+   * @param[in] resolution Mesh and steps.
+   * @param[in] coupling Data of the coupling.
+   * @param[in] options Choices of the step.
    */
-  Cycle run(size_t n, size_t steps, size_t cycles, bool updatesTraction = true)
+  Cycle run(const Resolution& resolution,
+    const Copos::Coupling::Parameters& coupling = Robin, InteractionOptions options = {})
   {
-    // It hardly matters: with 20 the mean of the coarse case changes by 0.4 %.
-    constexpr Real Coefficient = 5;
+    const auto [n, steps, cycles] = resolution;
+    options.newmark = Copos::Coronary::getNewmarkParameters(1);
     const auto data = makeData();
-    PlaneInteraction flow(data, makeFluid(n), makeMembrane(n), Period / steps, Membrane,
+    PlaneInteraction flow(data, makeFluid(n), makeMembrane(n), Period / steps, {},
+      Membrane,
       {.interface = Interface, .clamp = Clamp, .walls = {Moving, Side}, .open = {Outlet}},
-      {.coefficient = Coefficient}, Copos::Coronary::getNewmarkParameters(1));
-    flow.updatesTraction = updatesTraction;
+      coupling, options);
     Cycle cycle;
-    for (size_t i = 0; i < cycles; ++i)
-    {
-      cycle = {};
-      for (size_t step = 0; step < steps; ++step)
+    size_t step = 0, iterations = 0;
+    flow.interact(steps * cycles, [&](const auto& report) {
+      if (step++ % steps == 0)
       {
-        flow.interact();
-        const Real height = getValueAt(flow.getDisplacement(), {0.5, 0})(1);
-        cycle.peak = std::max(cycle.peak, height);
-        cycle.trough = std::min(cycle.trough, height);
-        cycle.mean += height / steps;
+        cycle = {};
+        iterations = 0;
       }
-      std::cout << "n " << n << ", steps " << steps << ", period " << i + 1 << ": peak "
-                << cycle.peak << ", trough " << cycle.trough << ", mean " << cycle.mean
-                << std::endl;
-    }
+      const Real height = getValueAt(flow.getDisplacement(), {0.5, 0})(1);
+      cycle.peak = std::max(cycle.peak, height);
+      cycle.trough = std::min(cycle.trough, height);
+      cycle.mean += height / steps;
+      iterations += report.iterations;
+      if (step % steps == 0)
+      {
+        std::cout << "n " << n << ", steps " << steps << ", period " << step / steps
+                  << ": peak " << cycle.peak << ", trough " << cycle.trough << ", mean "
+                  << cycle.mean << ", iterations " << Real(iterations) / steps
+                  << std::endl;
+      }
+    });
     return cycle;
   }
 
   TEST(Copos_FlexibleCavity, BottomBeats)
   {
     constexpr size_t Cells = 16, Steps = 50, Cycles = 7;
-    const Cycle cycle = run(Cells, Steps, Cycles);
+    const Cycle cycle = run({Cells, Steps, Cycles});
     EXPECT_NEAR(cycle.peak / Reference.peak, 1, 0.1);
     EXPECT_NEAR(cycle.trough / Reference.trough, 1, 0.05);
     EXPECT_NEAR(cycle.mean / Reference.mean, 1, 0.05);
 
     // The control is periodic after five periods.
-    const Cycle control = run(Cells, Steps, Cycles - 2, false);
+    const Cycle control =
+      run({Cells, Steps, Cycles - 2}, Robin, {.updatesTraction = false});
     EXPECT_GT(std::abs(control.mean / Reference.mean - 1), 0.2);
+  }
+
+  TEST(Copos_FlexibleCavity, CoefficientDoesNotMatter)
+  {
+    // Only the start, where the wall moves the most, until the iterations converge.
+    const auto getChange = [](const InteractionOptions& options) {
+      constexpr Resolution Start{16, 50, 1};
+      Copos::Coupling::Parameters coupling{
+        .coefficient = 5, .iterations = 60, .tolerance = 1e-7};
+      const Real peak = run(Start, coupling, options).peak;
+      coupling.coefficient *= 10;
+      return std::abs(run(Start, coupling, options).peak / peak - 1);
+    };
+    EXPECT_LT(getChange({}), 1e-4);
+    // Control: the P2 wall keeps the load of the slip that P1 does not see.
+    EXPECT_GT(getChange({.cancelsSlip = false}), 0.03);
   }
 
   /// @brief Finer meshes and steps, to look at by hand.
@@ -184,7 +220,7 @@ namespace
     std::vector<Real> peak, trough, mean;
     for (size_t n : {16, 32, 64})
     {
-      const Cycle cycle = run(n, 100, 7);
+      const Cycle cycle = run({n, 100, 7});
       peak.push_back(std::abs(cycle.peak / Reference.peak - 1));
       trough.push_back(std::abs(cycle.trough / Reference.trough - 1));
       mean.push_back(std::abs(cycle.mean / Reference.mean - 1));

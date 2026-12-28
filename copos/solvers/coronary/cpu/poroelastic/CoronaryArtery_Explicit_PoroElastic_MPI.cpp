@@ -47,6 +47,7 @@
  *   mpirun -n 50 CoronaryArtery_Explicit_PoroElastic_MPI -coronary_scenario healthy
  */
 
+#include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <fstream>
@@ -181,14 +182,14 @@ int main(int argc, char** argv)
 
     // One sweep takes the data x = (T, g) of the interface to H(x): the wall under g, the
     // mesh, the blood under T, and the new T and g. IQN-ILS looks for x = H(x).
-    using QuasiNewton = Copos::Coupling::InterfaceQuasiNewton<decltype(interface.datum)>;
-    QuasiNewton quasiNewton(cfg.quasiNewton);
+    using InterfaceData = std::array<decltype(interface.datum), 2>;
+    Copos::Coupling::InterfaceQuasiNewton<InterfaceData> quasiNewton(cfg.quasiNewton);
 
     for (std::size_t step = 1; step <= cfg.nsteps; ++step)
     {
       loop.advance(step, blood.getOutletAreas());
       wall.start(step, loop.getHeartMotion());
-      quasiNewton.start(step);
+      quasiNewton.start();
       if (isRoot)
       {
         Copos::Run::warnUnreadOptions();
@@ -203,7 +204,7 @@ int main(int argc, char** argv)
       while (!isDone)
       {
         ++sweep;
-        const QuasiNewton::State data{interface.traction, interface.datum};
+        const InterfaceData data{interface.traction, interface.datum};
         wall.solve();
         interface.moveMesh();
         // With theta the blood takes the traction that the wall has just had. It comes
@@ -222,7 +223,7 @@ int main(int argc, char** argv)
         isDone = residual <= cfg.coupling.tolerance || sweep == cfg.coupling.iterations;
         if (!isDone)
         {
-          const QuasiNewton::State next = quasiNewton.getNext();
+          const InterfaceData next = quasiNewton.getNext();
           interface.traction = next[0];
           interface.datum = next[1];
           interface.sendDatum();

@@ -1172,19 +1172,13 @@
   {
    "file": "copos/include/Copos/Coupling/InterfaceQuasiNewton.h",
    "role": "Acelera las pasadas entre la sangre y la pared (IQN-ILS) con las diferencias de las pasadas anteriores, también las de los últimos pasos de tiempo.",
-   "used_by": "`CoronaryArtery_Explicit_PoroElastic_MPI`.",
-   "notes": "En cada pasada, `add` toma los datos y su imagen y devuelve el residuo relativo; `getNext` da los datos de la siguiente. `start` abre el paso."
-  },
-  {
-   "file": "copos/include/Copos/Coupling/InterfaceAcceleration.h",
-   "role": "Aceleración IQN-ILS de las iteraciones de la interfaz, sobre un vector pequeño.",
-   "used_by": "`AcceleratedInterface.h`; `MultistepCouplingTest`.",
-   "notes": "El punto fijo no cambia. `InterfaceQuasiNewton.h` hace lo mismo con campos repartidos entre procesos."
+   "used_by": "`CoronaryArtery_Explicit_PoroElastic_MPI`, con parejas de campos repartidos entre procesos; `AcceleratedInterface.h`, con vectores pequeños; `MultistepCouplingTest`.",
+   "notes": "En cada pasada, `add` toma los datos y su imagen y devuelve el residuo relativo; `getNext` da los datos de la siguiente. `start` abre el paso. El punto fijo no cambia. Los mínimos cuadrados se resuelven con Gram-Schmidt, de la diferencia más nueva a la más vieja, y se deja fuera la que casi se queda en nada (menos de 1e-7 de la más larga): depende de otras más nuevas o es ruido de los solvers lineales. Sirve para cualquier vector con las funciones `dot` y `axpy`."
   },
   {
    "file": "copos/include/Copos/Coupling/AcceleratedInterface.h",
-   "role": "Aplica `InterfaceAcceleration.h` a la tracción y a la velocidad de la sangre en los nodos de la interfaz.",
-   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `TurekHronTest`.",
+   "role": "Aplica `InterfaceQuasiNewton.h` a la tracción y a la velocidad de la sangre en los nodos de la interfaz.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `TurekHronTest`, `FlexibleCavityTest`, `MultistepCouplingTest`.",
    "notes": "Para un solo proceso. La velocidad va multiplicada por el coeficiente de Robin, y así las dos partes tienen la misma unidad."
   },
   {
@@ -1664,7 +1658,7 @@
   {
    "file": "copos/include/Copos/Flow/FlowHistory.h",
    "role": "Paso de flujo con BDF de orden 1 a 3 en una malla que se mueve, con la ley de conservación geométrica del esquema.",
-   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `ExactFlowTest`, `MovingMeshTest`, `TurekHronTest`.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `ExactFlowTest`, `FlexibleCavityTest`, `MovingMeshTest`, `MultistepCouplingTest`, `TurekHronTest`.",
    "notes": "Con BDF2, malla fija y paso constante la energía G no crece. En una malla que se mueve queda un término sin signo, y BDF3 no tiene esa ley. La subescala de la convección es de orden 1."
   },
   {
@@ -1718,7 +1712,7 @@
   {
    "file": "copos/include/Copos/Coronary/BackwardWall.h",
    "role": "La pared con los mismos coeficientes BDF que la sangre, para que las dos caras compartan una sola velocidad.",
-   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `MultistepCouplingTest`, `TurekHronTest`.",
+   "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `FlexibleCavityTest`, `MultistepCouplingTest`, `TurekHronTest`.",
    "notes": "Ocupa el lugar de Newmark. Con `rest` el primer paso ya tiene el orden del esquema, si la pared parte quieta."
   }
  ]

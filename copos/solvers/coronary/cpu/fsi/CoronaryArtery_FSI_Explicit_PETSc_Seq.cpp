@@ -383,7 +383,7 @@ int main(int argc, char** argv)
       return wallStep.accept();
     };
     Copos::Coupling::AcceleratedInterface accelerated(
-      interfaceTraction, BoundaryFluid::FSI, robinAlpha);
+      interfaceTraction, receivedVelocity, BoundaryFluid::FSI, robinAlpha);
     const auto moveMesh = [&] {
       lift.move(dt);
       if (isSecondOrder)

@@ -169,11 +169,11 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `WindkesselTest` | la salida de dos tubos y una capacidad da el paso exacto con sangre newtoniana (1e-6), la resistencia de Poiseuille, y se detiene sin solución | sin la presión del músculo la presión cambia más de un 10 % |
 | `InterfaceTest` | parejas de caras y de vértices entre las mallas de sangre y pared, con otra numeración; un punto conserva su posición al cambiar de malla, y su partícula cuando los vértices de una se deslizan (1e-12) | una malla desplazada una milésima: se rechaza; el punto más cercano en el espacio se aleja 0,1 |
 | `ExplicitCouplingTest` | los dos métodos en un modo de un tubo con 50 veces más masa de sangre que de pared: la energía no crece, solo Robin-Robin disipa en la interfaz, error de orden 1, θ es el del artículo y deja la mitad de diferencia entre las velocidades, y al iterar se llega a la solución acoplada | θ con una pared sin amortiguar; θ con dos correcciones y sangre muy ligera; Dirichlet-Neumann |
-| `MultistepCouplingTest` | BDF2 en la sangre, la malla y la pared, en un modo de un tubo y sangre 50 veces más pesada: iterado hasta converger da orden 2 (unas 3 iteraciones con aceleración IQN-ILS) y la norma G no crece para Δt de 1 ms a 10 s (es un teorema). Una membrana P2 bajo una caja de fluido P2/P1: la norma G baja en cada paso (medido), y la energía final no depende del coeficiente de Robin (α y 10 α, 1e-3) | BDF1: orden 1; BDF3: la energía crece; una sola resolución por paso: orden 1 y explota, en el modo y en la membrana |
+| `MultistepCouplingTest` | BDF2 en la sangre, la malla y la pared, en un modo de un tubo y sangre 50 veces más pesada: iterado hasta converger da orden 2 (unas 3 iteraciones con aceleración IQN-ILS) y la norma G no crece para Δt de 1 ms a 10 s (es un teorema). Una membrana P2 bajo una caja de fluido P2/P1: la norma G baja en cada paso (medido), y la energía final no depende del coeficiente de Robin (α y 10 α, 1e-3). La aceleración encuentra el punto fijo de una interfaz lineal aunque sus columnas sean casi paralelas o muy cortas (1e-14/ángulo) | BDF1: orden 1; BDF3: la energía crece; una sola resolución por paso: orden 1 y explota, en el modo y en la membrana; ecuaciones normales en la aceleración: con un ángulo de 1e-5 el error es unas 10⁴ veces mayor |
 | `CouplingConvergenceTest` | los dos métodos con la solución manufacturada de He, Wick, Yue y Zheng: el error baja de 4 a 7 veces con h/2 y Δt/4 | sin actualizar la reacción el error no baja |
 | `ThickWallTest` | la pared extruida es exacta sobre una cara plana y no se pliega sobre un surco; la ley con tensión previa es la derivada de su energía; la carga de la imagen no mueve la pared (1e-9) | la misma carga sin la tensión previa |
 | `TurekHronTest` | el banco de pruebas de Turek y Hron, un canal con una viga elástica detrás de un círculo. CFD1, viga rígida: arrastre y sustentación a un 0,6 y un 0,8 % de la referencia, orden mayor que 1,6. CSM1, viga bajo su peso, P2: extremo a un 0,16 y un 0,09 %, orden 1,85. FSI1, acoplado con la misma densidad en los dos lados: a un 2 % en las fuerzas y a un 4 y un 7 % en el desplazamiento con la malla gruesa | gradiente de presión sin proyectar: error del arrastre 1,8 veces mayor (la sustentación no lo nota); elasticidad lineal: la viga no se acorta; viga P1: se dobla un 41 % menos; sin actualizar la tracción el fluido cruza la viga y la sustentación falla un 23 % |
-| `FlexibleCavityTest` | cavidad con tapa oscilante y fondo flexible (Wall, Mok) en 16 × 16: en el séptimo periodo el centro del fondo late entre 0,211 y 0,258 m con media 0,234; las soluciones de Kratos y solids4foam en 96 × 96 dan de 0,206 a 0,284 con media 0,244 | sin actualizar la tracción el fluido cruza el fondo y la media falla un 38 % |
+| `FlexibleCavityTest` | cavidad con tapa oscilante y fondo flexible (Wall, Mok) en 16 × 16: en el séptimo periodo el centro del fondo late entre 0,211 y 0,258 m con media 0,234; las soluciones de Kratos y solids4foam en 96 × 96 dan de 0,206 a 0,284 con media 0,244. Iterado hasta converger, α y 10 α dan el mismo movimiento (1e-4) | sin actualizar la tracción el fluido cruza el fondo y la media falla un 38 %; si la pared P2 recibe solo la velocidad P1 del fluido, 10 α cambia el primer máximo un 6,9 % |
 | `CoronaryTubeTheta`, `…ThetaP2P1`, `…ThetaAitken`, `…PoroelasticTheta`, `…PoroelasticSerialTheta` | los mismos programas del tubo con el método θ: límite de 0,05 para el volumen con seis correcciones, y en los poroelásticos el de Robin-Robin, 0,01 con 40 | Robin-Robin en P1/P1 no cumple 0,05 |
 | `AtriumChamber`, `…Parallel`, `…Robin` | `AtriumFSI_Theta_PETSc_MPI` en una cámara pequeña, 40 pasos: el volumen que gana la luz es la sangre que entra (0,6 % del caudal con las tres correcciones de fábrica), y lo que falta es lo que cruza la pared | coeficiente de Robin 20 veces menor: 16 % |
 | `AtriumChamberBeat` | el mismo programa, un latido entero con pasos de 5 ms: la pared no se pandea cuando la presión baja de la media (se mueve menos de un 10 % del radio) | sin la tensión previa se movía 5 cm (medido a mano) |
@@ -226,13 +226,13 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 ### Turek-Hron y la cavidad en mallas finas
 
 Las corren a mano `TurekHronTest --gtest_also_run_disabled_tests --gtest_filter=*InteractionFine` (unos cinco minutos) y
-`FlexibleCavityTest --gtest_also_run_disabled_tests` (unos nueve). FSI1, con Δt = 0,5 s y tres correcciones:
+`FlexibleCavityTest --gtest_also_run_disabled_tests` (unos nueve). FSI1, con Δt = 0,5 s y tres correcciones aceleradas:
 
 | celdas del fluido | arrastre (N/m) | sustentación (N/m) | $u_x$ (mm) | $u_y$ (mm) |
 |---|---|---|---|---|
-| 2 784 | 14,570 | 0,7791 | 0,02440 | 0,8505 |
-| 11 136 | 14,381 | 0,7674 | 0,02336 | 0,8308 |
-| 44 544 | 14,325 | 0,7656 | 0,02294 | 0,8256 |
+| 2 784 | 14,569 | 0,7790 | 0,02440 | 0,8503 |
+| 11 136 | 14,379 | 0,7674 | 0,02337 | 0,8309 |
+| 44 544 | 14,324 | 0,7655 | 0,02294 | 0,8254 |
 | referencia (featflow, nivel 7+0) | 14,294 | 0,7637 | 0,02270 | 0,8209 |
 | otro programa, P2/P1 estacionario, 15 107 celdas | 14,285 | 0,7644 | 0,02269 | 0,8181 |
 
@@ -243,9 +243,9 @@ Cavidad, séptimo periodo, Δt = 0,05 s:
 
 | malla | máximo (m) | mínimo (m) | media (m) |
 |---|---|---|---|
-| 16 × 16 | 0,2567 | 0,2091 | 0,2322 |
-| 32 × 32 | 0,2706 | 0,2092 | 0,2394 |
-| 64 × 64 | 0,2768 | 0,2089 | 0,2425 |
+| 16 × 16 | 0,2567 | 0,2090 | 0,2322 |
+| 32 × 32 | 0,2706 | 0,2091 | 0,2394 |
+| 64 × 64 | 0,2768 | 0,2088 | 0,2424 |
 | Kratos, 96 × 96, Δt = 0,025 s | 0,2839 | 0,2059 | 0,2442 |
 | solids4foam, 96 × 96, Δt = 0,025 s | 0,2861 | 0,2044 | 0,2445 |
 | Kratos extrapolado a malla cero | 0,2818 | 0,2051 | 0,2430 |
@@ -254,9 +254,25 @@ En 32 × 32, un paso de 0,025 s cambia el máximo un 0,04 %: lo que falta es de 
 queda corto más que los otros dos: en 64 × 64 el máximo de Kratos es 0,2850 y el de solids4foam 0,2870. El mínimo no
 converge en estas mallas: está un 1,5 % por encima en las tres.
 
+La pared es P2 y la sangre P1, así que sus velocidades difieren dentro de cada arista. Antes la pared recibía solo la
+velocidad de la sangre y le quedaba una carga proporcional al coeficiente de Robin; ahora recibe también esa diferencia
+(`PlaneInteraction.h`). Medido en 16 × 16 con Δt = 0,1 s, cada paso iterado hasta un cambio relativo de 10⁻⁸:
+
+| la pared recibe | α (Pa s/m) | primer máximo (m) | séptimo máximo (m) | séptimo mínimo (m) |
+|---|---|---|---|---|
+| la velocidad de la sangre | 5 | 0,06855 | 0,25748 | 0,21067 |
+| la velocidad de la sangre | 50 | 0,07327 | 0,25727 | 0,21201 |
+| además, la diferencia | 5 | 0,06781 | 0,25750 | 0,21055 |
+| además, la diferencia | 50 | 0,06781 | 0,25750 | 0,21055 |
+
+El defecto cambiaba el arranque y casi nada el régimen periódico: la tabla de arriba solo se ha movido en la cuarta
+cifra, y en FSI1 la diferencia desaparece cuando la pared se para. Dar a la sangre la velocidad de la pared en su propio
+espacio no lo arregla en P1: es la de la malla. La aceleración baja las iteraciones de 24 a 5,5 por paso con α = 5 y de
+31 a 8 con α = 50 (primer periodo, tolerancia 10⁻⁷), y con tres correcciones ya da el resultado convergido hasta 10⁻⁵ m.
+
 ### Turek-Hron que oscila: CFD3, FSI2 y FSI3
 
-Reynolds 200 y 100, con la entrada que crece en 2 s. El paso es el de `FlowHistory.h` y `MultistepInteraction.h`: P2/P1
+Reynolds 200 y 100, con la entrada que crece en 2 s. El paso es el de `PlaneInteraction.h`: P2/P1
 con estabilización de la divergencia y sin subescala convectiva, BDF2 en el fluido, la malla y la viga, y las dos caras
 iteradas hasta un cambio relativo de 10⁻⁵ (de 4 a 5 iteraciones de media, 21 como mucho). A mano, en un núcleo de CPU:
 
@@ -290,11 +306,11 @@ FSI, 2 784 celdas en el fluido y 96 en la viga:
 |---|---|---|---|---|---|---|
 | FSI3, P1/P1, BDF2, Δt 5 ms | −0,034 | −0,13, no vibra | 369 | 15 | 0 | 2,4 |
 | FSI3, P2/P1, Euler implícito, 5 ms | −1,57 ± 1,49 | 1,3 ± 24,7 | 439,1 ± 16,9 | 9,1 ± 148 | 10,2 y 5,08 | 8,3 |
-| FSI3, P2/P1, BDF2, 5 ms | −3,27 ± 3,08 | 1,29 ± 37,2 | 463,0 ± 27,6 | 3,2 ± 157 | 10,7 y 5,35 | 7,6 |
+| FSI3, P2/P1, BDF2, 5 ms | −3,27 ± 3,08 | 1,29 ± 37,2 | 463,1 ± 27,6 | 3,4 ± 157 | 10,7 y 5,35 | 7,6 |
 | lo mismo, 2,5 ms | −3,14 ± 2,97 | 1,28 ± 36,4 | 454,4 ± 32,3 | 2,9 ± 172 | 10,8 y 5,42 | 11,1 |
 | lo mismo, 2,5 ms, malla de 11 136 y 384 celdas | −2,93 ± 2,76 | 1,39 ± 35,2 | 461,0 ± 26,5 | 2,7 ± 153 | 10,9 y 5,44 | 49 |
 | referencia FSI3 | −2,69 ± 2,53 | 1,48 ± 34,38 | 457,3 ± 22,66 | 2,22 ± 149,78 | 10,9 y 5,3 | |
-| FSI2, P2/P1, BDF2, 10 ms | −14,9 ± 13,1 | 1,3 ± 79,8 | 210,8 ± 75,6 | 1,2 ± 227 | 3,77 y 1,89 | 9,9 |
+| FSI2, P2/P1, BDF2, 10 ms | −14,9 ± 13,0 | 1,4 ± 79,8 | 210,7 ± 75,5 | 1,1 ± 226 | 3,78 y 1,89 | 9,2 |
 | referencia FSI2 | −14,58 ± 12,44 | 1,23 ± 80,6 | 208,83 ± 73,75 | 0,88 ± 234,2 | 3,8 y 2,0 | |
 
 Con P1/P1 la viga queda quieta aunque el tiempo sea de orden 2. Con P2/P1 y Euler implícito vibra, pero tarda el doble en
@@ -302,7 +318,8 @@ empezar y se queda en un 72 % de la amplitud. La amplitud de FSI3 baja hacia la 
 35,2 mm frente a 34,4. En la malla fina, la media del arrastre está a un 0,8 % de la referencia, y las amplitudes del
 arrastre y la sustentación a un 17 % y un 2 %. Con α = 10⁵ en lugar de 10⁴ (5 ms) el resultado es el mismo: 37,2 mm,
 463,2 ± 27,6 y 3,0 ± 157 N/m. Para eso el fluido recibe la velocidad P2 de la viga; con la de la malla, que es P1, la
-sustentación bajaba a ± 133 N/m con α = 10⁵.
+sustentación bajaba a ± 133 N/m con α = 10⁵. Las filas de Euler implícito y de 2,5 ms y la prueba con α = 10⁵ son de antes
+de unir las dos versiones de la aceleración, un cambio que en la de 5 ms movió las amplitudes menos de un 0,2 %.
 
 `CoronaryArtery_FSI_Explicit_PETSc_Seq -coronary_time_order 2`, en el tubo de `CoronaryTubeP2P1`, sin subescala convectiva
 e iterado hasta 10⁻⁷, con pasos de 2, 1, 0,5 y 0,25 ms hasta 20 ms: las diferencias del caudal entre pasos sucesivos bajan

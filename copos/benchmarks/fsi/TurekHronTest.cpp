@@ -61,7 +61,6 @@
 
 #include "Copos/Coronary/Harmonic.h"
 
-#include "MultistepInteraction.h"
 #include "PlaneInteraction.h"
 
 using namespace Copos::Benchmarks;
@@ -407,22 +406,26 @@ namespace
 
   /**
    * @brief Coupled problem of the benchmark.
+   * @tparam Degree Degree of the velocity of the fluid.
    * @param[in] data Flow of the inlet. It must outlive the result.
    * @param[in] grid Resolution.
    * @param[in] step Time step.
+   * @param[in] scheme Scheme of the fluid, with the order in time of both sides.
    * @param[in] beam Material of the beam.
    * @param[in] coupling Data of the coupling.
-   * @param[in] gamma Parameter of the Newmark scheme of the beam.
+   * @param[in] options Other choices of the step.
    */
-  PlaneInteraction makeInteraction(const ExactFlow<2>& data, const Grid& grid, Real step,
-    const WallMaterial& beam, const Copos::Coupling::Parameters& coupling, Real gamma)
+  template <size_t Degree = 1>
+  PlaneInteraction<Degree> makeInteraction(const ExactFlow<2>& data, const Grid& grid,
+    Real step, const Scheme& scheme, const WallMaterial& beam,
+    const Copos::Coupling::Parameters& coupling, const InteractionOptions& options)
   {
-    return {data, grid.makeFluid(), grid.makeBeam(), step, beam,
+    return {data, grid.makeFluid(), grid.makeBeam(), step, scheme, beam,
       {.interface = Interface,
         .clamp = Circle,
         .walls = {Inlet, Wall, Circle},
         .open = {Outlet}},
-      coupling, Copos::Coronary::getNewmarkParameters(gamma)};
+      coupling, options};
   }
 
   /**
@@ -441,9 +444,11 @@ namespace
     constexpr Real Coefficient = 1000;
     const auto data = makeData(SlowSpeed);
     PlaneInteraction flow =
-      makeInteraction(data, {n}, Step, SoftBeam, {.coefficient = Coefficient}, 1);
-    flow.updatesTraction = updatesTraction;
+      makeInteraction(data, {n}, Step, {}, SoftBeam, {.coefficient = Coefficient},
+        {.newmark = Copos::Coronary::getNewmarkParameters(1),
+          .updatesTraction = updatesTraction});
     solveRigid(flow);
+    flow.startFlow();
     return advanceToSteady(flow, [&] {
       flow.interact();
       return Vector(getValueAt(flow.getDisplacement(), End));
@@ -618,33 +623,37 @@ namespace
       runVortexShedding<2>(scheme);
   }
 
+  /// @brief Data of a run of the beam that the vortices move.
+  struct OscillationCase
+  {
+    Grid grid{16};
+    Real dt = 0.002;
+    Real end = 6;
+    Real window = 1; ///< Duration of the end that counts for the oscillation.
+    Real speed = 2; ///< Mean velocity of the inlet.
+    Real push = 0; ///< Acceleration that moves the beam (m/s^2).
+    Real release = 0.02; ///< Time at which it ends.
+    WallMaterial beam = StiffBeam;
+    Scheme scheme;
+    Copos::Coupling::Parameters coupling{.coefficient = 5e4};
+    InteractionOptions options;
+  };
+
   /**
-   * @brief Runs the beam that the vortices move with the coupling of any order.
+   * @brief Runs the beam that the vortices move.
    * @tparam Degree Degree of the velocity.
-   * @param[in] grid Resolution.
-   * @param[in] dt Time step.
-   * @param[in] end End of the run.
-   * @param[in] isStiff Whether it is FSI3 or FSI2.
-   * @param[in] scheme Scheme of the fluid, with the order in time of both sides.
-   * @param[in] coupling Data of the coupling.
+   * @param[in] run Data.
    */
   template <size_t Degree>
-  void runOscillation(const Grid& grid, Real dt, Real end, bool isStiff,
-    const Scheme& scheme, const Copos::Coupling::Parameters& coupling)
+  void runOscillation(const OscillationCase& run)
   {
-    Real window = 1;
-    Copos::Run::readOption("-window", window);
-    const auto data = makeData(isStiff ? 2 : 1, getRamp);
-    MultistepInteraction<Degree> flow(data, grid.makeFluid(), grid.makeBeam(), dt, scheme,
-      isStiff ? StiffBeam : HeavyBeam,
-      {.interface = Interface,
-        .clamp = Circle,
-        .walls = {Inlet, Wall, Circle},
-        .open = {Outlet}},
-      coupling);
+    const auto data = makeData(run.speed, getRamp);
+    auto flow = makeInteraction<Degree>(
+      data, run.grid, run.dt, run.scheme, run.beam, run.coupling, run.options);
     const auto weight = makeWeight(flow);
     std::array<std::vector<Real>, 4> signals;
-    flow.interact(std::llround(end / dt), [&](const auto& report) {
+    flow.push = {0, run.push};
+    flow.interact(std::llround(run.end / run.dt), [&](const auto& report) {
       const Vector tip = getValueAt(flow.getDisplacement(), End);
       const Vector force = getForce(flow, weight);
       std::cout << flow.time << ' ' << tip(0) << ' ' << tip(1) << ' ' << force(0) << ' '
@@ -654,11 +663,12 @@ namespace
       signals[1].push_back(tip(1));
       signals[2].push_back(force(0));
       signals[3].push_back(force(1));
+      if (flow.time > run.release - 0.5 * run.dt)
+        flow.push = {0, 0};
     });
-    printOscillation("x", measureOscillation(signals[0], dt, window));
-    printOscillation("y", measureOscillation(signals[1], dt, window));
-    printOscillation("drag", measureOscillation(signals[2], dt, window));
-    printOscillation("lift", measureOscillation(signals[3], dt, window));
+    constexpr std::array Names{"x", "y", "drag", "lift"};
+    for (size_t i = 0; i < Names.size(); ++i)
+      printOscillation(Names[i], measureOscillation(signals[i], run.dt, run.window));
   }
 
   /**
@@ -668,58 +678,51 @@ namespace
    * that lasts until -release. It is the test of the coefficient of the coupling, because
    * the beam swings without vortices.
    *
-   * It prints the time, the displacement of the end, the iterations of the step and the
-   * last change of the wall.
+   * It prints the time, the displacement of the end, the forces, the iterations of the step
+   * and the last change of the wall.
    *
-   * With -order the step is that of MultistepInteraction.h, -degree 2 takes P2/P1, and the
-   * forces are printed too.
+   * -order is the order in time and -degree 2 takes P2/P1. With -gamma the wall follows the
+   * Newmark scheme, with -order 1, and -accelerate 0 gives plain iterations, which
+   * -scheme theta needs.
    */
   TEST(Copos_TurekHron, DISABLED_Oscillation)
   {
-    size_t n = 16, number = 3;
-    Real dt = 0.002, end = 6, gamma = 0.5, push = 0, release = 0.02;
-    Copos::Coupling::Parameters coupling{.coefficient = 5e4};
+    size_t n = 16, number = 3, degree = 2, accelerates = 1;
+    Real gamma = 1;
+    OscillationCase run;
     using Copos::Run::readOption;
-    readOption("-n", n);
     readOption("-case", number);
-    readOption("-dt", dt);
-    readOption("-T", end);
-    readOption("-gamma", gamma);
-    readOption("-push", push);
-    readOption("-release", release);
-    readOption("-alpha", coupling.coefficient);
-    readOption("-iterations", coupling.iterations);
-    readOption("-tolerance", coupling.tolerance);
-    std::string scheme = getName(coupling.scheme);
+    if (number == 2)
+    {
+      run.beam = HeavyBeam;
+      run.speed = 1;
+    }
+    readOption("-n", n);
+    run.grid = {n};
+    readOption("-dt", run.dt);
+    readOption("-T", run.end);
+    readOption("-window", run.window);
+    readOption("-speed", run.speed);
+    readOption("-push", run.push);
+    readOption("-release", run.release);
+    readOption("-alpha", run.coupling.coefficient);
+    readOption("-iterations", run.coupling.iterations);
+    readOption("-tolerance", run.coupling.tolerance);
+    std::string scheme = Copos::Coupling::getName(run.coupling.scheme);
     readOption("-scheme", scheme);
-    coupling.scheme = Copos::Coupling::getScheme(scheme);
-    const bool isStiff = number == 3;
-    Scheme step;
-    if (readOption("-order", step.order))
-    {
-      size_t degree = 2;
-      readOption("-degree", degree);
-      readOption("-convection", step.convection);
-      readOption("-divergence", step.divergence);
-      if (degree == 1)
-        runOscillation<1>({n}, dt, end, isStiff, step, coupling);
-      else
-        runOscillation<2>({n}, dt, end, isStiff, step, coupling);
-      return;
-    }
-    Real speed = isStiff ? 2 : 1;
-    readOption("-speed", speed);
-    const auto data = makeData(speed, getRamp);
-    PlaneInteraction flow =
-      makeInteraction(data, {n}, dt, isStiff ? StiffBeam : HeavyBeam, coupling, gamma);
-    while (flow.time < end - 0.5 * dt)
-    {
-      flow.push = {0, flow.time < release - 0.5 * dt ? push : 0};
-      const auto report = flow.interact();
-      const Vector tip = getValueAt(flow.getDisplacement(), End);
-      std::cout << flow.time << ' ' << tip(0) << ' ' << tip(1) << ' ' << report.iterations
-                << ' ' << report.change << std::endl;
-    }
+    run.coupling.scheme = Copos::Coupling::getScheme(scheme);
+    readOption("-order", run.scheme.order);
+    readOption("-convection", run.scheme.convection);
+    readOption("-divergence", run.scheme.divergence);
+    if (readOption("-gamma", gamma))
+      run.options.newmark = Copos::Coronary::getNewmarkParameters(gamma);
+    readOption("-accelerate", accelerates);
+    run.options.accelerates = accelerates != 0;
+    readOption("-degree", degree);
+    if (degree == 1)
+      runOscillation<1>(run);
+    else
+      runOscillation<2>(run);
   }
 }
 

@@ -154,6 +154,12 @@ acompañado de V3.
 - θ no se relaja: su reacción es la de la velocidad que la pared acaba de tener. Con Aitken explotaba.
 - Con aceleración de la interfaz (IQN) la reacción y la velocidad extrapoladas ya no corresponden. θ usa entonces el dato
   que recibió la pared, $\lambda^*=g-\alpha\dot d$.
+- Si la pared tiene más grado que la sangre, sus velocidades difieren dentro de cada cara en un $e$ de tamaño $h^2$ que no
+  se va con las iteraciones, y la condición de Robin deja en la pared la carga $\alpha e$. La pared debe recibir
+  $u+e$, con el $e$ de su última iteración. Medido con sangre P1 y pared P2: al multiplicar α por 10, un arranque
+  convergido cambiaba un 7 %, y ahora menos de un 0,001 %. Los programas tienen paredes P1 y no lo necesitan.
+- La aceleración ve la interfaz como un punto fijo $x=H(x)$: todo lo que pasa de una iteración a otra va en $x$. Con $e$
+  fuera de $x$, el Newton de la pared dejaba de converger.
 - Una pared que sale de una imagen ya está bajo presión. Se le da la tensión que equilibra esa presión
   (`Solid/Prestressed.h`): si solo se resta la carga, la pared se pandea en cuanto la presión baja de la media.
 - Una tracción que se vuelve a integrar se obtiene de su carga con la matriz de masa de la interfaz. Dividir por el área de
