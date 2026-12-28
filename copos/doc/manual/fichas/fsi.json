@@ -5,7 +5,10 @@
    "files": [
     "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq.cpp",
     "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.h",
-    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.cpp"
+    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.cpp",
+    "copos/solvers/coronary/cpu/fsi/ExplicitArtery.h",
+    "copos/solvers/coronary/cpu/fsi/MuscleOutlet.h",
+    "copos/solvers/coronary/cpu/fsi/ArteryTable.h"
    ],
    "one_line": "Coronaria con pared deformable por capas: flujo P1/P1 y pared P1, resueltos por separado y acoplados con condiciones de Robin.",
    "when_to_use": "Para simular la interacción sangre-pared en la geometría con estenosis cuando interesan el esfuerzo de pared, la circulación intramiocárdica y un coste por paso bajo. Trabaja con un solo proceso. Si la pared debe ser poroelástica, use los programas de `poroelastic`. Si quiere velocidad cuadrática, use `CoronaryArtery_FSI_Explicit_PETSc_Seq`.",
@@ -194,16 +197,20 @@
    ],
    "structure": [
     {
-     "part": "`BoundaryFluid`, `BoundarySolid`",
+     "part": "`BoundaryFluid`, `BoundarySolid` (`Copos/Coronary/ArteryLabels.h`)",
      "role": "Etiquetas de las mallas de sangre y de pared."
     },
     {
-     "part": "`MuscleOutlet`",
-     "role": "Estado, resistencias y avance de cada salida dentro del músculo."
+     "part": "`MuscleVessels`, `MuscleOutlet` (`MuscleOutlet.h`)",
+     "role": "Datos de los vasos pequeños y estado, resistencias y avance de cada salida dentro del músculo."
     },
     {
-     "part": "`Config` y `readOptions`",
-     "role": "Todos los parámetros con su valor por defecto y su lectura desde la línea de comandos."
+     "part": "`BeatingArtery` (`ExplicitArtery.h`)",
+     "role": "Parámetros comunes a los programas explícitos, con su valor por defecto y sus opciones."
+    },
+    {
+     "part": "`Config`",
+     "role": "Los valores que cambian en este programa y los parámetros que solo tiene él, con sus opciones."
     },
     {
      "part": "`Copos/Run/Program.h`, `Copos/Run/Options.h`",
@@ -218,16 +225,20 @@
      "role": "Lectura de las mallas y cambio de unidades."
     },
     {
-     "part": "`tagRing` (`Copos/Coronary/Mesh.h`), `matchFaces` y `movePointToTwin` (`Copos/Coronary/Interface.h`)",
-     "role": "Banda fija junto a la entrada, parejas de caras y paso de un punto a la otra malla."
+     "part": "`tagRing`, `joinLabels` (`Copos/Coronary/Mesh.h`)",
+     "role": "Banda fija junto a las tapas y conjuntos de etiquetas de las condiciones de contorno."
+    },
+    {
+     "part": "`TwinInterface` (`Copos/Coronary/TwinInterface.h`)",
+     "role": "Condiciones de Robin entre las dos mallas: términos de la sangre y de la pared, tracción y desplazamiento de la pared en la malla de la sangre. Usa las parejas de caras de `Interface.h`."
     },
     {
      "part": "`TubeViscosity` (`Copos/Coronary/TubeViscosity.h`)",
      "role": "Tabla de la viscosidad aparente de la sangre en los vasos pequeños."
     },
     {
-     "part": "`makeOutlets`",
-     "role": "Reparte el caudal medio según el radio de cada salida y calcula resistencias y capacidades."
+     "part": "`makeOutlets`, `makeEqualOutlets` (`MuscleOutlet.h`)",
+     "role": "Reparte el caudal medio según el radio de cada salida y calcula resistencias y capacidades. Sin calibración, las salidas son iguales."
     },
     {
      "part": "Problema `flow`",
@@ -246,6 +257,10 @@
      "role": "Velocidad y aceleración de la pared a partir de su desplazamiento."
     },
     {
+     "part": "`WallStep` (`Copos/Coronary/WallStep.h`)",
+     "role": "Newton de la pared en cada corrección del acoplamiento, con la tangente reutilizada, y cambio relativo del desplazamiento."
+    },
+    {
      "part": "`MeshLift` (`Copos/Coronary/MeshLift.h`)",
      "role": "Movimiento de la malla de la sangre y su velocidad."
     },
@@ -256,6 +271,10 @@
     {
      "part": "Bucle en el tiempo",
      "role": "Ventrículo, pared, malla, fluido, esfuerzo de pared, caudales, salidas y escritura."
+    },
+    {
+     "part": "`ArteryTable` (`ArteryTable.h`)",
+     "role": "Escribe el CSV: ventrículo, caudales, presiones de salida y las columnas propias del programa."
     },
     {
      "part": "`WallStress` (`Copos/Coronary/WallStress.h`)",
@@ -299,7 +318,10 @@
    "files": [
     "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Theta_PETSc_Seq.cpp",
     "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.h",
-    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.cpp"
+    "copos/solvers/coronary/cpu/fsi/ExplicitCoronaryArtery.cpp",
+    "copos/solvers/coronary/cpu/fsi/ExplicitArtery.h",
+    "copos/solvers/coronary/cpu/fsi/MuscleOutlet.h",
+    "copos/solvers/coronary/cpu/fsi/ArteryTable.h"
    ],
    "one_line": "Coronaria con pared deformable, con el método θ: la sangre recibe la reacción que la pared acaba de sentir. Cuesta lo mismo que Robin-Robin y las dos caras se separan menos.",
    "when_to_use": "Es el programa explícito recomendado para empezar. El modelo, las mallas y las salidas son los de `CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq`: solo cambia el método. Los dos programas comparten el código, así que `-coronary_coupling` pasa de uno a otro.",
@@ -387,7 +409,9 @@
   {
    "name": "CoronaryArtery_FSI_Explicit_PETSc_Seq",
    "files": [
-    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_Seq.cpp"
+    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_Seq.cpp",
+    "copos/solvers/coronary/cpu/fsi/ExplicitArtery.h",
+    "copos/solvers/coronary/cpu/fsi/ArteryTable.h"
    ],
    "one_line": "Coronaria con pared deformable: flujo P2/P1 con subescalas y pared P1, resueltos por separado y acoplados con condiciones de Robin.",
    "when_to_use": "Para la interacción sangre-pared en la geometría sana cuando se quiere velocidad cuadrática y salidas de tipo RCR con viscosidad variable. Trabaja con un solo proceso. Cada paso cuesta más que en la versión P1/P1. No calcula el esfuerzo de pared.",
@@ -562,7 +586,7 @@
    ],
    "structure": [
     {
-     "part": "`BoundaryFluid`, `BoundarySolid`",
+     "part": "`BoundaryFluid`, `BoundaryUniformSolid` (`Copos/Coronary/ArteryLabels.h`)",
      "role": "Etiquetas de las mallas de sangre y de pared."
     },
     {
@@ -570,8 +594,12 @@
      "role": "Tamaño y estado de cada salida, por etiqueta. La calibración y el bucle los actualizan."
     },
     {
-     "part": "`Config` y `readOptions`",
-     "role": "Todos los parámetros con su valor por defecto y su lectura desde la línea de comandos."
+     "part": "`BeatingArtery` (`ExplicitArtery.h`)",
+     "role": "Parámetros comunes a los programas explícitos, con su valor por defecto y sus opciones."
+    },
+    {
+     "part": "`Config`",
+     "role": "Los valores que cambian en este programa y los parámetros que solo tiene él, con sus opciones."
     },
     {
      "part": "`Copos/Run/Program.h`, `Copos/Run/Options.h`",
@@ -586,15 +614,19 @@
      "role": "Lectura de las mallas y cambio de unidades."
     },
     {
-     "part": "`tagRing` (`Copos/Coronary/Mesh.h`), `matchFaces` y `movePointToTwin` (`Copos/Coronary/Interface.h`)",
-     "role": "Banda fija junto a las tapas, parejas de caras y paso de un punto a la otra malla."
+     "part": "`tagRing`, `joinLabels` (`Copos/Coronary/Mesh.h`)",
+     "role": "Banda fija junto a las tapas y conjuntos de etiquetas de las condiciones de contorno."
+    },
+    {
+     "part": "`TwinInterface` (`Copos/Coronary/TwinInterface.h`)",
+     "role": "Condiciones de Robin entre las dos mallas: términos de la sangre y de la pared, tracción y desplazamiento de la pared en la malla de la sangre. Usa las parejas de caras de `Interface.h`."
     },
     {
      "part": "`Windkessel` (`Copos/Coronary/Windkessel.h`)",
      "role": "Avance de cada salida y resistencia de su tramo proximal."
     },
     {
-     "part": "`calibrateOutlets`",
+     "part": "`calibrateOutlets`, `getMurrayShares`",
      "role": "Reparte el caudal medio según el radio de cada salida y calcula resistencias y capacidades."
     },
     {
@@ -614,6 +646,10 @@
      "role": "Velocidad y aceleración de la pared a partir de su desplazamiento."
     },
     {
+     "part": "`WallStep` (`Copos/Coronary/WallStep.h`)",
+     "role": "Newton de la pared en cada corrección del acoplamiento, con la tangente reutilizada, y cambio relativo del desplazamiento."
+    },
+    {
      "part": "`MeshLift` (`Copos/Coronary/MeshLift.h`)",
      "role": "Movimiento de la malla de la sangre y su velocidad."
     },
@@ -624,6 +660,10 @@
     {
      "part": "Bucle en el tiempo",
      "role": "Ventrículo, pared, malla, fluido, caudales, salidas y escritura."
+    },
+    {
+     "part": "`ArteryTable` (`ArteryTable.h`)",
+     "role": "Escribe el CSV: ventrículo, caudales, presiones de salida y las columnas propias del programa."
     },
     {
      "part": "`copos/benchmarks/fsi/coronary_tube.py`",
@@ -661,7 +701,9 @@
   {
    "name": "CoronaryArtery_FSI_Explicit_PETSc_MPI",
    "files": [
-    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_MPI.cpp"
+    "copos/solvers/coronary/cpu/fsi/CoronaryArtery_FSI_Explicit_PETSc_MPI.cpp",
+    "copos/solvers/coronary/cpu/fsi/ExplicitArtery.h",
+    "copos/solvers/coronary/cpu/fsi/ArteryTable.h"
    ],
    "one_line": "Versión básica del acoplamiento sangre-pared: flujo P2/P1 sin subescalas, pared neo-Hookeana y correcciones con relajación de Aitken. Un solo proceso.",
    "when_to_use": "Solo para comparar el acoplamiento iterado con Aitken frente al acoplamiento débil. Para resultados use `CoronaryArtery_FSI_Explicit_PETSc_Seq`: es el programa completo, con pared de Yeoh, contacto con el corazón, subescalas y calibración de las salidas. A pesar del nombre, este no trabaja en paralelo.",
@@ -801,7 +843,7 @@
    ],
    "structure": [
     {
-     "part": "`BoundaryFluid`, `BoundarySolid`",
+     "part": "`BoundaryFluid`, `BoundaryUniformSolid` (`Copos/Coronary/ArteryLabels.h`)",
      "role": "Etiquetas de las mallas."
     },
     {
@@ -809,8 +851,12 @@
      "role": "Tamaño y estado de cada salida, por etiqueta. El bucle los actualiza."
     },
     {
-     "part": "`Config` y `readOptions`",
-     "role": "Parámetros y las pocas opciones que acepta."
+     "part": "`ExplicitArtery` (`ExplicitArtery.h`)",
+     "role": "Parámetros comunes a los programas explícitos, con su valor por defecto y sus opciones."
+    },
+    {
+     "part": "`Config`",
+     "role": "Los valores que cambian en este programa y los parámetros que solo tiene él, con sus opciones."
     },
     {
      "part": "`Copos/Run/Program.h`, `Copos/Run/Options.h`",
@@ -825,8 +871,12 @@
      "role": "Lee la malla, la escala y la reparte entre los procesos."
     },
     {
-     "part": "`tagRing` (`Copos/Coronary/Mesh.h`), `matchFaces` y `movePointToTwin` (`Copos/Coronary/Interface.h`)",
-     "role": "Banda fija junto a las tapas, parejas de caras y paso de un punto a la otra malla."
+     "part": "`tagRing`, `joinLabels` (`Copos/Coronary/Mesh.h`)",
+     "role": "Banda fija junto a las tapas y conjuntos de etiquetas de las condiciones de contorno."
+    },
+    {
+     "part": "`TwinInterface` (`Copos/Coronary/TwinInterface.h`)",
+     "role": "Condiciones de Robin entre las dos mallas: términos de la sangre y de la pared, tracción y desplazamiento de la pared en la malla de la sangre. Usa las parejas de caras de `Interface.h`."
     },
     {
      "part": "`Windkessel` (`Copos/Coronary/Windkessel.h`)",
@@ -845,6 +895,10 @@
      "role": "Velocidad y aceleración de la pared a partir de su desplazamiento."
     },
     {
+     "part": "`WallStep` (`Copos/Coronary/WallStep.h`)",
+     "role": "Newton de la pared en cada corrección del acoplamiento, con la tangente reutilizada, y cambio relativo del desplazamiento."
+    },
+    {
      "part": "`MeshLift` (`Copos/Coronary/MeshLift.h`)",
      "role": "Movimiento de la malla de la sangre y su velocidad."
     },
@@ -855,6 +909,10 @@
     {
      "part": "Bucle en el tiempo",
      "role": "Ventrículo, correcciones con Aitken, caudales, salidas y escritura."
+    },
+    {
+     "part": "`ArteryTable` (`ArteryTable.h`)",
+     "role": "Escribe el CSV: ventrículo, caudales, presiones de salida y las columnas propias del programa."
     },
     {
      "part": "`copos/benchmarks/fsi/coronary_tube.py`",

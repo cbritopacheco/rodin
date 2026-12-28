@@ -332,8 +332,8 @@
      "role": "Tensión de la imagen y su suma a la ley de la pared."
     },
     {
-     "part": "`Copos/Coronary/InterfaceScatter.h`, `MeshLift.h`, `Newmark.h`, `WallStress.h`",
-     "role": "Paso de datos entre las mallas, movimiento de la malla, tiempo de la pared y esfuerzo cortante, los mismos de las coronarias."
+     "part": "`Copos/Coronary/InterfaceScatter.h`, `MeshLift.h`, `Newmark.h`, `WallStep.h`, `WallStress.h`",
+     "role": "Paso de datos entre las mallas, movimiento de la malla, tiempo y Newton de la pared y esfuerzo cortante, los mismos de las coronarias."
     },
     {
      "part": "`solveWall`, `moveMesh`, `updateTraction`, `solveBlood`",

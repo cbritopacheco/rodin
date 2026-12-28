@@ -1381,14 +1381,14 @@
   },
   {
    "file": "copos/include/Copos/Coronary/Mesh.h",
-   "role": "Comprueba que cada etiqueta que pide una condición de borde tiene caras, marca la banda fija junto a las tapas y mueve los vértices.",
+   "role": "Comprueba que cada etiqueta que pide una condición de borde tiene caras, junta etiquetas en un conjunto (`joinLabels`), marca la banda fija junto a las tapas y mueve los vértices.",
    "used_by": "Todos los programas coronarios.",
    "notes": "`requireFaces` detiene el programa; `warnAboutEmptyConditions` avisa y nombra cada etiqueta que falta, aunque la condición tenga otras. `displaceVertices` suma el desplazamiento a las posiciones de referencia: los pasos no se acumulan."
   },
   {
    "file": "copos/include/Copos/Coronary/Interface.h",
    "role": "Empareja puntos, caras y vértices de las mallas de sangre y pared, y lleva un punto a la cara gemela.",
-   "used_by": "Los tres explícitos de `fsi/` y los tres programas de `poroelastic/`.",
+   "used_by": "`TwinInterface.h` y los tres programas de `poroelastic/`.",
    "notes": "Dos puntos son gemelos si su distancia es menor que una millonésima del tamaño de la interfaz. Si falta una pareja, lanza un error. Prueba: `InterfaceTest`."
   },
   {
@@ -1423,7 +1423,7 @@
   },
   {
    "file": "copos/include/Copos/Coronary/PoroelasticArtery.h",
-   "role": "Etiquetas, parámetros, opciones, ventrículo, calibración y columnas comunes del CSV de los programas poroelásticos.",
+   "role": "Parámetros, opciones, ventrículo, calibración y columnas comunes del CSV de los programas poroelásticos.",
    "used_by": "Los tres programas de `poroelastic/`.",
    "notes": "Cada programa hereda `PoroelasticArtery` y añade las opciones de su acoplamiento."
   },
@@ -1678,6 +1678,24 @@
    "role": "`ReusedNewton` y `ReusedFactors` conservan la tangente o los factores de un sistema anterior y resuelven las ecuaciones actuales hasta su tolerancia. Los rehacen si las iteraciones crecen y repiten la resolución si falla.",
    "used_by": "Los programas de fluido-estructura coronarios, los poroelásticos, `AtriumFSI_Theta_PETSc_MPI`, `CoupledLV0DCoronary3D` y `ArterialLesion3D`.",
    "notes": "Cambia el número de iteraciones, no la solución."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/TwinInterface.h",
+   "role": "Condiciones de Robin entre las mallas de la sangre y de la pared con caras gemelas: los términos de las dos ecuaciones y la tracción que comparten.",
+   "used_by": "Los tres explícitos de `fsi/`.",
+   "notes": "Las parejas se buscan al construirla, con las dos mallas en la posición de referencia. El programa le da la velocidad de la pared, así que no depende del método en el tiempo. Pruebas: `CoronaryTube*`."
+  },
+  {
+   "file": "copos/include/Copos/Coronary/ArteryLabels.h",
+   "role": "Etiquetas de la malla de la sangre y de las dos mallas de la pared, y valores de los campos armónicos de la pared.",
+   "used_by": "Los tres explícitos de `fsi/` y `PoroelasticArtery.h`.",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Coronary/WallStep.h",
+   "role": "Newton de la pared en las correcciones de un paso, con la tangente reutilizada.",
+   "used_by": "Los programas explícitos de `fsi/` y `AtriumFSI_Theta_PETSc_MPI`.",
+   "notes": "El programa le da la función que calcula la velocidad y la aceleración, como `Newmark::update`. Si Newton no converge, el error dice el paso y la corrección."
   }
  ]
 }

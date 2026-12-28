@@ -40,12 +40,10 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <map>
 #include <numbers>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 #include <boost/mpi.hpp>
@@ -66,11 +64,13 @@
 #include "Copos/Coronary/MeshLift.h"
 #include "Copos/Coronary/Newmark.h"
 #include "Copos/Coronary/NewmarkOptions.h"
+#include "Copos/Coronary/WallStep.h"
 #include "Copos/Coronary/WallStress.h"
 #include "Copos/Coupling/ExplicitCoupling.h"
 #include "Copos/Coupling/Options.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/BoundaryFunctional.h"
+#include "Copos/Flow/CarreauYasuda.h"
 #include "Copos/Flow/MeshTransport.h"
 #include "Copos/Flow/PressureTraction.h"
 #include "Copos/Flow/SplitSubscales.h"
@@ -78,10 +78,10 @@
 #include "Copos/Run/LinearSolve.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
+#include "Copos/Run/Progress.h"
 #include "Copos/Run/ReusedSolve.h"
 #include "Copos/Run/SchurSolver.h"
 #include "Copos/Solid/ExtrudedWall.h"
-#include "Copos/Run/Progress.h"
 #include "Copos/Solid/Prestressed.h"
 
 using namespace Rodin;
@@ -205,9 +205,12 @@ int main(int argc, char** argv)
 
     // ---- Meshes ----
     // Only the first process builds the wall, before the mesh of the blood is divided.
-    const FlatSet<Attribute> veins(Boundary::Veins.begin(), Boundary::Veins.end());
-    FlatSet<Attribute> openFaces = veins;
-    openFaces.insert(Boundary::Mitral);
+    const auto veins = joinLabels(Boundary::Veins);
+    const auto openFaces = joinLabels(Boundary::Veins, {Boundary::Mitral});
+    const auto fixedFaces =
+      joinLabels(Boundary::Veins, {Boundary::Mitral, Boundary::Ring});
+    const auto allFaces =
+      joinLabels(Boundary::Veins, {Boundary::Mitral, Boundary::Ring, Boundary::Wall});
     LocalMesh wholeWall;
     DistributedMesh meshFluid =
       Copos::Run::loadMesh(context, cfg.mesh, cfg.meshScale, 3, [&](LocalMesh& mesh) {
@@ -242,14 +245,12 @@ int main(int argc, char** argv)
       [&](const Point& x) { return inverseStretches[x.getPolytope().getIndex()]; });
 
     // ---- Spaces and fields ----
-    using VectorFES = H1<1, Math::SpatialVector<Real>, DistributedMesh>;
-    using ScalarFES = H1<1, Real, DistributedMesh>;
-    VectorFES uh(std::integral_constant<size_t, 1>{}, meshFluid, 3);
-    ScalarFES ph(std::integral_constant<size_t, 1>{}, meshFluid);
-    VectorFES dh(std::integral_constant<size_t, 1>{}, meshSolid, 3);
-    ScalarFES sh(std::integral_constant<size_t, 1>{}, meshSolid);
-    using VectorField = PETSc::Variational::GridFunction<VectorFES>;
-    using ScalarField = PETSc::Variational::GridFunction<ScalarFES>;
+    H1 uh(std::integral_constant<size_t, 1>{}, meshFluid, 3);
+    H1 ph(std::integral_constant<size_t, 1>{}, meshFluid);
+    H1 dh(std::integral_constant<size_t, 1>{}, meshSolid, 3);
+    H1 sh(std::integral_constant<size_t, 1>{}, meshSolid);
+    using VectorField = PETSc::Variational::GridFunction<decltype(uh)>;
+    using ScalarField = PETSc::Variational::GridFunction<decltype(ph)>;
     const VectorFunction zero(0.0, 0.0, 0.0);
 
     PETSc::Variational::TrialFunction u(uh);
@@ -281,8 +282,6 @@ int main(int argc, char** argv)
     }
 
     // ---- Mesh of the blood ----
-    FlatSet<Attribute> fixedFaces = openFaces;
-    fixedFaces.insert(Boundary::Ring);
     MeshLift lift(meshFluid, uh, wallDisplacement, Boundary::Wall, fixedFaces,
       cfg.meshStiffening, "atrium_ale_");
     const auto& meshVelocity = lift.getVelocity();
@@ -295,26 +294,22 @@ int main(int argc, char** argv)
       cfg.coupling, std::sqrt(cfg.wallDensity * youngModulus));
     const Real robinAlpha = coupling.getCoefficient();
     if (isRoot)
-    {
-      Alert::Info() << "Coupling " << Copos::Coupling::getName(cfg.coupling.scheme)
-                    << " with coefficient " << robinAlpha << " Pa s/m" << Alert::Raise;
-    }
+      coupling.print();
 
     // ---- Blood ----
     const auto normalFluid = BoundaryNormal(meshFluid);
     // Velocity relative to the mesh, averaged over the step as in the cells.
     const auto transport = uOld - Copos::Flow::meshTransport(meshVelocity, dt);
+    const auto slip = uCur - meshVelocity; // of the blood on the wall
     const auto backflow =
       0.5 * cfg.density * Copos::Flow::entering(transport, normalFluid);
 
-    SplitSubscalesParameters flowParameters;
-    flowParameters.density = cfg.density;
-    flowParameters.timeStep = dt;
-    flowParameters.pressureScale = 1.0; // P1/P1 is not stable without it
-    flowParameters.viscosity = [&](Real squaredShear) {
-      const Real smallest = cfg.viscosity.gammaRegularization;
-      return cfg.viscosity(std::sqrt(smallest * smallest + squaredShear));
-    };
+    const SplitSubscalesParameters flowParameters{.density = cfg.density,
+      .timeStep = dt,
+      .pressureScale = 1.0, // P1/P1 is not stable without it
+      .viscosity = [&](Real squaredShear) {
+        return Copos::Flow::getCarreauYasuda(cfg.viscosity, squaredShear).value;
+      }};
     SplitSubscales<VectorField, ScalarField, VectorField> subscales(
       flowParameters, ph, uh);
     const OseenStep oseenStep(uOld, meshVelocity, subscales);
@@ -381,18 +376,9 @@ int main(int argc, char** argv)
       robinAlpha / dt * BoundaryIntegral(dState - dOld, w).over(Boundary::Wall) -
       BoundaryIntegral(wallDatum, w).over(Boundary::Wall) +
       DirichletBC(d, zero).on({Boundary::Ring, Boundary::Rim});
-    wall.assemble();
-    Solver::KSP wallSolver(wall);
-    Solver::SNES newton(wallSolver);
-    SNESSetOptionsPrefix(newton.getHandle(), "atrium_solid_");
-    newton.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
-    Copos::Run::ReusedNewton wallNewton(newton, Copos::Run::ReusedNewton::Kept::Tangent);
-    // The unknown is the change of the displacement in the step.
-    newton.setStateUpdate([&](const PETSc::Math::Vector& state) {
-      dState.setData(state, 0);
-      dState += dOld;
-      newmark.update(dState);
-    });
+    WallStep wallStep(
+      wall, dState, dOld, dIter, [&](const VectorField& state) { newmark.update(state); },
+      "atrium_solid_");
 
     // ---- Pieces of a coupling iteration ----
     const auto solveWall = [&] {
@@ -401,26 +387,21 @@ int main(int argc, char** argv)
       robinDatum *= onInterface;
       robinDatum += traction;
       interface.copyToSolid(robinDatum, wallDatum);
-      if (!wallNewton.solve())
-        throw std::runtime_error("Newton of the wall did not converge.");
-      dIter -= dState;
-      const Real size = dState.norm();
-      const Real change = size > 0.0 ? dIter.norm() / size : 0.0;
-      dIter = dState;
-      return change;
+      wallStep.solve();
+      return wallStep.accept();
     };
     const auto moveMesh = [&] {
       interface.copyToFluid(dState, wallDisplacement);
       lift.move(dt);
       updateStretch();
     };
-    VectorField slip(uh);
+    VectorField increment(uh);
     const auto updateTraction = [&] {
-      slip = uCur;
-      slip -= meshVelocity;
-      slip *= onInterface;
-      slip *= robinAlpha;
-      traction += slip;
+      increment = uCur;
+      increment -= meshVelocity;
+      increment *= onInterface;
+      increment *= robinAlpha;
+      traction += increment;
     };
     const auto solveBlood = [&] {
       subscales.setTransport(uOld, meshVelocity);
@@ -447,14 +428,13 @@ int main(int argc, char** argv)
     // ---- Output ----
     WallStress wallStress(uCur, pCur, cfg.viscosity, Boundary::Wall, "atrium_mass_");
     IO::XDMF fluidFile(world, output + "fluid");
-    fluidFile.setMesh(meshFluid);
-    fluidFile.add("FluidVelocity", uCur);
-    fluidFile.add("FluidPressure", pCur);
-    fluidFile.add("ALEDisp", lift.getDisplacement());
-    fluidFile.add("shearStress", wallStress.getShear());
+    fluidFile.setMesh(meshFluid)
+      .add("FluidVelocity", uCur)
+      .add("FluidPressure", pCur)
+      .add("ALEDisp", lift.getDisplacement())
+      .add("shearStress", wallStress.getShear());
     IO::XDMF solidFile(world, output + "solid");
-    solidFile.setMesh(meshSolid);
-    solidFile.add("Displacement", dState);
+    solidFile.setMesh(meshSolid).add("Displacement", dState);
     const auto writeFields = [&](Real t) {
       wallStress.update();
       fluidFile.write(t).flush();
@@ -474,8 +454,6 @@ int main(int argc, char** argv)
     const auto position = VectorFunction(3, [](const Point& x) {
       return Math::SpatialVector<Real>(x.getPhysicalCoordinates());
     });
-    FlatSet<Attribute> allFaces = fixedFaces;
-    allFaces.insert(Boundary::Wall);
     ScalarField distance(sh); // of each vertex of the wall to its reference position
 
     // ---- Time steps ----
@@ -498,7 +476,7 @@ int main(int argc, char** argv)
         blood.reset();
 
       newmark.predict(dOld);
-      dIter = newmark.getDisplacementPredictor();
+      wallStep.begin(newmark.getDisplacementPredictor());
       const auto [iterations, change] =
         coupling.advance(solveWall, moveMesh, updateTraction, solveBlood);
 
@@ -507,11 +485,9 @@ int main(int argc, char** argv)
       const Real mitralFlow = boundary.integrate(flux, Boundary::Mitral);
       mitralPressure = boundary.integrate(pCur, Boundary::Mitral) / mitralArea;
       // Flow through the wall and its power. Both vanish when the velocities agree.
-      const auto relative = uCur - meshVelocity;
-      const Real slipFlow =
-        boundary.integrate(Dot(relative, normalFluid), Boundary::Wall);
+      const Real slipFlow = boundary.integrate(Dot(slip, normalFluid), Boundary::Wall);
       const Real slipPower =
-        boundary.integrate(inverseStretch * Dot(traction, relative), Boundary::Wall, 2);
+        boundary.integrate(inverseStretch * Dot(traction, slip), Boundary::Wall, 2);
       const Real volume = boundary.integrate(Dot(position, normalFluid), allFaces) / 3;
       distance = Sqrt(Dot(dState, dState));
       const Real largest = distance.max();

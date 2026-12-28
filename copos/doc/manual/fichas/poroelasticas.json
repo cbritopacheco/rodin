@@ -152,7 +152,7 @@
     {
      "symptom": "`No face of the mesh has the label …`",
      "cause": "A una de las mallas le falta una etiqueta de la pared, de la entrada o de una salida.",
-     "remedy": "Usa las mallas de `meshes`, o corrige `BoundaryFluid` y `BoundarySolid` en `Copos/Coronary/PoroelasticArtery.h`."
+     "remedy": "Usa las mallas de `meshes`, o corrige `BoundaryFluid` y `BoundarySolid` en `Copos/Coronary/ArteryLabels.h`."
     }
    ],
    "structure": [
@@ -169,7 +169,7 @@
      "role": "Inicio y fin de PETSc, valores por defecto de MUMPS y lectura de opciones. Un valor fuera de rango detiene el programa."
     },
     {
-     "part": "`BoundaryFluid`, `BoundarySolid` (`PoroelasticArtery.h`)",
+     "part": "`BoundaryFluid`, `BoundarySolid` (`ArteryLabels.h`)",
      "role": "Significado de las etiquetas de las mallas."
     },
     {
@@ -340,7 +340,7 @@
     {
      "symptom": "`No face of the mesh has the label …`",
      "cause": "A una de las mallas le falta una etiqueta de la pared, de la entrada o de una salida.",
-     "remedy": "Usa las mallas de `meshes`, o corrige `BoundaryFluid` y `BoundarySolid` en `Copos/Coronary/PoroelasticArtery.h`."
+     "remedy": "Usa las mallas de `meshes`, o corrige `BoundaryFluid` y `BoundarySolid` en `Copos/Coronary/ArteryLabels.h`."
     }
    ],
    "structure": [
@@ -532,7 +532,7 @@
     {
      "symptom": "`No face of the mesh has the label …`",
      "cause": "A una de las mallas le falta una etiqueta de la pared, de la entrada o de una salida.",
-     "remedy": "Usa las mallas de `meshes`, o corrige `BoundaryFluid` y `BoundarySolid` en `Copos/Coronary/PoroelasticArtery.h`."
+     "remedy": "Usa las mallas de `meshes`, o corrige `BoundaryFluid` y `BoundarySolid` en `Copos/Coronary/ArteryLabels.h`."
     }
    ],
    "structure": [

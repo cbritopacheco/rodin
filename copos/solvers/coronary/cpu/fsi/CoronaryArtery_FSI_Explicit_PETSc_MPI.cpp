@@ -25,102 +25,33 @@
  * touch an end get the label 99 and do not move.
  */
 
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <stdexcept>
-#include <string>
-
 #include <boost/mpi.hpp>
 
-#include <Rodin/Alert.h>
-#include <Rodin/Assembly.h>
-#include <Rodin/Geometry.h>
-#include <Rodin/IO/XDMF.h>
-#include <Rodin/PETSc.h>
-#include <Rodin/Solid.h>
-#include <Rodin/Solver.h>
-#include <Rodin/Variational.h>
+#include "ExplicitArtery.h"
 
-#include "Copos/Coronary/Interface.h"
-#include "Copos/Coronary/Mesh.h"
-#include "Copos/Coronary/MeshLift.h"
-#include "Copos/Coronary/Newmark.h"
-#include "Copos/Coronary/NewmarkOptions.h"
-#include "Copos/Coronary/StartLoad.h"
-#include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coronary/Windkessel.h"
-#include "Copos/Coupling/ExplicitCoupling.h"
-#include "Copos/Coupling/Options.h"
-#include "Copos/Flow/Backflow.h"
-#include "Copos/Flow/BoundaryFunctional.h"
-#include "Copos/Flow/SplitSubscales.h"
-#include "Copos/Flow/MeshTransport.h"
-#include "Copos/Flow/PressureTraction.h"
 #include "Copos/Run/DistributedMesh.h"
-#include "Copos/Run/LinearSolve.h"
-#include "Copos/Run/Options.h"
-#include "Copos/Run/Progress.h"
-#include "Copos/Run/Program.h"
-#include "Copos/Run/ReusedSolve.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
 using namespace Rodin::Variational;
+using namespace Rodin::Examples::Heart;
 using namespace Copos::Coronary;
 using Copos::Run::DistributedMesh;
 using Copos::Run::loadMesh;
-using Copos::Run::readOption;
-using Copos::Run::readTimeSteps;
-using namespace Rodin::Examples::Heart;
 
 namespace
 {
-  using Vector = Math::SpatialVector<Real>;
-
-  struct BoundaryFluid
+  /// @brief Parameters of this program, in SI units.
+  struct Config : ExplicitArtery
   {
-    static constexpr Attribute FSI = 2;
-    static constexpr Attribute Inlet = 4;
-    static constexpr std::array<Attribute, 6> Outlets{{7, 8, 9, 10, 14, 15}};
-    static constexpr Attribute FSIRing = 99;
-  };
+    /// @brief Sets the values that ExplicitArtery.h has different.
+    Config()
+    {
+      pressureDropScale = 0.5;
+    }
 
-  struct BoundarySolid
-  {
-    static constexpr Attribute FSI = 2;
-    static constexpr Attribute Inlet = 17;
-    static constexpr std::array<Attribute, 6> Outlets{{18, 19, 20, 21, 22, 31}};
-    static constexpr Attribute FSIRing = 99;
-  };
-
-  struct Config
-  {
-    std::string fluidMeshPath =
-      "../resources/examples/Heart/CoronaryArtery/FSIFluid.mesh";
-    std::string solidMeshPath =
-      "../resources/examples/Heart/CoronaryArtery/FSISolid.mesh";
-    std::string resultsDir = ".";
-    std::size_t outputEvery = 10; ///< Time steps between two outputs of the fields.
-    Real meshScale = 1.0e-3;      ///< The meshes are in millimetres.
-
-    Real dt = 1.0e-3; ///< Time step (s).
-    std::size_t nsteps = 3 * static_cast<int>(0.85 / 1.0e-3);
-
-    /// Part of the pressure drop between the inlet and an outlet that acts on the blood.
-    Real pressureDropScale = 0.5;
-
-    Real fluidDensity = 1060.0;
     Real pressurePenalty = 1.0e-12;
-    BloodRheology viscosity{.mu0 = 0.0186058,
-      .muInf = 0.0042963,
-      .lambda = 0.2435,
-      .n = 0.2079,
-      .yasuda = 1.5410,
-      .gammaRegularization = 1.0e-3};
 
     /// Tubes after each outlet: proximal radius and length, distal radius and length (m).
     std::map<Attribute, Windkessel> outlets{
@@ -132,44 +63,20 @@ namespace
       {15, {.Rp = 6.e-4, .Lp = 0.0125, .Rd = 3e-4, .Ld = 0.0025}},
     };
 
-    Real inletImpedance = 1.e3; ///< Normal resistance of the inlet (Pa s/m).
-    Real inletTangentialDamping = 1.e3; ///< Tangential resistance (Pa s/m).
-
-    /// The wall starts without load, unless -coronary_prestress_steps is given.
-    StartLoad start{.prestressSteps = 0};
-
-    Real solidDensity = 1060.0;
     Real solidYoungModulus = 2.0e6;
     Real solidPoissonRatio = 0.4;
-
-    /// Newmark: with gamma above 1/2 the scheme damps the fast vibrations of the wall.
-    NewmarkParameters newmark{.beta = 0.3025, .gamma = 0.6};
-
-    /// Exchange between the wall and the blood.
-    Copos::Coupling::Parameters coupling;
 
     /// Part of the change that the first iteration of the run keeps. Each step after it
     /// starts with the last value of Aitken.
     Real couplingRelaxation = 0.5;
-  };
 
-  /**
-   * @brief Reads the options of the command line.
-   * @param[in,out] cfg Parameters. They keep their value when the option is absent.
-   */
-  void readOptions(Config& cfg)
-  {
-    readOption("-coronary_fluid_mesh", cfg.fluidMeshPath);
-    readOption("-coronary_solid_mesh", cfg.solidMeshPath);
-    readOption("-coronary_results_dir", cfg.resultsDir);
-    readOption("-coronary_output_every", cfg.outputEvery, 1);
-    cfg.start.readOptions();
-    readTimeSteps("-coronary_dt", "-coronary_nsteps", cfg.dt, cfg.nsteps);
-    Copos::Coupling::readOptions(cfg.coupling, "coronary_");
-    readNewmarkOptions(
-      cfg.newmark, "coronary_", getSmallestNewmarkGamma(cfg.coupling.scheme));
-    readOption("-coronary_coupling_relaxation", cfg.couplingRelaxation);
-  }
+    /// @brief Reads the options of the command line.
+    void readOptions()
+    {
+      ExplicitArtery::readOptions();
+      Copos::Run::readOption("-coronary_coupling_relaxation", couplingRelaxation);
+    }
+  };
 }
 
 int main(int argc, char** argv)
@@ -185,7 +92,7 @@ int main(int argc, char** argv)
     const Rodin::Context::MPI context(env, world);
 
     Config cfg;
-    readOptions(cfg);
+    cfg.readOptions();
     std::filesystem::create_directories(cfg.resultsDir);
     const std::string output = cfg.resultsDir + "/CoronaryArtery_FSI_Explicit";
 
@@ -195,6 +102,7 @@ int main(int argc, char** argv)
     initializeVentricle(model, modelInput);
 
     // ---- Meshes ----
+    using BoundarySolid = BoundaryUniformSolid;
     DistributedMesh meshFluid =
       loadMesh(context, cfg.fluidMeshPath, cfg.meshScale, 3, [&](LocalMesh& mesh) {
         tagRing(mesh, BoundaryFluid::FSI, BoundaryFluid::FSIRing, BoundaryFluid::Inlet,
@@ -206,18 +114,12 @@ int main(int argc, char** argv)
           BoundarySolid::Outlets);
       });
     const std::size_t dim = meshFluid.getSpaceDimension();
-    const FaceTwins twins =
-      matchFaces(meshFluid, BoundaryFluid::FSI, meshSolid, BoundarySolid::FSI);
-
-    const FlatSet<Attribute> outletFaces(
-      BoundaryFluid::Outlets.begin(), BoundaryFluid::Outlets.end());
-    FlatSet<Attribute> openFaces = outletFaces;
-    openFaces.insert(BoundaryFluid::Inlet);
-    FlatSet<Attribute> fixedFluidFaces = openFaces;
-    fixedFluidFaces.insert(BoundaryFluid::FSIRing);
-    FlatSet<Attribute> clampedFaces(
-      BoundarySolid::Outlets.begin(), BoundarySolid::Outlets.end());
-    clampedFaces.insert({BoundarySolid::Inlet, BoundarySolid::FSIRing});
+    const auto outletFaces = joinLabels(BoundaryFluid::Outlets);
+    const auto openFaces = joinLabels(BoundaryFluid::Outlets, {BoundaryFluid::Inlet});
+    const auto fixedFluidFaces =
+      joinLabels(BoundaryFluid::Outlets, {BoundaryFluid::Inlet, BoundaryFluid::FSIRing});
+    const auto clampedFaces =
+      joinLabels(BoundarySolid::Outlets, {BoundarySolid::Inlet, BoundarySolid::FSIRing});
     warnAboutEmptyConditions(meshFluid,
       {{"interface", {BoundaryFluid::FSI}}, {"inlet", {BoundaryFluid::Inlet}},
         {"outlets", outletFaces}});
@@ -225,16 +127,12 @@ int main(int argc, char** argv)
       {{"interface", {BoundarySolid::FSI}}, {"ends of the wall", clampedFaces}});
 
     // ---- Spaces and fields ----
-    using VelocityFES = H1<2, Vector, DistributedMesh>;
-    using PressureFES = H1<1, Real, DistributedMesh>;
-    using DisplacementFES = H1<1, Vector, DistributedMesh>;
-    VelocityFES uh(std::integral_constant<size_t, 2>{}, meshFluid, dim);
-    PressureFES ph(std::integral_constant<size_t, 1>{}, meshFluid);
-    DisplacementFES dfh(std::integral_constant<size_t, 1>{}, meshFluid, dim);
-    DisplacementFES dh(std::integral_constant<size_t, 1>{}, meshSolid, dim);
-    using VelocityField = PETSc::Variational::GridFunction<VelocityFES>;
-    using PressureField = PETSc::Variational::GridFunction<PressureFES>;
-    using DisplacementField = PETSc::Variational::GridFunction<DisplacementFES>;
+    H1 uh(std::integral_constant<size_t, 2>{}, meshFluid, dim);
+    H1 ph(std::integral_constant<size_t, 1>{}, meshFluid);
+    H1 dfh(std::integral_constant<size_t, 1>{}, meshFluid, dim);
+    H1 dh(std::integral_constant<size_t, 1>{}, meshSolid, dim);
+    using VelocityField = PETSc::Variational::GridFunction<decltype(uh)>;
+    using DisplacementField = PETSc::Variational::GridFunction<decltype(dh)>;
     const VectorFunction zero(0.0, 0.0, 0.0);
 
     PETSc::Variational::TrialFunction u(uh);
@@ -253,14 +151,10 @@ int main(int argc, char** argv)
     DisplacementField dOld(dh); // displacement at the start of the step
     DisplacementField dIter(dh); // displacement of the last coupling iteration, relaxed
 
-    // Traction of the blood on the wall per current area, lambda = -sigma n. Only its
-    // values on the interface are used.
-    VelocityField interfaceTraction(uh);
-
     Copos::Flow::BoundaryFunctional boundary(ph);
 
     // ---- Outlets ----
-    std::map<Attribute, Windkessel> outlets = cfg.outlets;
+    std::map<Attribute, Windkessel>& outlets = cfg.outlets;
     std::map<Attribute, Real> outletArea, outletFlow;
     for (const Attribute outlet : BoundaryFluid::Outlets)
     {
@@ -283,16 +177,15 @@ int main(int argc, char** argv)
 
     const Copos::Coupling::ExplicitCoupling coupling(
       cfg.coupling, std::sqrt(cfg.solidDensity * cfg.solidYoungModulus));
+    coupling.print();
     const Real robinAlpha = coupling.getCoefficient();
-    Alert::Info() << "Coupling " << Copos::Coupling::getName(cfg.coupling.scheme)
-                  << " with coefficient " << robinAlpha << " Pa s/m" << Alert::Raise;
+    TwinInterface interface(
+      uCur, BoundaryFluid::FSI, dIter, BoundarySolid::FSI, robinAlpha);
+    const auto& interfaceTraction = interface.getTraction();
 
     // ---- Mesh of the blood ----
-    const auto wallDisplacement = VectorFunction(dim, [&](const Point& x) -> Vector {
-      return dIter.getValue(movePointToTwin(x, meshSolid, twins.fluidToSolid));
-    });
-    MeshLift lift(
-      meshFluid, dfh, wallDisplacement, BoundaryFluid::FSI, fixedFluidFaces, 0.0);
+    MeshLift lift(meshFluid, dfh, interface.getWallDisplacement(), BoundaryFluid::FSI,
+      fixedFluidFaces, 0.0);
     const auto& meshVelocity = lift.getVelocity();
 
     // ---- Blood ----
@@ -304,23 +197,9 @@ int main(int argc, char** argv)
     const auto normalVelocity = Dot(u, normalFluid) * normalFluid;
 
     const auto viscosity = [&](Real squaredShear) {
-      const Real smallest = cfg.viscosity.gammaRegularization;
-      return cfg.viscosity(std::sqrt(smallest * smallest + squaredShear));
+      return Copos::Flow::getCarreauYasuda(cfg.viscosity, squaredShear).value;
     };
     const GalerkinStep galerkinStep(uOld, meshVelocity, cfg.fluidDensity, dt, viscosity);
-
-    // Robin condition of the blood, sigma n + alpha u = alpha w - lambda, with the
-    // velocity w of the mesh and the traction lambda that the coupling chooses. The other
-    // term cancels the flux of the convection through the interface. The orders are exact
-    // on flat faces.
-    auto robinReaction = BoundaryIntegral(
-      (robinAlpha - 0.5 * cfg.fluidDensity * Dot(transport, normalFluid)) * Dot(u, v));
-    auto robinLoad = BoundaryIntegral(robinAlpha * meshVelocity - interfaceTraction, v);
-    robinReaction.over(BoundaryFluid::FSI).setOrder(6);
-    robinLoad.over(BoundaryFluid::FSI).setOrder(4);
-    // Update of the traction. With the new velocity it is the reaction of the blood in the
-    // equations that it solves, so the wall receives the force that the blood loses.
-    const auto newTraction = interfaceTraction + robinAlpha * (uCur - meshVelocity);
 
     // Resistance of the outlets on the change of the flow.
     auto outletReaction = BoundaryIntegral(
@@ -330,6 +209,8 @@ int main(int argc, char** argv)
     outletReaction.over(outletFaces).setOrder(4);
     outletLoad.over(outletFaces).setOrder(4);
 
+    // The last integrals are the Robin condition of the interface, see TwinInterface.h:
+    // sigma n + alpha u = alpha w - lambda, with the velocity w of the mesh.
     Problem flow(u, p, v, q);
     flow = FlowBilinearIntegrator(galerkinStep, u, v) -
       FlowLinearIntegrator(galerkinStep, v) - Integral(p, Div(v)) + Integral(Div(u), q) +
@@ -341,55 +222,31 @@ int main(int argc, char** argv)
         BoundaryIntegral(Dot(normalVelocity, v)).over(BoundaryFluid::Inlet) +
       cfg.inletTangentialDamping *
         BoundaryIntegral(Dot(u - normalVelocity, v)).over(BoundaryFluid::Inlet) +
-      robinReaction - robinLoad + DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
+      interface.getBloodReaction(
+        u, v, 0.5 * cfg.fluidDensity * Dot(transport, normalFluid)) -
+      interface.getBloodLoad(v, meshVelocity) +
+      DirichletBC(u, zero).on(BoundaryFluid::FSIRing);
     Solver::KSP flowSolver(flow);
     flowSolver.setPrefix("coronary_fluid_");
     Copos::Run::ReusedFactors blood(flowSolver);
 
     // ---- Equations of the wall ----
-    // Robin condition of the wall, per reference area: the blood pushes it with the last
-    // traction and pulls it towards the last velocity of the blood. The velocity of the
-    // wall is the one that moves the mesh, (d - d^n) / dt.
-    const auto arealStretch =
-      RealFunction([&](const Point& x) { return getArealStretch(x, dIter); });
-    const auto robinForce = VectorFunction(dim, [&](const Point& x) -> Vector {
-      const Point twin = movePointToTwin(x, meshFluid, twins.solidToFluid);
-      const Vector velocity = (dState.getValue(x) - dOld.getValue(x)) / dt;
-      return getArealStretch(x, dIter) *
-        (robinAlpha * (velocity - uCur.getValue(twin)) -
-          interfaceTraction.getValue(twin));
-    });
-    auto robinTangent = BoundaryIntegral(arealStretch * Dot(d, w));
-    auto robinResidual = BoundaryIntegral(robinForce, w);
-    robinTangent.over(BoundarySolid::FSI).setOrder(2);
-    robinResidual.over(BoundarySolid::FSI).setOrder(3);
-
+    // On the interface the velocity of the wall is the one that moves the mesh of the
+    // blood, (d - d^n) / dt, and not the one of Newmark.
     Problem wall(d, w);
     wall = cfg.solidDensity / (cfg.newmark.beta * dt * dt) * Integral(d, w) +
       Solid::InternalVirtualWorkTangent(law, d, w, dState) +
       cfg.solidDensity * Integral(newmark.getAcceleration(), w) +
       Solid::InternalVirtualWorkResidual(law, w, dState) +
-      robinAlpha / dt * robinTangent + robinResidual +
+      robinAlpha / dt * interface.getWallTangent(d, w) +
+      interface.getWallResidual(w, (dState - dOld) / dt) +
       DirichletBC(d, zero).on(clampedFaces);
-    wall.assemble();
-    Solver::KSP wallSolver(wall);
-    Solver::SNES newton(wallSolver);
-    newton.setTolerances(1.0e-10, 1.0e-8, 1.0e-10, 50, 10000);
-    Copos::Run::ReusedNewton wallNewton(newton, Copos::Run::ReusedNewton::Kept::Tangent);
-    // The unknown is the change of the displacement in the step.
-    newton.setStateUpdate([&](const PETSc::Math::Vector& state) {
-      dState.setData(state, 0);
-      dState += dOld;
-      newmark.update(dState);
-    });
+    WallStep wallStep(wall, dState, dOld, dIter,
+      [&](const DisplacementField& state) { newmark.update(state); });
 
     // ---- Pieces of a coupling iteration ----
     const auto moveMesh = [&] { lift.move(dt); };
-    const auto updateTraction = [&] {
-      VelocityField traction(uh);
-      traction.project(Region::Faces, newTraction, BoundaryFluid::FSI);
-      interfaceTraction = traction;
-    };
+    const auto updateTraction = [&] { interface.updateTraction(uCur - meshVelocity); };
     const auto solveBlood = [&] {
       flow.assemble().setFieldSplits();
       if (!blood.solve())
@@ -399,16 +256,16 @@ int main(int argc, char** argv)
     // ---- Output ----
     DisplacementField fluidTraction(dfh);
     IO::XDMF fluidFile(world, output + "fluid");
-    fluidFile.setMesh(meshFluid);
-    fluidFile.add("FluidVelocity", uCur);
-    fluidFile.add("FluidPressure", pCur);
-    fluidFile.add("ALEMeshVelocity", lift.getVelocity());
-    fluidFile.add("FluidTraction", fluidTraction);
-    fluidFile.add("ALEDisp", lift.getDisplacement());
+    fluidFile.setMesh(meshFluid)
+      .add("FluidVelocity", uCur)
+      .add("FluidPressure", pCur)
+      .add("ALEMeshVelocity", lift.getVelocity())
+      .add("FluidTraction", fluidTraction)
+      .add("ALEDisp", lift.getDisplacement());
     IO::XDMF solidFile(world, output + "solid");
-    solidFile.setMesh(meshSolid);
-    solidFile.add("Displacement", dState);
-    solidFile.add("SolidVelocity", newmark.getVelocity());
+    solidFile.setMesh(meshSolid)
+      .add("Displacement", dState)
+      .add("SolidVelocity", newmark.getVelocity());
     const auto writeFields = [&](Real t) {
       fluidTraction.project(Region::Faces, interfaceTraction, BoundaryFluid::FSI);
       fluidFile.write(t).flush();
@@ -417,13 +274,7 @@ int main(int argc, char** argv)
     // The files keep the mesh of the first output, which is the reference one.
     writeFields(0.0);
 
-    std::ofstream csv(output + ".csv");
-    if (!csv)
-      throw std::runtime_error("The file " + output + ".csv cannot be written.");
-    csv << "t,lv_y,lv_v,lv_pv,lv_par,lv_pd,q_in,q_out_total";
-    for (const Attribute outlet : BoundaryFluid::Outlets)
-      csv << ",q_out_" << outlet << ",p_out_" << outlet;
-    csv << '\n';
+    ArteryTable table(output + ".csv", BoundaryFluid::Outlets, "p_out_");
 
     // ---- Start ----
     if (cfg.start.prestressSteps > 0)
@@ -435,8 +286,8 @@ int main(int argc, char** argv)
       dOld = dState;
       dIter = dState;
       lift.start();
-      Copos::Flow::setPressureTraction(
-        interfaceTraction, pressure, normalFluid, RealFunction(1.0), BoundaryFluid::FSI);
+      Copos::Flow::setPressureTraction(interface.getTraction(), pressure, normalFluid,
+        RealFunction(1.0), BoundaryFluid::FSI);
     }
 
     // ---- Time steps ----
@@ -461,21 +312,16 @@ int main(int argc, char** argv)
       }
 
       newmark.predict(dOld);
-      dIter = newmark.getDisplacementPredictor();
+      wallStep.begin(newmark.getDisplacementPredictor());
       DisplacementField difference(dh), previous(dh);
-      std::size_t iteration = 0;
+      bool hasPrevious = false;
       const auto solveWall = [&] {
-        ++iteration;
-        if (!wallNewton.solve())
-        {
-          throw std::runtime_error("Newton of the wall did not converge in step " +
-            std::to_string(step) + ", iteration " + std::to_string(iteration) + ".");
-        }
+        wallStep.solve();
         difference = dState;
         difference -= dIter;
         const Real size = dState.norm();
         const Real change = size > 0.0 ? difference.norm() / size : 0.0;
-        if (relaxes && iteration > 1)
+        if (relaxes && hasPrevious)
         {
           // Relaxation that cancels the difference if it changes linearly (Aitken).
           auto jump = difference;
@@ -490,11 +336,12 @@ int main(int argc, char** argv)
           }
         }
         previous = difference;
+        hasPrevious = true;
         difference *= relaxation;
         dIter += difference;
         return change;
       };
-      const auto [iterations, change] =
+      const auto report =
         coupling.advance(solveWall, moveMesh, updateTraction, solveBlood);
 
       const auto flux = Dot(uCur, normalFluid);
@@ -507,12 +354,9 @@ int main(int argc, char** argv)
         tubes.advance(
           cfg.viscosity, heart.pv, model.getHistory().nm1.pv, outletFlow[outlet], dt);
       }
+
       Copos::Run::warnUnreadOptions();
-      Alert::Info() << Copos::Run::progress(step, cfg.nsteps) << "Step " << step << " of "
-                    << cfg.nsteps << ": pressure from "
-                    << pCur.min() << " to " << pCur.max() << " Pa, inflow plus outflow "
-                    << inflow + outflow << " m^3/s, " << iterations
-                    << " coupling iterations, last change " << change << Alert::Raise;
+      printStep(step, cfg.nsteps, pCur, inflow + outflow, report);
 
       // The mesh and the blood follow the relaxed displacement.
       dState = dIter;
@@ -523,11 +367,8 @@ int main(int argc, char** argv)
       if (step % cfg.outputEvery == 0)
         writeFields(heart.t);
 
-      csv << heart.t << ',' << heart.y << ',' << heart.v << ',' << heart.pv << ','
-          << heart.par << ',' << heart.pd << ',' << inflow << ',' << outflow;
-      for (const auto& [outlet, tubes] : outlets)
-        csv << ',' << outletFlow[outlet] << ',' << tubes.pout;
-      csv << std::endl;
+      table.write(heart, inflow, outflow, outletFlow,
+        [&](Attribute outlet) { return outlets.at(outlet).pout; });
     }
     return EXIT_SUCCESS;
   });

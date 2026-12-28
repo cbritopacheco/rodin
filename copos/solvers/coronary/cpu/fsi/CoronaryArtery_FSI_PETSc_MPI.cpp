@@ -36,11 +36,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -57,6 +57,8 @@
 #include <Rodin/Solid.h>
 #include <Rodin/Solver.h>
 #include <Rodin/Variational.h>
+
+#include "ArteryTable.h"
 
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/Ventricle.h"
@@ -83,8 +85,6 @@ using Copos::Run::readTimeSteps;
 
 namespace
 {
-  using MeshType = DistributedMesh;
-
   constexpr int RootRank = 0;
 
   double beginTimer(MPI_Comm comm, bool isRoot, const std::string& label)
@@ -125,13 +125,27 @@ namespace
     static constexpr Attribute FSIRing = 1000;
   };
 
+  /// @brief Proximal resistance, compliance and distal resistance after an outlet.
   struct RCR
   {
-    Real Rp = 1.0e8;
-    Real C = 1.0e-11;
-    Real Rd = 1.0e9;
-    Real pc = 10500.0;
-    Real pout = 11000.0;
+    Real Rp = 1.0e8; ///< Pa s/m^3.
+    Real C = 1.0e-11; ///< m^3/Pa.
+    Real Rd = 1.0e9; ///< Pa s/m^3.
+    Real pc = 10500.0; ///< Pressure of the compliance (Pa).
+    Real pout = 11000.0; ///< Pressure of the outlet (Pa).
+
+    /**
+     * @brief Advances one time step with the implicit Euler scheme.
+     * @param[in] distal Pressure of the far end, which is the one of the ventricle (Pa).
+     * @param[in] Q Flow of the outlet (m^3/s).
+     * @param[in] dt Time step (s).
+     */
+    void advance(Real distal, Real Q, Real dt)
+    {
+      const Real cap = C / dt;
+      pc = (cap * pc + Q + distal / Rd) / (cap + 1.0 / Rd);
+      pout = pc + Rp * Q;
+    }
   };
 
   struct Config
@@ -169,18 +183,8 @@ namespace
     Real inactiveRegularization = 1.0e-10;
   };
 
-  void updateRCR(const Ventricle& model, RCR& bc, Real Q, Real dt)
-  {
-    const Real cap = bc.C / dt;
-    const auto& s = model.getState();
-
-    // The far end has the pressure of the ventricle.
-    bc.pc = (cap * bc.pc + Q + s.pv / bc.Rd) / (cap + 1.0 / bc.Rd);
-    bc.pout = bc.pc + bc.Rp * Q;
-  }
-
   /// @brief Returns the smallest cell size @f$|K|^{1/d}@f$ over all processes.
-  Real getMinimumCellSize(const MeshType& mesh)
+  Real getMinimumCellSize(const DistributedMesh& mesh)
   {
     Real local = std::numeric_limits<Real>::max();
     for (auto it = mesh.getCell(); it; ++it)
@@ -201,7 +205,6 @@ namespace
     readTimeSteps("-coronary_dt", "-coronary_nsteps", cfg.dt, cfg.nsteps);
     readOption("-coronary_pressurization_steps", cfg.pressurizationSteps);
   }
-
 }
 
 int main(int argc, char** argv)
@@ -230,27 +233,23 @@ int main(int argc, char** argv)
     Ventricle model(modelInput);
     initializeVentricle(model, modelInput);
 
-    const double makeMeshStart = beginTimer(PETSC_COMM_WORLD, isRoot, "makeMesh");
-    MeshType mesh =
+    double start = beginTimer(PETSC_COMM_WORLD, isRoot, "makeMesh");
+    DistributedMesh mesh =
       loadMesh(context, cfg.meshPath, cfg.meshScale, 3, [](LocalMesh& local) {
-        FlatSet<Attribute> labels(Boundary::Outlets.begin(), Boundary::Outlets.end());
-        labels.insert({Boundary::FSI, Boundary::Inlet, Boundary::SolidInlet});
-        requireFaces(local, labels);
+        requireFaces(local,
+          joinLabels(
+            Boundary::Outlets, {Boundary::FSI, Boundary::Inlet, Boundary::SolidInlet}));
         tagRing(
           local, Boundary::FSI, Boundary::FSIRing, Boundary::Inlet, Boundary::Outlets);
       });
-    endTimer(PETSC_COMM_WORLD, isRoot, "makeMesh", makeMeshStart);
+    endTimer(PETSC_COMM_WORLD, isRoot, "makeMesh", start);
 
     const size_t dim = mesh.getSpaceDimension();
 
-    using VelocityFES = H1<2, Math::SpatialVector<Real>, MeshType>;
-    using PressureFES = H1<1, Real, MeshType>;
+    H1 uh(std::integral_constant<size_t, 2>{}, mesh, dim);
+    H1 ph(std::integral_constant<size_t, 1>{}, mesh);
     // The displacement uses the velocity space, so (d - d^n) / dt = u is exact.
-    using DisplacementFES = VelocityFES;
-
-    VelocityFES uh(std::integral_constant<size_t, 2>{}, mesh, dim);
-    PressureFES ph(std::integral_constant<size_t, 1>{}, mesh);
-    DisplacementFES dh(std::integral_constant<size_t, 2>{}, mesh, dim);
+    H1 dh(std::integral_constant<size_t, 2>{}, mesh, dim);
 
     if (isRoot)
     {
@@ -281,8 +280,8 @@ int main(int argc, char** argv)
 
     PETSc::Variational::GridFunction meshVelocity(dh);
 
-    size_t nv = mesh.getVertexCount();
-    size_t nc = mesh.getCellCount();
+    const size_t nv = mesh.getVertexCount();
+    const size_t nc = mesh.getCellCount();
     if (isRoot)
     {
       std::cout << "Mesh loaded with " << nv << " vertices and " << nc << " cells."
@@ -290,23 +289,16 @@ int main(int argc, char** argv)
     }
 
     IO::XDMF xdmf(comm, cfg.xdmfBasename, RootRank);
-    xdmf.setMesh(mesh);
-    xdmf.add("Velocity", uState);
-    xdmf.add("FluidPressure", pState);
-    xdmf.add("Displacement", dState);
-    xdmf.add("ALEMeshVelocity", meshVelocity);
+    xdmf.setMesh(mesh)
+      .add("Velocity", uState)
+      .add("FluidPressure", pState)
+      .add("Displacement", dState)
+      .add("ALEMeshVelocity", meshVelocity);
     xdmf.write(0.0).flush();
 
-    std::ofstream csv;
-    csv.exceptions(std::ios::failbit | std::ios::badbit);
+    std::optional<ArteryTable> table;
     if (isRoot)
-    {
-      csv.open(cfg.csvPath);
-      csv << "t,lv_y,lv_v,lv_pv,lv_par,lv_pd,q_in,q_out_total";
-      for (const Attribute outlet : Boundary::Outlets)
-        csv << ",q_out_" << outlet << ",p_out_" << outlet;
-      csv << '\n';
-    }
+      table.emplace(cfg.csvPath, Boundary::Outlets, "p_out_");
 
     std::map<Attribute, RCR> outlets;
     for (const Attribute outlet : Boundary::Outlets)
@@ -370,8 +362,7 @@ int main(int argc, char** argv)
     const auto entering = Copos::Flow::entering(uState, normal);
     const auto enteringTangent = Copos::Flow::enteringTangent(uState, du, normal);
     const Real enteringFactor = 0.5 * cfg.fluidDensity;
-    FlatSet<Attribute> openFaces(Boundary::Outlets.begin(), Boundary::Outlets.end());
-    openFaces.insert(Boundary::Inlet);
+    const auto openFaces = joinLabels(Boundary::Outlets, {Boundary::Inlet});
     auto dampingTangent = BoundaryIntegral(Dot(enteringTangent, v));
     dampingTangent.over(openFaces).setOrder(fluxOrder);
 
@@ -385,8 +376,8 @@ int main(int argc, char** argv)
       extensionWeight * kinematicScale / dt * std::pow(getMinimumCellSize(mesh), 2);
 
     // Faces where the reference mesh does not move.
-    FlatSet<Attribute> fixedFaces(openFaces);
-    fixedFaces.insert(Boundary::FSIRing);
+    const auto fixedFaces =
+      joinLabels(Boundary::Outlets, {Boundary::Inlet, Boundary::FSIRing});
 
     Problem fsi(du, dp, deta, v, q, z);
 
@@ -428,7 +419,7 @@ int main(int argc, char** argv)
       + DirichletBC(du, -uState).on(Boundary::FSIRing) +
       DirichletBC(deta, -etaState).on(fixedFaces);
 
-    double start = beginTimer(PETSC_COMM_WORLD, isRoot, "first assembly");
+    start = beginTimer(PETSC_COMM_WORLD, isRoot, "first assembly");
     fsi.assemble().setFieldSplits();
     endTimer(PETSC_COMM_WORLD, isRoot, "first assembly", start);
 
@@ -485,14 +476,15 @@ int main(int argc, char** argv)
         throw std::runtime_error("The blood and the wall did not converge in step " +
           std::to_string(step) + ".");
 
-      const Real qIn = boundary.integrate(Dot(uState, normal), Boundary::Inlet);
+      const auto flux = Dot(uState, normal);
+      const Real qIn = boundary.integrate(flux, Boundary::Inlet);
       std::map<Attribute, Real> qOut;
       Real qOutSum = 0.0;
       for (const Attribute outlet : Boundary::Outlets)
       {
-        qOut[outlet] = boundary.integrate(Dot(uState, normal), outlet);
+        qOut[outlet] = boundary.integrate(flux, outlet);
         qOutSum += qOut[outlet];
-        updateRCR(model, outlets[outlet], qOut[outlet], dt);
+        outlets[outlet].advance(s.pv, qOut[outlet], dt);
       }
 
       commitStep();
@@ -504,12 +496,8 @@ int main(int argc, char** argv)
 
       if (isRoot)
       {
-        csv << s.t << ',' << s.y << ',' << s.v << ',' << s.pv << ',' << s.par << ','
-            << s.pd << ',' << qIn << ',' << qOutSum;
-        for (const Attribute outlet : Boundary::Outlets)
-          csv << ',' << qOut[outlet] << ',' << outlets[outlet].pout;
-        csv << '\n';
-        csv.flush();
+        table->write(s, qIn, qOutSum, qOut,
+          [&](Attribute outlet) { return outlets.at(outlet).pout; });
       }
     }
 

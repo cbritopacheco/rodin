@@ -17,7 +17,6 @@
 #define COPOS_CORONARY_POROELASTICARTERY_H
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
@@ -36,6 +35,7 @@
 #include <Rodin/Solid.h>
 #include <Rodin/Types.h>
 
+#include "Copos/Coronary/ArteryLabels.h"
 #include "Copos/Coronary/Interface.h"
 #include "Copos/Coronary/Mesh.h"
 #include "Copos/Coronary/NewmarkOptions.h"
@@ -49,47 +49,6 @@
 
 namespace Copos::Coronary
 {
-  /// @brief Labels of the mesh of the fluid.
-  struct BoundaryFluid
-  {
-    using Attribute = Rodin::Geometry::Attribute;
-    static constexpr Attribute FSI = 2;
-    static constexpr Attribute Inlet = 4;
-    static constexpr std::array<Attribute, 6> Outlets{{7, 8, 9, 10, 14, 15}};
-    static constexpr Attribute FSIRing = 99;
-  };
-
-  /// @brief Labels of the mesh of the wall.
-  struct BoundarySolid
-  {
-    using Attribute = Rodin::Geometry::Attribute;
-    static constexpr Attribute FSI = 1;
-    static constexpr Attribute Inlet = 150;
-    static constexpr std::array<Attribute, 6> Outlets{{151, 152, 153, 154, 155, 156}};
-    static constexpr Attribute FSIRing = 99;
-    static constexpr Attribute Contact = 101;
-    static constexpr std::array<Attribute, 2> Outer{{2, 101}};
-  };
-
-  /// @brief Weight of the contact with the heart on the ends of the wall.
-  inline const std::map<Rodin::Geometry::Attribute, Rodin::Real> ContactWeights{
-    {BoundarySolid::Inlet, 0.0},
-    {BoundarySolid::Outlets[0], 0.75},
-    {BoundarySolid::Outlets[1], 0.75},
-    {BoundarySolid::Outlets[2], 0.75},
-    {BoundarySolid::Outlets[3], 0.95},
-    {BoundarySolid::Outlets[4], 0.85},
-    {BoundarySolid::Outlets[5], 0.45},
-  };
-
-  /// @brief Coordinate across the wall: zero on the inner face and one on the outer one.
-  inline const std::map<Rodin::Geometry::Attribute, Rodin::Real> TransmuralCoordinates{
-    {BoundarySolid::FSI, 0.0},
-    {BoundarySolid::FSIRing, 0.0},
-    {BoundarySolid::Outer[0], 1.0},
-    {BoundarySolid::Outer[1], 1.0},
-  };
-
   /**
    * @brief Stops the program when a mesh has no face for a boundary condition.
    * @tparam Boundary Labels of the mesh, BoundaryFluid or BoundarySolid.

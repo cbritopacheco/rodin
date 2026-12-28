@@ -32,6 +32,10 @@ Entries state what was measured and what was not.
   before the first step, its scheme in time, and the motion of the mesh of the blood.
 - `Copos/Coronary/Interface.h` and `InterfaceScatter.h`: twins of the faces and vertices
   of the interface, and the transfer of nodal values between processes.
+- `Copos/Coronary/TwinInterface.h`: the Robin terms of the blood and of the wall on two
+  meshes with twin faces, and the traction that both share.
+- `Copos/Coronary/WallStep.h`: Newton of the wall in the coupling iterations of a step.
+- `Copos/Coronary/ArteryLabels.h`: labels of the meshes of the coronary drivers.
 - `Copos/Coronary/Ventricle.h`: ventricle and waveforms of the drivers.
 - `Copos/Coronary/Windkessel.h` and `TissueOutlet.h`: the two laws of the outlets.
 - `Copos/Coronary/TubeViscosity.h`: apparent viscosity of the small vessels.

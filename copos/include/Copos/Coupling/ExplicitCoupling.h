@@ -71,6 +71,7 @@
 #include <stdexcept>
 #include <string>
 
+#include <Rodin/Alert.h>
 #include <Rodin/Types.h>
 
 namespace Copos::Coupling
@@ -212,6 +213,14 @@ namespace Copos::Coupling
       Rodin::Real getCoefficient() const
       {
         return m_coefficient;
+      }
+
+      /// @brief Prints the scheme and the coefficient.
+      void print() const
+      {
+        Rodin::Alert::Info() << "Coupling " << getName(m_parameters.scheme)
+                             << " with coefficient " << m_coefficient << " Pa s/m"
+                             << Rodin::Alert::Raise;
       }
 
       /// @brief Returns whether the traction is also updated before the fluid is solved.

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <initializer_list>
 #include <map>
 #include <span>
 #include <stdexcept>
@@ -31,6 +32,21 @@
 namespace Copos::Coronary
 {
   using Run::LocalMesh;
+
+  /**
+   * @brief Joins labels in one set.
+   * @param[in] first Some of them, such as the ones of the outlets.
+   * @param[in] others The others.
+   * @return Set of all of them.
+   */
+  inline Rodin::FlatSet<Rodin::Geometry::Attribute> joinLabels(
+    std::span<const Rodin::Geometry::Attribute> first,
+    std::initializer_list<Rodin::Geometry::Attribute> others = {})
+  {
+    Rodin::FlatSet<Rodin::Geometry::Attribute> labels(first.begin(), first.end());
+    labels.insert(others);
+    return labels;
+  }
 
   /**
    * @brief Labels that the faces of a mesh have.
