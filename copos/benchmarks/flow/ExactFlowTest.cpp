@@ -25,6 +25,11 @@
  *   to one percent of the error, and whose affine pressure is exact. Control:
  *   the whole pressure gradient in the stabilization.
  *
+ * - The same with the convective subscale in the order of the scheme, extrapolated or
+ *   repeated: order two.
+ * - A perturbation of a uniform flow in P2/P1 dies out, on cells of any shape. Controls:
+ *   the skew-symmetric form without subscales, with an extrapolated velocity, and at a
+ *   higher Reynolds number of the cells also with the velocity of the new time.
  * - The vortices with BDF2 and P2/P1 (FlowHistory.h): order two in time, three in
  *   space for the velocity and two for the pressure. Controls: backward Euler, and the
  *   convective subscale with its lagged projection, both of order one in time.
@@ -34,9 +39,11 @@
  * change by less than a fifth. StabilizedFlowTest checks those terms.
  */
 
+#include <algorithm>
 #include <array>
 #include <complex>
 #include <iostream>
+#include <random>
 #include <vector>
 
 #include "ExactFlow.h"
@@ -159,6 +166,33 @@ namespace
     EXPECT_LT(getOrders("lagged subscale, control", lagged.velocity).back(), 1.1);
   }
 
+  /**
+   * @brief BDF2 with the convective subscale, order two in time.
+   *
+   * The projections and the subscale follow the scheme: extrapolated, or repeated with a
+   * second solve that takes those of the first one. The control is the lagged subscale of
+   * the test above.
+   */
+  TEST(Copos_ExactFlow, SubscalesOfSecondOrder)
+  {
+    const std::vector<std::array<size_t, 2>> resolutions{{24, 5}, {24, 10}};
+    const Scheme extrapolated{
+      .order = 2, .projections = Heart::ProjectionStart::Extrapolated};
+    Scheme repeated = extrapolated;
+    repeated.iterations = {.maximum = 2, .updatesProjections = true};
+    Scheme newton = extrapolated;
+    newton.iterations = {.isNewton = true};
+    const std::array<std::pair<const char*, Scheme>, 3> schemes{
+      {{"extrapolated", extrapolated}, {"repeated", repeated}, {"Newton", newton}}};
+    for (const auto& [name, scheme] : schemes)
+    {
+      const Errors errors = solveVortices<2>(resolutions, scheme);
+      const std::string title(name);
+      EXPECT_NEAR(getOrders(title + ", velocity", errors.velocity).back(), 2, 0.15);
+      EXPECT_GT(getOrders(title + ", pressure", errors.pressure).back(), 1.5);
+    }
+  }
+
   /// @brief Orders of P2/P1 with a step proportional to h^(3/2).
   TEST(Copos_ExactFlow, VorticesInSpaceWithTaylorHood)
   {
@@ -170,6 +204,158 @@ namespace
       EXPECT_GT(order, 1.9);
     const Errors control = solveVortices<2>(resolutions, {.convection = 0});
     EXPECT_LT(getOrders("backward Euler, control", control.velocity).back(), 2);
+  }
+
+  /// @brief Uniform flow, whose cells have the given Reynolds number.
+  ExactFlow<2> makeUniformFlow(Real h, Real reynolds)
+  {
+    constexpr Real rho = 1.3;
+    Vector speed(2);
+    speed(0) = 0.96;
+    speed(1) = 0.28;
+    const Real mu = rho * h / reynolds;
+    return {rho, [=](Real) { return mu; }, [=](const Point&, Real) { return speed; },
+      [](const Point&, Real) {
+        Matrix g(2, 2);
+        g.setZero();
+        return g;
+      },
+      [](const Point&, Real) { return Real(0); }};
+  }
+
+  /**
+   * @brief Box whose inner vertices have moved at random, with cells of any shape.
+   * @param[in] length Cells of the grid along the flow.
+   * @param[in] height Cells of the grid across it.
+   * @param[in] seed Seed of the motion.
+   */
+  MeshType makeIrregularBox(size_t length, size_t height, unsigned seed)
+  {
+    constexpr Real Amplitude = 0.3; // Of the side of a cell of the grid.
+    const Real h = Real(1) / height;
+    MeshType mesh = makeBox<2>({length, height}, h);
+    std::mt19937 generator(seed);
+    const auto draw = [&] {
+      return Amplitude * h * (2 * Real(generator()) / std::mt19937::max() - 1);
+    };
+    for (Index vertex = 0; vertex < mesh.getVertexCount(); ++vertex)
+    {
+      Math::SpatialPoint x = mesh.getVertexCoordinates(vertex);
+      const bool isInside =
+        x(0) > h / 2 && x(0) < (length - 0.5) * h && x(1) > h / 2 && x(1) < 1 - h / 2;
+      if (!isInside)
+        continue;
+      x(0) += draw();
+      x(1) += draw();
+      mesh.setVertexCoordinates(vertex, x);
+    }
+    mesh.flush();
+    return mesh;
+  }
+
+  /**
+   * @brief Size of a small perturbation of a uniform flow, over that after one step.
+   *
+   * The walls impose the uniform flow, which is an exact solution of every form: without
+   * the perturbation the step returns it. The first step only makes the perturbation
+   * solenoidal.
+   *
+   * @param[in] scheme Scheme.
+   * @param[in] reynolds Reynolds number of the cells.
+   * @param[in] step Time step, in times that the flow takes to cross a cell.
+   * @return The largest one and the last one, after two passages of the flow.
+   */
+  std::array<Real, 2> getPerturbationGrowth(
+    const Scheme& scheme, Real reynolds, Real step)
+  {
+    constexpr size_t Length = 24, Height = 8;
+    constexpr Real End = 6;
+    constexpr unsigned Seed = 1;
+    constexpr Real Size = 1e-3;
+    const Real h = Real(1) / Height;
+    const auto exact = makeUniformFlow(h, reynolds);
+    const Real dt = step * h;
+    FixedMeshFlow<2, 2> flow(exact, makeIrregularBox(Length, Height, Seed), dt, scheme);
+    const Real width = Length * h;
+    flow.u = VectorFunction(size_t(2), [&](const Point& x) {
+      const Real bubble = std::sin(Math::Constants::pi() * x(0) / width) *
+        std::sin(Math::Constants::pi() * x(1));
+      Vector u = exact.velocity(x, 0);
+      u(0) += Size * bubble * std::sin(2.1 * x(0) / h + 1.7 * x(1) / h);
+      u(1) += Size * bubble * std::cos(1.3 * x(0) / h - 2.3 * x(1) / h);
+      return u;
+    });
+    flow.history.emplace(scheme.order, flow.u, flow.rest);
+    std::vector<Real> errors;
+    while (flow.time < End)
+    {
+      flow.step(
+        {getFace(0, false), getFace(1, false), getFace(1, true)}, {getFace(0, true)});
+      errors.push_back(flow.getVelocityError());
+    }
+    const Real largest = *std::max_element(errors.begin(), errors.end());
+    std::cout << "perturbation: largest " << largest / errors[0] << ", last "
+              << errors.back() / errors[0] << std::endl;
+    return {largest / errors[0], errors.back() / errors[0]};
+  }
+
+  /**
+   * @brief A small perturbation of a uniform flow dies out in P2/P1.
+   *
+   * The velocity of P2/P1 is solenoidal only against the pressures. The skew-symmetric
+   * form keeps the energy of the whole flow, but half the divergence is a source of
+   * momentum: the perturbation can take energy from the uniform flow, and it does where
+   * the cells are large for the viscosity. The source comes from the convecting velocity.
+   * Extrapolated, it feeds the perturbation at a moderate Reynolds number (control). A
+   * second solve or Newton have it at the new time, and that growth goes. The convective
+   * form gives nothing to the perturbation in the linear regime, though it has no bound for
+   * a large one. With the subscales of the divergence and of the convection the skew form is
+   * safe too.
+   */
+  TEST(Copos_ExactFlow, PerturbationOfAUniformFlowDies)
+  {
+    constexpr Real Reynolds = 200; // Of the cells.
+    constexpr Real Step = 1;       // In times that the flow takes to cross a cell.
+    const auto getEnd = [&](const char* name, const Scheme& scheme) {
+      std::cout << name << ", ";
+      return getPerturbationGrowth(scheme, Reynolds, Step);
+    };
+    const Scheme bare{.order = 2, .convection = 0, .divergence = 0};
+    Scheme convective = bare;
+    convective.form = Copos::Flow::ConvectionForm::Convective;
+    const Scheme stabilized{
+      .order = 2, .projections = Heart::ProjectionStart::Extrapolated};
+    Scheme newton = bare;
+    newton.iterations = {.isNewton = true};
+    Scheme repeated = bare;
+    repeated.iterations = {.maximum = 2};
+    for (const auto& [largest, last] :
+      {getEnd("skew and subscales", stabilized), getEnd("convective", convective),
+        getEnd("skew with two solves", repeated), getEnd("skew with Newton", newton)})
+    {
+      EXPECT_LT(largest, 1.2);
+      EXPECT_LT(last, 0.05);
+    }
+    EXPECT_GT(getEnd("skew", bare)[1], 100);
+  }
+
+  /**
+   * @brief At a high Reynolds number of the cells only the divergence subscale is enough.
+   *
+   * There the skew-symmetric form is unstable before any discretization in time: its
+   * linear operator about the uniform flow has eigenvalues that grow, from a Reynolds number
+   * of the cells of a few hundreds. No treatment of the convecting velocity removes them,
+   * and a shorter step dissipates less (control). The subscale of the divergence does.
+   */
+  TEST(Copos_ExactFlow, FastFlowNeedsTheDivergenceSubscale)
+  {
+    constexpr Real Reynolds = 1000; // Of the cells.
+    constexpr Real Step = 0.25;     // In times that the flow takes to cross a cell.
+    Scheme newton{.order = 2, .convection = 0};
+    newton.iterations = {.isNewton = true};
+    EXPECT_LT(getPerturbationGrowth(newton, Reynolds, Step)[1], 0.01);
+    newton.divergence = 0;
+    EXPECT_GT(getPerturbationGrowth(newton, Reynolds, Step)[1], 2);
   }
 
   /**

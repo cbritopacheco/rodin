@@ -15,6 +15,7 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 #include <gtest/gtest.h>
@@ -26,6 +27,7 @@
 #include <Rodin/Variational.h>
 
 #include "Copos/Flow/FlowHistory.h"
+#include "Copos/Flow/FlowIterations.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -58,6 +60,23 @@ namespace Copos::Benchmarks
     size_t order = 1;                ///< Order in time. Above one, FlowHistory.
     Real convection = 1;             ///< Factor of the convective subscale.
     Real divergence = 1;             ///< Factor of the subscale of the pressure.
+
+    /// @brief Projections of the subscales with FlowHistory. Without a value the
+    /// subscales are those of backward Euler in every step.
+    std::optional<Heart::ProjectionStart> projections = {};
+
+    /// @brief Form of the convection of a step with FlowHistory.
+    Flow::ConvectionForm form = Flow::ConvectionForm::SkewSymmetric;
+
+    /// @brief Solves of a step with FlowHistory.
+    Flow::FlowIterations iterations = {};
+
+    /// @brief Tells whether the step is that of FlowHistory.
+    bool isMultistep() const
+    {
+      return order > 1 || projections || iterations.maximum > 1 ||
+        iterations.isNewton || form != Flow::ConvectionForm::SkewSymmetric;
+    }
   };
 
   /// @brief A flow in closed form. Without a load it solves the equations alone.
@@ -148,6 +167,7 @@ namespace Copos::Benchmarks
     Heart::SplitSubscales<Velocity, Pressure, MeshVelocity> subscales{
       getParameters(), ph, wh};
     std::optional<Flow::FlowHistory<Velocity, MeshVelocity>> history;
+    Flow::FlowReport report; ///< Of the last step with FlowHistory.
 
     FixedMeshFlow(
       const ExactFlow<D>& flow, MeshType&& box, Real step, const Scheme& s = {})
@@ -191,7 +211,7 @@ namespace Copos::Benchmarks
      */
     void step(const FlatSet<Attribute>& walls, const FlatSet<Attribute>& open)
     {
-      if (scheme.order == 1)
+      if (!scheme.isMultistep())
       {
         // The parameters are those of the present velocity, as in the solvers.
         subscales.setTransport(u, rest);
@@ -204,12 +224,22 @@ namespace Copos::Benchmarks
         return;
       }
       history->beginStep(dt);
-      const auto& extrapolated = history->getExtrapolated();
-      subscales.setTransport(extrapolated, rest);
-      step(Heart::OseenStep(Flow::MultistepGalerkinStep(*history, exact.density,
-                              subscales.getParameters().viscosity),
-             subscales),
-        extrapolated, walls, open);
+      if (scheme.projections)
+        subscales.beginStep(history->getScheme(), *scheme.projections);
+      const auto& convecting = history->getExtrapolated();
+      const Heart::OseenStep oseen(Flow::MultistepGalerkinStep(*history, exact.density,
+                                     subscales.getParameters().viscosity, scheme.form),
+        subscales);
+      if (scheme.iterations.isNewton &&
+        scheme.form != Flow::ConvectionForm::SkewSymmetric)
+        throw std::invalid_argument("Newton needs the skew-symmetric form.");
+      if (scheme.iterations.isNewton)
+      {
+        step(Heart::NewtonStep(oseen, convecting, convecting, exact.density),
+          convecting, walls, open);
+      }
+      else
+        step(oseen, convecting, walls, open);
       rate = history->getRate(u);
       history->advance(u);
     }
@@ -259,7 +289,16 @@ namespace Copos::Benchmarks
       Solver::KSP solver(flow);
       if constexpr (Degree > 1)
         solver.setPrefix(TaylorHoodPrefix);
-      solver.solve();
+      if (scheme.isMultistep())
+      {
+        report = Flow::iterateFlow(scheme.iterations, *history, subscales,
+          du.getSolution(), dp.getSolution(), [&] {
+            flow.assemble();
+            solver.solve();
+          });
+      }
+      else
+        solver.solve();
 
       subscales.advance(convecting, du.getSolution(), dp.getSolution(), rest);
       u.setData(du.getSolution().getData());

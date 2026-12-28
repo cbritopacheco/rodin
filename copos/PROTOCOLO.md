@@ -131,6 +131,13 @@ acompañado de V3.
   parámetros, y un término con velocidad convectiva se proyecta con la de su propio paso. Proyectar no aumenta una
   norma, así que un paso nunca recibe más de lo que guardó el anterior. Con $\tau\,\Pi[b^n]$ el viscoelástico ganaba
   hasta un 137 % en un paso. En una forma axisimétrica el producto de la proyección lleva el radio.
+- *Orden 2 en el tiempo.* La proyección del último paso baja BDF2 a orden 1. Extrapolada lo recupera, pero ninguna
+  extrapolación de orden 2 conserva esa cota y P1/P1 gana energía; la de una primera solución del mismo paso no ganó en
+  ningún caso si esa primera parte de la última proyección. La velocidad que convecta también se toma del paso nuevo, con
+  dos soluciones de Picard o una de Newton (Courant menor que 4): extrapolada, cambia el ritmo de una estela, y en P2/P1
+  el término antisimétrico hace crecer las perturbaciones hasta que el flujo explota (`Copos/Flow/FlowIterations.h`). Con
+  Reynolds de celda de varios cientos eso no basta: la forma antisimétrica es inestable con cualquier paso y necesita
+  además la estabilización de la divergencia.
 - *Parámetro de la presión.* Si se resta una proyección retrasada, $\tau_p$ incluye la inercia,
   $1/(\rho/\Delta t+\rho/\tau_1)$. Sin ella la presión de un flujo que acelera baja de orden 1 a 0,43, y en un canal
   pulsátil viscoelástico su error crece al acortar el paso. El término de $\nabla\cdot\sigma$ conserva $\tau_1/\rho$: con

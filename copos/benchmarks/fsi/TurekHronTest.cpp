@@ -60,6 +60,7 @@
 #include <vector>
 
 #include "Copos/Coronary/Harmonic.h"
+#include "Copos/Run/Mesh.h"
 
 #include "MultistepInteraction.h"
 #include "PlaneInteraction.h"
@@ -581,9 +582,13 @@ namespace
     readOption("-T", end);
     readOption("-window", window);
     const auto data = makeData(2, getRamp);
-    FixedMeshFlow<2, Degree> flow(data, Grid{n}.makeFluid(), dt, scheme);
+    std::string file;
+    readOption("-mesh", file);
+    FixedMeshFlow<2, Degree> flow(data,
+      file.empty() ? Grid{n}.makeFluid() : Copos::Run::loadMesh(file, 1, 2), dt, scheme);
     const auto weight = makeWeight(flow);
     std::vector<Real> drag, lift;
+    size_t solves = 0;
     while (flow.time < end - dt / 2)
     {
       flow.step({Inlet, Wall, Circle, Interface}, {Outlet});
@@ -591,9 +596,50 @@ namespace
       std::cout << flow.time << ' ' << force(0) << ' ' << force(1) << std::endl;
       drag.push_back(force(0));
       lift.push_back(force(1));
+      solves += flow.report.iterations;
     }
+    if (solves > 0)
+      std::cout << "solves per step: " << Real(solves) / drag.size() << std::endl;
     printOscillation("drag", measureOscillation(drag, dt, window));
     printOscillation("lift", measureOscillation(lift, dt, window));
+  }
+
+  /**
+   * @brief Reads how a step with FlowHistory.h knows its projections and its convection.
+   *
+   * -projections is last or extrapolated, with the subscales in the order of the scheme.
+   * -flow_iterations is the largest number of solves of a step, -flow_tolerance ends them,
+   * -flow_newton linearises the convection, and -flow_projections takes the projections
+   * from the iterates. With a beam the solves are those of the coupling, and
+   * -flow_iterations 2 makes all of them refresh the convection. -form is the form of the
+   * convection: skew or convective.
+   *
+   * @param[in,out] scheme Scheme.
+   */
+  void readIterations(Scheme& scheme)
+  {
+    using Copos::Run::readOption;
+    std::string start;
+    if (readOption("-projections", start))
+    {
+      if (start != "last" && start != "extrapolated")
+        throw std::invalid_argument("-projections is last or extrapolated.");
+      scheme.projections = start == "last" ? Heart::ProjectionStart::Last
+                                           : Heart::ProjectionStart::Extrapolated;
+    }
+    std::string form;
+    if (readOption("-form", form))
+    {
+      if (form != "skew" && form != "convective")
+        throw std::invalid_argument("-form is skew or convective.");
+      using Copos::Flow::ConvectionForm;
+      scheme.form =
+        form == "skew" ? ConvectionForm::SkewSymmetric : ConvectionForm::Convective;
+    }
+    readOption("-flow_iterations", scheme.iterations.maximum);
+    readOption("-flow_tolerance", scheme.iterations.tolerance);
+    readOption("-flow_newton", scheme.iterations.isNewton);
+    readOption("-flow_projections", scheme.iterations.updatesProjections);
   }
 
   /**
@@ -612,6 +658,7 @@ namespace
     readOption("-order", scheme.order);
     readOption("-convection", scheme.convection);
     readOption("-divergence", scheme.divergence);
+    readIterations(scheme);
     if (degree == 1)
       runVortexShedding<1>(scheme);
     else
@@ -701,6 +748,7 @@ namespace
       readOption("-degree", degree);
       readOption("-convection", step.convection);
       readOption("-divergence", step.divergence);
+      readIterations(step);
       if (degree == 1)
         runOscillation<1>({n}, dt, end, isStiff, step, coupling);
       else

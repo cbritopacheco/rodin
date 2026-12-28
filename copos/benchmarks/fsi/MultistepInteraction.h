@@ -92,6 +92,9 @@ namespace Copos::Benchmarks
           m_toWall(mesh, m_wallMesh, labels.interface),
           m_toFluid(m_wallMesh, mesh, labels.interface)
       {
+        if (scheme.iterations.isNewton ||
+          scheme.form != Flow::ConvectionForm::SkewSymmetric)
+          throw std::invalid_argument("The coupling needs Picard and the skew form.");
         history.emplace(scheme.order, u, m_lift.getVelocity());
         m_tractions.assign(scheme.order, m_traction);
         for (auto edge = mesh.getFace(); edge; ++edge)
@@ -163,9 +166,13 @@ namespace Copos::Benchmarks
         if constexpr (Degree > 1)
           solver.setPrefix(TaylorHoodPrefix);
 
+        const auto& iterations = this->scheme.iterations;
         for (size_t i = 0; i < steps; ++i)
         {
           history->beginStep(dt);
+          if (this->scheme.projections)
+            subscales.beginStep(history->getScheme(), *this->scheme.projections);
+          bool isFirst = true;
           m_wallHistory.beginStep(dt);
           m_wall = m_wallHistory.getDisplacementPredictor();
           m_wallIterate = m_wall;
@@ -191,6 +198,13 @@ namespace Copos::Benchmarks
               m_interface.advance(traction, du.getSolution(), m_traction, m_fluid);
             },
             [&] {
+              // The coupling repeats this solve, so the convection converges with it.
+              if (iterations.maximum > 1 && !isFirst)
+              {
+                Flow::takeIterate(
+                  iterations, *history, subscales, du.getSolution(), dp.getSolution());
+              }
+              isFirst = false;
               subscales.setTransport(extrapolated, w);
               flow.assemble();
               Run::solve(solver);

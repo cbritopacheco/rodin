@@ -492,7 +492,12 @@
     {
      "option": "-coronary_time_order",
      "default_value": "1",
-     "meaning": "Orden en tiempo de la sangre, su malla y la pared: 1 (Euler implícito y Newmark) o 2 (BDF2 en los tres, con iteraciones aceleradas). El 2 exige `-coronary_coupling robin` y dos correcciones o más; conviene iterar hasta la tolerancia, porque con pocas la energía puede crecer si el paso es grande. La subescala de la convección es de orden 1: para que el esquema sea de orden 2 hace falta también `-coronary_vms_scale 0`."
+     "meaning": "Orden en tiempo de la sangre, su malla y la pared: 1 (Euler implícito y Newmark) o 2 (BDF2 en los tres, con iteraciones aceleradas). El 2 exige `-coronary_coupling robin` y dos correcciones o más; conviene iterar hasta la tolerancia, porque con pocas la energía puede crecer si el paso es grande. Las subescalas siguen siendo de orden 1 mientras no se cambie `-coronary_convection`."
+    },
+    {
+     "option": "-coronary_convection",
+     "default_value": "lagged",
+     "meaning": "Solo con `-coronary_time_order 2`. Qué toman del pasado la convección de la sangre y sus subescalas. `lagged`: las proyecciones del paso anterior, de orden 1. `extrapolated`: las proyecciones extrapoladas, de orden 2 al mismo precio, sin cota para la energía. `iterated`: cada corrección del acoplamiento usa la velocidad y las proyecciones de la anterior, de orden 2."
     },
     {
      "option": "-coronary_vms_scale",

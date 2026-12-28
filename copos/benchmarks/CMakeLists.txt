@@ -459,6 +459,8 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   copos_coronary_tube(CoronaryTubeP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1)
   copos_coronary_tube(CoronaryTubeSecondOrder CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
     -coronary_time_order 2)
+  copos_coronary_tube(CoronaryTubeIterated CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
+    -coronary_time_order 2 -coronary_convection iterated)
   copos_coronary_tube(CoronaryTubeAitken CoronaryArtery_FSI_Explicit_PETSc_MPI p2p1)
   # Without relaxation and with six exchanges in each step, several times less blood goes
   # through the wall with Theta than with Robin, which is the control of the limit.

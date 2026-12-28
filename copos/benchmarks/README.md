@@ -27,8 +27,42 @@ una prueba que lo exige.
 | caja cerrada, Δt 3, 10 y 100 | $E$ baja en cada paso | proyectar con los parámetros del paso nuevo, sin subescala convectiva: crece un 3,4, 7,2 y 2,1 % en un paso |
 | malla móvil, celdas hasta 0,45 de su tamaño | $E$ baja en cada paso | el mismo que el primero: × 7·10³ |
 | BDF2, caja cerrada con Δt 0,1 y 10, y malla móvil | la norma G de $E$ baja en cada paso | sin término antisimétrico: explota |
+| BDF2 con las proyecciones del paso nuevo, en dos soluciones por paso (P1/P1 y P2/P1; Δt 0,1, 1 y 10; malla móvil) | la norma G baja en cada paso | proyecciones extrapoladas, P1/P1: gana un 10 % en un paso y acaba en 1,10 veces la inicial |
+| lo mismo en P1/P1 con Δt 0,002, y la primera solución con la última proyección | la norma G baja en cada paso | la primera con las extrapoladas: gana un 0,4 % en un paso al arrancar |
+| BDF2 con un paso de Newton, P2/P1, Δt 0,1 (Courant 2) | la norma G baja en cada paso | Δt 0,3 (Courant 7): × 8·10¹¹ en doce pasos |
 | BDF3 con P2/P1, malla móvil, sin subescalas | no es estable para todo paso: con Δt 0,02 la energía llega a 1,60 veces la inicial en 60 pasos | BDF2 acaba en 0,50 veces |
 | entrada y salida con presión que se invierte (también con BDF2) | energía cinética ≤ trabajo de la presión | amortiguar el flujo que sale: energía 2·10³ veces el trabajo en 60 pasos (P1), 3·10⁴ veces en 39 (P2) |
+
+**BDF2 con las subescalas de orden 2.** Con la proyección del paso anterior BDF2 baja a orden 1. `SplitSubscales::beginStep`
+extrapola las proyecciones y `FlowIterations.h` las toma de una solución anterior del mismo paso. Ninguna extrapolación de
+orden 2 puede tener la cota de la proyección retrasada (la demostración está en `SplitSubscales.h`). Medido a mano con
+`--gtest_also_run_disabled_tests --gtest_filter=*NewTime`; cada celda da los pasos que ganan energía y la mayor ganancia
+en un paso. P2/P1 no lleva subescala de la presión, y Newton va con la última proyección.
+
+| caso | elemento | última proyección (orden 1) | extrapolada | dos soluciones | un paso de Newton |
+|---|---|---|---|---|---|
+| Δt 0,02, 200 pasos | P1/P1 | 0 | 132, × 12,6 | 0 | 0 |
+| | P2/P1 | 0 | 0 | 0 | 0 |
+| Δt 0,1, 150 pasos | P1/P1 | 0 | 78, 16 % | 0 | 0 |
+| | P2/P1 | 0 | 1, 2,6 % | 0 | 0 |
+| Δt 1, 60 pasos | P1/P1 | 0 | 32, 0,15 % | 0 | 1, 2,5 % |
+| | P2/P1 | 0 | 0 | 0 | explota |
+| Δt 10, 60 pasos | P1/P1 | 0 | 28, 0,007 % | 0 | explota |
+| | P2/P1 | 0 | 0 | 0 | explota |
+| malla móvil, Δt 0,1, 60 pasos | P1/P1 | 0 | 28, 6,0 % | 0 | 0 |
+| | P2/P1 | 0 | 1, 1,0 % | 0 | 0 |
+| 24 × 24 × 2 celdas, Δt 0,1, 100 pasos | P1/P1 | 0 | 54, 62 % | 0 | 0 |
+| | P2/P1 | 0 | 1, 1,7 % | 0 | 0 |
+
+En la columna de dos soluciones la primera extrapola las proyecciones. En P1/P1 con pasos más cortos eso no basta: con Δt
+0,005, 0,002 y 0,001 gana un 0,3, 0,4 y 0,5 % en un paso del arranque, y con 24 × 24 y Δt 0,002 un 0,5 %. Si la primera usa
+la última proyección, ninguno de los casos medidos gana energía, y el orden es 2,0 y 1,9 en P2/P1 y 1,9 en P1/P1: es la
+opción más segura. Iterar hasta 10⁻⁶ tampoco gana energía y cuesta de 9 a 100 soluciones. No es un teorema para la
+subescala de la convección. Con P1/P1 la extrapolación sola no se debe usar, tampoco con Newton (con Δt 0,1 la energía
+acaba en 8,4 veces la inicial). Con P2/P1 la única ganancia está en el arranque.
+
+El límite de Newton con una solución, en P2/P1 y 12 × 12: con Δt 0,2 (Courant 4,6) dos pasos ganan hasta un 0,4 %, y con
+0,25 (5,7) explota. Con cinco soluciones de Newton y Δt 0,3 la energía baja en cada paso.
 
 `CouplingEnergyTest` suelta una pared elástica deformada sobre un canal de fluido de la misma densidad, 200 pasos, con
 Δt = 0,2, 0,05 y 0,01 y el parámetro Robin × 0,1, 1 y 10.
@@ -150,8 +184,8 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 |---|---|---|
 | `BackflowTest` | la amortiguación cancela justo la energía que entra, para cada modo de P1 y P2, también en malla móvil; su derivada de Newton | la fórmula con el signo de la entrada cambiado; cuadratura de orden 2K; en Newton, la velocidad del paso anterior |
 | `StabilizedFlowTest` | integradores tabulados = formas; balance de energía en malla móvil; recursión de la subescala; parámetros por valor; presión de orden 1 al acelerar | $\tau_p$ sin inercia: orden 0,43 |
-| `ConvectiveSubscaleTest` | la subescala de cada celda: su media con radio, su recursión y el orden que declara | media sin el radio; sin memoria; función sin orden |
-| `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille; una presión lineal es exacta en P1/P1. Con P2/P1 y BDF2 (`FlowHistory.h`), sin subescala convectiva: en tiempo, orden 2,1 y 2,0 en la velocidad y de 1,6 a 1,7 en la presión; en espacio, con Δt ∝ h^{3/2}, 2,7 a 2,8 y 2,1 a 2,4 | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge. En P2/P1: Euler implícito, orden 1; la subescala convectiva, que usa la proyección del paso anterior, baja BDF2 a orden 1 |
+| `ConvectiveSubscaleTest` | la subescala de cada celda: su media con radio, su recursión, también con BDF2, y el orden que declara | media sin el radio; sin memoria; la recursión de Euler implícito en lugar de BDF2; función sin orden |
+| `ExactFlowTest` | vórtices de Taylor y flujo de Ethier-Steinman: velocidad de orden 2; Womersley plano: orden 2 en espacio y 1 en tiempo; Poiseuille; una presión lineal es exacta en P1/P1. Con P2/P1 y BDF2 (`FlowHistory.h`), sin subescala convectiva: en tiempo, orden 2,1 y 2,0 en la velocidad y de 1,6 a 1,7 en la presión; en espacio, con Δt ∝ h^{3/2}, 2,7 a 2,8 y 2,1 a 2,4. Con la subescala convectiva y las proyecciones extrapoladas, en dos soluciones por paso o en una de Newton: orden 1,9 a 2,0 en la velocidad y 1,7 a 2,0 en la presión. En P2/P1 una perturbación de un flujo uniforme, con Reynolds de celda 200 y celdas irregulares, se apaga; con Reynolds de celda 1000, si lleva la estabilización de la divergencia | gradiente de presión sin proyectar: orden 1; la mitad de la inercia: no converge. En P2/P1: Euler implícito, orden 1; la subescala convectiva, que usa la proyección del paso anterior, baja BDF2 a orden 1. La forma antisimétrica con la velocidad extrapolada y sin subescalas multiplica la perturbación por 2 500; con Reynolds de celda 1000, también con la velocidad del paso nuevo: × 3,7 y sigue creciendo |
 | `GeneralizedNewtonianTest` | perfil exacto de un fluido que se adelgaza al cortar, orden 2 | exponente 1 % mayor: el error se estanca |
 | `WallRecoveryTest` | esfuerzo de pared (P1 y P2) y gradiente recuperado (P2) exactos en su espacio | orden de cuadratura inferido |
 | `PlanarWallShearTest` | esfuerzo de pared, TAWSS y OSI de un flujo de gradiente constante que se invierte en un paso de cuatro, igual con 1 y 2 procesos | sin inversión: OSI cero |
@@ -178,7 +212,7 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `AtriumChamber`, `…Parallel`, `…Robin` | `AtriumFSI_Theta_PETSc_MPI` en una cámara pequeña, 40 pasos: el volumen que gana la luz es la sangre que entra (0,6 % del caudal con las tres correcciones de fábrica), y lo que falta es lo que cruza la pared | coeficiente de Robin 20 veces menor: 16 % |
 | `AtriumChamberBeat` | el mismo programa, un latido entero con pasos de 5 ms: la pared no se pandea cuando la presión baja de la media (se mueve menos de un 10 % del radio) | sin la tensión previa se movía 5 cm (medido a mano) |
 | `CoronaryTubeP1P1`, `…P2P1`, `…Aitken` | los programas explícitos de `solvers/coronary/cpu/fsi`, seis pasos en un tubo: las mallas de sangre y pared siguen juntas (2·10⁻¹⁶ del desplazamiento); el volumen que gana la luz es la sangre que entra (10, 9 y 0,3 % del caudal con seis correcciones); la presión de las salidas no oscila; el corazón que crece empuja la pared | una corrección por paso: 51 % en P1/P1; salida sin resistencia implícita: cada paso deshace el 74 % del cambio anterior; corazón con el signo contrario; Newton con una iteración: el programa se detiene con error |
-| `CoronaryTubeSecondOrder`, `CoronaryJacobianSecondOrder` | el mismo tubo con `-coronary_time_order 2` (BDF2 en la sangre, la malla y la pared): las mismas cuatro comprobaciones, con un 11 % en el volumen; la tangente de la pared es la derivada de su residuo (2·10⁻¹⁰) | la tangente de un estado a un 10 %: 7·10⁻⁴ |
+| `CoronaryTubeSecondOrder`, `CoronaryTubeIterated`, `CoronaryJacobianSecondOrder` | el mismo tubo con `-coronary_time_order 2` (BDF2 en la sangre, la malla y la pared), y el segundo con `-coronary_convection iterated`: las mismas cuatro comprobaciones, con un 11 % en el volumen; la tangente de la pared es la derivada de su residuo (2·10⁻¹⁰) | la tangente de un estado a un 10 %: 7·10⁻⁴ |
 | `CoronaryTubeVolume`, `…Poroelastic`, `…PoroelasticSerial`, `…Monolithic` | el mismo tubo con las dos caras de acuerdo (40 correcciones, u ocho pasadas de geometría): el volumen que gana la luz es la sangre que entra menos la que cruza las salidas, que se mueven con la pared (0,006 a 0,3 % del caudal) | con el flujo ∫u·n y el área de referencia en las salidas el error es del 8 al 22 % (medido a mano) |
 | `SubscaleRecursionTest` | la subescala sigue su recursión exacta, igual con 1 y 2 procesos | recursión sin memoria; subescala proyectada |
 | `AtriumFlow_box`, `AtriumRheology_boxCY`, `…boxVE` | los programas de flujo en dispositivo, enteros, en una caja (solo si se compila con Kokkos): el ensamblaje fusionado es el genérico hasta el redondeo, los dos solvers lineales dan el mismo flujo y lo que entra sale | tolerancia 1e-2: los dos solvers difieren un 15 % |
@@ -276,13 +310,60 @@ CFD3, viga rígida. La referencia es la tabla de Turek y Hron (2006); la frecuen
 | P2/P1, BDF2 | 2 784 | 5 | 433,1 ± 4,6 | −14 ± 402 | 4,34 | 5,5 |
 | P2/P1, BDF2 | 11 136 | 5 | 442,1 ± 3,5 | 11 ± 351 | **8,3** | 21 |
 | P2/P1, BDF2 | 11 136 | 2,5 | 439,1 ± 5,7 | −13 ± 436 | 4,43 | 50 |
+| P2/P1, BDF2, dos soluciones por paso (`-flow_iterations 2`) | 11 136 | 5 | 438,9 ± 5,5 | −13 ± 426 | 4,41 | 31 |
+| P2/P1, BDF2, un paso de Newton (`-flow_newton`) | 11 136 | 5 | 438,9 ± 5,4 | −14 ± 424 | 4,41 | 23 |
+| lo mismo | 11 136 | 10 | 438,8 ± 5,4 | −10 ± 425 | 4,34 | 12 |
+| lo mismo | 2 784 | 10 | 433,3 ± 3,7 | −49 ± 344 | 4,31 | 2,8 |
 | referencia | | | 439,45 ± 5,62 | −11,89 ± 437,8 | 4,396 | |
 
 Hacen falta las dos cosas: P1/P1 estabilizado amortigua la estela con cualquier esquema de tiempo (en 11 136 celdas
 tampoco oscila, ni con 0,5 ms) y también sin la subescala convectiva (359,6 y 11,3 N/m, quieto), y Euler implícito la
 apaga en P2/P1. Las filas de BDF2 son del último segundo, cuando la amplitud ya no cambia: a 8 s todavía va un 10 % (malla
-gruesa) por encima, así que hay que llegar a 10 u 11 s. En la malla fina un paso de 5 ms cae en otro ritmo, el doble, y a
-9 s su amplitud aún cambia: con esa malla hay que usar 2,5 ms.
+gruesa) por encima, así que hay que llegar a 10 u 11 s. En la malla fina, con la velocidad que convecta extrapolada, un
+paso de 5 ms cae en otro ritmo, el doble. Lo causa la extrapolación, no BDF2: con otra solución en el paso o con un paso de
+Newton el ritmo es el bueno, también con 10 ms. Newton en una solución es lo más barato, 12 minutos en lugar de 50, pero
+su término nuevo no tiene signo y puede explotar desde un Courant de 6 (`StabilizedFlowEnergyTest`). Dos soluciones de Picard
+conservan la cota de la energía. La subescala convectiva con las proyecciones extrapoladas (`-convection 1 -projections
+extrapolated`) y Newton no cambia el resultado: 438,9 ± 5,4 y −14 ± 425 con 5 ms, 438,8 ± 5,4 y −10 ± 424 con 10 ms.
+
+**P2/P1 en una malla no estructurada.** La forma antisimétrica con la velocidad extrapolada puede explotar, con la
+entrada ya constante. Las mallas son de gmsh, con lado de 12 mm (3 654 celdas) u 8 mm (7 959) en el círculo y el triple a
+la entrada; `-mesh archivo` las lee en formato MEDIT, con las etiquetas 1 entrada, 2 salida, 3 paredes, 4 círculo y
+5 viga. BDF2 sin subescala convectiva, salvo donde se dice:
+
+| convección | malla, estab. de la divergencia, Δt (ms) | hasta | arrastre (N/m) | sustentación (N/m) | Hz | CPU (min) |
+|---|---|---|---|---|---|---|
+| antisimétrica, extrapolada | 12 mm, no, 10 | 5 s | **explota** a los 2,4 s, llega a 27 000 | | | 2,1 |
+| | 12 mm, no, 2,5 | 5 s | **explota** a los 2,4 s, llega a 1 950 | | | 8,8 |
+| | 12 mm, sí, 10 | 5 s | **explota** a los 4,2 s, llega a 1 180 | | | 2,1 |
+| | 12 mm, sí, 2,5 | 10 s | 423,6 ± 4,5 | −21 ± 371 | 4,42 | 18 |
+| | 8 mm, sí, 10 | 8 s | **explota** a los 6,1 s, llega a 790 | | | 8,3 |
+| convectiva, extrapolada (`-form convective`) | 12 mm, no, 10 | 10 s | 429,3 ± 4,6 | 43 ± 414 | **7,6** | 4,1 |
+| antisimétrica, extrapolada, con subescala convectiva | 12 mm, sí, 10 | 5 s | 436,7 ± 9,5 | 45 ± 529 | **7,6** | 2,2 |
+| antisimétrica, dos soluciones | 12 mm, sí, 10 | 10 s | 423,6 ± 4,4 | −24 ± 372 | 4,33 | 5,8 |
+| | 12 mm, no, 10 | 10 s | 434,8 ± 5,2 | −11 ± 431 | 4,33 | 5,8 |
+| antisimétrica, un paso de Newton | 12 mm, sí, 10 | 10 s | 423,6 ± 3,7 | −32 ± 345 | 4,36 | 5,0 |
+| | 12 mm, no, 10 | 10 s | 434,7 ± 4,8 | −15 ± 418 | 4,33 | 5,0 |
+| | 8 mm, sí, 10 | 8 s | 435,9 ± 5,9 | −23 ± 440 | 4,38 | 8,5 |
+| lo mismo, con subescala convectiva | 12 mm, no, 10 | 10 s | 433,6 ± 4,9 | −14 ± 414 | 4,34 | 4,4 |
+
+La velocidad de P2/P1 solo tiene divergencia nula en promedio. El término ½ρ(∇·a)u conserva la energía, pero es una fuente
+de momento: donde la celda es grande para la viscosidad, una perturbación toma energía del flujo medio. Con $a$ extrapolada
+la fuente va por delante de la presión que la corrige y la perturbación crece; con $a$ del paso nuevo no creció en ninguna
+de estas corridas. `ExactFlowTest` repite el mecanismo en un flujo uniforme. Acortar el paso de 10 a 2,5 ms no basta (fila
+sin estabilización), y la forma convectiva no explota aquí pero no tiene cota de energía y conserva el ritmo falso.
+
+**Eso vale con un Reynolds de celda moderado**, el de estas mallas. La forma antisimétrica es inestable por sí misma, antes
+de discretizar el tiempo, si la celda es demasiado grande: en el flujo uniforme los autovalores del operador, calculados
+aparte en Python, crecen desde un Reynolds de celda de unos 200. Con 1000 y la velocidad del paso nuevo la perturbación se
+multiplica por 3,7 mientras el flujo cruza dos veces la caja y por 280 en siete, y crece más deprisa con un paso más corto,
+que disipa menos. Con la estabilización de la divergencia se apaga, también con Reynolds 5000. Con la velocidad
+extrapolada y esa estabilización depende del paso: se apaga con Courant 0,25 y crece con 1.
+
+**P2/P1 se puede recomendar** con la forma antisimétrica, la velocidad convectiva del paso nuevo y la estabilización de
+la divergencia, que solo sobra si el Reynolds de celda es menor que unos 100. La velocidad del paso nuevo sale de dos
+soluciones de Picard, o de una de Newton si el Courant es menor que 4. Cuando se va a extrapolar hay que añadir la
+estabilización de la divergencia y la subescala convectiva, y comprobar el ritmo con la mitad del paso.
 
 FSI, 2 784 celdas en el fluido y 96 en la viga:
 
@@ -291,7 +372,9 @@ FSI, 2 784 celdas en el fluido y 96 en la viga:
 | FSI3, P1/P1, BDF2, Δt 5 ms | −0,034 | −0,13, no vibra | 369 | 15 | 0 | 2,4 |
 | FSI3, P2/P1, Euler implícito, 5 ms | −1,57 ± 1,49 | 1,3 ± 24,7 | 439,1 ± 16,9 | 9,1 ± 148 | 10,2 y 5,08 | 8,3 |
 | FSI3, P2/P1, BDF2, 5 ms | −3,27 ± 3,08 | 1,29 ± 37,2 | 463,0 ± 27,6 | 3,2 ± 157 | 10,7 y 5,35 | 7,6 |
-| lo mismo, 2,5 ms | −3,14 ± 2,97 | 1,28 ± 36,4 | 454,4 ± 32,3 | 2,9 ± 172 | 10,8 y 5,42 | 11,1 |
+| lo mismo, convección del iterado (`-flow_iterations 2`) | −3,08 ± 2,92 | 1,38 ± 35,8 | 455,0 ± 29,0 | 3,4 ± 170 | 10,8 y 5,39 | 8,0 |
+| lo mismo, con subescala convectiva | −2,99 ± 2,83 | 1,34 ± 35,3 | 452,9 ± 27,7 | 3,6 ± 165 | 10,7 y 5,37 | 8,6 |
+| BDF2, 2,5 ms | −3,14 ± 2,97 | 1,28 ± 36,4 | 454,4 ± 32,3 | 2,9 ± 172 | 10,8 y 5,42 | 11,1 |
 | lo mismo, 2,5 ms, malla de 11 136 y 384 celdas | −2,93 ± 2,76 | 1,39 ± 35,2 | 461,0 ± 26,5 | 2,7 ± 153 | 10,9 y 5,44 | 49 |
 | referencia FSI3 | −2,69 ± 2,53 | 1,48 ± 34,38 | 457,3 ± 22,66 | 2,22 ± 149,78 | 10,9 y 5,3 | |
 | FSI2, P2/P1, BDF2, 10 ms | −14,9 ± 13,1 | 1,3 ± 79,8 | 210,8 ± 75,6 | 1,2 ± 227 | 3,77 y 1,89 | 9,9 |
@@ -300,14 +383,18 @@ FSI, 2 784 celdas en el fluido y 96 en la viga:
 Con P1/P1 la viga queda quieta aunque el tiempo sea de orden 2. Con P2/P1 y Euler implícito vibra, pero tarda el doble en
 empezar y se queda en un 72 % de la amplitud. La amplitud de FSI3 baja hacia la referencia al refinar: 37,2, 36,4 y
 35,2 mm frente a 34,4. En la malla fina, la media del arrastre está a un 0,8 % de la referencia, y las amplitudes del
-arrastre y la sustentación a un 17 % y un 2 %. Con α = 10⁵ en lugar de 10⁴ (5 ms) el resultado es el mismo: 37,2 mm,
+arrastre y la sustentación a un 17 % y un 2 %. El acoplamiento ya repite el fluido, así que tomar la convección del iterado
+no cuesta nada, y con 5 ms da casi lo que la extrapolada con 2,5 ms. La subescala va con `-convection 1 -projections
+extrapolated -flow_projections`. Con α = 10⁵ en lugar de 10⁴ (5 ms) el resultado es el mismo: 37,2 mm,
 463,2 ± 27,6 y 3,0 ± 157 N/m. Para eso el fluido recibe la velocidad P2 de la viga; con la de la malla, que es P1, la
 sustentación bajaba a ± 133 N/m con α = 10⁵.
 
 `CoronaryArtery_FSI_Explicit_PETSc_Seq -coronary_time_order 2`, en el tubo de `CoronaryTubeP2P1`, sin subescala convectiva
 e iterado hasta 10⁻⁷, con pasos de 2, 1, 0,5 y 0,25 ms hasta 20 ms: las diferencias del caudal entre pasos sucesivos bajan
 con orden 2,3 y 2,3, y con orden 0,1 y 1,3 el esquema de fábrica. En este arranque brusco los errores de BDF2 no son
-menores hasta 0,5 ms: con 1 ms, un 2,0 % del caudal frente a un 1,3 %. Necesita de 6 a 9 iteraciones por
+menores hasta 0,5 ms: con 1 ms, un 2,0 % del caudal frente a un 1,3 %. Con la subescala convectiva el orden es también 2,3
+y 2,3, y da igual cómo tome sus proyecciones (`-coronary_convection`): en este tubo pequeño la convección pesa poco, y el
+caudal cambia un 0,03 % con 2 ms. Necesita de 6 a 9 iteraciones por
 paso en lugar de 16 a 22, por la aceleración.
 
 ## Sólido

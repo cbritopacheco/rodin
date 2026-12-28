@@ -166,6 +166,20 @@ namespace Copos::Flow
         m_scheme.advance();
       }
 
+      /**
+       * @brief Convects with an iterate of the step, in place of the extrapolation.
+       *
+       * The coefficients of MultistepGalerkinStep, and any form that refers to
+       * @ref getExtrapolated, then take the iterate until the next step. The bound of
+       * the energy of the step does not depend on that velocity. See FlowIterations.h.
+       *
+       * @param[in] u Velocity of the iterate.
+       */
+      void setIterate(const Velocity& u)
+      {
+        m_extrapolated = u;
+      }
+
       /// @brief Returns the coefficients of the step.
       const Run::BackwardDifferences& getScheme() const
       {
@@ -178,7 +192,8 @@ namespace Copos::Flow
         return m_velocities[k];
       }
 
-      /// @brief Returns @f$ u^* @f$, the last velocities extrapolated to the new time.
+      /// @brief Returns @f$ u^* @f$, the velocity that convects: the last ones
+      /// extrapolated to the new time, or that of @ref setIterate.
       const Velocity& getExtrapolated() const
       {
         return m_extrapolated;
@@ -268,6 +283,28 @@ namespace Copos::Flow
   };
 
   /**
+   * @brief Forms of the convection of a step.
+   *
+   * The velocity of P2/P1 is solenoidal only against the pressures. The skew-symmetric
+   * form keeps the energy then, but it is a source of momentum,
+   * @f$ \frac{\rho}{2} \int (\nabla \cdot u^*)\, u @f$. A perturbation @f$ e @f$ of a
+   * uniform flow @f$ U @f$ has the energy
+   * @f$ \frac{\rho}{2} \|u\|^2 - \rho\, U \cdot \int u + \frac{\rho}{2} \|U\|^2 @f$, and
+   * that source feeds it with
+   * @f$ -\frac{\rho}{2} \int (\nabla \cdot e)(U \cdot e) @f$. Where the cells are too large
+   * for the viscosity it can grow, and with an extrapolated @f$ u^* @f$ it does (Taylor-
+   * Hood, CFD3 on an unstructured mesh). An iterate of FlowIterations.h in the place of
+   * @f$ u^* @f$ stops it at a moderate Reynolds number of the cells. From a few hundreds on
+   * the form itself is unstable, for any step, and needs the subscale of the divergence
+   * too (ExactFlowTest).
+   */
+  enum class ConvectionForm
+  {
+    SkewSymmetric, ///< With half the divergence of @f$ u^* @f$. It gives no energy.
+    Convective ///< Without it. Nothing bounds the energy of a large perturbation.
+  };
+
+  /**
    * @brief Galerkin coefficients of a step of @ref FlowHistory, for FlowIntegrator.h.
    *
    * With order one it is Rodin::Examples::Heart::GalerkinStep. OseenStep adds the
@@ -287,12 +324,15 @@ namespace Copos::Flow
        * @param[in] history Last values of the flow.
        * @param[in] density Density.
        * @param[in] viscosity Viscosity law, taken at the extrapolated velocity.
+       * @param[in] form Form of the convection.
        */
       MultistepGalerkinStep(const FlowHistory<Velocity, MeshVelocity>& history,
-        Real density, Viscosity viscosity)
+        Real density, Viscosity viscosity,
+        ConvectionForm form = ConvectionForm::SkewSymmetric)
         : m_history(history),
           m_density(density),
-          m_viscosity(std::move(viscosity))
+          m_viscosity(std::move(viscosity)),
+          m_form(form)
       {}
 
       /// @brief Returns an order exact for the inertial terms on affine cells.
@@ -330,7 +370,8 @@ namespace Copos::Flow
           m_viscosity(Rodin::Examples::Heart::getSquaredShearRate(gradient, D));
         for (int c = 0; c < D; ++c)
         {
-          k.mass += Real(0.5) * m_density * gradient(c, c);
+          if (m_form == ConvectionForm::SkewSymmetric)
+            k.mass += Real(0.5) * m_density * gradient(c, c);
           k.convection(c) = m_density * (u(c) - motion.transport(c));
           k.streamline(c) = u(c) - w(c);
         }
@@ -341,6 +382,7 @@ namespace Copos::Flow
       std::reference_wrapper<const FlowHistory<Velocity, MeshVelocity>> m_history;
       Real m_density;
       Viscosity m_viscosity;
+      ConvectionForm m_form;
   };
 
   /**

@@ -18,6 +18,10 @@
  * @f$u'^2=c\,(u'^1/\Delta t-\bar R)@f$. The controls are the mean without the
  * radius and a second step without memory.
  *
+ * **Schemes of several steps.** With BDF2 the step starts from
+ * @f$h_0u'^n+h_1u'^{n-1}@f$ over @f$\Delta t_m@f$, and the values before the start are the
+ * first one. The control is the recursion of backward Euler.
+ *
  * **Order in a form.** The subscale is constant in a cell, and its load against
  * @f$r\,v@f$ is a polynomial. The control is a callable with the same values: it
  * declares no order, the load takes one point, and its value changes.
@@ -25,6 +29,7 @@
 
 #include <array>
 #include <cmath>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -34,6 +39,7 @@
 
 #include "Copos/Flow/ConvectiveSubscale.h"
 #include "Copos/Flow/SubscaleFunction.h"
+#include "Copos/Run/BackwardDifferences.h"
 
 #include "../Box.h"
 
@@ -153,6 +159,49 @@ namespace
     EXPECT_LT(flow.getError(flow.weighted, 1), RoundOff);
     EXPECT_GT(flow.getError(flow.plain, 1), ControlError);
     EXPECT_GT(flow.getError(flow.weighted, 0), ControlError);
+  }
+
+  TEST(ConvectiveSubscale, SecondOrderRecursion)
+  {
+    constexpr int Steps = 5;
+    // The weights are those of a uniform step: 4/3, -1/3 and a mass step of 2/3.
+    constexpr Real Mass = TimeStep * 2 / 3;
+    const Evolution flow;
+    ConvectiveSubscale subscale(flow.mesh);
+    Copos::Run::BackwardDifferences scheme(2);
+    for (int step = 0; step < Steps; ++step)
+    {
+      scheme.setStep(TimeStep);
+      subscale.beginStep(scheme.getHistory());
+      // A step that begins again forgets nothing.
+      subscale.beginStep(scheme.getHistory());
+      subscale.advance(
+        flow.mesh, F::y, flow.residual, [](Index) { return Parameter; },
+        scheme.getMassStep());
+      scheme.advance();
+    }
+    // Each subscale is a number times the mean of the residual. The first step is that
+    // of backward Euler.
+    Real last = 0, value = -Parameter, euler = -Parameter;
+    for (int step = 1; step < Steps; ++step)
+    {
+      const Real next = Parameter * ((4 * value - last) / 3 / Mass - 1);
+      last = std::exchange(value, next);
+      euler = Parameter * (euler / TimeStep - 1);
+    }
+    Real error = 0, control = 0;
+    for (auto cell = flow.mesh.getCell(); cell; ++cell)
+    {
+      const Moments moments = getMoments(*cell);
+      for (size_t i = 0; i < Dimension; ++i)
+      {
+        const Real mean = moments.residual[i] / moments.radius;
+        error += std::abs(subscale[cell->getIndex()][i] - value * mean);
+        control += std::abs(subscale[cell->getIndex()][i] - euler * mean);
+      }
+    }
+    EXPECT_LT(error, RoundOff);
+    EXPECT_GT(control, ControlError);
   }
 
   TEST(ConvectiveSubscale, OrderInAForm)
