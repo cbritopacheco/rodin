@@ -1624,6 +1624,60 @@
    "role": "Suma, combinación, mayor valor absoluto, puesta a cero y refresco de las copias de vectores repartidos que guardan copias de los valores vecinos.",
    "used_by": "`DampedNewton.h`, `PlanarWallShear.h`, `NodalAverage.h`, `InterfaceScatter.h`, los programas planos, la lesión 3D, la axisimétrica y `AtriumHost`.",
    "notes": "Refresca las copias después de cada suma. Sin eso, los procesos ven valores distintos en su frontera común. `getLargestEntry` no pierde un NaN, y un máximo de PETSc sí puede perderlo."
+  },
+  {
+   "file": "copos/include/Copos/Flow/CarreauYasuda.h",
+   "role": "`getCarreauYasuda` da la viscosidad de Carreau–Yasuda y su derivada respecto del cuadrado de la tasa de corte.",
+   "used_by": "`ImplicitStep.h`, `Atrium` en CPU y `LeftAtrium2D`.",
+   "notes": "El piso de la tasa de corte, `gammaRegularization`, es positivo."
+  },
+  {
+   "file": "copos/include/Copos/Flow/Combination.h",
+   "role": "Usa las componentes de un vector, o las columnas de una matriz, como coeficientes de tres tensores. Con ella se escribe la tangente del logaritmo de la conformación.",
+   "used_by": "`PlanarLogConformation.h` y `ArterialLesion3D_viscous_logarithmic_implicit`.",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Flow/ExtrapolatedProjection.h",
+   "role": "Extrapola la proyección que usa una subescala ortogonal desde los últimos pasos, con orden de uno a tres.",
+   "used_by": "`ArterialLesion2D`, `LeftAtrium2D_viscous_logarithmic_implicit` y `test_viscoelastic_implicit`.",
+   "notes": "Es exacta en el tiempo pero puede crear energía. Por eso los programas usan la del último paso, de orden uno."
+  },
+  {
+   "file": "copos/include/Copos/Flow/ImplicitStep.h",
+   "role": "Los términos de volumen de un paso de un fluido newtoniano generalizado en malla fija: `ImplicitStep` con Newton y `LaggedStep` con la viscosidad del paso anterior. El residuo y la tangente salen de la misma clase.",
+   "used_by": "`CoupledLV0DCoronary3D` y `StabilizedFlowTest`.",
+   "notes": "La presión, la continuidad y las fronteras quedan en el programa."
+  },
+  {
+   "file": "copos/include/Copos/Run/BackwardDifferences.h",
+   "role": "Los coeficientes de BDF1, BDF2 y BDF3 con pasos de cualquier tamaño, escritos como un Euler implícito con otro paso y otro valor anterior.",
+   "used_by": "`FieldHistory.h`, `ArterialLesion2D`, `ArterialLesionAxi`, los solvers viscoelásticos planos de la aurícula y `BackwardDifferencesTest`.",
+   "notes": "BDF1 y BDF2 no hacen crecer la energía de un oscilador lineal. BDF3 sí la hace crecer."
+  },
+  {
+   "file": "copos/include/Copos/Run/Blas.h",
+   "role": "Avisa al arrancar si el programa usa la BLAS de referencia, que no está optimizada y frena las factorizaciones.",
+   "used_by": "`Copos/Run/Options.h`, y por él los programas de CPU.",
+   "notes": "Solo busca en Linux."
+  },
+  {
+   "file": "copos/include/Copos/Run/FieldHistory.h",
+   "role": "Guarda los últimos valores de un campo en una malla quieta y da su derivada BDF y su extrapolación, con paso constante.",
+   "used_by": "`ExtrapolatedProjection.h`, `ArterialLesion2D` y los solvers viscoelásticos planos de la aurícula.",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Run/JacobianCheck.h",
+   "role": "Compara la tangente de un Newton con diferencias finitas del residuo en una dirección. Sirve en una malla real y con varios procesos, a diferencia de `-snes_test_jacobian`.",
+   "used_by": "`ReusedSolve.h`, `JacobianCheckTest` e `IncompressibleSolidTest`.",
+   "notes": "Una tangente mala no cambia la solución: Newton tarda más o se detiene."
+  },
+  {
+   "file": "copos/include/Copos/Run/ReusedSolve.h",
+   "role": "`ReusedNewton` y `ReusedFactors` conservan la tangente o los factores de un sistema anterior y resuelven las ecuaciones actuales hasta su tolerancia. Los rehacen si las iteraciones crecen y repiten la resolución si falla.",
+   "used_by": "Los programas de fluido-estructura coronarios, los poroelásticos, `AtriumFSI_Theta_PETSc_MPI`, `CoupledLV0DCoronary3D` y `ArterialLesion3D`.",
+   "notes": "Cambia el número de iteraciones, no la solución."
   }
  ]
 }
