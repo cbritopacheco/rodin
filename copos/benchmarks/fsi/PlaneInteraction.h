@@ -46,6 +46,7 @@
 #include "Copos/Coronary/Newmark.h"
 #include "Copos/Coupling/AcceleratedInterface.h"
 #include "Copos/Coupling/ExplicitCoupling.h"
+#include "Copos/Flow/FlowIterations.h"
 
 #include "../PlaneMesh.h"
 #include "../flow/ExactFlow.h"
@@ -205,6 +206,9 @@ namespace Copos::Benchmarks
         }
         if (options.accelerates && m_coupling.updatesBeforeFluid())
           throw std::invalid_argument("Scheme::Theta needs plain iterations.");
+        if (scheme.iterations.isNewton ||
+          scheme.form != Flow::ConvectionForm::SkewSymmetric)
+          throw std::invalid_argument("The coupling needs Picard and the skew form.");
         m_tractions.assign(scheme.order, m_traction);
         for (auto edge = mesh.getFace(); edge; ++edge)
           m_lengths.push_back(edge->getMeasure());
@@ -291,9 +295,13 @@ namespace Copos::Benchmarks
         if constexpr (Degree > 1)
           solver.setPrefix(TaylorHoodPrefix);
 
+        const auto& iterations = this->scheme.iterations;
         for (size_t i = 0; i < steps; ++i)
         {
           history->beginStep(dt);
+          if (this->scheme.projections)
+            subscales.beginStep(history->getScheme(), *this->scheme.projections);
+          bool isFirst = true;
           m_wallHistory.beginStep(dt);
           if (m_newmark)
             m_newmark->predict(m_wallHistory.getOldDisplacement());
@@ -315,6 +323,13 @@ namespace Copos::Benchmarks
             },
             [&] { updateTraction(du.getSolution()); },
             [&] {
+              // The coupling repeats this solve, so the convection converges with it.
+              if (iterations.maximum > 1 && !isFirst)
+              {
+                Flow::takeIterate(
+                  iterations, *history, subscales, du.getSolution(), dp.getSolution());
+              }
+              isFirst = false;
               subscales.setTransport(extrapolated, w);
               flow.assemble();
               Run::solve(solver);

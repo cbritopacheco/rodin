@@ -32,8 +32,17 @@
  * iterations, and it is better to iterate until the tolerance: with a few of them the
  * energy may grow in long steps (MultistepCouplingTest). The wall and the blood start
  * from rest. Terms of first order remain: the pressure and the resistance of the outlets,
- * the ventricle, and the convective subscale, that `-coronary_vms_scale 0` removes. P2/P1
- * does not need it for the pressure.
+ * the ventricle, and the subscales with the default of `-coronary_convection`. That option
+ * says what the convection of the blood and its subscales take from the past:
+ *
+ * - `lagged` (default): the velocity extrapolated to the new time, and the projections of
+ *   the last step. The subscales have order one, and `-coronary_vms_scale 0` with
+ *   `-coronary_graddiv_scale 0` removes them.
+ * - `extrapolated`: the projections are extrapolated too. Order two at the same price, but
+ *   nothing bounds what they add to the energy (SplitSubscales.h).
+ * - `iterated`: the first solve of a step is that of `extrapolated`, and each of the other
+ *   ones takes the velocity and the projections of the solve before. Order two, and with
+ *   P2/P1 the energy did not grow in any of the cases of StabilizedFlowEnergyTest.
  *
  * Labels of the blood: 2 interface, 4 inlet, 7 to 10, 14 and 15 outlets. Labels of the
  * wall: 2 interface, 17 inlet, 18 to 22 and 31 outlets, 110 to 120 contact with the
@@ -42,6 +51,7 @@
 
 #include <format>
 #include <stdexcept>
+#include <string>
 
 #include "ExplicitArtery.h"
 
@@ -49,6 +59,7 @@
 #include "Copos/Coronary/Windkessel.h"
 #include "Copos/Coupling/AcceleratedInterface.h"
 #include "Copos/Flow/FlowHistory.h"
+#include "Copos/Flow/FlowIterations.h"
 
 using namespace Rodin;
 using namespace Rodin::Geometry;
@@ -76,6 +87,9 @@ namespace
     /// Order in time of the blood, its mesh and the wall, 1 or 2. See the file.
     std::size_t timeOrder = 1;
 
+    /// What the convection takes from the past with the order two. See the file.
+    std::string convection = "lagged";
+
     Real rcrTau = 0.2; ///< Time constant of the outlets (s).
     Real proximalResistanceFraction = 0.05; ///< Proximal part of the resistance.
 
@@ -101,6 +115,16 @@ namespace
         throw std::invalid_argument("-coronary_time_order 2 needs -coronary_coupling "
                                     "robin and two iterations or more.");
       }
+      const bool isGiven = Copos::Run::readOption("-coronary_convection", convection);
+      if (convection != "lagged" && convection != "extrapolated" &&
+        convection != "iterated")
+      {
+        throw std::invalid_argument(
+          "-coronary_convection is lagged, extrapolated or iterated.");
+      }
+      if (isGiven && timeOrder == 1)
+        throw std::invalid_argument(
+          "-coronary_convection needs -coronary_time_order 2.");
     }
   };
 
@@ -234,6 +258,8 @@ int main(int argc, char** argv)
     const auto normalSolid = BoundaryNormal(meshSolid);
     // One of the two schemes advances the wall.
     const bool isSecondOrder = cfg.timeOrder == 2;
+    const bool extrapolatesProjections = cfg.convection != "lagged";
+    const bool iteratesConvection = cfg.convection == "iterated";
     Newmark newmark(dState, dt, cfg.newmark);
     BackwardWall backward(cfg.timeOrder, dState);
     const DisplacementField& wallAcceleration =
@@ -398,7 +424,12 @@ int main(int argc, char** argv)
       else
         interface.updateTraction(slip);
     };
+    const Copos::Flow::FlowIterations flowIterations{.updatesProjections = true};
+    bool isFirstSolve = true; // of the blood in the step
     const auto solveBlood = [&] {
+      if (iteratesConvection && !isFirstSolve)
+        Copos::Flow::takeIterate(flowIterations, history, subscales, uCur, pCur);
+      isFirstSolve = false;
       subscales.setTransport(advecting, meshVelocity);
       flow.assemble().setFieldSplits();
       if (!blood.solve())
@@ -470,6 +501,9 @@ int main(int argc, char** argv)
       if (isSecondOrder)
       {
         history.beginStep(dt);
+        if (extrapolatesProjections)
+          subscales.beginStep(history.getScheme(), ProjectionStart::Extrapolated);
+        isFirstSolve = true;
         backward.beginStep(dt);
         wallStep.begin(backward.getDisplacementPredictor());
         const VelocityField lastTraction(interfaceTraction);

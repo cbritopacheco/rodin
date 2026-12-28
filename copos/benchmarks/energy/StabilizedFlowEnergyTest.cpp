@@ -30,6 +30,9 @@
  * - The same with BDF2 (FlowHistory.h), where the kinetic part of E is the G-norm
  *   3 rho/4 (|u|^2 - |u^n|^2 / 3 + 2 |u - u^n|^2 / 3), each norm on its own mesh. It is
  *   a theorem for the Galerkin terms on a fixed mesh, and a measure for the rest.
+ * - BDF2 with the projections of the new time, extrapolated or of a first solve
+ *   (FlowIterations.h). The projections store nothing then, and E is the G-norm of u and
+ *   of s.
  * - Open box under a pressure that reverses: the kinetic energy never exceeds
  *   what the pressure has given.
  *
@@ -43,6 +46,8 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -57,6 +62,7 @@
 #include "../Maximum.h"
 #include "Copos/Flow/Backflow.h"
 #include "Copos/Flow/FlowHistory.h"
+#include "Copos/Flow/FlowIterations.h"
 #include "Copos/Flow/SplitSubscales.h"
 #include "Copos/Run/Options.h"
 #include "Copos/Run/Program.h"
@@ -88,6 +94,9 @@ namespace
     Real timeStep = 0.1;
     size_t steps = 200;
 
+    /// @brief Elements per side of the unit square.
+    size_t divisions = Divisions;
+
     /// @brief Multiplier of the convective and divergence terms, not of the pressure one.
     Real stabilization = 1;
 
@@ -111,6 +120,13 @@ namespace
 
     /// @brief Order in time. Above one the step is that of FlowHistory.
     size_t order = 1;
+
+    /// @brief Projections of the subscales in the order of the scheme. Without a value the
+    /// subscales are those of backward Euler, with the projections of the last step.
+    std::optional<Heart::ProjectionStart> projections = {};
+
+    /// @brief Solves of a step of FlowHistory.
+    Copos::Flow::FlowIterations iterations = {};
   };
 
   struct History
@@ -123,6 +139,9 @@ namespace
 
     /// @brief Accumulated work of the boundary pressure.
     std::vector<Real> work;
+
+    /// @brief Largest number of solves in a step.
+    size_t solves = 1;
 
     /// @brief Smallest cell measure met, relative to the first mesh.
     Real smallestCell = 1;
@@ -175,7 +194,7 @@ namespace
     const Real dt = data.timeStep;
     const bool open = data.pressure != 0;
 
-    MeshType mesh = Copos::Benchmarks::makeUnitBox<2>(Divisions);
+    MeshType mesh = Copos::Benchmarks::makeUnitBox<2>(data.divisions);
     std::vector<Math::SpatialPoint> reference;
     for (Index vertex = 0; vertex < mesh.getVertexCount(); ++vertex)
       reference.push_back(mesh.getVertexCoordinates(vertex));
@@ -252,9 +271,13 @@ namespace
     };
     if (multistep)
     {
-      setFlow(Heart::OseenStep(
+      const Heart::OseenStep oseen(
         Copos::Flow::MultistepGalerkinStep(past, Density, parameters.viscosity),
-        subscales));
+        subscales);
+      if (data.iterations.isNewton)
+        setFlow(Heart::NewtonStep(oseen, uStar, uStar, Density));
+      else
+        setFlow(oseen);
     }
     else
       setFlow(Heart::OseenStep(uOld, w, subscales));
@@ -283,6 +306,26 @@ namespace
       return 1.5 * square(value) +
         past.getMotion(ip).ratios[0] * (square(value - old) - 0.5 * square(old));
     };
+    // Without lagged projections a step stores nothing in the divergence and the pressure,
+    // and the subscale has the G-norm too.
+    using Subscale = std::array<Real, 3>;
+    std::vector<Subscale> oldSubscales(mesh.getCellCount(), Subscale{});
+    const bool isLagged = !data.iterations.updatesProjections &&
+      data.projections.value_or(Heart::ProjectionStart::Last) ==
+        Heart::ProjectionStart::Last;
+    const Real stored = isLagged ? 1 : 0;
+    const auto getSubscaleInertia = [&](Index cell) {
+      const Subscale& s = subscales.getSubscale(cell);
+      Real sum = 0;
+      for (int c = 0; c < 2; ++c)
+      {
+        const Real old = oldSubscales[cell][c];
+        sum += data.projections && data.order == 2
+          ? 1.5 * s[c] * s[c] + (s[c] - old) * (s[c] - old) - 0.5 * old * old
+          : s[c] * s[c];
+      }
+      return sum;
+    };
     const auto total = [&](const Velocity& velocity, const Pressure& scalar) {
       const auto gradient = Jacobian(velocity);
       const auto slope = Grad(scalar);
@@ -293,10 +336,9 @@ namespace
           const Real divergence =
             subscales.getSqrtDivergenceParameter(cell) * (g(0, 0) + g(1, 1));
           const Real sqrtPressure = subscales.getSqrtPressureParameter(cell);
-          const auto& s = subscales.getSubscale(cell);
-          return 0.5 * Density * (inertia(velocity, ip) + s[0] * s[0] + s[1] * s[1]) +
-            0.5 * dt * divergence * divergence +
-            0.5 * dt * sqrtPressure * sqrtPressure * square(slope.getValue(ip));
+          return 0.5 * Density * (inertia(velocity, ip) + getSubscaleInertia(cell)) +
+            0.5 * stored * dt * divergence * divergence +
+            0.5 * stored * dt * sqrtPressure * sqrtPressure * square(slope.getValue(ip));
         });
     };
 
@@ -337,17 +379,30 @@ namespace
         mesh.flush();
         for (auto it = mesh.getCell(); it; ++it)
         {
-          history.smallestCell =
-            std::min(history.smallestCell, it->getMeasure() * 2 * Divisions * Divisions);
+          history.smallestCell = std::min(
+            history.smallestCell, it->getMeasure() * 2 * data.divisions * data.divisions);
         }
       }
       pressure = data.pressure * std::sin(3 * t);
-      if (multistep)
-        past.beginStep(dt);
       const MeshVelocity& motion = multistep ? past.getMeshVelocity() : w;
-      subscales.setTransport(uStar, motion);
-      flow.assemble();
-      Solver::KSP(flow).solve();
+      const auto solve = [&] {
+        flow.assemble();
+        Solver::KSP(flow).solve();
+      };
+      if (multistep)
+      {
+        past.beginStep(dt);
+        if (data.projections)
+          subscales.beginStep(past.getScheme(), *data.projections);
+        const auto report = Copos::Flow::iterateFlow(
+          data.iterations, past, subscales, u.getSolution(), p.getSolution(), solve);
+        history.solves = std::max(history.solves, report.iterations);
+      }
+      else
+      {
+        subscales.setTransport(uStar, motion);
+        solve();
+      }
       PETSc::Variational::LinearForm load(flux);
       load = BoundaryIntegral(applied * n, flux).over(Left);
       load.assemble();
@@ -358,6 +413,8 @@ namespace
         subscales.advance(uStar, u.getSolution(), p.getSolution(), motion);
       // The energy that the step stores, with the parameters that it used.
       const Real energy = total(u.getSolution(), p.getSolution());
+      for (Index cell = 0; cell < oldSubscales.size(); ++cell)
+        oldSubscales[cell] = subscales.getSubscale(cell);
       if (data.updateBeforeProjecting)
       {
         subscales.setTransport(u.getSolution(), motion);
@@ -463,6 +520,108 @@ namespace
     EXPECT_LE(history.getLargestExcess(), 0);
     open.reversedInlet = true;
     EXPECT_GT(run<1>(open).getLargestExcess(), 1);
+  }
+
+  /// @brief A way to give BDF2 the projections of its own time.
+  struct Projections
+  {
+    const char* name;
+    Heart::ProjectionStart start;
+    Copos::Flow::FlowIterations iterations;
+  };
+
+  /// @brief Two solves of Picard, that take the projections from the first one.
+  const Projections Repeated{"two solves", Heart::ProjectionStart::Extrapolated,
+    {.maximum = 2, .updatesProjections = true}};
+
+  /// @brief One solve with the projections of the last steps, extrapolated.
+  const Projections Extrapolated{
+    "extrapolated", Heart::ProjectionStart::Extrapolated, {}};
+
+  /// @brief Runs a case with BDF2 and prints what the energy did.
+  template <size_t K>
+  History runSecondOrder(Case data, const Projections& projections)
+  {
+    data.order = 2;
+    data.projections = projections.start;
+    data.iterations = projections.iterations;
+    const History history = run<K>(data);
+    size_t gains = 0;
+    for (size_t i = 1; i < history.total.size(); ++i)
+      gains += history.total[i] > history.total[i - 1];
+    std::cout << "P" << K << "/P1, cells " << data.divisions << ", dt " << data.timeStep
+              << ", mesh " << data.meshAmplitude << ", " << projections.name
+              << ": largest growth " << history.getLargestGrowth() << ", steps that gain "
+              << gains << " of " << history.total.size() - 1 << ", final energy "
+              << history.total.back() / history.total.front() << ", solves "
+              << history.solves << std::endl;
+    return history;
+  }
+
+  /// @brief The same, where the first solve takes the projections of the last step.
+  const Projections RepeatedFromLast{"two solves from the last",
+    Heart::ProjectionStart::Last, {.maximum = 2, .updatesProjections = true}};
+
+  // Projections of the new time give the subscales the order of the scheme. Extrapolated,
+  // nothing pays for them, see SplitSubscales.h, and P1/P1 gains energy. The second
+  // solve of the step, with the projections of the first one, is enough here.
+  TEST(Copos_StabilizedFlowEnergy, RepeatedProjectionsOnlyLoseEnergy)
+  {
+    const Case moving{.steps = 60, .meshAmplitude = 0.15};
+    EXPECT_LT(runSecondOrder<1>({.steps = 60}, Repeated).getLargestGrowth(), 0);
+    EXPECT_LT(runSecondOrder<1>(moving, Repeated).getLargestGrowth(), 0);
+    EXPECT_LT(
+      runSecondOrder<1>({.timeStep = 10, .steps = 40}, Repeated).getLargestGrowth(), 0);
+    EXPECT_LT(runSecondOrder<2>({.steps = 40}, Repeated).getLargestGrowth(), 0);
+    EXPECT_LT(
+      runSecondOrder<2>({.timeStep = 1, .steps = 30}, Repeated).getLargestGrowth(), 0);
+
+    const History control = runSecondOrder<1>({.steps = 60}, Extrapolated);
+    EXPECT_GT(control.getLargestGrowth(), 0.05);
+  }
+
+  // In a short step the first solve of P1/P1 weighs more. Begun from extrapolated
+  // projections two solves still gain a little energy in the first steps (control).
+  TEST(Copos_StabilizedFlowEnergy, ShortStepsBeginFromTheLastProjections)
+  {
+    const Case data{.timeStep = 0.002, .steps = 40};
+    EXPECT_LT(runSecondOrder<1>(data, RepeatedFromLast).getLargestGrowth(), 0);
+    EXPECT_GT(runSecondOrder<1>(data, Repeated).getLargestGrowth(), 1e-3);
+  }
+
+  // The derivative of the convecting velocity has no sign. One solve of Newton in each
+  // step blows up with a Courant number of seven, max|u| dt / h. By hand: from six on, and
+  // with four and a half two steps gain energy.
+  TEST(Copos_StabilizedFlowEnergy, NewtonNeedsShortSteps)
+  {
+    const Projections newton{
+      "one solve of Newton", Heart::ProjectionStart::Last, {.isNewton = true}};
+    EXPECT_LT(runSecondOrder<2>({.steps = 40}, newton).getLargestGrowth(), 0);
+    EXPECT_GT(
+      runSecondOrder<2>({.timeStep = 0.3, .steps = 40}, newton).getPeak(), BlowUp);
+  }
+
+  /// @brief Every way in every case, to look at by hand.
+  TEST(Copos_StabilizedFlowEnergy, DISABLED_ProjectionsOfTheNewTime)
+  {
+    using Start = Heart::ProjectionStart;
+    const std::array<Projections, 6> ways{
+      {{"last", Start::Last, {}}, Extrapolated, Repeated, RepeatedFromLast,
+        {"converged", Start::Last,
+          {.maximum = 100, .tolerance = 1e-6, .updatesProjections = true}},
+        {"Newton", Start::Last, {.isNewton = true}}}};
+    const std::array<Case, 6> cases{{{.timeStep = 0.02, .steps = 200},
+      {.timeStep = 0.1, .steps = 150}, {.timeStep = 1, .steps = 60},
+      {.timeStep = 10, .steps = 60}, {.steps = 60, .meshAmplitude = 0.15},
+      {.timeStep = 0.1, .steps = 100, .divisions = 24}}};
+    for (const Case& data : cases)
+    {
+      for (const Projections& way : ways)
+      {
+        runSecondOrder<1>(data, way);
+        runSecondOrder<2>(data, way);
+      }
+    }
   }
 
   // BDF3 is not A-stable. Without the subscales nothing hides it: the energy grows.

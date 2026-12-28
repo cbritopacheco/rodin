@@ -47,6 +47,26 @@
  * On a distributed mesh every process holds the cells of its shard, and the
  * projections are solved over the degrees of freedom that it owns.
  *
+ * **Order in time.** A projection of the last step leaves an error of order one,
+ * and with it BDF2 has order one. SplitSubscales::beginStep gives two cures.
+ *
+ * - @ref ProjectionStart::Extrapolated takes @f$\sum_k e_k\Pi X^{n-k}@f$. It costs
+ *   nothing and has the order of the scheme, but nothing dissipates what it adds:
+ *   no extrapolation of order two or more keeps
+ *   @f$\sum_n(X^{n+1}-\sum_k e_kX^{n-k},X^{n+1})\ge0@f$. For a signal of frequency
+ *   @f$\theta@f$ per step the sum has the sign of the real part of
+ *   @f$P(z)=1-\sum_k e_kz^{k+1}@f$ at @f$z=e^{-i\theta}@f$. If that were never
+ *   negative, @f$\mathrm{Re}\,P@f$ would be positive inside the circle and zero at
+ *   @f$z=1@f$, and there its radial derivative @f$P'(1)@f$ could not vanish (lemma of
+ *   Hopf). Order two is @f$P'(1)=0@f$.
+ * - SplitSubscales::iterate takes the projection of an iterate of the step. When the
+ *   iterations converge the term is @f$(X-\Pi X,X)=\|X-\Pi X\|^2\ge0@f$. That is a
+ *   proof for the terms of the divergence and of the pressure. For the convection the
+ *   parameter @f$\tau_s@f$ is outside of the projection and the subscale is dynamic,
+ *   so the sign is measured (StabilizedFlowEnergyTest).
+ *
+ * Both advance the subscale with the backward differences of the flow.
+ *
  * The parameters are constant on a cell, with the viscosity and the speed at
  * the centroid and @f$h=|K|^{1/d}@f$ for velocities of degree @f$k@f$:
  *
@@ -63,6 +83,7 @@
  * @f$\Delta t@f$: without the inertia its error does not decay with order one.
  */
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -80,6 +101,7 @@
 #include "PETSc/PDEs/MeshStepGeometry.h"
 #include "Copos/Flow/ConvectiveSubscale.h"
 #include "Copos/Flow/FlowIntegrator.h"
+#include "Copos/Run/BackwardDifferences.h"
 #include "Copos/Run/LinearSolve.h"
 
 namespace Rodin::Examples::Heart
@@ -104,6 +126,13 @@ namespace Rodin::Examples::Heart
 
     /// @brief Viscosity as a function of the squared shear rate @f$2\varepsilon:\varepsilon@f$.
     std::function<Real(Real)> viscosity;
+  };
+
+  /// @brief Projections that a step of SplitSubscales takes before any iteration.
+  enum class ProjectionStart
+  {
+    Last, ///< Those of the last step, of order one. They only dissipate.
+    Extrapolated ///< Those of the last steps extrapolated to the new time.
   };
 
   /// @brief Returns the squared shear rate @f$2\varepsilon:\varepsilon@f$.
@@ -159,7 +188,8 @@ namespace Rodin::Examples::Heart
           m_convection(vector),
           m_divergence(scalar),
           m_pressureGradient(vector),
-          m_subscale(scalar.getMesh())
+          m_subscale(scalar.getMesh()),
+          m_massStep(parameters.timeStep)
       {
         const auto& mesh = scalar.getMesh();
         const size_t dim = mesh.getSpaceDimension();
@@ -182,6 +212,56 @@ namespace Rodin::Examples::Heart
           ++cells;
         m_cells.resize(cells);
         m_projection = Variational::Integral(m_trial, m_test);
+      }
+
+      /**
+       * @brief Prepares a step of a scheme of any order.
+       *
+       * Without this call each step is that of backward Euler. With it the subscale
+       * follows the scheme, and the inertia of the parameters takes
+       * @f$\Delta t_m@f$. Call it before every step, and before @ref setTransport.
+       *
+       * @param scheme Coefficients of the step.
+       * @param start Projections that the step takes.
+       */
+      void beginStep(const Copos::Run::BackwardDifferences& scheme, ProjectionStart start)
+      {
+        m_massStep = scheme.getMassStep();
+        m_subscale.beginStep(scheme.getHistory());
+        const auto weights = scheme.getExtrapolation();
+        if (m_isAccepted)
+        {
+          m_past.insert(
+            m_past.begin(), Projections{m_convection, m_divergence, m_pressureGradient});
+          m_isAccepted = false;
+        }
+        while (m_past.size() > weights.size())
+          m_past.pop_back();
+        const bool isLast = start == ProjectionStart::Last;
+        const auto combine = [&](auto& field, const auto& member) {
+          field = m_past.front().*member;
+          if (isLast)
+            return;
+          field *= weights[0];
+          // The values before the start are the first one.
+          for (size_t k = 1; k < weights.size(); ++k)
+            field.axpy(weights[k], m_past[std::min(k, m_past.size() - 1)].*member);
+        };
+        combine(m_convection, &Projections::convection);
+        combine(m_divergence, &Projections::divergence);
+        combine(m_pressureGradient, &Projections::pressureGradient);
+      }
+
+      /**
+       * @brief Takes the projections of an iterate of the step.
+       * @param u Velocity of the iterate. The parameters are those of the last call to
+       *          @ref setTransport, that of the iterate.
+       * @param p Its pressure.
+       * @param w Mesh velocity.
+       */
+      void iterate(const Velocity& u, const Pressure& p, const MeshVelocity& w)
+      {
+        project(u, p, w);
       }
 
       /**
@@ -212,7 +292,7 @@ namespace Rodin::Examples::Heart
           const Real k4 = k * k * k * k;
           const Real rate = 4 * k4 * mu / (data.density * h * h) + 2 * k * speed / h;
           auto& cell = m_cells[it->getIndex()];
-          const Real response = 1 / (data.density / data.timeStep + data.density * rate);
+          const Real response = 1 / (data.density / m_massStep + data.density * rate);
           cell.convection = data.convectionScale * response;
           cell.sqrtDivergence =
             std::sqrt(data.divergenceScale * data.density * h * h * rate / (4 * k4));
@@ -239,8 +319,15 @@ namespace Rodin::Examples::Heart
           m_scalar.get().getMesh(),
           Variational::Mult(Variational::Jacobian(u), uOld - w) - m_convection,
           [this](Index cell) { return m_parameters.density * m_cells[cell].convection; },
-          m_parameters.timeStep);
+          m_massStep);
         project(u, p, w);
+        m_isAccepted = true;
+      }
+
+      /// @brief Returns the step of the inertia, @f$\Delta t@f$ or @f$\Delta t_m@f$.
+      Real getMassStep() const
+      {
+        return m_massStep;
       }
 
       /// @brief Returns the convective parameter @f$\tau_s@f$ of a cell.
@@ -261,13 +348,17 @@ namespace Rodin::Examples::Heart
         return m_cells[cell].sqrtPressure;
       }
 
-      /// @brief Returns the mean velocity subscale of a cell.
+      /**
+       * @brief Returns the mean velocity subscale of a cell.
+       *
+       * After @ref beginStep and until @ref advance it is @f$\sum_kh_k\tilde u^{n-k}@f$.
+       */
       const std::array<Real, 3>& getSubscale(Index cell) const
       {
         return m_subscale[cell];
       }
 
-      /// @brief Returns the projected convection @f$\xi^n@f$.
+      /// @brief Returns the projected convection @f$\xi^n@f$, or that of the step.
       const MeshVelocity& getConvection() const
       {
         return m_convection;
@@ -297,6 +388,14 @@ namespace Rodin::Examples::Heart
         Real convection = 0;
         Real sqrtDivergence = 0;
         Real sqrtPressure = 0;
+      };
+
+      /// @brief The three projections of a step.
+      struct Projections
+      {
+        MeshVelocity convection;
+        Pressure divergence;
+        MeshVelocity pressureGradient;
       };
 
       static size_t getDegree(const Velocity& u, const Geometry::Polytope& cell)
@@ -415,6 +514,9 @@ namespace Rodin::Examples::Heart
       MeshVelocity m_pressureGradient;
       Copos::Flow::ConvectiveSubscale m_subscale;
       std::vector<Cell> m_cells;
+      Real m_massStep;
+      std::vector<Projections> m_past; ///< Of the last steps, the newest first.
+      bool m_isAccepted = true; ///< Whether the projections are those of a last step.
 
       /// @brief Vector index of each owned scalar index, for every component.
       std::vector<std::vector<PetscInt>> m_components;
@@ -560,7 +662,7 @@ namespace Rodin::Examples::Heart
         for (int i = 0; i < D; ++i)
         {
           k.streamlineSource(i) =
-            k.streamlineWeight * (xi(i) + subscale[i] / data.timeStep);
+            k.streamlineWeight * (xi(i) + subscale[i] / subscales.getMassStep());
         }
         return k;
       }

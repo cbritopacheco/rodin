@@ -1209,7 +1209,7 @@
    "file": "copos/include/Copos/Flow/SplitSubscales.h",
    "role": "Parámetros de estabilización, proyecciones retrasadas y subescala dinámica, y las clases `GalerkinStep` y `OseenStep` que dan los coeficientes de un paso. Incluye `addPressureStabilization`.",
    "used_by": "`Atrium`, `LeftAtrium2D`, `AtriumFSI_Theta_PETSc_MPI`, los seis drivers coronarios con subescalas separadas, `StabilizedFlowTest`, `ExactFlow.h`, `MovingMeshTest`, `SubscaleRecursionTest` y `StabilizedFlowEnergyTest`.",
-   "notes": "Orden de uso en cada paso: mover la malla, `setTransport`, resolver y `advance`. `advance` debe usar los parámetros del paso recién resuelto. Con P2/P1 no agregues el término de presión."
+   "notes": "Orden de uso en cada paso: mover la malla, `setTransport`, resolver y `advance`. `advance` debe usar los parámetros del paso recién resuelto. Con un esquema de orden 2, `beginStep` antes de `setTransport`. Con P2/P1 no agregues el término de presión."
   },
   {
    "file": "copos/include/Copos/Flow/VMSConvectionIntegrator.h",
@@ -1659,7 +1659,13 @@
    "file": "copos/include/Copos/Flow/FlowHistory.h",
    "role": "Paso de flujo con BDF de orden 1 a 3 en una malla que se mueve, con la ley de conservación geométrica del esquema.",
    "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `ExactFlowTest`, `FlexibleCavityTest`, `MovingMeshTest`, `MultistepCouplingTest`, `TurekHronTest`.",
-   "notes": "Con BDF2, malla fija y paso constante la energía G no crece. En una malla que se mueve queda un término sin signo, y BDF3 no tiene esa ley. La subescala de la convección es de orden 1."
+   "notes": "Con BDF2, malla fija y paso constante la energía G no crece. En una malla que se mueve queda un término sin signo, y BDF3 no tiene esa ley. Para subescalas del mismo orden, `SplitSubscales::beginStep`. `ConvectionForm` elige la forma antisimétrica o la convectiva."
+  },
+  {
+   "file": "copos/include/Copos/Flow/FlowIterations.h",
+   "role": "Repite la solución de un paso de `FlowHistory.h` hasta que la velocidad que convecta es la que devuelve: `iterateFlow` con Picard o Newton, y `takeIterate` para un acoplamiento que ya repite el flujo.",
+   "used_by": "`ExactFlow.h`, `StabilizedFlowEnergyTest`, `PlaneInteraction.h`, `TurekHronTest` y `CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_convection iterated`.",
+   "notes": "De fábrica es una sola solución. Newton da la mejor precisión por su precio, pero solo con pasos cortos: en P2/P1 explota desde Courant 6. Con Picard, dos soluciones y las proyecciones del iterado, la energía no creció en ningún caso medido si la primera solución parte de la última proyección (`ProjectionStart::Last`); si parte de las extrapoladas, P1/P1 gana hasta un 0,5 % al arrancar con pasos muy cortos. Con Reynolds de celda de varios cientos P2/P1 necesita además la estabilización de la divergencia."
   },
   {
    "file": "copos/include/Copos/Run/BackwardDifferences.h",
