@@ -13,8 +13,8 @@
  *   M \dot u + R u = -\lambda , \qquad m \ddot d + k d = \lambda ,
  * @f]
  * so @f$ (m + M) \ddot d + R \dot d + k d = 0 @f$ has a solution in closed form. The step
- * is the one of MultistepInteraction.h: BackwardWall and BackwardDifferences, the Robin
- * conditions of ExplicitCoupling from extrapolated data, and InterfaceAcceleration.
+ * is the one of PlaneInteraction.h: BackwardWall and BackwardDifferences, the Robin
+ * conditions of ExplicitCoupling from extrapolated data, and InterfaceQuasiNewton.
  *
  * - Iterated until convergence the error has order two. Control: BDF1, of order one.
  * - The G-norm of the three energies, @f$ m |v|^2 + M |u|^2 + k |d|^2 @f$, never grows
@@ -23,8 +23,10 @@
  * - One solve of each side in a step, with the extrapolated data, leaves an error of
  *   order one and explodes. Two solves give order two, but then the energy may grow a
  *   little in some steps: only the converged iterations keep the theorem.
+ * - The columns of InterfaceQuasiNewton give the fixed point of a linear interface also
+ *   when they are almost parallel or very short. Control: the normal equations.
  *
- * Membrane does the same with finite elements: MultistepInteraction.h, P2/P1, a box of
+ * Membrane does the same with finite elements: PlaneInteraction.h, P2/P1, a box of
  * fluid at rest and an elastic bottom as dense as the fluid that starts with a velocity.
  * Nothing outside works, and the G-norm of the energy falls in each step. The theorem does
  * not cover it, because the wall is not linear, the mesh moves and the box is open: this
@@ -32,6 +34,7 @@
  * with a Robin coefficient ten times larger.
  */
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -39,15 +42,17 @@
 #include <stdexcept>
 #include <vector>
 
+#include <Eigen/Dense>
+
 #include <gtest/gtest.h>
 
 #include "Copos/Coronary/BackwardWall.h"
 #include "Copos/Coupling/ExplicitCoupling.h"
-#include "Copos/Coupling/InterfaceAcceleration.h"
+#include "Copos/Coupling/InterfaceQuasiNewton.h"
 #include "Copos/Run/BackwardDifferences.h"
 
 #include "../Maximum.h"
-#include "MultistepInteraction.h"
+#include "PlaneInteraction.h"
 
 using namespace Copos::Benchmarks;
 using namespace Rodin;
@@ -104,7 +109,6 @@ namespace
     size_t order = 2;
     size_t iterations = 20;
     Real coefficient = 1; ///< Over the geometric mean of the impedances.
-    bool accelerates = true;
   };
 
   /// @brief What a run gives.
@@ -130,7 +134,6 @@ namespace
    */
   Result run(const Tube& tube, Real dt, size_t steps, const Setting& setting)
   {
-    using Copos::Coupling::InterfaceAcceleration;
     Copos::Coronary::BackwardWall<Mode> wall(setting.order, Mode{1});
     Copos::Run::BackwardDifferences scheme(setting.order);
     std::vector<Real> velocities(setting.order, 0);
@@ -145,7 +148,7 @@ namespace
         .tolerance = 1e-12},
       1);
     const Real alpha = coupling.getCoefficient();
-    InterfaceAcceleration acceleration(4);
+    Copos::Coupling::InterfaceQuasiNewton<Eigen::VectorXd> acceleration;
 
     Result result;
     Real displacement = 1, energy = tube.stiffness;
@@ -153,7 +156,7 @@ namespace
     {
       scheme.setStep(dt);
       wall.beginStep(dt);
-      acceleration.beginStep();
+      acceleration.start();
       const auto extrapolation = scheme.getExtrapolation();
       const auto history = scheme.getHistory();
       const Real massStep = scheme.getMassStep();
@@ -164,7 +167,7 @@ namespace
         fluid += extrapolation[k] * velocities[k];
         past += history[k] * velocities[k];
       }
-      InterfaceAcceleration::Vector iterate(2);
+      Eigen::VectorXd iterate(2);
       iterate << traction, alpha * fluid;
       displacement = wall.getDisplacementPredictor().value;
       Real u = fluid, last = 0;
@@ -183,9 +186,10 @@ namespace
         [] {},
         [&] {
           const Real slip = u - wall.getVelocity().value;
-          InterfaceAcceleration::Vector output(2);
+          Eigen::VectorXd output(2);
           output << traction + alpha * slip, alpha * u;
-          iterate = setting.accelerates ? acceleration.advance(iterate, output) : output;
+          acceleration.add(iterate, output);
+          iterate = acceleration.getNext();
           traction = iterate(0);
           fluid = iterate(1) / alpha;
         },
@@ -272,6 +276,77 @@ namespace
     std::cout << std::endl;
   }
 
+  /**
+   * @brief Error of the next iterate for a linear interface, after three sweeps whose
+   *        columns span the distance to the fixed point.
+   *
+   * With exact arithmetic the next iterate is the fixed point. It is the case of the last
+   * iterations of a step, whose columns are short or point almost as the ones before.
+   *
+   * @param[in] first Difference between the first two sweeps.
+   * @param[in] second Difference between the last two.
+   * @param[in] last Distance of the last sweep to the fixed point.
+   * @param[in] normal Whether to solve the normal equations, with pivots, instead of
+   *            calling InterfaceQuasiNewton.
+   */
+  Real getMiss(const Eigen::VectorXd& first, const Eigen::VectorXd& second,
+    const Eigen::VectorXd& last, bool normal)
+  {
+    const Eigen::Index size = last.size();
+    const Eigen::VectorXd fixed = Eigen::VectorXd::LinSpaced(size, 1, 2);
+    Eigen::MatrixXd slope(size, size);
+    for (Eigen::Index i = 0; i < size; ++i)
+      for (Eigen::Index j = 0; j < size; ++j)
+        slope(i, j) = i == j ? -0.5 : 0.2 / Real(1 + i + 2 * j);
+    const auto sweep = [&](const Eigen::VectorXd& x) {
+      return Eigen::VectorXd(fixed + slope * (x - fixed));
+    };
+    const std::array<Eigen::VectorXd, 3> iterates{
+      fixed + last - second - first, fixed + last - second, fixed + last};
+    if (!normal)
+    {
+      Copos::Coupling::InterfaceQuasiNewton<Eigen::VectorXd> acceleration;
+      acceleration.start();
+      for (const auto& x : iterates)
+        acceleration.add(x, sweep(x));
+      return (acceleration.getNext() - fixed).norm() / last.norm();
+    }
+    Eigen::MatrixXd residuals(size, 2), images(size, 2);
+    for (Eigen::Index i = 0; i < 2; ++i)
+    {
+      images.col(i) = sweep(iterates[i + 1]) - sweep(iterates[i]);
+      residuals.col(i) = images.col(i) - (iterates[i + 1] - iterates[i]);
+    }
+    const Eigen::VectorXd image = sweep(iterates[2]);
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> factors(
+      residuals.transpose() * residuals);
+    const Eigen::VectorXd weights =
+      factors.solve(residuals.transpose() * (iterates[2] - image));
+    return (image + images * weights - fixed).norm() / last.norm();
+  }
+
+  TEST(Copos_MultistepCoupling, NearlyDependentColumns)
+  {
+    constexpr Eigen::Index Size = 12;
+    const Eigen::VectorXd a = Eigen::VectorXd::LinSpaced(Size, -1, 1);
+    const Eigen::VectorXd b = a.array().square();
+    std::cout << "miss of the fixed point, columns of angle or length e: here, normal\n";
+    for (const Real e : {1e-2, 1e-3, 1e-4, 1e-5})
+    {
+      const Eigen::VectorXd parallel = a + e * b, brief = e * b;
+      const Real angle = getMiss(a, parallel, a + b, false);
+      const Real length = getMiss(a, brief, a + b, false);
+      std::cout << e << ": angle " << angle << ' ' << getMiss(a, parallel, a + b, true)
+                << ", length " << length << ' ' << getMiss(a, brief, a + b, true) << '\n';
+      EXPECT_LT(angle, 1e-14 / e);
+      EXPECT_LT(length, 1e-14 / e);
+    }
+    // Control: the normal equations square the angle.
+    EXPECT_GT(getMiss(a, a + 1e-5 * b, a + b, true), 1e-7);
+    // A repeated column counts once: what remains of it is rounding error.
+    EXPECT_NEAR(getMiss(a, a, a + b, false), getMiss(a, 0 * a, a + b, false), 1e-10);
+  }
+
   /// @brief Growth of the energy of a fluid at rest and a membrane that starts to move.
   struct Release
   {
@@ -319,7 +394,7 @@ namespace
         return gradient;
       },
       [](const Point&, Real) { return Real(0); }};
-    MultistepInteraction<2> flow(rest, fluid.build(label), solid.build(label), dt,
+    PlaneInteraction<2> flow(rest, fluid.build(label), solid.build(label), dt,
       {.order = 2, .convection = 0}, Rubber,
       {.interface = Bottom, .clamp = Side, .walls = {Side}, .open = {Top}}, coupling);
     flow.startWall(VectorFunction(size_t(2), [](const Point& x) {
