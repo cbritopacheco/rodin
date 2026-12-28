@@ -103,7 +103,9 @@ namespace Copos::Coronary
 
     /// Beats of the ventricle alone before the coupling. The resolved tree is
     /// replaced by its conductance, so the coupled run starts from a periodic state.
-    std::size_t zeroDWarmupCycles = 2;
+    /// After 20 beats the aortic pressure is that of 40 in every scenario. After two it
+    /// was up to 10 % lower (hyperviscosity).
+    std::size_t zeroDWarmupCycles = 20;
 
     /// Pressure of the tissue that gives the conductance of the resolved tree.
     Real restingTissuePressure = 4.6e3;

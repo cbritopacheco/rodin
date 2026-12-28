@@ -68,8 +68,8 @@
     },
     {
      "option": "-coronary_warmup_cycles",
-     "default_value": "2",
-     "meaning": "Latidos que el ventrículo 0D recorre solo antes de acoplarse."
+     "default_value": "20",
+     "meaning": "Latidos que el ventrículo 0D recorre solo antes de acoplarse. Con 20 el estado inicial ya se repite en los cuatro casos; con 2, el valor de antes, la presión aórtica empezaba hasta un 10 % baja (`hyperviscosity`)."
     },
     {
      "option": "-coronary_lca_flow",
@@ -486,8 +486,8 @@
     },
     {
      "option": "-coronary_warmup_cycles",
-     "default_value": "2",
-     "meaning": "Latidos del ventrículo solo antes de acoplar."
+     "default_value": "20",
+     "meaning": "Latidos del ventrículo solo antes de acoplar. Con 20 el estado inicial ya se repite en los cuatro casos; con 2, el valor de antes, la presión aórtica empezaba hasta un 10 % baja (`hyperviscosity`)."
     },
     {
      "option": "-coronary_lca_flow",
