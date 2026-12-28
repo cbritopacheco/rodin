@@ -19,8 +19,9 @@ import sys
 import h5py
 import numpy as np
 
-# Of the largest TAWSS. The two runs number the unknowns in another order.
-TOLERANCE = 1e-10
+# Of the largest TAWSS. The two runs number the unknowns in another order, and the
+# partition changes from run to run: 24 runs gave 4.3e-11 or 1.5e-10. The control gives 0.6.
+TOLERANCE = 1e-9
 
 
 def run(command, directory):
