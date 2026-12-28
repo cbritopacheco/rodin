@@ -135,6 +135,8 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 | `ExplicitCouplingTest` | los dos métodos en un modo de un tubo con 50 veces más masa de sangre que de pared: la energía no crece, solo Robin-Robin disipa en la interfaz, error de orden 1, θ es el del artículo y deja la mitad de diferencia entre las velocidades, y al iterar se llega a la solución acoplada | θ con una pared sin amortiguar; θ con dos correcciones y sangre muy ligera; Dirichlet-Neumann |
 | `CouplingConvergenceTest` | los dos métodos con la solución manufacturada de He, Wick, Yue y Zheng: el error baja de 4 a 7 veces con h/2 y Δt/4 | sin actualizar la reacción el error no baja |
 | `ThickWallTest` | la pared extruida es exacta sobre una cara plana y no se pliega sobre un surco; la ley con tensión previa es la derivada de su energía; la carga de la imagen no mueve la pared (1e-9) | la misma carga sin la tensión previa |
+| `TurekHronTest` | el banco de pruebas de Turek y Hron, un canal con una viga elástica detrás de un círculo. CFD1, viga rígida: arrastre y sustentación a un 0,6 y un 0,8 % de la referencia, orden mayor que 1,6. CSM1, viga bajo su peso, P2: extremo a un 0,16 y un 0,09 %, orden 1,85. FSI1, acoplado con la misma densidad en los dos lados: a un 2 % en las fuerzas y a un 4 y un 7 % en el desplazamiento con la malla gruesa | gradiente de presión sin proyectar: error del arrastre 1,8 veces mayor (la sustentación no lo nota); elasticidad lineal: la viga no se acorta; viga P1: se dobla un 41 % menos; sin actualizar la tracción el fluido cruza la viga y la sustentación falla un 23 % |
+| `FlexibleCavityTest` | cavidad con tapa oscilante y fondo flexible (Wall, Mok) en 16 × 16: en el séptimo periodo el centro del fondo late entre 0,211 y 0,258 m con media 0,234; las soluciones de Kratos y solids4foam en 96 × 96 dan de 0,206 a 0,284 con media 0,244 | sin actualizar la tracción el fluido cruza el fondo y la media falla un 38 % |
 | `CoronaryTubeTheta`, `…ThetaP2P1`, `…ThetaAitken`, `…PoroelasticTheta`, `…PoroelasticSerialTheta` | los mismos programas del tubo con el método θ: límite de 0,05 para el volumen con seis correcciones, y en los poroelásticos el de Robin-Robin, 0,01 con 40 | Robin-Robin en P1/P1 no cumple 0,05 |
 | `AtriumChamber`, `…Parallel`, `…Robin` | `AtriumFSI_Theta_PETSc_MPI` en una cámara pequeña, 40 pasos: el volumen que gana la luz es la sangre que entra (0,6 % del caudal con las tres correcciones de fábrica), y lo que falta es lo que cruza la pared | coeficiente de Robin 20 veces menor: 16 % |
 | `AtriumChamberBeat` | el mismo programa, un latido entero con pasos de 5 ms: la pared no se pandea cuando la presión baja de la media (se mueve menos de un 10 % del radio) | sin la tensión previa se movía 5 cm (medido a mano) |
@@ -182,6 +184,42 @@ Lo que la energía **no** detecta: usar la subescala de un paso antes y tomar la
 - En los fluidos elásticos el gradiente de la solución exacta es el que da el propio programa en la mitad central, porque
   los extremos anulan $\tau_{rz}$ del polímero y alteran la entrada. En `oldroyd` con 5 celdas es un 1,4 % mayor que el
   impuesto; con el impuesto, la velocidad difiere un 2,0 %, y un 0,8 % en un tubo el doble de largo.
+
+### Turek-Hron y la cavidad en mallas finas
+
+Las corren a mano `TurekHronTest --gtest_also_run_disabled_tests --gtest_filter=*InteractionFine` (unos cinco minutos) y
+`FlexibleCavityTest --gtest_also_run_disabled_tests` (unos nueve). FSI1, con Δt = 0,5 s y tres correcciones:
+
+| celdas del fluido | arrastre (N/m) | sustentación (N/m) | $u_x$ (mm) | $u_y$ (mm) |
+|---|---|---|---|---|
+| 2 784 | 14,570 | 0,7791 | 0,02440 | 0,8505 |
+| 11 136 | 14,381 | 0,7674 | 0,02336 | 0,8308 |
+| 44 544 | 14,325 | 0,7656 | 0,02294 | 0,8256 |
+| referencia (featflow, nivel 7+0) | 14,294 | 0,7637 | 0,02270 | 0,8209 |
+| otro programa, P2/P1 estacionario, 15 107 celdas | 14,285 | 0,7644 | 0,02269 | 0,8181 |
+
+Los errores bajan con orden de 1,0 a 1,5 entre las dos mallas finas. El estado final no depende del coeficiente de Robin
+(400 a 2 000 Pa s/m) ni del paso (0,2 y 0,5 s) hasta un 0,1 %.
+
+Cavidad, séptimo periodo, Δt = 0,05 s:
+
+| malla | máximo (m) | mínimo (m) | media (m) |
+|---|---|---|---|
+| 16 × 16 | 0,2567 | 0,2091 | 0,2322 |
+| 32 × 32 | 0,2706 | 0,2092 | 0,2394 |
+| 64 × 64 | 0,2768 | 0,2089 | 0,2425 |
+| Kratos, 96 × 96, Δt = 0,025 s | 0,2839 | 0,2059 | 0,2442 |
+| solids4foam, 96 × 96, Δt = 0,025 s | 0,2861 | 0,2044 | 0,2445 |
+| Kratos extrapolado a malla cero | 0,2818 | 0,2051 | 0,2430 |
+
+En 32 × 32, un paso de 0,025 s cambia el máximo un 0,04 %: lo que falta es de la malla. En una malla gruesa COPOS se
+queda corto más que los otros dos: en 64 × 64 el máximo de Kratos es 0,2850 y el de solids4foam 0,2870. El mínimo no
+converge en estas mallas: está un 1,5 % por encima en las tres.
+
+**Lo que no se reproduce todavía.** Con la viga rígida a Reynolds 200 (CFD3) la referencia oscila: arrastre 439 ± 6 y
+sustentación −12 ± 438 N/m. `*VortexShedding`, P1/P1 con Euler implícito, se queda en un estado estacionario hasta 6 s:
+arrastre 370,1 con 2 784 celdas y 416,6 con 11 136, con Δt = 2 ms. FSI3 (`*Oscillation`) en la malla gruesa es estable pero
+tampoco vibra: la viga queda a −0,19 mm en lugar de moverse ± 34 mm. FSI2 (`-case 2`) no se ha corrido.
 
 ## Fluidos viscoelásticos
 
@@ -275,7 +313,7 @@ leyéndolo.
 | ventrículo 0D | `CirculationTest`, `HeartBeatTest`, las de `tests/unit` | — |
 | `PoroelasticWall_{Radial,Layers}` | `ThickSphereTest` (radial), `TubeViscosityTest`, `TerminalCompartmentTest`, `PoroelasticWall_Layers.*` (capas), `PoroelasticWallPrograms` (los dos entre sí) | el flujo de sangre entre capas frente a una solución exacta |
 | `CoronaryArtery` | `BackflowTest`, `WallRecoveryTest`; su energía, a mano | el orden de su paso de flujo, que es propio |
-| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `CoronaryTube*`; su energía, a mano | la geometría real |
+| fluido-estructura particionado | las de flujo y malla móvil, `CouplingEnergyTest`, `TurekHronTest`, `FlexibleCavityTest`, `CoronaryTube*`; su energía, a mano | la geometría real |
 | `AtriumFSI_Theta_PETSc_MPI` | las de flujo y malla móvil, `CouplingEnergyTest`, `CouplingConvergenceTest`, `ThickWallTest`, `AtriumChamber*` | un latido en la geometría real |
 | poroelásticos explícito y monolítico | las mismas y `WallStressTest`; su energía y el arranque en la geometría real, a mano | un latido en la geometría real |
 | fluido-estructura monolítico | `ReferenceALEFluidTest` (`tests/manufactured`): tangente, energía, geometría; su energía, a mano | orden de convergencia |

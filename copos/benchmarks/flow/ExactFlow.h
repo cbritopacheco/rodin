@@ -169,6 +169,8 @@ namespace Copos::Benchmarks
     void step(const FlatSet<Attribute>& walls, const FlatSet<Attribute>& open)
     {
       const Real next = time + dt;
+      // The parameters are those of the present velocity, as in the solvers.
+      subscales.setTransport(u, rest);
       PETSc::Variational::TrialFunction du(vh), dp(ph);
       PETSc::Variational::TestFunction v(vh), q(ph);
       const ScaledInertia terms{

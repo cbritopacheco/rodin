@@ -57,6 +57,9 @@ copos_benchmark(ThickWallTest SUBJECT fsi PETSC SOURCES fsi/ThickWallTest.cpp)
 copos_benchmark(WindkesselTest SUBJECT fsi SOURCES fsi/WindkesselTest.cpp)
 copos_benchmark(WallStressTest SUBJECT fsi PETSC SOURCES fsi/WallStressTest.cpp)
 copos_benchmark(MovingMeshTest SUBJECT fsi PETSC SOURCES fsi/MovingMeshTest.cpp)
+# The benchmark of Turek and Hron, and the cavity with a flexible bottom.
+copos_benchmark(TurekHronTest SUBJECT fsi PETSC SOURCES fsi/TurekHronTest.cpp)
+copos_benchmark(FlexibleCavityTest SUBJECT fsi PETSC SOURCES fsi/FlexibleCavityTest.cpp)
 copos_benchmark(SubscaleRecursionTest SUBJECT fsi PETSC MPI PROCESSES 2
   SOURCES fsi/SubscaleRecursionTest.cpp)
 copos_benchmark(ScalarTransportTest SUBJECT transport SOURCES

@@ -75,12 +75,18 @@ namespace Copos::Coronary
           m_velocity(space)
       {
         using namespace Rodin::Variational;
-        const RealFunction stiffness([stiffening](const Rodin::Geometry::Point& x) {
-          return std::pow(x.getPolytope().getMeasure(), -stiffening / 3);
+        const size_t dimension = mesh.getSpaceDimension();
+        const Real exponent = -stiffening / dimension;
+        const RealFunction stiffness([exponent](const Rodin::Geometry::Point& x) {
+          return std::pow(x.getPolytope().getMeasure(), exponent);
+        });
+        const VectorFunction rest(dimension, [dimension](const Rodin::Geometry::Point&) {
+          Rodin::Math::SpatialVector<Real> value(dimension);
+          value.setZero();
+          return value;
         });
         m_problem = Integral(stiffness * Jacobian(m_trial), Jacobian(m_test)) +
-          DirichletBC(m_trial, wall).on(interface) +
-          DirichletBC(m_trial, VectorFunction(0.0, 0.0, 0.0)).on(fixed);
+          DirichletBC(m_trial, wall).on(interface) + DirichletBC(m_trial, rest).on(fixed);
         m_problem.assemble();
         m_solver.setPrefix(prefix);
       }
