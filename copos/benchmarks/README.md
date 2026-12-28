@@ -403,8 +403,9 @@ arrastre y la sustentación a un 17 % y un 2 %. El acoplamiento ya repite el flu
 no cuesta nada, y con 5 ms da casi lo que la extrapolada con 2,5 ms. La subescala va con `-convection 1 -projections
 extrapolated -flow_projections`. Con α = 10⁵ en lugar de 10⁴ (5 ms) el resultado es el mismo: 37,2 mm,
 463,2 ± 27,6 y 3,0 ± 157 N/m. Para eso el fluido recibe la velocidad P2 de la viga; con la de la malla, que es P1, la
-sustentación bajaba a ± 133 N/m con α = 10⁵. Las filas de Euler implícito y de 2,5 ms y la prueba con α = 10⁵ son de antes
-de unir las dos versiones de la aceleración, un cambio que en la de 5 ms movió las amplitudes menos de un 0,2 %.
+sustentación bajaba a ± 133 N/m con α = 10⁵. Las filas de Euler implícito, de 2,5 ms y de la convección del iterado, y la
+prueba con α = 10⁵, son de antes de unir las dos versiones de la aceleración, un cambio que en la de 5 ms movió las
+amplitudes menos de un 0,2 %.
 
 `CoronaryArtery_FSI_Explicit_PETSc_Seq -coronary_time_order 2`, en el tubo de `CoronaryTubeP2P1`, sin subescala convectiva
 e iterado hasta 10⁻⁷, con pasos de 2, 1, 0,5 y 0,25 ms hasta 20 ms: las diferencias del caudal entre pasos sucesivos bajan
