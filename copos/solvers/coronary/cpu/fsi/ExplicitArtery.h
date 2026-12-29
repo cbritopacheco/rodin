@@ -149,6 +149,8 @@ namespace Copos::Coronary
     Real heartDisplacementScale = 1.0; ///< Factor of the displacement of the heart.
 
     /// Measures the displacement of the heart and the wall from the start of the run.
+    /// Without it they are measured from the position at rest, and the prestress has the
+    /// contact too.
     bool subtractHeartHandoffOffset = true;
 
     /// @brief Reads the options of the command line.

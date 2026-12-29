@@ -2,7 +2,8 @@
 """Runs an explicit coronary FSI program on a tube and checks blood against wall.
 
   coronary_tube.py PROGRAM DIRECTORY {p2p1,p1p1} [--steps N] [--volume LIMIT]
-                   [--gap LIMIT] [--no-heart] [option of the program ...]
+                   [--gap LIMIT] [--start LIMIT] [--no-heart]
+                   [option of the program ...]
 
 The tube is the one of dev/fsi/coronary_tube.py. After some time steps
 
@@ -14,7 +15,11 @@ The tube is the one of dev/fsi/coronary_tube.py. After some time steps
   flow of the outlets is small, so their resistance is large;
 - the heart touches the outer face at x > 0, y = 0. It must push the wall away while it
   fills with blood. --no-heart leaves this check out: where the ends of the tube are
-  free, the flow moves the wall more than the heart does.
+  free, the flow moves the wall more than the heart does;
+- with --start, the first time step must start from the equilibrium of the prestress. The
+  blood is still at rest then, so the wall has the loads and the supports of the
+  prestress, and the residual of its first solve is the one that the prestress left.
+  The check compares it with the load of the first increment of the prestress.
 
 A program that stops fails as well.
 """
@@ -23,6 +28,7 @@ import argparse
 import csv
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,7 +69,28 @@ def get_volume(vertices, cells):
     return np.abs(np.einsum("ij,ij->i", b - a, np.cross(c - a, d - a))).sum() / 6
 
 
-def check(directory, steps, volume_limit, gap_limit, has_heart):
+def get_start(log):
+    """Residual of the wall at the start of the first time step over the one at the start
+    of the prestress, which is the load of its first increment. The program must run with
+    -snes_monitor."""
+    first = re.compile(r"^\s*0 SNES Function norm (\S+)")
+    load = start = None
+    is_balanced = False
+    with open(log, encoding="utf-8") as lines:
+        for line in lines:
+            is_balanced = is_balanced or "Wall in equilibrium" in line
+            norm = first.match(line)
+            if norm and load is None:
+                load = float(norm.group(1))
+            elif norm and is_balanced:
+                start = float(norm.group(1))
+                break
+    if load is None or start is None:
+        sys.exit(f"{log} does not have the residuals of the prestress and of a time step")
+    return start / load
+
+
+def check(directory, steps, volume_limit, gap_limit, has_heart, start_limit=None):
     """Prints the checks and returns the number of them that fail. The error of the volume
     is over the blood that enters and leaves, in norms."""
     table_name, = glob.glob(os.path.join(directory, "*.csv"))
@@ -107,6 +134,9 @@ def check(directory, steps, volume_limit, gap_limit, has_heart):
     if has_heart:
         checks.append(("approach of the wall to the heart over the motion of the heart",
                        approach, APPROACH))
+    if start_limit is not None:
+        checks.append(("residual of the wall at the start over the first load",
+                       get_start(os.path.join(directory, "run.log")), start_limit))
     failures = 0
     for name, value, limit in checks:
         passes = value <= limit  # not a number fails
@@ -126,9 +156,14 @@ def main():
                         help="largest error of the volume over the flow")
     parser.add_argument("--gap", type=float, default=1e-9,
                         help="largest distance between the meshes over the displacement")
+    parser.add_argument("--start", type=float,
+                        help="largest residual of the wall at the start of the first "
+                             "step over the first load of the prestress")
     parser.add_argument("--no-heart", action="store_true",
                         help="does not check the contact with the heart")
     args, options = parser.parse_known_args()
+    if args.start is not None:
+        options.append("-snes_monitor")
     directory = os.path.join(os.path.abspath(args.directory), "run")
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(directory)
@@ -149,7 +184,8 @@ def main():
         with open(log, encoding="utf-8") as output:
             print(*[line for line in output if "error" in line.lower()], sep="")
         sys.exit(f"the program stopped with code {code}: see {log}")
-    return check(directory, args.steps, args.volume, args.gap, not args.no_heart)
+    return check(directory, args.steps, args.volume, args.gap, not args.no_heart,
+                 args.start)
 
 
 if __name__ == "__main__":

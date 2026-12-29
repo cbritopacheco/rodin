@@ -98,6 +98,10 @@ namespace Copos::Coronary
     Rodin::FlatSet<Rodin::Geometry::Attribute> clamped; ///< Faces that do not move.
     Rodin::FlatSet<Rodin::Geometry::Attribute> springs; ///< Faces on springs.
     Rodin::Real stiffness = 0.0; ///< Stiffness of the springs per unit of area (Pa/m).
+
+    /// Faces on springs that act along the normal at rest, as the contact with the heart.
+    Rodin::FlatSet<Rodin::Geometry::Attribute> contact;
+    Rodin::Real contactStiffness = 0.0; ///< Stiffness of the contact (Pa/m).
   };
 
   /**
@@ -107,6 +111,10 @@ namespace Copos::Coronary
    * equal increments, and Newton solves each of them from the one before. An increment
    * without solution is halved, and the program stops when that has happened too many
    * times.
+   *
+   * The supports must be the ones that the wall has in the first time step. With another
+   * set the first step does not start from equilibrium: the force of the missing support
+   * is the residual of its first solve.
    *
    * @tparam Law Type of the hyperelastic law.
    * @tparam Displacement Vector field of PETSc of degree one on the mesh of the wall.
@@ -148,6 +156,18 @@ namespace Copos::Coronary
       equilibrium += support.stiffness * BoundaryIntegral(d, w).over(support.springs);
       equilibrium +=
         support.stiffness * BoundaryIntegral(displacement, w).over(support.springs);
+    }
+    if (!support.contact.empty())
+    {
+      // The contact is linear: its normal is the one of the wall at rest.
+      constexpr std::size_t ContactOrder = 2;
+      const auto normal = BoundaryNormal(space.getMesh());
+      auto contactTangent = BoundaryIntegral(Dot(d, normal), Dot(w, normal));
+      contactTangent.over(support.contact).setOrder(ContactOrder);
+      auto contactForce = BoundaryIntegral(Dot(displacement, normal), Dot(w, normal));
+      contactForce.over(support.contact).setOrder(ContactOrder);
+      equilibrium += support.contactStiffness * contactTangent;
+      equilibrium += support.contactStiffness * contactForce;
     }
     equilibrium.assemble();
     Solver::KSP ksp(equilibrium);

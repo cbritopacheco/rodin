@@ -502,6 +502,17 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
   copos_coronary_tube(CoronaryTubeMonolithic CoronaryArtery_Monolithic_PoroElastic_MPI
     ${COPOS_POROELASTIC_TUBE} --gap 1e-3 -coronary_geometry_iterations 8
     -coronary_geometry_rtol 1e-6)
+  # The first step starts from the equilibrium of the prestress, also when the contact
+  # with the heart is measured from the position at rest and holds the wall before the
+  # first step. The heart of the control moves in that step, and its force is about a
+  # tenth of the one that a prestress without the contact leaves.
+  set(COPOS_RESTING_CONTACT --start 1e-6 --no-heart -coronary_subtract_heart_offset 0)
+  copos_coronary_tube(CoronaryTubeStartP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
+    p1p1 ${COPOS_RESTING_CONTACT} -coronary_heart_disp_scale 0)
+  copos_coronary_tube(CoronaryTubeStartP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
+    ${COPOS_RESTING_CONTACT} -coronary_heart_disp_scale 0)
+  copos_coronary_tube(CoronaryTubeStartControl CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
+    p1p1 ${COPOS_RESTING_CONTACT})
   # The tangent of the wall against finite differences, inside each program. A state a
   # tenth away is the control: the program stops if its tangent also fits.
   copos_coronary_tube(CoronaryJacobianP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
@@ -566,6 +577,8 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
       PROPERTIES PASS_REGULAR_EXPRESSION "FAIL part of the pressure changes")
     set_tests_properties(CoronaryTubeNewtonControl
       PROPERTIES PASS_REGULAR_EXPRESSION "prestress of the wall stopped")
+    set_tests_properties(CoronaryTubeStartControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL residual of the wall at the start")
   endif()
 else()
   message(STATUS "COPOS: no h5py, so the whole solvers are not tested")

@@ -464,8 +464,15 @@ int main(int argc, char** argv)
     if (cfg.start.prestressSteps > 0)
     {
       const Real pressure = cfg.start.prestressFraction * model.getState().par;
-      prestressWall(law, pressure, cfg.start,
-        {.interface = BoundarySolid::FSI, .clamped = clampedFaces}, dState);
+      WallSupport support{.interface = BoundarySolid::FSI, .clamped = clampedFaces};
+      if (!cfg.subtractHeartHandoffOffset)
+      {
+        // The contact is then measured from the position at rest, where the heart is
+        // before the first step, so it holds the wall already.
+        support.contact = contactFaces;
+        support.contactStiffness = cfg.heartDisplacementPenalty;
+      }
+      prestressWall(law, pressure, cfg.start, support, dState);
       Alert::Info() << "Wall in equilibrium under " << pressure << " Pa" << Alert::Raise;
       dOld = dState;
       dIter = dState;

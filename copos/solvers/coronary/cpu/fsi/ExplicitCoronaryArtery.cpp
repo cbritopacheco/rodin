@@ -385,12 +385,18 @@ int runExplicitCoronaryArtery(
     if (cfg.start.prestressSteps > 0)
     {
       const Real pressure = cfg.start.prestressFraction * model.getState().par;
-      prestressWall(law, pressure, cfg.start,
-        {.interface = BoundarySolid::FSI,
-          .clamped = clampedFaces,
-          .springs = solidOutletFaces,
-          .stiffness = cfg.aViscCondition},
-        dState);
+      WallSupport support{.interface = BoundarySolid::FSI,
+        .clamped = clampedFaces,
+        .springs = solidOutletFaces,
+        .stiffness = cfg.aViscCondition};
+      if (!cfg.subtractHeartHandoffOffset)
+      {
+        // The contact is then measured from the position at rest, where the heart is
+        // before the first step, so it holds the wall already.
+        support.contact = {BoundarySolid::Contact};
+        support.contactStiffness = cfg.heartDisplacementPenalty;
+      }
+      prestressWall(law, pressure, cfg.start, support, dState);
       Alert::Info() << "Wall in equilibrium under " << pressure << " Pa" << Alert::Raise;
       dOld = dState;
       dIter = dState;
