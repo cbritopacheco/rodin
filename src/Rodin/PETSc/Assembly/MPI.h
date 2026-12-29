@@ -572,7 +572,7 @@ namespace Rodin::Assembly
 
         if (mode != AssemblyMode::Full)
         {
-          const int localIdentifications =
+          int localIdentifications =
             constraints.getIdentifiedRows().empty() ? 0 : 1;
           int globalIdentifications = 0;
           const int reduceError = MPI_Allreduce(&localIdentifications,
@@ -1069,7 +1069,7 @@ namespace Rodin::Assembly
 
         if (mode != AssemblyMode::Full)
         {
-          const int localIdentifications =
+          int localIdentifications =
             constraints.getIdentifiedRows().empty() ? 0 : 1;
           int globalIdentifications = 0;
           const int reduceError = MPI_Allreduce(&localIdentifications,
