@@ -105,9 +105,13 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             m_system.getSolution().resize(Model::NumberOfVariables);
           }
 
-          /// @return This problem with its original body unchanged.
-          Parent& operator=(const ProblemBodyType&) override
+          /**
+           * @param[in] body Unused because the ventricular equations are fixed.
+           * @return This problem with its original body unchanged.
+           */
+          Parent& operator=(const ProblemBodyType& body) override
           {
+            static_cast<void>(body);
             return *this;
           }
 
@@ -155,7 +159,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             return m_system;
           }
 
-          /// @brief Gets the linear system.
+          /// @return Read-only linear system for the current Newton step.
           const DenseLinearSystem& getLinearSystem() const override
           {
             return m_system;
