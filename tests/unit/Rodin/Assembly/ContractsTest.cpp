@@ -21,6 +21,30 @@ class ConstraintContracts : public ::testing::Test
 using ConstraintScalars = ::testing::Types<Real, Complex>;
 TYPED_TEST_SUITE(ConstraintContracts, ConstraintScalars);
 
+/// @brief The global and local Dirichlet lifts agree after replacing fixed values.
+TYPED_TEST(ConstraintContracts, DirichletLift)
+{
+  using Scalar = TypeParam;
+  Assembly::ConstraintMap<Scalar> map(4);
+  const std::array<Index, 2> dofs{0, 1};
+  map.setFixed(0, Scalar(0));
+  EXPECT_FALSE(map.hasLift());
+  map.setFixed(2, Scalar(3));
+  EXPECT_TRUE(map.hasLift());
+  EXPECT_FALSE(map.hasLift(dofs));
+  EXPECT_TRUE(map.hasLift(dofs, 2));
+  map.setFixed(2, Scalar(4));
+  map.setFixed(1, Scalar(1));
+  map.setFixed(2, Scalar(0));
+  EXPECT_FALSE(map.hasLift(dofs, 2));
+  EXPECT_TRUE(map.hasLift());
+  map.setFixed(1, Scalar(0));
+  EXPECT_FALSE(map.hasLift());
+  map.setFixed(3, Scalar(1));
+  map.reset(4);
+  EXPECT_FALSE(map.hasLift());
+}
+
 /// @brief Rejected constraints preserve existing fixed and identified rows.
 TYPED_TEST(ConstraintContracts, RejectionsPreserveRows)
 {

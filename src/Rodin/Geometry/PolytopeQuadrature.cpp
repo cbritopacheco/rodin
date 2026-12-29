@@ -47,7 +47,7 @@ namespace Rodin::Geometry
           (void)m_ps[0].getJacobianInverse();
         (void)m_ps[0].getDistortion();
       }
-      m_ps[qp].shareJacobianInverse(m_ps[0]);
+      m_ps[qp].copyJacobianCache(m_ps[0]);
     }
   }
 }

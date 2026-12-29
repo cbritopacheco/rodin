@@ -559,7 +559,7 @@ namespace Rodin::Assembly
         /// @brief Mesh type.
         using MeshType = std::decay_t<decltype(mesh)>;
 
-        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
+        if (doMatrix || (liftBoundary && constraints.hasLift()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -578,7 +578,7 @@ namespace Rodin::Assembly
               const Index p = it->getIndex();
 
               if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
-                !constraints.hasPrescribedValue(trialFES.getDOFs(d, p)))
+                !constraints.hasLift(trialFES.getDOFs(d, p)))
               {
                 continue;
               }
@@ -975,7 +975,7 @@ namespace Rodin::Assembly
         // ------------------------
         // Assemble bilinear terms into A
         // ------------------------
-        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
+        if (doMatrix || (liftBoundary && constraints.hasLift()))
         {
           // Local BFIs
           for (auto& bfi : pb.getLocalBFIs())
@@ -1007,7 +1007,7 @@ namespace Rodin::Assembly
                   const Index p = it->getIndex();
 
                   if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
-                    !constraints.hasPrescribedValue(uFES.getDOFs(d, p), uOff))
+                    !constraints.hasLift(uFES.getDOFs(d, p), uOff))
                   {
                     continue;
                   }

@@ -84,7 +84,7 @@ namespace Rodin::Assembly
         m_isIdentified.assign(size, false);
         m_identificationValues.assign(size, Scalar(0));
         m_identifiedRows.clear();
-        m_hasPrescribedValue = false;
+        m_nonzeroCount = 0;
 
         for (Index i = 0; i < static_cast<Index>(size); i++)
           m_identity[static_cast<size_t>(i)] = {i, Scalar(1)};
@@ -133,23 +133,22 @@ namespace Rodin::Assembly
       }
 
       /**
-       * @brief Tests whether some DOF was fixed to a value other than zero.
-       * @returns False when no element can add a prescribed value to the
-       * right-hand side.
+       * @brief Tests whether the Dirichlet lift is nonzero.
+       * @returns Whether any fixed DOF has a nonzero value.
        */
-      bool hasPrescribedValue() const
+      bool hasLift() const
       {
-        return m_hasPrescribedValue;
+        return m_nonzeroCount != 0;
       }
 
       /**
        * @brief Tests whether some DOF of an element is fixed to a value other than zero.
        * @param dofs Indices in the space of the field.
        * @param offset Index of the first DOF of the field.
-       * @returns Whether the element adds a prescribed value to the right-hand side.
+       * @returns Whether the Dirichlet lift is nonzero on this element.
        */
       template <class DOFs>
-      bool hasPrescribedValue(const DOFs& dofs, size_t offset = 0) const
+      bool hasLift(const DOFs& dofs, size_t offset = 0) const
       {
         return std::any_of(dofs.begin(), dofs.end(), [&](Index local) {
           const Index i = static_cast<Index>(offset) + local;
@@ -206,8 +205,12 @@ namespace Rodin::Assembly
             << Alert::Raise;
         }
 
-        m_fixed[static_cast<size_t>(i)] = value;
-        m_hasPrescribedValue = m_hasPrescribedValue || value != Scalar(0);
+        auto& fixed = m_fixed[static_cast<size_t>(i)];
+        if (fixed && *fixed != Scalar(0))
+          --m_nonzeroCount;
+        fixed = value;
+        if (value != Scalar(0))
+          ++m_nonzeroCount;
       }
 
       /**
@@ -614,7 +617,7 @@ namespace Rodin::Assembly
       std::vector<bool> m_isIdentified;
       std::vector<Scalar> m_identificationValues;
       std::vector<Index> m_identifiedRows;
-      bool m_hasPrescribedValue = false;
+      size_t m_nonzeroCount = 0;
   };
 }
 

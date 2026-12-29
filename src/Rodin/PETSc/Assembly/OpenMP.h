@@ -843,7 +843,7 @@ namespace Rodin::Assembly
         // ------------------------
         // Local BFIs (parallel)
         // ------------------------
-        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
+        if (doMatrix || (liftBoundary && constraints.hasLift()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -882,7 +882,7 @@ namespace Rodin::Assembly
 
                 const auto polytope = seq.getPolytope(k);
                 if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
-                  !constraints.hasPrescribedValue(trialFES.getDOFs(dim, k)))
+                  !constraints.hasLift(trialFES.getDOFs(dim, k)))
                 {
                   continue;
                 }
@@ -1417,7 +1417,7 @@ namespace Rodin::Assembly
         // ------------------------
         // Assemble bilinear terms into A (parallel)
         // ------------------------
-        if (doMatrix || (liftBoundary && constraints.hasPrescribedValue()))
+        if (doMatrix || (liftBoundary && constraints.hasLift()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -1467,7 +1467,7 @@ namespace Rodin::Assembly
                 withTrialFES(uUUID, [&](const auto& uFES) {
                   withTestFES(vUUID, [&](const auto& vFES) {
                     if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
-                      !constraints.hasPrescribedValue(uFES.getDOFs(dim, k), uOff))
+                      !constraints.hasLift(uFES.getDOFs(dim, k), uOff))
                     {
                       return;
                     }

@@ -348,7 +348,7 @@ namespace Rodin::Geometry
     return m_distortion.emplace(dist);
   }
 
-  void PointBase::shareJacobianInverse(const PointBase& other)
+  void PointBase::copyJacobianCache(const PointBase& other)
   {
     m_jacobianInverse = other.m_jacobianInverse;
     m_jacobianDeterminant = other.m_jacobianDeterminant;
