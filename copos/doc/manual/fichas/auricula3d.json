@@ -655,6 +655,195 @@
    "improvements": []
   },
   {
+   "name": "KokkosAtriumElectromechanics",
+   "files": [
+    "copos/solvers/atrium/gpu/AtriumElectromechanics.cpp",
+    "copos/solvers/atrium/gpu/electromechanics/surface.inc",
+    "copos/solvers/atrium/gpu/electromechanics/eikonal.inc",
+    "copos/solvers/atrium/gpu/electromechanics/fiber.inc",
+    "copos/solvers/atrium/gpu/electromechanics/element.inc",
+    "copos/solvers/atrium/gpu/electromechanics/bending.inc",
+    "copos/solvers/atrium/gpu/electromechanics/dynamics.inc",
+    "copos/solvers/atrium/gpu/electromechanics/circulation.inc",
+    "copos/solvers/atrium/gpu/electromechanics/output.inc",
+    "copos/solvers/atrium/gpu/electromechanics/vectors.inc",
+    "copos/solvers/atrium/gpu/fsi/membrane.inc",
+    "copos/solvers/atrium/gpu/fsi/prestress.inc",
+    "copos/solvers/atrium/gpu/device.inc",
+    "copos/solvers/atrium/ventricle.inc",
+    "copos/include/Copos/Electrophysiology/Courtemanche1998.h"
+   ],
+   "one_line": "Electromecánica de la pared de la aurícula en el dispositivo, sin resolver el flujo: activación eikonal, tensión activa de las fibras y una cavidad de sangre incompresible entre las venas y el ventrículo.",
+   "when_to_use": "Úselo para estudiar la contracción, los volúmenes y los vaciados de una aurícula, o para elegir los parámetros de la pared antes de un cálculo con flujo. No da velocidades ni esfuerzo cortante: para eso están los programas de flujo y `KokkosAtriumThrombosisPETSc`, cuya pared es pasiva.",
+   "equations": [
+    "\\sqrt{\\nabla T\\cdot M\\,\\nabla T}=1",
+    "\\rho h\\,\\ddot x=f_{pas}(x)+f_{visc}(x,\\dot x)+f_{act}(x,u)+f_{flex}(x)+P\\,A\\,n",
+    "\\frac{V^{n+1}-V^n}{\\Delta t}=\\frac{p_{venas}-P}{R}-K\\,(P-p_v)"
+   ],
+   "method": "La pared es una membrana incompresible de Demiray con una familia de fibras, con viscosidad de Kelvin-Voigt y con la rigidez a flexión de su espesor. El tiempo de llegada $T$ de la onda se calcula una vez sobre la superficie, desde dos sitios. Cada triángulo repite el potencial de una célula de Courtemanche desde su llegada, y ese potencial mueve la ley activa, cuyas tres variables internas se resuelven dentro del triángulo. El paso usa la aceleración media de Newmark y Newton con la matriz exacta. La presión $P$ sigue al volumen dentro del mismo Newton. El sistema lineal se resuelve con BiCGStab y los bloques $3\\times3$ de cada vértice.",
+   "inputs": "Una malla MEDIT de texto en milímetros con las caras de la pared (4), de las venas (1, 2, 3 y 5) y de la mitral (6): la del flujo o la de cuñas de `atriumShell`. Solo se leen las caras.",
+   "options": [
+    {
+     "option": "primer argumento",
+     "default_value": "obligatorio",
+     "meaning": "La malla."
+    },
+    {
+     "option": "cycles, steps, period",
+     "default_value": "3, 850, 0.85",
+     "meaning": "Ciclos, pasos por ciclo y duración del ciclo (s)."
+    },
+    {
+     "option": "t_end",
+     "default_value": "no se usa",
+     "meaning": "Si es positivo, el cálculo termina en ese tiempo (s)."
+    },
+    {
+     "option": "output, output_every",
+     "default_value": "el del programa, 10",
+     "meaning": "Nombre de los archivos y pasos entre superficies; con 0 no escribe superficies."
+    },
+    {
+     "option": "scale",
+     "default_value": "1e-3",
+     "meaning": "Factor que lleva las coordenadas de la malla a metros."
+    },
+    {
+     "option": "reference",
+     "default_value": "unloaded",
+     "meaning": "`unloaded`: la malla es la pared sin carga y se infla antes del primer latido. `image`: la malla es la pared bajo la primera presión."
+    },
+    {
+     "option": "wall_a, wall_b, wall_af, wall_bf",
+     "default_value": "6e3, 5.5, 12e3, 11.75",
+     "meaning": "Ley pasiva: matriz y fibras (Pa y adimensional)."
+    },
+    {
+     "option": "wall_thickness, wall_viscosity, wall_density",
+     "default_value": "1e-3, 1e3, 1060",
+     "meaning": "Espesor (m), viscosidad (Pa s) y densidad."
+    },
+    {
+     "option": "wall_bending",
+     "default_value": "1",
+     "meaning": "Factor de la rigidez a flexión que da el espesor. Con 0 la pared se arruga y Newton falla."
+    },
+    {
+     "option": "contractility, cross_bridges, destruction",
+     "default_value": "12e6, 1e5, 3",
+     "meaning": "Ley activa (Pa, Pa y adimensional). `contractility=0` quita la contracción."
+    },
+    {
+     "option": "active_stiffness, active_damping",
+     "default_value": "5e4, 100",
+     "meaning": "Elemento en serie (Pa) y amortiguamiento de los puentes (Pa s)."
+    },
+    {
+     "option": "cv_longitudinal, cv_transverse",
+     "default_value": "1.2, 0.5",
+     "meaning": "Velocidad de la onda a lo largo y a través de las fibras (m/s)."
+    },
+    {
+     "option": "bachmann_site, septal_site",
+     "default_value": "los de atriumShell",
+     "meaning": "Sitios `x,y,z` donde entra la activación, en la unidad de la malla. Otra geometría necesita los suyos."
+    },
+    {
+     "option": "septal_delay, onset",
+     "default_value": "0.02, 0.06",
+     "meaning": "Retraso del septo e inicio de la activación en el ciclo (s)."
+    },
+    {
+     "option": "vein_base, vein_a, vein_v, vein_resistance",
+     "default_value": "8, 2, 4, 0.015",
+     "meaning": "Presión de las venas y sus dos ondas (mmHg), y su resistencia (mmHg s/mL)."
+    },
+    {
+     "option": "ring_stiffness, ring_damping",
+     "default_value": "2e6, 5e4",
+     "meaning": "Apoyo del anillo mitral (Pa/m y Pa s/m)."
+    },
+    {
+     "option": "tolerance, linear_tolerance",
+     "default_value": "1e-6, 1e-2",
+     "meaning": "Tolerancias relativas de Newton y de cada sistema lineal. Con las de fábrica el volumen cambia 1e-4 mL frente a 1e-8 y 1e-4; partir el paso en dos lo cambia 0,1 mL."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "<output>.csv",
+     "content": "Una fila por paso: presiones, volumen, caudales, desplazamientos, tensión activa máxima, energías e iteraciones."
+    },
+    {
+     "file": "<output>_cycles.csv",
+     "content": "Una fila por ciclo completo: volúmenes mayor, menor y al inicio de la contracción, y vaciados total, pasivo y activo."
+    },
+    {
+     "file": "<output>.pvd y .vtp",
+     "content": "Las superficies para ParaView: desplazamiento, velocidad, llegada de la onda, fibra, tensión activa, deformación y potencial."
+    }
+   ],
+   "example": "./copos/bin/KokkosAtriumElectromechanics AtriumShell_Wedges_1mm.mesh cycles=3 steps=850 output=auricula_em",
+   "expected": "Con la malla del ejemplo, la cavidad inflada mide 156,8 mL, tiene 151,0 mL al inicio de la contracción y baja a 132,0 mL a los 0,16 s. El programa de CPU de `atriumShell` da 157,7, 151,7 y 133,2 mL. Newton usa unas 3 iteraciones por paso.",
+   "limits": "Es una membrana con flexión: no da el esfuerzo a través del espesor. No tiene difusión eléctrica ni efecto de la deformación sobre la activación. Con `reference=image`, lo que el preestiramiento no equilibra queda como una fuerza constante: 0,83 de la fuerza de la presión en la malla de `atriumShell`. No se ha medido todavía en una GPU.",
+   "problems": [
+    {
+     "symptom": "`bachmann_site is ... mm away from the wall`.",
+     "cause": "Los sitios de fábrica son de otra aurícula.",
+     "remedy": "Use `activation_sites.py` para proponer los de su malla y mire la figura."
+    },
+    {
+     "symptom": "`Newton's method did not converge`.",
+     "cause": "El paso es grande, o la pared se arruga con `wall_bending=0`.",
+     "remedy": "Suba `steps` y deje `wall_bending=1`."
+    },
+    {
+     "symptom": "`The unloaded wall could not be inflated`.",
+     "cause": "La pared es muy blanda para la presión, o la malla tiene triángulos aplastados.",
+     "remedy": "Revise la malla, `wall_a` y `initial_pressure`."
+    },
+    {
+     "symptom": "`Unknown key: ...` y el programa termina.",
+     "cause": "La clave no existe o está mal escrita.",
+     "remedy": "Escriba `clave=valor` sin espacios ni guiones."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Parameters` y `parse`",
+     "role": "Leen y comprueban las claves."
+    },
+    {
+     "part": "`activate`, `paceCell`, `evaluateDrive`",
+     "role": "Llegada de la onda, potencial de la célula y su valor en cada triángulo."
+    },
+    {
+     "part": "`inflate`, `balanceReaction`",
+     "role": "Estado inicial de la pared."
+    },
+    {
+     "part": "`predict`, `solveWall`, `correct`",
+     "role": "Un paso de Newmark."
+    },
+    {
+     "part": "`followStep`",
+     "role": "Trabajo de cada fuerza, para seguir la energía."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Añadir la difusión eléctrica (reaction-eikonal completo).",
+     "why": "Suaviza el potencial en el frente de la onda.",
+     "priority": "media"
+    },
+    {
+     "what": "Usar esta pared activa dentro del cálculo con flujo.",
+     "why": "Hoy la pared del FSI en GPU es pasiva.",
+     "priority": "alta"
+    }
+   ]
+  },
+  {
    "name": "KokkosAtriumRemesh",
    "files": [
     "copos/solvers/atrium/gpu/atrium_remesh.cpp",
@@ -1071,6 +1260,53 @@
      "priority": "media"
     }
    ]
+  },
+  {
+   "name": "TestAtriumElectromechanics_wall",
+   "files": [
+    "copos/solvers/atrium/gpu/test_electromechanics.cpp",
+    "copos/solvers/atrium/gpu/test_sphere.inc",
+    "copos/solvers/atrium/gpu/electromechanics/surface.inc",
+    "copos/solvers/atrium/gpu/electromechanics/eikonal.inc",
+    "copos/solvers/atrium/gpu/electromechanics/fiber.inc",
+    "copos/solvers/atrium/gpu/electromechanics/element.inc",
+    "copos/solvers/atrium/gpu/electromechanics/bending.inc",
+    "copos/solvers/atrium/gpu/electromechanics/dynamics.inc",
+    "copos/solvers/atrium/gpu/Check.h",
+    "copos/solvers/atrium/gpu/SerialKokkos.h"
+   ],
+   "one_line": "Prueba de la electromecánica de la pared: ley activa, eikonal, volumen, matriz de Newton, flexión y energía.",
+   "when_to_use": "Ejecútela cuando cambie algo de `electromechanics/`. No necesita GPU ni malla. El programa entero se prueba con `test_electromechanics_run.py`.",
+   "equations": [
+    "R(x+\\varepsilon d)-R(x)\\approx-\\varepsilon J d",
+    "E_{flex}=\\frac{D}{2}\\int(\\Delta w)^2,\\quad D=\\frac{4a\\,h^3}{12}"
+   ],
+   "method": "Compara la ley activa con `ActiveFiberLaw` de Rodin, el eikonal con soluciones exactas y la matriz con diferencias finitas. Una lámina libre que se contrae se compara con las ecuaciones de un punto, y la energía de flexión, con la de una placa. Una cavidad que vibra debe conservar la energía con el orden dos del esquema. Cada bloque tiene un control que debe fallar.",
+   "inputs": "Ninguna.",
+   "options": [
+    {
+     "option": "(ninguna)",
+     "default_value": "-",
+     "meaning": "El programa no lee opciones."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "salida de consola",
+     "content": "Una línea por comprobación con el valor medido. El código de salida es 0 si todo pasa."
+    }
+   ],
+   "example": "./copos/bin/TestAtriumElectromechanics_wall",
+   "expected": "Todas las comprobaciones con `ok` en unos segundos.",
+   "limits": "Geometrías sencillas: lámina y esfera.",
+   "problems": [],
+   "structure": [
+    {
+     "part": "funciones `test...`",
+     "role": "Un tema cada una: ley activa, eikonal, volumen, matriz, contracción, flexión y energía."
+    }
+   ],
+   "improvements": []
   }
  ],
  "support": [
@@ -1175,6 +1411,18 @@
    "role": "Versión en serie de las pocas funciones de Kokkos que usan los `.inc`.",
    "used_by": "Los `test_*.cpp` que no necesitan Kokkos.",
    "notes": "Permite probar los núcleos del dispositivo en la CPU, sin compilar Rodin. No sirve para medir tiempos."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/activation_sites.py",
+   "role": "Propone los sitios de activación y la punta de la orejuela de otra geometría, superponiéndole la de `atriumShell`.",
+   "used_by": "Quien corre `KokkosAtriumElectromechanics` en una malla nueva.",
+   "notes": "Es una propuesta por la forma: mire la figura de `--picture`."
+  },
+  {
+   "file": "copos/solvers/atrium/gpu/test_electromechanics_run.py",
+   "role": "Corre el programa en una esfera con dos orificios y comprueba la sangre, la energía y la contracción.",
+   "used_by": "Las pruebas `AtriumElectromechanics_run` y `AtriumElectromechanics_runControl`.",
+   "notes": "El control quita la contractilidad y debe fallar en la contracción."
   }
  ]
 }

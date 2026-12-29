@@ -55,6 +55,81 @@ A fluid is added in `owens.inc` and `blood.inc`, a key that every program takes 
 - The time loop, the flow rates and mean pressures of the openings, CSV and
   XDMF output.
 
+## Electromechanics of the wall
+
+`KokkosAtriumElectromechanics` (`AtriumElectromechanics.cpp`) solves the wall without
+the flow: an eikonal activation, the active stress of the fibres, and a cavity of
+incompressible blood between the veins and the lumped ventricle. It needs neither PETSc
+nor cuDSS. It takes the membrane, the fibres and the prestress from the FSI
+(`fsi/membrane.inc`, `fsi/prestress.inc`), and the activation, the active law, the
+constants and the circulation from the shell of wedges on the CPU (branch `atriumShell`,
+`examples/Heart/atriumShell`). The pieces are in `electromechanics/`:
+
+| file | what it has |
+|---|---|
+| `surface.inc` | faces of the mesh, the wall as a closed cavity, its volume |
+| `eikonal.inc` | arrival times on the wall, with the anisotropy of the fibres |
+| `fiber.inc` | the active law in a triangle: three internal variables and its exact slope |
+| `element.inc`, `bending.inc` | forces and matrix of a triangle and of a pair of triangles |
+| `dynamics.inc` | a step of the wall: assembly, Newton, BiCGStab with the pressure of the cavity |
+| `circulation.inc`, `output.inc` | veins, valve and ventricle; the surfaces for ParaView |
+
+```sh
+build-cuda/copos/bin/KokkosAtriumElectromechanics /path/to/AtriumShell_Wedges_1mm.mesh \
+  cycles=3 steps=850 output=atrium_em
+```
+
+The header of the program lists the keys. The mesh is that of the flow programs or that
+of the wedges; only its faces are read. `reference=unloaded` (default) takes the mesh as
+the wall without load and inflates it first, as `atriumShell` does: 104.5 to 156.8 mL
+there. `reference=image` takes it as the wall under the first pressure, as the FSI does,
+with a prestretch; what the prestretch cannot balance is held by a constant force, and on
+that mesh it is 0.83 of the force of the pressure. The program prints that share.
+
+**Against the shell of wedges.** On `AtriumShell_Wedges_1mm.mesh`, against the figures of
+the README of `atriumShell` (mL):
+
+| $a$, $a_f$ (kPa) | $\sigma_0$ (kPa) | at the onset, shell | here | smallest, shell | here | active emptying, shell | here |
+|---|---|---|---|---|---|---|---|
+| 6, 12 | 12000 | 151.7 | 151.0 | 133.2 | 132.0 | 18.4 | 18.9 |
+| 9, 18 | 12000 | 143.5 | 142.6 | 127.9 | 126.7 | 15.6 | 15.9 |
+| 9, 18 | 3000 | 143.5 | 142.6 | 138.6 | 137.8 | 4.9 | 4.7 |
+| 12, 24 | 2000 | 137.7 | 136.7 | 135.0 | 134.1 | 2.7 | 2.6 |
+
+The inflated cavity has 156.8 mL here and 157.7 mL there.
+
+**Bending.** A membrane that contracts folds at the size of its triangles, and Newton's
+method stops there. The wall keeps the stiffness in bending that its thickness gives,
+$4a\,h^3/12$ (`wall_bending=1`); it is not a parameter to fit.
+
+**Viscosity.** The viscous stress is that of $\nu\dot E$ in three dimensions, with the
+pressure that holds the volume of the wall eliminated by plane stress, as in the shell
+of wedges. The passive membrane of the FSI (`fsi/membrane.inc`) keeps $\nu\dot E$ in the
+plane alone: with the same $\nu$ it dissipates up to three times less where the area of
+the wall changes, so its $\nu$ is not the same constant.
+
+**Activation sites.** The defaults are those of the atrium of `atriumShell`, and the
+program stops if they are not on the wall. `activation_sites.py` proposes sites for
+another atrium, by laying the first one over it:
+
+```sh
+python3 activation_sites.py AtriumShell_Wedges_1mm.mesh Atrium_TCS1_3.mesh --picture sites.png
+```
+
+Look at the picture: they are carried by the shape, not taken from the patient.
+
+**Campaign.** `campaign/lanzar_electromecanica.sh` builds the program apart from the other
+builds, runs its test on the device and then the atria of its list.
+
+**Not in the model.** The electrical diffusion between cells (it is the reaction-eikonal
+model without diffusion), the effect of the deformation on the activation, the shear and
+the change of thickness across the wall, and the flow.
+
+**Cost.** On that mesh (5 551 vertices) a step takes three iterations of Newton and about
+150 of BiCGStab in all; on 24 000 vertices, about twice as many of the second. The
+tolerances change the volume by 1e-4 mL, and halving the step by 0.1 mL. Not measured on
+a GPU yet.
+
 ## Different from the CPU driver
 
 - One linear Oseen step per time step (backward Euler, $w=u^n$), not Newton

@@ -70,6 +70,7 @@ Python con `numpy`, `pandas` y `matplotlib`. Cada script explica sus opciones al
 | aurícula, flujo | `KokkosAtriumFlow`, `KokkosAtriumFlowPETSc` | newtoniano, dominio fijo |
 | aurícula, reología | `KokkosAtriumRheologyPETSc` | newtoniano, Carreau-Yasuda y log-conformación por características |
 | aurícula, transporte y pared | `KokkosAtriumThrombosisPETSc` | los fluidos anteriores, escalares sobre un ciclo grabado y pared de membrana |
+| aurícula, electromecánica | `KokkosAtriumElectromechanics` | pared sola: activación eikonal, tensión activa de las fibras y cavidad con circulación, sin resolver el flujo |
 | mallas | `KokkosAtriumRemesh` | refinamiento graduado (CPU, MMG) |
 | aurícula, cierre de pared | `PTAGXColumnAtrium` | columnas del modelo de especies sobre la malla real, sin flujo (CPU); su estudio está en `solvers/atrium/gpu/ptagx_pared/` |
 

@@ -32,6 +32,15 @@ if (RODIN_BUILD_COPOS_TESTS)
     copos_device_test(AtriumFSI_${check} fsi TestAtriumFSI_${check})
   endforeach()
   target_link_libraries(TestAtriumFSI_wall PRIVATE Eigen3::Eigen)
+
+  # Checks of the electromechanics of the wall (electromechanics/*.inc), on the CPU as
+  # those above, against the active law of Rodin.
+  add_executable(TestAtriumElectromechanics_wall test_electromechanics.cpp
+    $<TARGET_OBJECTS:CoposBanner>)
+  target_include_directories(TestAtriumElectromechanics_wall
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  copos_link(TestAtriumElectromechanics_wall)
+  copos_device_test(AtriumElectromechanics_wall solid TestAtriumElectromechanics_wall)
 endif()
 
 # The column_g6 closure on a real mesh of the atrium, without flow and on the CPU:
@@ -59,6 +68,31 @@ function(copos_device_program name source)
 endfunction()
 
 copos_device_program(KokkosAtriumFlow AtriumFlow.cpp)
+
+# The wall alone: eikonal activation, active stress and a cavity with its circulation.
+copos_device_program(KokkosAtriumElectromechanics AtriumElectromechanics.cpp)
+
+if (RODIN_BUILD_COPOS_TESTS)
+  # The program itself on a sphere with two openings (test_electromechanics_run.py):
+  # the energy and the blood of a contraction. In the control the wall has no
+  # contractility, and must not contract.
+  find_package(Python3 COMPONENTS Interpreter)
+  if (Python3_FOUND)
+    # copos_electromechanics_test(<name> [<key>=<value>...])
+    function(copos_electromechanics_test name)
+      add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_electromechanics_run.py
+        $<TARGET_FILE:KokkosAtriumElectromechanics>
+        ${CMAKE_CURRENT_BINARY_DIR}/${name} ${ARGN})
+      set_tests_properties(${name} PROPERTIES LABELS "copos;solid"
+        ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMP_PROC_BIND=false")
+    endfunction()
+    copos_electromechanics_test(AtriumElectromechanics_run)
+    copos_electromechanics_test(AtriumElectromechanics_runControl contractility=0)
+    set_tests_properties(AtriumElectromechanics_runControl
+      PROPERTIES PASS_REGULAR_EXPRESSION "FAIL the wall contracts")
+  endif()
+endif()
 
 if (TARGET Rodin::Kokkos::PETSc)
   # The same solver on the PETSc Kokkos path: COO assembly into a PETSc matrix

@@ -362,7 +362,7 @@ La revisión trabaja en una rama propia y no reescribe la historia de nadie.
 | `model/Atrium` | `51f3dad12e9` | pendiente: su parte viscoelástica necesita antes las derivadas en forma cerrada |
 | `model/AtriumFSI-VMS` | `2ac36bd02da` | pendiente: no cumple la conservación geométrica ni pondera las proyecciones |
 | `CMBPEfluid` | `6d65a648117` | pendiente: muy detrás de `develop`; revisar por partes |
-| `claude/project-thread-shlodf`, `atriumShell` | `086573292f9`, `b8630706620` | otra pared para la aurícula; se mantiene la membrana |
+| `claude/project-thread-shlodf`, `atriumShell` | `086573292f9`, `b8630706620` | la activación, la ley activa y la circulación de `atriumShell` están en `KokkosAtriumElectromechanics`; la pared sigue siendo la membrana |
 | `feature/AnisotropicEikonal` | `2417bf1741e` | pendiente: pertenece a la biblioteca, vigilar su paso a `develop` |
 
 ## 11. Cómo mejora este documento

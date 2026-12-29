@@ -303,8 +303,10 @@ class Manual:
             "el dispositivo. Los programas \\code{Kokkos…} corren enteros en el dispositivo.",
             self.cards("Aurícula 3D",
                        ["Atrium", "AtriumFSI_Theta_PETSc_MPI", "KokkosAtriumFlow",
-                        "KokkosAtriumFlowPETSc", "KokkosAtriumRemesh",
-                        "TestAtriumFSI_membrane", "TestAtriumFSI_wall", "TestAtriumFSI_ale"]),
+                        "KokkosAtriumFlowPETSc", "KokkosAtriumElectromechanics",
+                        "KokkosAtriumRemesh",
+                        "TestAtriumFSI_membrane", "TestAtriumFSI_wall", "TestAtriumFSI_ale",
+                        "TestAtriumElectromechanics_wall"]),
             files("Archivos de apoyo", "auricula-archivos", self.support("auricula3d", "")))
 
     def write_headers(self):
