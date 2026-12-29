@@ -126,6 +126,9 @@
  * means in that sphere (e.g. the appendage) and the fraction of its volume
  * older than age_threshold (3 periods); outflow* are the means weighted by the
  * flow through the mitral plane, while it flows out.
+ * region_file=<file> gives the region as vertices instead (the appendage up to its
+ * neck, from geometria_auricula.py): a line is x y z of a vertex, coordinates of the
+ * mesh file; with region too, the region is both.
  *
  * Constants of the blood. blood=legacy (the default) keeps the Carreau-Yasuda
  * constants of Atrium/Fluid. blood=ref takes the set of whole blood at 37 C of
@@ -188,7 +191,7 @@
  * output_every (17), tolerance (1e-8; 1e-10 with solver=schur, whose residual is not
  * preconditioned), max_iterations (5000), pc_lag (1; 50 with solver=schur: most steps
  * between two set-ups of the preconditioner), restart (none),
- * checkpoint_every (steps per cycle), tracers (0), region (none),
+ * checkpoint_every (steps per cycle), tracers (0), region (none), region_file (none),
  * age_threshold (3 periods), wall_shear (gradient: the stress of the wall comes from
  * the mean velocity gradient of the cells of the vertex, first order and low by h/(2 R)
  * in a tube of radius R; balance: from the momentum of those cells, second order),
@@ -482,8 +485,8 @@ namespace
     p.setName("p");
 
     FlowData nodal;
-    const FlowMesh meshData = setupFlow(nodal, host, qh, vh, P.scale, P.region, P.tracers,
-      true, fluid == Fluid::Multimode ? model.modes : 1);
+    const FlowMesh meshData = setupFlow(nodal, host, qh, vh, P.scale, P.region,
+      P.regionFile, P.tracers, true, fluid == Fluid::Multimode ? model.modes : 1);
     const size_t nodes = host.getVertexCount();
     const size_t cells = host.getCellCount();
     FlowFields fields(

@@ -28,6 +28,7 @@
     size_t checkpointEvery = 0; ///< Steps between checkpoints; 0: one cycle.
     bool tracers = false;
     std::array<Real, 4> region{0, 0, 0, -1}; ///< Centre and radius, mesh units.
+    std::string regionFile; ///< region_file: vertices of the region, one x y z a line.
     Real ageThreshold = -1; ///< -1: three periods.
 
     /**
@@ -75,6 +76,7 @@
       settings.read("checkpoint_every", checkpointEvery);
       settings.read("tracers", tracers);
       settings.readNumbers("region", "x,y,z,r", region);
+      settings.read("region_file", regionFile);
       settings.read("age_threshold", ageThreshold);
     }
 

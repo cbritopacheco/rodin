@@ -746,10 +746,101 @@ struct FlowData : P1Mesh
   {
       Rodin::Math::Vector<Real> lumpedVolume; ///< Lumped volume of a vertex.
       std::vector<char> interior; ///< 1 off the wall.
-      std::vector<char> region;   ///< 1 in the sphere of the key region.
+      std::vector<char> region;   ///< 1 in the sphere of the key region or in region_file.
       std::vector<int> offsets, incident, cellVertices; ///< As FlowData, on the host.
       std::vector<Real> wallArea; ///< Area of the wall at a vertex, a third of its faces.
   };
+
+  /// Distance below which a point of region_file is a vertex, over the diagonal of the mesh.
+  constexpr Real REGION_FILE_TOLERANCE = 1e-6;
+
+  /**
+   * @brief Marks the vertices that the file of the key region_file lists: the
+   *        region as a set of vertices (an appendage up to its neck) and not
+   *        as a sphere. A line is x y z in the coordinates of the mesh file;
+   *        empty lines and lines that start with # are skipped. The vertices
+   *        are found by their place, so the numbering of the mesh does not
+   *        matter. A point that is no vertex of the mesh stops the program:
+   *        the file is of another mesh.
+   * @param path File. @param scale Scale of the mesh coordinates to metres.
+   * @param x Coordinates by degree of freedom, component k of vertex i at
+   *        i + k nodes, metres. @param region Mask, 1 at the vertices listed.
+   * @return How many vertices the file marks.
+   */
+  inline size_t markRegionFile(const std::string& path, Real scale,
+    const std::vector<Real>& x, std::vector<char>& region)
+  {
+    const size_t nodes = region.size();
+    std::ifstream file(path);
+    if (!file)
+      throw std::runtime_error("region_file: " + path + " cannot be read.");
+    Real low[3], high[3];
+    for (int k = 0; k < 3; ++k)
+    {
+      const auto ends = std::minmax_element(x.begin() + k * nodes, x.begin() + (k + 1) * nodes);
+      low[k] = *ends.first / scale;
+      high[k] = *ends.second / scale;
+    }
+    const Real diagonal = std::sqrt((high[0] - low[0]) * (high[0] - low[0]) +
+      (high[1] - low[1]) * (high[1] - low[1]) + (high[2] - low[2]) * (high[2] - low[2]));
+    const Real tolerance = REGION_FILE_TOLERANCE * diagonal;
+    using Key = std::array<long long, 3>;
+    const auto keyOf = [&](const Real* p) {
+      return Key{std::llround((p[0] - low[0]) / tolerance),
+        std::llround((p[1] - low[1]) / tolerance), std::llround((p[2] - low[2]) / tolerance)};
+    };
+    std::map<Key, int> vertexAt;
+    for (size_t i = 0; i < nodes; ++i)
+    {
+      const Real p[3] = {x[i] / scale, x[i + nodes] / scale, x[i + 2 * nodes] / scale};
+      vertexAt.emplace(keyOf(p), static_cast<int>(i));
+    }
+    size_t points = 0, missing = 0, marked = 0;
+    std::string line;
+    while (std::getline(file, line))
+    {
+      const size_t first = line.find_first_not_of(" \t\r");
+      if (first == std::string::npos || line[first] == '#')
+        continue;
+      std::istringstream numbers(line);
+      Real p[3];
+      if (!(numbers >> p[0] >> p[1] >> p[2]))
+        throw std::runtime_error("region_file: a line of " + path + " is not x y z: " + line);
+      ++points;
+      const Key centre = keyOf(p);
+      int found = -1;
+      // The point and its vertex may fall on the two sides of a rounding.
+      for (long long a = -1; a <= 1 && found < 0; ++a)
+        for (long long b = -1; b <= 1 && found < 0; ++b)
+          for (long long c = -1; c <= 1 && found < 0; ++c)
+          {
+            const auto at = vertexAt.find(Key{centre[0] + a, centre[1] + b, centre[2] + c});
+            if (at == vertexAt.end())
+              continue;
+            const size_t i = static_cast<size_t>(at->second);
+            const Real d[3] = {x[i] / scale - p[0], x[i + nodes] / scale - p[1],
+              x[i + 2 * nodes] / scale - p[2]};
+            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= tolerance * tolerance)
+              found = at->second;
+          }
+      if (found < 0)
+      {
+        ++missing;
+        continue;
+      }
+      marked += region[found] ? 0 : 1;
+      region[found] = 1;
+    }
+    if (missing > 0 || points == 0)
+    {
+      throw std::runtime_error("region_file: " + std::to_string(missing) + " of the " +
+        std::to_string(points) + " points of " + path +
+        " are not vertices of this mesh (the file of another mesh, or of a remeshed one?).");
+    }
+    std::cout << "[region] region_file " << path << ": " << points << " points, " << marked
+              << " vertices added to the region" << std::endl;
+    return marked;
+  }
 
   /**
    * @brief Fills the geometry of the flow and allocates its vertex data,
@@ -762,6 +853,7 @@ struct FlowData : P1Mesh
    * @param qh Scalar P1 space. @param vh Vector P1 space.
    * @param scale Scale of the mesh coordinates to metres.
    * @param region Centre and radius of the key region, mesh units.
+   * @param regionFile File of the key region_file, or empty: its vertices join the region.
    * @param tracers Whether the tracers are carried.
    * @param scalarStress Whether tau_s is computed.
    * @param modes Conformation tensors of a vertex: more than one for PTT.
@@ -769,8 +861,8 @@ struct FlowData : P1Mesh
    */
   template <class Mesh, class ScalarSpace, class VectorSpace>
   FlowMesh setupFlow(FlowData& nodal, const Mesh& host, const ScalarSpace& qh,
-    const VectorSpace& vh, Real scale, const std::array<Real, 4>& region, bool tracers,
-    bool scalarStress, int modes = 1)
+    const VectorSpace& vh, Real scale, const std::array<Real, 4>& region,
+    const std::string& regionFile, bool tracers, bool scalarStress, int modes = 1)
   {
     using Rodin::Index;
     using Rodin::Geometry::Attribute;
@@ -930,6 +1022,7 @@ struct FlowData : P1Mesh
       }
       res.region[i] = region[3] > 0 && r2 < scale * scale * region[3] * region[3];
     }
+    const bool listed = !regionFile.empty() && markRegionFile(regionFile, scale, x, res.region) > 0;
     nodal.veinNormal =
       upload("Flow::veinNormal", veinNormal.data(), veinNormal.size());
     res.wallArea.assign(nodes, 0);
@@ -955,7 +1048,7 @@ struct FlowData : P1Mesh
     const size_t components = 6 * static_cast<size_t>(modes);
     nodal.psiIn = RealView("Flow::psiIn", components * nodes);
     nodal.sizeIn = RealView("Flow::sizeIn", nodes);
-    if (tracers && region[3] > 0)
+    if (tracers && (region[3] > 0 || listed))
     {
       size_t inside = 0;
       for (size_t i = 0; i < nodes; ++i)

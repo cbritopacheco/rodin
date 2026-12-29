@@ -321,6 +321,12 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     species=0 cycle_out=run.cycle replay_every=1)
   copos_device_tube(PTAGX_tubeMembrane KokkosAtriumThrombosisPETSc carreau_yasuda
     species=0 cycle_out=run.cycle replay_every=1 wall=membrane order=1 wall_support=1e7)
+  # The region of the wall indices as a file of vertices (region_file) against the same
+  # sphere. Its controls, half of the vertices and a point off the mesh, are in the script.
+  copos_solver_test(PTAGX_tubeRegionFile atrium device_region KokkosAtriumThrombosisPETSc)
+  if (TEST PTAGX_tubeRegionFile)
+    set_property(TEST PTAGX_tubeRegionFile APPEND PROPERTY ENVIRONMENT "OMP_PROC_BIND=false")
+  endif()
   copos_device_tube(AtriumRheology_tubeOldroyd KokkosAtriumRheologyPETSc oldroyd)
   copos_device_tube(AtriumRheology_tubeWomersley KokkosAtriumRheologyPETSc womersley_bdf2)
   copos_device_tube(AtriumRheology_tubeOldroydWomersley KokkosAtriumRheologyPETSc
