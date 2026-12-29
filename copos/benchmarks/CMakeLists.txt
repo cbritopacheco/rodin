@@ -518,6 +518,19 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     ${COPOS_RESTING_CONTACT} -coronary_heart_disp_scale 0)
   copos_coronary_tube(CoronaryTubeStartControl CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
     p1p1 ${COPOS_RESTING_CONTACT})
+  # The exchanges of these programs also end by their tolerance, in every step here. The
+  # mesh of the blood must be on the wall that the step keeps. The volume is not checked,
+  # as in CoronaryTubePoroelasticSerialTolerance.
+  set(COPOS_TOLERANCE_END --volume 1 -coronary_coupling_iterations 40
+    -coronary_coupling_tolerance 1e-4)
+  copos_coronary_tube(CoronaryTubeToleranceP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
+    p1p1 ${COPOS_TOLERANCE_END})
+  copos_coronary_tube(CoronaryTubeToleranceP2P1 CoronaryArtery_FSI_Explicit_PETSc_Seq p2p1
+    ${COPOS_TOLERANCE_END})
+  copos_coronary_tube(CoronaryTubeToleranceTheta CoronaryArtery_FSI_Theta_PETSc_Seq p1p1
+    ${COPOS_TOLERANCE_END})
+  copos_coronary_tube(CoronaryTubeToleranceAitken CoronaryArtery_FSI_Explicit_PETSc_MPI
+    p2p1 ${COPOS_TOLERANCE_END})
   # The tangent of the wall against finite differences, inside each program. A state a
   # tenth away is the control: the program stops if its tangent also fits.
   copos_coronary_tube(CoronaryJacobianP1P1 CoronaryArtery_FSI_Explicit_P1P1_PETSc_Seq
