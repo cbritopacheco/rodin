@@ -96,7 +96,14 @@ the README of `atriumShell` (mL):
 | 9, 18 | 3000 | 143.5 | 142.6 | 138.6 | 137.8 | 4.9 | 4.7 |
 | 12, 24 | 2000 | 137.7 | 136.7 | 135.0 | 134.1 | 2.7 | 2.6 |
 
-The inflated cavity has 156.8 mL here and 157.7 mL there.
+The inflated cavity has 156.8 mL here and 157.7 mL there. `Fine15M.mesh`, the same atrium
+with 27 115 vertices in place of 5 551, gives 156.7 mL, 150.9 mL at the onset, 132.0 mL and
+18.9 mL.
+
+A mesh that comes from an image already holds a pressure, and `reference=unloaded` inflates
+it once more: the cavities of `Atrium_TCS1_3`, `TCS3_11` and `TCS4_11` grow from 144.8,
+100.5 and 88.0 mL to 223.7, 151.3 and 130.0 mL. Their volumes are then not those of the
+image.
 
 **Bending.** A membrane that contracts folds at the size of its triangles, and Newton's
 method stops there. The wall keeps the stiffness in bending that its thickness gives,
@@ -126,8 +133,8 @@ model without diffusion), the effect of the deformation on the activation, the s
 the change of thickness across the wall, and the flow.
 
 **Cost.** On that mesh (5 551 vertices) a step takes three iterations of Newton and about
-150 of BiCGStab in all; on 24 000 vertices, about twice as many of the second. The
-tolerances change the volume by 1e-4 mL, and halving the step by 0.1 mL. Not measured on
+190 of BiCGStab in all; on 23 000 to 27 000 vertices, 740 to 1 700 of the second, since the
+preconditioner is that of the vertices alone. The tolerances change the volume by 1e-4 mL, and halving the step by 0.1 mL. Not measured on
 a GPU yet.
 
 ## Different from the CPU driver
