@@ -189,7 +189,7 @@ namespace Copos::Coupling
       /// @brief What the iterations of a step did.
       struct Report
       {
-        std::size_t iterations; ///< Solves of the wall.
+        std::size_t iterations; ///< Solves of the wall, and of the fluid.
         Rodin::Real change; ///< Relative change of the wall in the last one.
       };
 
@@ -231,6 +231,12 @@ namespace Copos::Coupling
 
       /**
        * @brief Solves the two sides in one time step.
+       *
+       * The mesh and the fluid follow every solve of the wall, the last one too. A step
+       * that ended right after a wall that changed less than the tolerance would keep
+       * that wall with the mesh of the one before: the two meshes would be apart by that
+       * change, and the velocity of the mesh would not be the one of the wall.
+       *
        * @param[in] solveWall Solves the wall with the traction and the velocity of the
        *            fluid at hand, and returns the relative change of its displacement.
        * @param[in] moveMesh Takes the mesh of the fluid to the wall, which gives
@@ -245,17 +251,17 @@ namespace Copos::Coupling
         const Traction& updateTraction, const Fluid& solveFluid) const
       {
         Report report{0, 0.0};
-        while (report.iterations < m_parameters.iterations)
+        bool isConverged = false;
+        while (!isConverged && report.iterations < m_parameters.iterations)
         {
           ++report.iterations;
           report.change = solveWall();
-          if (report.iterations > 1 && report.change < m_parameters.tolerance)
-            break;
           moveMesh();
           if (updatesBeforeFluid())
             updateTraction();
           solveFluid();
           updateTraction();
+          isConverged = report.iterations > 1 && report.change < m_parameters.tolerance;
         }
         return report;
       }

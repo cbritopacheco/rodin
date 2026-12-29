@@ -499,6 +499,11 @@ if (Python3_FOUND AND NOT COPOS_H5PY_MISSING)
     ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40 -coronary_coupling theta)
   copos_coronary_tube(CoronaryTubePoroelasticTheta CoronaryArtery_Explicit_PoroElastic_MPI
     ${COPOS_POROELASTIC_TUBE} -coronary_coupling_iterations 40 -coronary_coupling theta)
+  # The exchanges end by their tolerance, after so few that the volume is not checked: the
+  # mesh of the blood must be on the wall that the step keeps.
+  copos_coronary_tube(CoronaryTubePoroelasticSerialTolerance
+    CoronaryArtery_Explicit_PoroElastic ${COPOS_POROELASTIC_TUBE} --volume 1
+    -coronary_coupling_iterations 40 -coronary_coupling_tolerance 1e-4)
   copos_coronary_tube(CoronaryTubeMonolithic CoronaryArtery_Monolithic_PoroElastic_MPI
     ${COPOS_POROELASTIC_TUBE} --gap 1e-3 -coronary_geometry_iterations 8
     -coronary_geometry_rtol 1e-6)

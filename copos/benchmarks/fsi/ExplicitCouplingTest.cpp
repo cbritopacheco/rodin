@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <stdexcept>
 
@@ -367,6 +368,51 @@ namespace
       EXPECT_LT(errors.displacement, 1e-9) << getName(scheme);
       EXPECT_LT(errors.slip, 1e-6) << getName(scheme);
     }
+  }
+
+  // The wall comes to its place by halves, and the mesh and the fluid copy what they
+  // follow. Control: a step that ends right after the last wall keeps the mesh of the wall
+  // before.
+  TEST(Copos_ExplicitCoupling, FluidFollowsTheLastWall)
+  {
+    constexpr Real Tolerance = 1e-3;
+    constexpr Real LeastGap = 0.25 * Tolerance;
+    constexpr std::size_t MostIterations = 50;
+    for (const Scheme scheme : Schemes)
+    {
+      const ExplicitCoupling coupling(
+        {.scheme = scheme, .iterations = MostIterations, .tolerance = Tolerance},
+        Impedance);
+      Real wall = 0, mesh = 0, fluid = 0, step = 1;
+      std::size_t fluids = 0;
+      const auto report = coupling.advance(
+        [&] {
+          step /= 2;
+          wall += step;
+          return step / wall;
+        },
+        [&] { mesh = wall; }, [] {},
+        [&] {
+          fluid = mesh;
+          ++fluids;
+        });
+      EXPECT_LT(report.iterations, MostIterations) << getName(scheme);
+      EXPECT_LT(report.change, Tolerance) << getName(scheme);
+      EXPECT_EQ(fluids, report.iterations) << getName(scheme);
+      EXPECT_EQ(mesh, wall) << getName(scheme);
+      EXPECT_EQ(fluid, wall) << getName(scheme);
+    }
+
+    Real wall = 0, mesh = 0, step = 1;
+    for (std::size_t iteration = 1; iteration <= MostIterations; ++iteration)
+    {
+      step /= 2;
+      wall += step;
+      if (iteration > 1 && step / wall < Tolerance)
+        break;
+      mesh = wall;
+    }
+    EXPECT_GT(wall - mesh, LeastGap);
   }
 
   // Control: the mass of the fluid is what makes this problem hard.
