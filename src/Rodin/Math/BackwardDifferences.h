@@ -59,8 +59,10 @@ namespace Rodin::Math
         : m_maximum(order)
       {
         if (order < 1 || order > MaximumOrder)
+        {
           throw std::invalid_argument(
             "The order of the backward differences is 1, 2 or 3.");
+        }
       }
 
       /**
@@ -118,8 +120,7 @@ namespace Rodin::Math
         return m_massStep;
       }
 
-      /// @return @f$ h_k @f$, the weights of @f$ x^n, x^{n-1}, \dots @f$ in the
-      /// derivative.
+      /// @return History weights in the derivative, newest value first.
       std::span<const Real> getHistory() const
       {
         return {m_history.data(), getOrder()};

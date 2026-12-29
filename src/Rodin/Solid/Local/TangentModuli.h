@@ -45,39 +45,39 @@ namespace Rodin::Solid
    */
   struct IsotropicTangent
   {
-      Math::SpatialMatrix<Real> A;    ///< Tensor that multiplies the increment
-      Real beta = 0;                  ///< Coefficient of @f$ (G : dF) G @f$
-      Real gamma = 0;                 ///< Coefficient of the mixed products
-      Real delta = 0;                 ///< Coefficient of @f$ (F : dF) F @f$
-      Real epsilon = 0;               ///< Coefficient of @f$ G dF^T G @f$
+    Math::SpatialMatrix<Real> A;    ///< Tensor that multiplies the increment
+    Real beta = 0;                  ///< Coefficient of @f$ (G : dF) G @f$
+    Real gamma = 0;                 ///< Coefficient of the mixed products
+    Real delta = 0;                 ///< Coefficient of @f$ (F : dF) F @f$
+    Real epsilon = 0;               ///< Coefficient of @f$ G dF^T G @f$
 
     /**
      * @brief Sets A to a multiple of the identity.
      * @param alpha Factor of the identity.
      * @param dimension Dimension of the space.
      */
-      void setIncrementFactor(Real alpha, size_t dimension)
-      {
-        const auto d = static_cast<std::uint8_t>(dimension);
-        A.resize(d, d);
-        A.setIdentity();
-        A *= alpha;
-      }
+    void setIncrementFactor(Real alpha, size_t dimension)
+    {
+      const auto d = static_cast<std::uint8_t>(dimension);
+      A.resize(d, d);
+      A.setIdentity();
+      A *= alpha;
+    }
 
     /**
      * @brief Multiplies the tangent by a factor.
      * @param factor Factor.
      * @returns This tangent.
      */
-      IsotropicTangent& operator*=(Real factor)
-      {
-        A *= factor;
-        beta *= factor;
-        gamma *= factor;
-        delta *= factor;
-        epsilon *= factor;
-        return *this;
-      }
+    IsotropicTangent& operator*=(Real factor)
+    {
+      A *= factor;
+      beta *= factor;
+      gamma *= factor;
+      delta *= factor;
+      epsilon *= factor;
+      return *this;
+    }
   };
 
   /// @brief A law that gives its tangent as an IsotropicTangent.

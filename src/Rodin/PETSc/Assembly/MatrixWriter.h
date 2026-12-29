@@ -48,13 +48,13 @@ namespace Rodin::PETSc::Assembly
       struct Missing
       {
         /// @brief Row of the entry.
-          PetscInt row;
+        PetscInt row;
 
         /// @brief Column of the entry.
-          PetscInt column;
+        PetscInt column;
 
         /// @brief Value of the contribution.
-          PetscScalar value;
+        PetscScalar value;
       };
 
       /**

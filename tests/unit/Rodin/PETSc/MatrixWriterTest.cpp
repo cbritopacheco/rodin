@@ -36,8 +36,8 @@ namespace
   /// @brief Element matrix with its rows and columns.
   struct Element
   {
-      std::vector<PetscInt> rows, columns;
-      std::vector<PetscScalar> values;
+    std::vector<PetscInt> rows, columns;
+    std::vector<PetscScalar> values;
   };
 
   /// @brief Random elements, with columns out of order and columns repeated.

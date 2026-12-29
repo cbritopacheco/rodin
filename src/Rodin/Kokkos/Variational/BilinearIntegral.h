@@ -332,7 +332,8 @@ namespace Rodin::Kokkos::Variational
             // by the point, so that P2 on tetrahedra takes these kernels too.
             // Spaces binding their capacity on every polytope of the
             // geometry, such as H1 on simplices, have static bounds too.
-            constexpr bool exact = BindsCapacity<typename TrialDOFsType::DOFsType, Shape> &&
+            constexpr bool exact =
+              BindsCapacity<typename TrialDOFsType::DOFsType, Shape> &&
               BindsCapacity<typename TestDOFsType::DOFsType, Shape>;
             if constexpr (!p1 && exact)
             {

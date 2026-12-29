@@ -122,10 +122,10 @@ namespace Rodin::PETSc::Assembly
       struct Element
       {
         /// @brief Number of rows.
-          size_t rows;
+        size_t rows;
 
         /// @brief Number of columns.
-          size_t columns;
+        size_t columns;
       };
 
       /**
