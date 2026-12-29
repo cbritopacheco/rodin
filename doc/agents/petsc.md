@@ -39,6 +39,24 @@ Pattern-stability regression tests:
 `tests/manufactured/Rodin/PETSc/TargetedAssemblyTest.cpp` (reuse keeps the
 sparsity pattern with 0 mallocs; structural zeros stay allocated).
 
+## Insertion of element matrices
+
+`PETSc::Assembly::ElementMatrix` writes an element matrix in the rows and
+columns of the system: it applies the constraints and the field layout once per
+degree of freedom and inserts the whole element with one call.
+
+`PETSc::Assembly::MatrixWriter` receives the element matrices. In a sequential
+AIJ matrix that is already assembled it adds the values in the arrays of the
+matrix: the columns of an element are sorted once, and each row is walked once.
+An entry outside the pattern is kept and inserted by `MatSetValue` in
+`close()`, which must run before `MatAssemblyBegin`. For any other matrix, and
+in the first assembly, it calls `MatSetValues`.
+
+The OpenMP backend collects the elements of each thread in `MatrixEntries`. Then
+each thread writes its own range of rows, in the order of the elements, so the
+result does not depend on the schedule. Do not insert the entries one by one:
+each call checks the state of the matrix and searches its row again.
+
 ## Named bilinear forms
 
 `Rodin::Variational::MassForm`, `DiffusionForm`, `HelmholtzForm`, and
@@ -56,8 +74,8 @@ and finite element spaces must remain fixed.
 
 Assembly retains every cell DOF pair, including zero contributions on excluded
 attributes, so changing coefficients or `.over(...)` reuses the sparsity graph.
-OpenMP evaluates worker-local kernels, buffers contributions, and calls PETSc
-matrix insertion on the caller thread. MPI evaluates owned cells and inserts
+OpenMP evaluates worker-local kernels, buffers contributions, and writes them
+by ranges of rows. MPI evaluates owned cells and inserts
 contributions to globally numbered DOFs, including off-process rows.
 
 Regression coverage is in `tests/unit/Rodin/PETSc/NamedFormTest.cpp` and

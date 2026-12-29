@@ -21,7 +21,7 @@
  *
  * with u = 0 on the wall, attribute 4 of the atrium meshes, and p = 0 on
  * the outlet, attribute 6, or u = 0 on the whole boundary of the grid. A MEDIT mesh is taken in millimeters and scaled to
- * meters, as examples/Heart/Atrium does. The matrices and vectors are PETSc
+ * meters, as copos/solvers/atrium/cpu/Atrium does. The matrices and vectors are PETSc
  * Kokkos objects, so the solver runs on the devices too: BiCGStab with
  * Jacobi by default, which PETSc options override.
  *
@@ -104,7 +104,7 @@ namespace Rodin::Examples
     Real mu = 0.0049;
     Real eps = 1e-3;
 
-    /// @brief Pressure penalty of examples/Heart/Atrium.
+    /// @brief Pressure penalty of copos/solvers/atrium/cpu/Atrium.
     Real delta = 1e-12;
   };
 
@@ -529,7 +529,7 @@ namespace Rodin::Examples
     {
       // The constant pressure is held by the openings only, too weakly for
       // the iterative solvers, so the outlet fixes it as the pressure driven
-      // openings of examples/Heart/Atrium do.
+      // openings of copos/solvers/atrium/cpu/Atrium do.
       oseen += DirichletBC(u, zero).on(Wall);
       oseen += DirichletBC(p, Zero()).on(Outlet);
     }

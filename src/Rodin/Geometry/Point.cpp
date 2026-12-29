@@ -348,6 +348,13 @@ namespace Rodin::Geometry
     return m_distortion.emplace(dist);
   }
 
+  void PointBase::shareJacobianInverse(const PointBase& other)
+  {
+    m_jacobianInverse = other.m_jacobianInverse;
+    m_jacobianDeterminant = other.m_jacobianDeterminant;
+    m_distortion = other.m_distortion;
+  }
+
   size_t PointBase::getDimension(Coordinates coords) const
   {
     const auto& polytope = getPolytope();

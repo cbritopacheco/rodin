@@ -155,6 +155,34 @@ namespace Rodin::FormLanguage
   };
 }
 
+namespace Rodin::Variational::Internal
+{
+  /**
+   * @brief Evaluates a product as a value that owns its entries.
+   * @param lhs Left-hand side.
+   * @param rhs Right-hand side.
+   * @returns Product, without references to the operands.
+   */
+  template <class LHS, class RHS>
+  constexpr auto getProduct(const LHS& lhs, const RHS& rhs)
+  {
+    using Product = std::remove_cvref_t<decltype(lhs * rhs)>;
+    using ProductRange = typename FormLanguage::RangeOf<Product>::Type;
+    if constexpr (std::is_same_v<Product, ProductRange>)
+    {
+      return ProductRange(lhs * rhs);
+    }
+    else
+    {
+      ProductRange out;
+      if constexpr (requires { out.setZero(); })
+        out.setZero();
+      out = lhs * rhs;
+      return out;
+    }
+  }
+}
+
 namespace Rodin::Variational
 {
   /**
@@ -271,14 +299,7 @@ namespace Rodin::Variational
       {
         const auto lhs = this->getLHS().getValue(p);
         const auto rhs = this->getRHS().getValue(p);
-        const auto product = lhs * rhs;
-        using ProductRange =
-          typename FormLanguage::RangeOf<std::remove_cvref_t<decltype(product)>>::Type;
-        ProductRange out;
-        if constexpr (requires { out.setZero(); })
-          out.setZero();
-        out = product;
-        return out;
+        return Internal::getProduct(lhs, rhs);
       }
 
       /**
@@ -571,25 +592,11 @@ namespace Rodin::Variational
         if (const auto* lhs = m_cache.get())
         {
           decltype(auto) rhs = getRHS().getBasis(local);
-          const auto product = *lhs * rhs;
-          using ProductRange =
-            typename FormLanguage::RangeOf<std::remove_cvref_t<decltype(product)>>::Type;
-          ProductRange out;
-          if constexpr (requires { out.setZero(); })
-            out.setZero();
-          out = product;
-          return out;
+          return Internal::getProduct(*lhs, rhs);
         }
         decltype(auto) lhs = getLHS().getValue(p);
         decltype(auto) rhs = getRHS().getBasis(local);
-        const auto product = lhs * rhs;
-        using ProductRange =
-          typename FormLanguage::RangeOf<std::remove_cvref_t<decltype(product)>>::Type;
-        ProductRange out;
-        if constexpr (requires { out.setZero(); })
-          out.setZero();
-        out = product;
-        return out;
+        return Internal::getProduct(lhs, rhs);
       }
 
       /**
@@ -848,25 +855,11 @@ namespace Rodin::Variational
         if (const auto* rhs = m_cache.get())
         {
           decltype(auto) lhs = this->getLHS().getBasis(local);
-          const auto product = lhs * *rhs;
-          using ProductRange =
-            typename FormLanguage::RangeOf<std::remove_cvref_t<decltype(product)>>::Type;
-          ProductRange out;
-          if constexpr (requires { out.setZero(); })
-            out.setZero();
-          out = product;
-          return out;
+          return Internal::getProduct(lhs, *rhs);
         }
         decltype(auto) rhs = this->getRHS().getValue(p);
         decltype(auto) lhs = this->getLHS().getBasis(local);
-        const auto product = lhs * rhs;
-        using ProductRange =
-          typename FormLanguage::RangeOf<std::remove_cvref_t<decltype(product)>>::Type;
-        ProductRange out;
-        if constexpr (requires { out.setZero(); })
-          out.setZero();
-        out = product;
-        return out;
+        return Internal::getProduct(lhs, rhs);
       }
 
       /**

@@ -897,14 +897,19 @@ namespace Rodin::IO
             xdmfReferencePoint({0, 0.5, 0}), xdmfReferencePoint({0, 0, 0.5}),
             xdmfReferencePoint({0.5, 0, 0.5}), xdmfReferencePoint({0, 0.5, 0.5})};
         case PT::Wedge:
+          // Wedge_18 as VTK reads it (VTK_BIQUADRATIC_QUADRATIC_WEDGE): the
+          // corners, the edges (0,1) (1,2) (2,0) (3,4) (4,5) (5,3) (0,3) (1,4)
+          // (2,5) and the quadrilateral faces (0,1,4,3) (1,2,5,4) (2,0,3,5).
+          // The vertical edges come after the top ones: the other order twists
+          // the faces and ParaView shows holes.
           return {xdmfReferencePoint({0, 0, 0}), xdmfReferencePoint({1, 0, 0}),
             xdmfReferencePoint({0, 1, 0}), xdmfReferencePoint({0, 0, 1}),
             xdmfReferencePoint({1, 0, 1}), xdmfReferencePoint({0, 1, 1}),
             xdmfReferencePoint({0.5, 0, 0}), xdmfReferencePoint({0.5, 0.5, 0}),
-            xdmfReferencePoint({0, 0.5, 0}), xdmfReferencePoint({0, 0, 0.5}),
-            xdmfReferencePoint({1, 0, 0.5}), xdmfReferencePoint({0, 1, 0.5}),
-            xdmfReferencePoint({0.5, 0, 1}), xdmfReferencePoint({0.5, 0.5, 1}),
-            xdmfReferencePoint({0, 0.5, 1}), xdmfReferencePoint({0.5, 0, 0.5}),
+            xdmfReferencePoint({0, 0.5, 0}), xdmfReferencePoint({0.5, 0, 1}),
+            xdmfReferencePoint({0.5, 0.5, 1}), xdmfReferencePoint({0, 0.5, 1}),
+            xdmfReferencePoint({0, 0, 0.5}), xdmfReferencePoint({1, 0, 0.5}),
+            xdmfReferencePoint({0, 1, 0.5}), xdmfReferencePoint({0.5, 0, 0.5}),
             xdmfReferencePoint({0.5, 0.5, 0.5}), xdmfReferencePoint({0, 0.5, 0.5})};
         case PT::Pyramid:
           return {xdmfReferencePoint({0, 0, 0}), xdmfReferencePoint({1, 0, 0}),

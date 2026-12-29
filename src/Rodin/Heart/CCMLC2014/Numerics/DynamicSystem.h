@@ -26,6 +26,9 @@
 #include <utility>
 
 #include "Rodin/Heart/CCMLC2014/Model/State.h"
+#include "Rodin/Heart/CCMLC2014/Numerics/ResidualScales.h"
+#include "Rodin/Heart/CCMLC2014/Numerics/TimeIntegration.h"
+#include "Rodin/Heart/CCMLC2014/Physics/ActiveRates.h"
 #include "Rodin/Heart/CCMLC2014/Physics/Windkessel.h"
 
 namespace Rodin::Heart::CCMLC2014::Numerics
@@ -155,7 +158,7 @@ namespace Rodin::Heart::CCMLC2014::Numerics
           m_input.Cd * pdDot + evalData.windkesselflowD;
 
         {
-          const Scalar h = activeStretch(evalData.ec);
+          const Scalar h = Physics::activeStretch(evalData.ec);
           const Scalar h3 = h * h * h;
           residualVector[Model::FiberDeformation] =
             (evalData.tauc + m_input.mu * ecDot) * h3 -
@@ -163,7 +166,7 @@ namespace Rodin::Heart::CCMLC2014::Numerics
               (Scalar(1) + Scalar(2) * evalData.strain1D);
         }
 
-        const auto active = evaluateActiveRates(evalData, ecDot);
+        const auto active = Physics::evaluateActiveRates(m_input, evalData, ecDot);
         residualVector[Model::ActiveStiffness] = kcDot + active.rate * evalData.kc -
           active.recruitment * m_input.k0 * active.uPositive;
 
@@ -264,7 +267,7 @@ namespace Rodin::Heart::CCMLC2014::Numerics
         // Fiber-deformation equilibrium.
         const Scalar ecDot =
           timeDerivative(evalData.ec, evalData.sn.ec, evalData.snm1.ec, tc);
-        const Scalar h = activeStretch(evalData.ec);
+        const Scalar h = Physics::activeStretch(evalData.ec);
         const Scalar h2 = h * h;
         const Scalar h3 = h2 * h;
         const Scalar activeRateStress = evalData.tauc + m_input.mu * ecDot;
@@ -277,7 +280,7 @@ namespace Rodin::Heart::CCMLC2014::Numerics
 
         jacobianMatrix(Model::FiberDeformation, Model::ActiveStress) = h3;
 
-        const auto active = evaluateActiveRates(evalData, ecDot);
+        const auto active = Physics::evaluateActiveRates(m_input, evalData, ecDot);
         const Scalar dRateDec = active.dRateDEcDot * a0;
         const Scalar dn0Dec = active.dRecruitmentDEc;
 
@@ -318,184 +321,41 @@ namespace Rodin::Heart::CCMLC2014::Numerics
         }
       }
 
+      /**
+       * @brief Characteristic magnitude of each residual row.
+       *
+       * Completes evaluateSharedResidualScales with the kinematic equation
+       * (reference radius over one step) and the wall momentum balance (active
+       * contractility, or the series stiffness of a passive wall).
+       *
+       * @param dt Time-step size.
+       * @param scales Output scales, strictly positive.
+       */
+      template <class DenseVector>
+      void evaluateResidualScales(
+        typename DenseVector::Scalar dt, DenseVector& scales) const
+      {
+        using Scalar = typename DenseVector::Scalar;
+        const Scalar stress = m_input.sigma0 > Scalar(0) ? m_input.sigma0
+          : m_input.Es > Scalar(0)                       ? m_input.Es
+                                                         : Scalar(1);
+        scales.resize(Model::NumberOfVariables);
+        scales[Model::RadialDisplacement] = m_input.R0 / dt;
+        scales[Model::RadialVelocity] = stress;
+        evaluateSharedResidualScales<Model::Variable>(m_input, stress, dt, scales);
+      }
+
     private:
-      template <class Scalar>
-      struct TimeCoefficients
-      {
-          Scalar current = 0.0;
-          Scalar previous = 0.0;
-          Scalar previousPrevious = 0.0;
-      };
-
-      template <class Scalar>
-      struct RecruitmentData
-      {
-          Scalar value = 0.0;
-          Scalar derivative = 0.0;
-      };
-
-      template <class Scalar>
-      struct ActiveRateData
-      {
-          Scalar uPositive = 0.0;
-          Scalar uNegative = 0.0;
-          Scalar recruitment = 0.0;
-          Scalar dRecruitmentDEc = 0.0;
-          Scalar rate = 0.0;
-          Scalar dRateDEcDot = 0.0;
-      };
       /**
        * @brief Selects the discrete time-derivative coefficients.
        * @param data Evaluation data containing the current state and time history.
-       * @returns BDF2 coefficients when the history permits, otherwise backward-Euler coefficients.
+       * @returns Coefficients of Numerics::getTimeCoefficients().
        */
-
       template <class EvalData>
-      TimeCoefficients<decltype(std::declval<EvalData>().y)> getTimeCoefficients(
-        const EvalData& data) const
+      auto getTimeCoefficients(const EvalData& data) const
       {
-        using Scalar = decltype(data.y);
-        if (m_input.timeScheme == Model::TimeScheme::BDF2 &&
-          data.sn.t > data.snm1.t + Scalar(0.5) * data.dt)
-        {
-          return {Scalar(1.5) / data.dt, -Scalar(2) / data.dt, Scalar(0.5) / data.dt};
-        }
-        return {Scalar(1) / data.dt, -Scalar(1) / data.dt, Scalar(0)};
-      }
-      /**
-       * @brief Combines three time levels using derivative coefficients.
-       * @param current Current value of the time-dependent quantity.
-       * @param previous Value at the preceding time step.
-       * @param previousPrevious Value two time steps earlier.
-       * @param tc Coefficients of the discrete time derivative.
-       * @returns Discrete time derivative of the supplied values.
-       */
-
-      template <class Scalar>
-      static Scalar timeDerivative(Scalar current, Scalar previous,
-        Scalar previousPrevious, const TimeCoefficients<Scalar>& tc)
-      {
-        return tc.current * current + tc.previous * previous +
-          tc.previousPrevious * previousPrevious;
-      }
-      /**
-       * @brief Computes active stretch from contractile strain.
-       * @param ec Contractile strain.
-       * @returns One plus twice the contractile strain.
-       */
-
-      template <class Scalar>
-      static Scalar activeStretch(Scalar ec)
-      {
-        return Scalar(1) + Scalar(2) * ec;
-      }
-      /**
-       * @brief Evaluates the smooth absolute-value approximation.
-       * @param x Scalar argument of the regularized absolute value.
-       * @returns Square root of the squared argument plus the squared regularization parameter.
-       */
-
-      template <class Scalar>
-      Scalar regularizedAbs(Scalar x) const
-      {
-        const Scalar eps = m_input.absRegularization;
-        return std::sqrt(x * x + eps * eps);
-      }
-      /**
-       * @brief Differentiates the smooth absolute-value approximation.
-       * @param x Scalar argument of the regularized absolute value.
-       * @returns Argument divided by its regularized absolute value, or zero at the guarded zero limit.
-       */
-
-      template <class Scalar>
-      Scalar regularizedAbsDerivative(Scalar x) const
-      {
-        const Scalar ax = regularizedAbs(x);
-        if (ax <= std::numeric_limits<Scalar>::epsilon())
-          return Scalar(0);
-        return x / ax;
-      }
-      /**
-       * @brief Evaluates the piecewise recruitment law.
-       * @param ec Contractile strain.
-       * @returns Recruitment value and its derivative with respect to contractile strain.
-       */
-
-      template <class Scalar>
-      static RecruitmentData<Scalar> computeRecruitment(Scalar ec)
-      {
-        const Scalar x1 = Scalar(-0.4);
-        const Scalar y1 = Scalar(0.0);
-        const Scalar x2 = Scalar(0.3);
-        const Scalar y2 = Scalar(0.38);
-        const Scalar x3 = Scalar(0.73);
-        const Scalar y3 = Scalar(0.74);
-        const Scalar x4 = Scalar(1.0);
-        const Scalar y4 = Scalar(1.0);
-        const Scalar x5 = Scalar(1.3);
-        const Scalar y5 = Scalar(1.0);
-        const Scalar x6 = Scalar(2.4);
-        const Scalar y6 = Scalar(0.0);
-
-        RecruitmentData<Scalar> result;
-        if (ec < x2)
-        {
-          result.derivative = (y2 - y1) / (x2 - x1);
-          result.value = result.derivative * (ec - x2) + y2;
-        }
-        else if (ec < x3)
-        {
-          result.derivative = (y3 - y2) / (x3 - x2);
-          result.value = result.derivative * (ec - x3) + y3;
-        }
-        else if (ec < x4)
-        {
-          result.derivative = (y4 - y3) / (x4 - x3);
-          result.value = result.derivative * (ec - x4) + y4;
-        }
-        else if (ec < x5)
-        {
-          result.value = y4;
-          result.derivative = Scalar(0);
-        }
-        else if (ec < x6)
-        {
-          result.derivative = (y6 - y5) / (x6 - x5);
-          result.value = result.derivative * (ec - x6) + y6;
-        }
-
-        if (result.value <= Scalar(0))
-        {
-          result.value = Scalar(0);
-          result.derivative = Scalar(0);
-        }
-        return result;
-      }
-      /**
-       * @brief Evaluates recruitment and active-state rate data.
-       * @param data Evaluation data containing the current state and time history.
-       * @param ecDot Time derivative of the contractile strain.
-       * @returns Active-rate values and derivatives for the current strain and strain rate.
-       */
-
-      template <class EvalData>
-      ActiveRateData<decltype(std::declval<EvalData>().y)> evaluateActiveRates(
-        const EvalData& data, decltype(std::declval<EvalData>().y) ecDot) const
-      {
-        using Scalar = decltype(data.y);
-        ActiveRateData<Scalar> result;
-        const Scalar u = m_input.u(data.tnp1);
-        result.uPositive = std::max<Scalar>(u, Scalar(0));
-        result.uNegative = std::max<Scalar>(-u, Scalar(0));
-
-        const auto recruitment = computeRecruitment(data.ec);
-        result.recruitment = recruitment.value;
-        result.dRecruitmentDEc = recruitment.derivative;
-
-        result.rate = result.uPositive + data.w * result.uNegative +
-          m_input.alpha * regularizedAbs(ecDot);
-        result.dRateDEcDot = m_input.alpha * regularizedAbsDerivative(ecDot);
-        return result;
+        return Numerics::getTimeCoefficients(
+          m_input.timeScheme, data.sn.t, data.snm1.t, data.dt);
       }
       /**
        * @brief Evaluates the kinematic variables and stress terms in the current state.
@@ -535,7 +395,7 @@ namespace Rodin::Heart::CCMLC2014::Numerics
         data.diffStressViscousWrtVelocity =
           eta / m_input.R0 * (Scalar(2) * s + Scalar(4) * std::pow(s, Scalar(-11)));
 
-        const Scalar h = activeStretch(data.ec);
+        const Scalar h = Physics::activeStretch(data.ec);
         const Scalar h2 = h * h;
         const Scalar h3 = h2 * h;
         data.active.activeStressOneDimensional =
@@ -559,7 +419,7 @@ namespace Rodin::Heart::CCMLC2014::Numerics
         using Scalar = decltype(data.y);
         const auto tc = getTimeCoefficients(data);
         const Scalar ecDot = timeDerivative(data.ec, data.sn.ec, data.snm1.ec, tc);
-        const auto active = evaluateActiveRates(data, ecDot);
+        const auto active = Physics::evaluateActiveRates(m_input, data, ecDot);
 
         data.active.fiberDeformationPrevious = data.sn.ec;
         data.active.fiberDeformationCurrent = data.ec;

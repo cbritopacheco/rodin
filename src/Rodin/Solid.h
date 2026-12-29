@@ -33,6 +33,7 @@
 #include "Solid/Local/ConstitutivePoint.h"
 #include "Solid/Local/Input.h"
 #include "Solid/Local/FiberKinematics.h"
+#include "Solid/Local/TangentModuli.h"
 
 // Kinematics
 #include "Solid/Kinematics/KinematicState.h"

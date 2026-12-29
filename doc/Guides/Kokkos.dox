@@ -272,6 +272,11 @@
   into Eigen or PETSc systems. Rodin solvers, including
   `Solver::NewtonSolver`, act on the assembled systems.
 
+  The hyperelastic forms use the quadrature order of the host, twice the
+  largest degree of the displacement, trial and test functions, except on
+  simplices of degree one: their integrand is constant, so a single point
+  integrates it exactly. `setQuadratureOrder()` overrides both.
+
   The kernels add the contributions of the cells in index order. A mesh
   whose cell and vertex numberings are unrelated, as produced by most
   meshers, scatters these contributions across the matrix; `Mesh::renumber(ordering)`
@@ -876,7 +881,8 @@
   tests compare every region predicate and entity descriptor against sequential
   assembly traversal across reference families, embedded mixed meshes and
   nonmanifold adjacency, including explicit incidence requirements and empty
-  selections. A Threads
+  selections. The tangents of the hyperelastic laws are also compared with
+  central finite differences of their residuals. A Threads
   build can exercise the same kernels concurrently on the host. Passing host tests does not
   certify CUDA, HIP or SYCL compilation, device execution or GPU performance; those
   require the device toolchain and compatible hardware.

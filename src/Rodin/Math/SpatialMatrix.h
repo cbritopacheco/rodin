@@ -52,6 +52,9 @@ namespace Rodin::Math
       static constexpr std::uint8_t MaxSize = RODIN_MAXIMAL_SPACE_DIMENSION;
       static_assert(MaxSize == 3, "MaxSize must be equal to 3.");
 
+      /// @brief Number of stored entries, whatever the shape of the matrix is.
+      static constexpr int StorageSize = MaxSize * MaxSize;
+
       /// @brief Constructs an empty (0-by-0) spatial matrix.
       constexpr SpatialMatrix() noexcept
         : m_rows(0),
@@ -117,14 +120,22 @@ namespace Rodin::Math
        * @returns Reference to this object after the operation.
        * @param other Object to copy from.
        */
-      constexpr SpatialMatrix& operator=(const SpatialMatrix& other) = default;
+      constexpr SpatialMatrix& operator=(const SpatialMatrix& other)
+      {
+        assignStorage(other);
+        return *this;
+      }
 
       /**
        * @brief Move assignment operator.
        * @returns Reference to this object after the operation.
        * @param other Object to move from.
        */
-      constexpr SpatialMatrix& operator=(SpatialMatrix&& other) = default;
+      constexpr SpatialMatrix& operator=(SpatialMatrix&& other)
+      {
+        assignStorage(other);
+        return *this;
+      }
 
       /**
        * @brief Constructs a spatial matrix from an Eigen matrix expression.
@@ -1523,6 +1534,23 @@ namespace Rodin::Math
       }
 
     private:
+      /**
+       * @brief Copies the shape and the entries, one by one.
+       *
+       * The copy of Eigen reads two entries at once. The entries were often
+       * written a moment before one by one, and then that read has to wait
+       * until they leave the store buffer of the processor.
+       *
+       * @param other Matrix to copy.
+       */
+      constexpr void assignStorage(const SpatialMatrix& other) noexcept
+      {
+        m_rows = other.m_rows;
+        m_cols = other.m_cols;
+        for (int k = 0; k < StorageSize; ++k)
+          m_data.data()[k] = other.m_data.data()[k];
+      }
+
       constexpr void zeroStorage() noexcept
       {
         m_data.setZero();
@@ -1551,82 +1579,10 @@ namespace Rodin::Math
     using Scalar = typename FormLanguage::Mult<Coefficient, RHSScalar>::Type;
     const Coefficient s = value;
     SpatialMatrix<Scalar> C(A.rows(), A.cols());
-    const auto r = A.rows();
-    const auto c = A.cols();
-
-    // any 0-dimension => nothing to write
-    if (r == 0 || c == 0)
-      return C;
-
-    switch (static_cast<unsigned>(r) * 4u + static_cast<unsigned>(c))
-    {
-      case 5u:
-        C(0, 0) = s * A(0, 0);
-        return C;
-
-      case 6u:
-        C(0, 0) = s * A(0, 0);
-        C(0, 1) = s * A(0, 1);
-        return C;
-      case 7u:
-        C(0, 0) = s * A(0, 0);
-        C(0, 1) = s * A(0, 1);
-        C(0, 2) = s * A(0, 2);
-        return C;
-
-      case 9u:
-        C(0, 0) = s * A(0, 0);
-        C(1, 0) = s * A(1, 0);
-        return C;
-
-      case 10u:
-        C(0, 0) = s * A(0, 0);
-        C(0, 1) = s * A(0, 1);
-        C(1, 0) = s * A(1, 0);
-        C(1, 1) = s * A(1, 1);
-        return C;
-
-      case 11u:
-        C(0, 0) = s * A(0, 0);
-        C(0, 1) = s * A(0, 1);
-        C(0, 2) = s * A(0, 2);
-        C(1, 0) = s * A(1, 0);
-        C(1, 1) = s * A(1, 1);
-        C(1, 2) = s * A(1, 2);
-        return C;
-
-      case 13u:
-        C(0, 0) = s * A(0, 0);
-        C(1, 0) = s * A(1, 0);
-        C(2, 0) = s * A(2, 0);
-        return C;
-
-      case 14u:
-        C(0, 0) = s * A(0, 0);
-        C(0, 1) = s * A(0, 1);
-        C(1, 0) = s * A(1, 0);
-        C(1, 1) = s * A(1, 1);
-        C(2, 0) = s * A(2, 0);
-        C(2, 1) = s * A(2, 1);
-        return C;
-
-      case 15u:
-        C(0, 0) = s * A(0, 0);
-        C(0, 1) = s * A(0, 1);
-        C(0, 2) = s * A(0, 2);
-        C(1, 0) = s * A(1, 0);
-        C(1, 1) = s * A(1, 1);
-        C(1, 2) = s * A(1, 2);
-        C(2, 0) = s * A(2, 0);
-        C(2, 1) = s * A(2, 1);
-        C(2, 2) = s * A(2, 2);
-        return C;
-
-      default:
-        // remaining keys are 0×c / r×0 already returned above
-        assert(false);
-        return C;
-    }
+    // The storage has all its entries, so no branch on the shape is needed.
+    for (int k = 0; k < SpatialMatrix<Scalar>::StorageSize; ++k)
+      C.getData().data()[k] = s * A.getData().data()[k];
+    return C;
   }
 
   /**
@@ -1773,85 +1729,10 @@ namespace Rodin::Math
     using Scalar = typename FormLanguage::Mult<LHSScalar, Coefficient>::Type;
     const Coefficient s = value;
     SpatialMatrix<Scalar> C(A.rows(), A.cols());
-
-    const std::uint8_t r = A.rows();
-    const std::uint8_t c = A.cols();
-
-    // Any 0-dimension => nothing to write (result is correctly sized)
-    if (r == 0 || c == 0)
-      return C;
-
-    // key in [0..15] for r, c in [0..3]
-    switch (static_cast<unsigned>(r) * 4u + static_cast<unsigned>(c))
-    {
-      case 5u: // 1x1
-        C(0, 0) = A(0, 0) * s;
-        return C;
-
-      case 6u: // 1x2
-        C(0, 0) = A(0, 0) * s;
-        C(0, 1) = A(0, 1) * s;
-        return C;
-
-      case 7u: // 1x3
-        C(0, 0) = A(0, 0) * s;
-        C(0, 1) = A(0, 1) * s;
-        C(0, 2) = A(0, 2) * s;
-        return C;
-
-      case 9u: // 2x1
-        C(0, 0) = A(0, 0) * s;
-        C(1, 0) = A(1, 0) * s;
-        return C;
-
-      case 10u: // 2x2
-        C(0, 0) = A(0, 0) * s;
-        C(0, 1) = A(0, 1) * s;
-        C(1, 0) = A(1, 0) * s;
-        C(1, 1) = A(1, 1) * s;
-        return C;
-
-      case 11u: // 2x3
-        C(0, 0) = A(0, 0) * s;
-        C(0, 1) = A(0, 1) * s;
-        C(0, 2) = A(0, 2) * s;
-        C(1, 0) = A(1, 0) * s;
-        C(1, 1) = A(1, 1) * s;
-        C(1, 2) = A(1, 2) * s;
-        return C;
-
-      case 13u: // 3x1
-        C(0, 0) = A(0, 0) * s;
-        C(1, 0) = A(1, 0) * s;
-        C(2, 0) = A(2, 0) * s;
-        return C;
-
-      case 14u: // 3x2
-        C(0, 0) = A(0, 0) * s;
-        C(0, 1) = A(0, 1) * s;
-        C(1, 0) = A(1, 0) * s;
-        C(1, 1) = A(1, 1) * s;
-        C(2, 0) = A(2, 0) * s;
-        C(2, 1) = A(2, 1) * s;
-        return C;
-
-      case 15u: // 3x3
-        C(0, 0) = A(0, 0) * s;
-        C(0, 1) = A(0, 1) * s;
-        C(0, 2) = A(0, 2) * s;
-        C(1, 0) = A(1, 0) * s;
-        C(1, 1) = A(1, 1) * s;
-        C(1, 2) = A(1, 2) * s;
-        C(2, 0) = A(2, 0) * s;
-        C(2, 1) = A(2, 1) * s;
-        C(2, 2) = A(2, 2) * s;
-        return C;
-
-      default:
-        // Remaining keys are 0×c / r×0,  already returned above.
-        assert(false);
-        return C;
-    }
+    // The storage has all its entries, so no branch on the shape is needed.
+    for (int k = 0; k < SpatialMatrix<Scalar>::StorageSize; ++k)
+      C.getData().data()[k] = A.getData().data()[k] * s;
+    return C;
   }
 
   /**
@@ -2113,81 +1994,10 @@ namespace Rodin::Math
     assert(A.cols() == B.cols());
 
     SpatialMatrix<Scalar> C(A.rows(), A.cols());
-    const auto r = A.rows();
-    const auto c = A.cols();
-
-    if (r == 0 || c == 0)
-      return C;
-
-    switch (static_cast<unsigned>(r) * 4u + static_cast<unsigned>(c))
-    {
-      case 5u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        return C;
-
-      case 6u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(0, 1) = A(0, 1) + B(0, 1);
-        return C;
-
-      case 7u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(0, 1) = A(0, 1) + B(0, 1);
-        C(0, 2) = A(0, 2) + B(0, 2);
-        return C;
-
-      case 9u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(1, 0) = A(1, 0) + B(1, 0);
-        return C;
-
-      case 10u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(0, 1) = A(0, 1) + B(0, 1);
-        C(1, 0) = A(1, 0) + B(1, 0);
-        C(1, 1) = A(1, 1) + B(1, 1);
-        return C;
-
-      case 11u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(0, 1) = A(0, 1) + B(0, 1);
-        C(0, 2) = A(0, 2) + B(0, 2);
-        C(1, 0) = A(1, 0) + B(1, 0);
-        C(1, 1) = A(1, 1) + B(1, 1);
-        C(1, 2) = A(1, 2) + B(1, 2);
-        return C;
-
-      case 13u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(1, 0) = A(1, 0) + B(1, 0);
-        C(2, 0) = A(2, 0) + B(2, 0);
-        return C;
-
-      case 14u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(0, 1) = A(0, 1) + B(0, 1);
-        C(1, 0) = A(1, 0) + B(1, 0);
-        C(1, 1) = A(1, 1) + B(1, 1);
-        C(2, 0) = A(2, 0) + B(2, 0);
-        C(2, 1) = A(2, 1) + B(2, 1);
-        return C;
-
-      case 15u:
-        C(0, 0) = A(0, 0) + B(0, 0);
-        C(0, 1) = A(0, 1) + B(0, 1);
-        C(0, 2) = A(0, 2) + B(0, 2);
-        C(1, 0) = A(1, 0) + B(1, 0);
-        C(1, 1) = A(1, 1) + B(1, 1);
-        C(1, 2) = A(1, 2) + B(1, 2);
-        C(2, 0) = A(2, 0) + B(2, 0);
-        C(2, 1) = A(2, 1) + B(2, 1);
-        C(2, 2) = A(2, 2) + B(2, 2);
-        return C;
-
-      default:
-        assert(false);
-        return C;
-    }
+    // The storage has all its entries, so no branch on the shape is needed.
+    for (int k = 0; k < SpatialMatrix<Scalar>::StorageSize; ++k)
+      C.getData().data()[k] = A.getData().data()[k] + B.getData().data()[k];
+    return C;
   }
 
   /**
@@ -2206,81 +2016,10 @@ namespace Rodin::Math
     assert(A.cols() == B.cols());
 
     SpatialMatrix<Scalar> C(A.rows(), A.cols());
-    const auto r = A.rows();
-    const auto c = A.cols();
-
-    if (r == 0 || c == 0)
-      return C;
-
-    switch (static_cast<unsigned>(r) * 4u + static_cast<unsigned>(c))
-    {
-      case 5u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        return C;
-
-      case 6u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(0, 1) = A(0, 1) - B(0, 1);
-        return C;
-
-      case 7u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(0, 1) = A(0, 1) - B(0, 1);
-        C(0, 2) = A(0, 2) - B(0, 2);
-        return C;
-
-      case 9u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(1, 0) = A(1, 0) - B(1, 0);
-        return C;
-
-      case 10u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(0, 1) = A(0, 1) - B(0, 1);
-        C(1, 0) = A(1, 0) - B(1, 0);
-        C(1, 1) = A(1, 1) - B(1, 1);
-        return C;
-
-      case 11u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(0, 1) = A(0, 1) - B(0, 1);
-        C(0, 2) = A(0, 2) - B(0, 2);
-        C(1, 0) = A(1, 0) - B(1, 0);
-        C(1, 1) = A(1, 1) - B(1, 1);
-        C(1, 2) = A(1, 2) - B(1, 2);
-        return C;
-
-      case 13u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(1, 0) = A(1, 0) - B(1, 0);
-        C(2, 0) = A(2, 0) - B(2, 0);
-        return C;
-
-      case 14u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(0, 1) = A(0, 1) - B(0, 1);
-        C(1, 0) = A(1, 0) - B(1, 0);
-        C(1, 1) = A(1, 1) - B(1, 1);
-        C(2, 0) = A(2, 0) - B(2, 0);
-        C(2, 1) = A(2, 1) - B(2, 1);
-        return C;
-
-      case 15u:
-        C(0, 0) = A(0, 0) - B(0, 0);
-        C(0, 1) = A(0, 1) - B(0, 1);
-        C(0, 2) = A(0, 2) - B(0, 2);
-        C(1, 0) = A(1, 0) - B(1, 0);
-        C(1, 1) = A(1, 1) - B(1, 1);
-        C(1, 2) = A(1, 2) - B(1, 2);
-        C(2, 0) = A(2, 0) - B(2, 0);
-        C(2, 1) = A(2, 1) - B(2, 1);
-        C(2, 2) = A(2, 2) - B(2, 2);
-        return C;
-
-      default:
-        assert(false);
-        return C;
-    }
+    // The storage has all its entries, so no branch on the shape is needed.
+    for (int k = 0; k < SpatialMatrix<Scalar>::StorageSize; ++k)
+      C.getData().data()[k] = A.getData().data()[k] - B.getData().data()[k];
+    return C;
   }
 
   /**

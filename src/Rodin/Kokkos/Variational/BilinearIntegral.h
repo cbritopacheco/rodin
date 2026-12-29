@@ -332,15 +332,9 @@ namespace Rodin::Kokkos::Variational
             // by the point, so that P2 on tetrahedra takes these kernels too.
             // Spaces binding their capacity on every polytope of the
             // geometry, such as H1 on simplices, have static bounds too.
-            using TrialGeometryDOFs = typename TrialDOFsType::DOFsType;
-            using TestGeometryDOFs = typename TestDOFsType::DOFsType;
-            constexpr bool exactCount = requires {
-              typename std::enable_if_t<TrialGeometryDOFs::getCount(Shape::Value) ==
-                TrialGeometryDOFs::getCapacity(N)>;
-              typename std::enable_if_t<TestGeometryDOFs::getCount(Shape::Value) ==
-                TestGeometryDOFs::getCapacity(N)>;
-            };
-            if constexpr (!p1 && exactCount)
+            constexpr bool exact = BindsCapacity<typename TrialDOFsType::DOFsType, Shape> &&
+              BindsCapacity<typename TestDOFsType::DOFsType, Shape>;
+            if constexpr (!p1 && exact)
             {
               if (maximal)
               {
@@ -1196,28 +1190,32 @@ namespace Rodin::Kokkos::Variational
             for (Index q0 = 0; q0 < points; q0 += size)
             {
               const Index count = points - q0 < size ? points - q0 : size;
-              // The bound points, or the values of the previous group, are read.
-              team.team_barrier();
-              // Separate loops keep the lanes of a warp on the same basis.
-              for (Index i = rank; i < count * nte; i += threads)
+              // A single group keeps its values for the later passes.
+              if (first == 0 || groups > 1)
               {
-                const Index c = i / nte;
-                const Index te = i - c * nte;
-                phi[c * TestCapacity + te] =
-                  Rodin::Kokkos::Variational::getStored<Diagonal>(
-                    testBases[q0 + c].getBasis(
-                      te / testComponents, te % testComponents));
+                // The bound points, or the values of the previous group, are read.
+                team.team_barrier();
+                // Separate loops keep the lanes of a warp on the same basis.
+                for (Index i = rank; i < count * nte; i += threads)
+                {
+                  const Index c = i / nte;
+                  const Index te = i - c * nte;
+                  phi[c * TestCapacity + te] =
+                    Rodin::Kokkos::Variational::getStored<Diagonal>(
+                      testBases[q0 + c].getBasis(
+                        te / testComponents, te % testComponents));
+                }
+                for (Index i = rank; i < count * ntr; i += threads)
+                {
+                  const Index c = i / ntr;
+                  const Index tr = i - c * ntr;
+                  psi[c * TrialCapacity + tr] =
+                    Rodin::Kokkos::Variational::getStored<Diagonal>(
+                      trialBases[q0 + c].getBasis(
+                        tr / trialComponents, tr % trialComponents));
+                }
+                team.team_barrier();
               }
-              for (Index i = rank; i < count * ntr; i += threads)
-              {
-                const Index c = i / ntr;
-                const Index tr = i - c * ntr;
-                psi[c * TrialCapacity + tr] =
-                  Rodin::Kokkos::Variational::getStored<Diagonal>(
-                    trialBases[q0 + c].getBasis(
-                      tr / trialComponents, tr % trialComponents));
-              }
-              team.team_barrier();
               RODIN_KOKKOS_UNROLL
               for (Index j = 0; j < E; ++j)
               {

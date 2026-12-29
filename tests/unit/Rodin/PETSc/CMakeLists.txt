@@ -12,6 +12,14 @@ add_test(NAME RodinPETScScalarIntegralTest
 set_tests_properties(RodinPETScScalarIntegralTest PROPERTIES LABELS "unit;petsc" TIMEOUT 120)
 rodin_suppress_external_mpi_lsan_for_test(RodinPETScScalarIntegralTest)
 
+add_executable(RodinPETScMatrixWriterTest MatrixWriterTest.cpp)
+target_link_libraries(RodinPETScMatrixWriterTest PRIVATE
+  GTest::gtest Rodin::Geometry Rodin::Variational Rodin::PETSc)
+add_test(NAME RodinPETScMatrixWriterTest
+  COMMAND $<TARGET_FILE:RodinPETScMatrixWriterTest>)
+set_tests_properties(RodinPETScMatrixWriterTest PROPERTIES LABELS "unit;petsc" TIMEOUT 120)
+rodin_suppress_external_mpi_lsan_for_test(RodinPETScMatrixWriterTest)
+
 add_executable(RodinPETScNamedFormTest NamedFormTest.cpp)
 target_link_libraries(RodinPETScNamedFormTest
   PUBLIC
@@ -394,6 +402,26 @@ if (RODIN_USE_MPI)
     set_tests_properties(RodinPETScConstraintMapTest_np${np} PROPERTIES
       LABELS "unit;petsc;distributed" TIMEOUT 120 PROCESSORS ${np})
     rodin_suppress_external_mpi_lsan_for_test(RodinPETScConstraintMapTest_np${np})
+  endforeach()
+endif()
+
+add_executable(RodinPETScPeriodicBCTest PeriodicBCTest.cpp)
+target_link_libraries(RodinPETScPeriodicBCTest PRIVATE
+  GTest::gtest Rodin::Geometry Rodin::Variational Rodin::Solver Rodin::PETSc)
+add_test(NAME RodinPETScPeriodicBCTest
+  COMMAND $<TARGET_FILE:RodinPETScPeriodicBCTest>)
+set_tests_properties(RodinPETScPeriodicBCTest PROPERTIES LABELS "unit;petsc" TIMEOUT 120)
+rodin_suppress_external_mpi_lsan_for_test(RodinPETScPeriodicBCTest)
+if(RODIN_USE_MPI)
+  target_link_libraries(RodinPETScPeriodicBCTest PRIVATE Rodin::MPI)
+  foreach(np 2 3)
+    add_test(NAME RodinPETScPeriodicBCTest_np${np}
+      COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np}
+        ${_RODIN_MPI_OVERSUBSCRIBE_FLAG} $<TARGET_FILE:RodinPETScPeriodicBCTest>
+        --gtest_filter=PETSc_PeriodicBC.MPI)
+    set_tests_properties(RodinPETScPeriodicBCTest_np${np} PROPERTIES
+      LABELS "unit;petsc;distributed" TIMEOUT 120 PROCESSORS ${np})
+    rodin_suppress_external_mpi_lsan_for_test(RodinPETScPeriodicBCTest_np${np})
   endforeach()
 endif()
 

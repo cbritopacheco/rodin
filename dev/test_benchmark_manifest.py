@@ -58,6 +58,7 @@ rodin_export_benchmarks()
             declarations = set(re.findall(r'add_executable\(\s*(\w+)', sources))
             cmake = ['cmake_minimum_required(VERSION 3.16)', 'project(CompleteManifest LANGUAGES CXX)',
                      'set(CMAKE_BUILD_TYPE Release)', 'set(RODIN_USE_MPI ON)', 'set(RODIN_USE_PETSC ON)',
+                     'set(RODIN_USE_KOKKOS ON)',
                      'list(APPEND CMAKE_MODULE_PATH "' + str(ROOT / 'cmake') + '")']
             for index, alias in enumerate(aliases):
                 cmake += ['add_library(dependency' + str(index) + ' INTERFACE)',

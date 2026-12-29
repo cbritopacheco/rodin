@@ -123,7 +123,6 @@ namespace Rodin::Solver
         solve(gf.getData());
       }
 
-    protected:
       /**
        * @brief Returns the problem assembled by the associated linear solver.
        * @return Mutable problem reference.
@@ -673,12 +672,11 @@ namespace Rodin::Solver
        * - test the optional step criterion,
        * - update @p x with the damped Newton correction.
        *
-       * The internal report is reset at the beginning of the solve.
+       * The internal report is reset at the beginning of the solve. A residual or a
+       * step that is not finite stops the solve, and getReport() then gives
+       * ResidualNormIsNotFinite or StepNormIsNotFinite.
        *
        * @param[in,out] x Nonlinear state vector updated in place.
-       *
-       * @throws Alert::MemberFunctionException
-       *   If the residual norm or the step norm is not finite.
        */
       void solve(SolutionType& x) override
       {
@@ -700,7 +698,6 @@ namespace Rodin::Solver
             m_report.iterations = it;
             m_report.initialResidual = r0;
             m_report.finalResidual = r;
-            m_report.finalStepNorm = 0.0;
             m_report.reason = ConvergedReason::ResidualNormIsNotFinite;
             m_report.converged = false;
             notify();
@@ -713,7 +710,6 @@ namespace Rodin::Solver
           m_report.iterations = it;
           m_report.initialResidual = r0;
           m_report.finalResidual = r;
-          m_report.finalStepNorm = 0.0;
 
           if (r <= m_atol)
           {
@@ -748,6 +744,7 @@ namespace Rodin::Solver
           if (m_stepPolicy)
           {
             const StepResult step = (*m_stepPolicy)(x, linearSystem, m_report);
+            m_report.finalStepNorm = step.stepNorm;
             if (!std::isfinite(step.stepNorm))
             {
               m_report.reason = ConvergedReason::StepNormIsNotFinite;
@@ -756,7 +753,6 @@ namespace Rodin::Solver
               return;
             }
 
-            m_report.finalStepNorm = step.stepNorm;
             if (!step.accepted)
             {
               m_report.reason = ConvergedReason::StepRejected;
@@ -778,6 +774,7 @@ namespace Rodin::Solver
           }
 
           const Real dxNorm = m_alpha * linearSystem.getSolution().norm();
+          m_report.finalStepNorm = dxNorm;
           if (!std::isfinite(dxNorm))
           {
             m_report.reason = ConvergedReason::StepNormIsNotFinite;
@@ -785,8 +782,6 @@ namespace Rodin::Solver
             notify();
             return;
           }
-
-          m_report.finalStepNorm = dxNorm;
 
           if (m_stol > 0.0 && dxNorm <= m_stol)
           {

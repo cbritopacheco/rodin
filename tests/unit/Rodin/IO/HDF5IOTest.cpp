@@ -508,6 +508,33 @@ namespace Rodin::Tests::Unit
     boost::filesystem::remove(meshH5);
   }
 
+  // The nodes of a quadratic wedge follow VTK: the corners of the linear one, the
+  // edges (0,1) (1,2) (2,0) (3,4) (4,5) (5,3) (0,3) (1,4) (2,5) and the
+  // quadrilateral faces (0,1,4,3) (1,2,5,4) (2,0,3,5).
+  TEST(Rodin_IO_HDF5, XDMFWedgeReferenceNodesFollowVTKOrder)
+  {
+    const auto linear = HDF5::getXDMFReferenceNodes(Polytope::Type::Wedge, 1);
+    const auto n = HDF5::getXDMFReferenceNodes(Polytope::Type::Wedge, 2);
+    ASSERT_EQ(linear.size(), 6u);
+    ASSERT_EQ(n.size(), 18u);
+    for (size_t k = 0; k < 6; ++k)
+      EXPECT_EQ((n[k] - linear[k]).norm(), 0.0);
+    const size_t edges[9][2] = {
+      {0, 1}, {1, 2}, {2, 0}, {3, 4}, {4, 5}, {5, 3}, {0, 3}, {1, 4}, {2, 5}};
+    for (size_t k = 0; k < 9; ++k)
+    {
+      EXPECT_NEAR(
+        (n[6 + k] - 0.5 * (n[edges[k][0]] + n[edges[k][1]])).norm(), 0.0, 1e-14);
+    }
+    const size_t faces[3][4] = {{0, 1, 4, 3}, {1, 2, 5, 4}, {2, 0, 3, 5}};
+    for (size_t k = 0; k < 3; ++k)
+    {
+      const Math::SpatialPoint c =
+        0.25 * (n[faces[k][0]] + n[faces[k][1]] + n[faces[k][2]] + n[faces[k][3]]);
+      EXPECT_NEAR((n[15 + k] - c).norm(), 0.0, 1e-14);
+    }
+  }
+
   /// @brief Verifies XDMF mixed linear and curved cells uses mixed topology for IO HDF 5 by checking exact expected values.
   TEST(Rodin_IO_HDF5, XDMFMixedLinearAndCurvedCellsUsesMixedTopology)
   {

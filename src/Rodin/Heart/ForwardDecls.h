@@ -14,6 +14,7 @@
 #include "Rodin/Types.h"
 #include "Rodin/Heart/CCMLC2014/HolzapfelReducedLaw.h"
 #include "Rodin/Heart/CCMLC2014/PassiveLaw.h"
+#include "Rodin/Heart/PoroelasticSphere/PassiveLaw.h"
 
 namespace Rodin::Heart
 {
@@ -36,6 +37,29 @@ namespace Rodin::Heart
     class PassiveEnergyLaw = HolzapfelReducedLaw<Real>,
     class PassiveLaw = CCMLC2014PassiveLaw<Real>>
   using CCMLC2014T = CCMLC2014::Solver::StepperT<PassiveEnergyLaw, PassiveLaw>;
+
+  namespace PoroelasticSphere::Solver
+  {
+    template <class PassiveEnergyLaw, class PassiveLaw>
+    class StepperT;
+  }
+
+  /**
+   * @brief Default 0D poroelastic sphere model type.
+   *
+   * Spherical shell reduction of the solid-incompressible poroelastic wall
+   * with the Usyk-type passive energy, the CCMLC2014 active, valve and
+   * circulation laws, exponential pore storage and shear-dependent venous
+   * drainage. The CCMLC2014 reduced-invariant energy remains available
+   * through HolzapfelReducedLaw / PoroelasticSpherePassiveLaw.
+   *
+   * @tparam PassiveEnergyLaw Passive energy law.
+   * @tparam PassiveLaw Radial Piola stress operator.
+   */
+  template <class PassiveEnergyLaw = UsykSphericalEnergy<Real>,
+    class PassiveLaw = UsykSpherePassiveLaw<Real>>
+  using PoroelasticSphereT =
+    PoroelasticSphere::Solver::StepperT<PassiveEnergyLaw, PassiveLaw>;
 }
 
 #endif

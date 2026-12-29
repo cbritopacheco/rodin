@@ -117,8 +117,8 @@
 
   All corner identifications must be consistent. Higher-order spaces also require
   the appropriate edge or face DOFs; pairing only vertices is insufficient.
-  The example exercises the native assembly path; backend support should be
-  checked before transferring constraints to a different execution backend.
+  The example exercises the native assembly path. The PETSc and Kokkos
+  assemblers apply the same condition.
 
   Periodic Poisson still has a constant nullspace. Its source must satisfy
   @f$\int_\Omega f\,dx=0@f$, and a normalization such as

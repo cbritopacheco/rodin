@@ -40,6 +40,7 @@
 #include "Rodin/Math/SpatialMatrix.h"
 
 #include "Rodin/Solid/Kinematics/KinematicState.h"
+#include "Rodin/Solid/Local/TangentModuli.h"
 
 #include "HyperElasticLaw.h"
 
@@ -167,6 +168,19 @@ namespace Rodin::Solid
         //    + (mu - lambda ln J) F^{-T} dF^T F^{-T}
         dP = m_mu * dF + m_lambda * FinvT_dF * FinvT +
           (m_mu - m_lambda * cache.logJ) * FinvT * dF.transpose() * FinvT;
+      }
+
+      /**
+       * @brief Returns the tangent at the prepared point by its coefficients.
+       * @returns The same tangent as getMaterialTangent().
+       */
+      IsotropicTangent getIsotropicTangent() const
+      {
+        IsotropicTangent tangent;
+        tangent.setIncrementFactor(m_mu, getKinematicState().getDimension());
+        tangent.beta = m_lambda;
+        tangent.epsilon = m_mu - m_lambda * m_cache.logJ;
+        return tangent;
       }
 
     private:

@@ -309,9 +309,6 @@ namespace Rodin::Variational
           /// @brief Quadrature formula the cached tabulation belongs to.
           const QF::QuadratureFormula* qf;
 
-          /// @brief Index of the quadrature point.
-          size_t qp;
-
           /// @brief Vector dimension of the finite element space.
           size_t vdim;
 
@@ -322,7 +319,6 @@ namespace Rodin::Variational
           Key()
             : geom(Geometry::Polytope::Type::Point),
               qf(nullptr),
-              qp(0),
               vdim(0),
               valid(false)
           {}
@@ -345,7 +341,7 @@ namespace Rodin::Variational
           {
             if (!valid || !o.valid)
               return false;
-            return geom == o.geom && qf == o.qf && qp == o.qp && vdim == o.vdim;
+            return geom == o.geom && qf == o.qf && vdim == o.vdim;
           }
 
           /// @brief Resets the key, invalidating the cached entry.
@@ -354,13 +350,15 @@ namespace Rodin::Variational
             valid = false;
             geom = Geometry::Polytope::Type::Point;
             qf = nullptr;
-            qp = 0;
             vdim = 0;
           }
         };
 
-        /// @brief Cached reference basis tabulation.
+        /// @brief Basis at all the points of the formula, point after point.
         std::vector<RangeType> basis;
+
+        /// @brief Position of the first basis function at the current point.
+        size_t offset = 0;
 
         /// @brief Key identifying the cached entry.
         Key key;
@@ -445,48 +443,45 @@ namespace Rodin::Variational
         const auto geom = poly.getGeometry();
 
         const auto* qf = ip.getReferenceQuadratureFormula();
-        const size_t qp = qf ? ip.getIndex() : 0;
-
         const size_t vdim = this->getFiniteElementSpace().getVectorDimension();
 
         typename Cache::Key key;
         key.geom = geom;
         key.qf = qf;
-        key.qp = qp;
         key.vdim = vdim;
         key.valid = true;
+
+        const H1Element<K, ScalarType> feScalar(geom);
+        const size_t ndofScalar = feScalar.getCount();
+        const size_t ndof = ndofScalar * vdim;
 
         if (!qf || !(m_cache.key == key))
         {
           m_cache.key = key;
 
-          // Scalar tabulation
-          const H1Element<K, ScalarType> feScalar(geom);
-          const size_t ndofScalar = feScalar.getCount();
-          const size_t ndof = ndofScalar * vdim;
-
-          m_cache.basis.resize(ndof);
-
           const auto* tab = qf ? &feScalar.getTabulation(*qf) : nullptr;
           const auto& rc = p.getReferenceCoordinates();
           const auto node = qf ? Optional<size_t>{} : feScalar.getNodeIndex(rc);
+          const size_t count = qf ? qf->getSize() : 1;
 
           // φ_{a,c} = φ_a e_c
-          for (size_t a = 0; a < ndofScalar; ++a)
+          RangeType zero;
+          zero.resize(vdim);
+          zero.setZero();
+          m_cache.basis.assign(count * ndof, zero);
+          for (size_t qp = 0; qp < count; ++qp)
           {
-            const ScalarType val = qf ? tab->getBasis(qp, a)
-              : node                  ? ScalarType(a == *node)
-                                      : feScalar.getBasis(a)(rc);
-            for (size_t c = 0; c < vdim; ++c)
+            for (size_t a = 0; a < ndofScalar; ++a)
             {
-              RangeType v;
-              v.resize(vdim);
-              v.setZero();
-              v.coeffRef(c) = val;
-              m_cache.basis[a * vdim + c] = std::move(v);
+              const ScalarType val = qf ? tab->getBasis(qp, a)
+                : node                  ? ScalarType(a == *node)
+                                        : feScalar.getBasis(a)(rc);
+              for (size_t c = 0; c < vdim; ++c)
+                m_cache.basis[qp * ndof + a * vdim + c].coeffRef(c) = val;
             }
           }
         }
+        m_cache.offset = qf ? ip.getIndex() * ndof : 0;
 
         return *this;
       }
@@ -499,8 +494,8 @@ namespace Rodin::Variational
       constexpr const RangeType& getBasis(size_t local) const
       {
         assert(m_cache.key);
-        assert(local < m_cache.basis.size());
-        return m_cache.basis[local];
+        assert(m_cache.offset + local < m_cache.basis.size());
+        return m_cache.basis[m_cache.offset + local];
       }
 
       /**

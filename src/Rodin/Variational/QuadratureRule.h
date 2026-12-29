@@ -192,7 +192,7 @@ namespace Rodin::Variational
         m_qf = &QF::QuadratureFormula::get(1, polytope.getGeometry());
 
         assert(m_qf);
-        m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
+        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
         return *this;
       }
 
@@ -647,7 +647,7 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
+        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
 
         const auto trialIndices = this->getTrialDOFIndices();
         const auto testIndices = this->getTestDOFIndices();
@@ -910,7 +910,7 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
+        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
 
         this->setDOFIndices(integrand.getDOFIndices());
         const auto testIndices = this->getTestDOFIndices();

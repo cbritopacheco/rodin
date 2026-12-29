@@ -14,12 +14,40 @@ namespace Rodin::Geometry
     const Polytope& polytope, const QF::QuadratureFormula& qf)
     : m_qf(&qf)
   {
-    std::vector<Math::SpatialMatrix<Real>> jacobians;
-    polytope.getTransformation().jacobian(jacobians, qf);
-    const size_t count = jacobians.size();
+    assign(polytope, qf);
+  }
+
+  void PolytopeQuadrature::bind(std::unique_ptr<PolytopeQuadrature>& quadrature,
+    const Polytope& polytope, const QF::QuadratureFormula& qf)
+  {
+    if (quadrature)
+      quadrature->assign(polytope, qf);
+    else
+      quadrature = std::make_unique<PolytopeQuadrature>(polytope, qf);
+  }
+
+  void PolytopeQuadrature::assign(
+    const Polytope& polytope, const QF::QuadratureFormula& qf)
+  {
+    m_qf = &qf;
+    polytope.getTransformation().jacobian(m_jacobians, qf);
+    const size_t count = m_jacobians.size();
     assert(count == qf.getSize());
+    m_ps.clear();
     m_ps.reserve(count);
     for (size_t qp = 0; qp < count; ++qp)
-      m_ps.emplace_back(jacobians[qp], polytope, qf, qp);
+    {
+      const auto& jacobian = m_jacobians[qp];
+      m_ps.emplace_back(jacobian, polytope, qf, qp);
+      if (qp == 0 || jacobian.getData() != m_jacobians[0].getData())
+        continue;
+      if (qp == 1)
+      {
+        if (jacobian.rows() == jacobian.cols())
+          (void)m_ps[0].getJacobianInverse();
+        (void)m_ps[0].getDistortion();
+      }
+      m_ps[qp].shareJacobianInverse(m_ps[0]);
+    }
   }
 }
