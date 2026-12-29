@@ -743,6 +743,37 @@ TEST(Geometry_Point, GetJacobian_2D)
   EXPECT_NEAR(jac(1, 1), 1.0, 1e-10);
 }
 
+/// @brief Reuses only Jacobian-dependent values at matching quadrature samples.
+TEST(Geometry_Point, QuadratureSampleJacobianReuse)
+{
+  Mesh<Context::Local>::Builder builder;
+  builder.initialize(2).nodes(3);
+  builder.vertex({0.0, 0.0});
+  builder.vertex({1.0, 0.0});
+  builder.vertex({0.0, 1.0});
+  builder.polytope(Polytope::Type::Triangle, {0, 1, 2});
+  auto mesh = builder.finalize();
+  const Polytope cell = *mesh.getCell();
+  const auto& formula = QF::QuadratureFormula::get(size_t{4}, Polytope::Type::Triangle);
+  ASSERT_GT(formula.getSize(), 1u);
+  Math::SpatialMatrix<Real> jacobian(2, 2);
+  jacobian(0, 0) = 2;
+  jacobian(1, 1) = 3;
+  const Point first(jacobian, cell, formula, 0);
+  const Point same(jacobian, cell, formula, 1, &first);
+  EXPECT_EQ(same.getJacobianDeterminant(), 6);
+  EXPECT_EQ(same.getDistortion(), 6);
+  EXPECT_EQ(same.getJacobianInverse()(0, 0), 0.5);
+  for (size_t i = 0; i < 2; ++i)
+    EXPECT_EQ(same.getReferenceCoordinates()(i), formula.getPoint(1)(i));
+
+  jacobian(0, 0) = -4;
+  const Point different(jacobian, cell, formula, 1, &first);
+  EXPECT_EQ(different.getJacobianDeterminant(), -12);
+  EXPECT_EQ(different.getDistortion(), 12);
+  EXPECT_EQ(different.getJacobianInverse()(0, 0), -0.25);
+}
+
 /// @brief Verifies get jacobian determinant 2 D for geometry point.
 TEST(Geometry_Point, GetJacobianDeterminant_2D)
 {

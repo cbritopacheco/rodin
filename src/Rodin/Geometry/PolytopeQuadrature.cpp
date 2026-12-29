@@ -36,18 +36,6 @@ namespace Rodin::Geometry
     m_ps.clear();
     m_ps.reserve(count);
     for (size_t qp = 0; qp < count; ++qp)
-    {
-      const auto& jacobian = m_jacobians[qp];
-      m_ps.emplace_back(jacobian, polytope, qf, qp);
-      if (qp == 0 || jacobian.getData() != m_jacobians[0].getData())
-        continue;
-      if (qp == 1)
-      {
-        if (jacobian.rows() == jacobian.cols())
-          (void)m_ps[0].getJacobianInverse();
-        (void)m_ps[0].getDistortion();
-      }
-      m_ps[qp].copyJacobianCache(m_ps[0]);
-    }
+      m_ps.emplace_back(m_jacobians[qp], polytope, qf, qp, qp ? &m_ps.front() : nullptr);
   }
 }

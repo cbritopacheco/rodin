@@ -319,24 +319,12 @@ namespace Rodin::Geometry
        * @param polytope Polytope whose map defines the point.
        * @param qf Formula supplying the reference sample.
        * @param qp Sample index in the formula.
+       * @param first Optional first sample whose Jacobian data can be reused if equal.
        */
       PointBase(const Math::SpatialMatrix<Real>& jacobian, const Polytope& polytope,
-        const QF::QuadratureFormula& qf, size_t qp);
+        const QF::QuadratureFormula& qf, size_t qp, const PointBase* first = nullptr);
 
     private:
-      friend class PolytopeQuadrature;
-
-      /**
-       * @brief Copies what depends only on the Jacobian from another point.
-       *
-       * Both points must have the same Jacobian. The inverse, the determinant
-       * and the distortion that the other point has not computed yet stay
-       * lazy.
-       *
-       * @param[in] other Point with the same Jacobian.
-       */
-      void copyJacobianCache(const PointBase& other);
-
       /// @brief Logical provenance of an owned reference sample.
       struct ReferenceSample
       {
@@ -447,9 +435,10 @@ namespace Rodin::Geometry
        * @param polytope Polytope containing the mapped sample.
        * @param qf Formula supplying the reference coordinates.
        * @param qp Sample index in the formula.
+       * @param first Optional first sample whose Jacobian data can be reused if equal.
        */
       Point(const Math::SpatialMatrix<Real>& jacobian, const Polytope& polytope,
-        const QF::QuadratureFormula& qf, size_t qp);
+        const QF::QuadratureFormula& qf, size_t qp, const Point* first = nullptr);
 
       /**
        * @brief Copy constructor.
