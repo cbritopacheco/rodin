@@ -79,42 +79,43 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
 
         // Radial skeletal stress (passive + viscous).
         data.PMR = pas.PRR + eta * lr * lr * data.lrDot;
-        data.PMR_y = pas.dPRR_dlr * data.lr_y + pas.dPRR_dlt * data.lt_y +
-          eta * (Scalar(2) * lr * data.lr_y * data.lrDot + lr * lr * data.lrDot_y);
-        data.PMR_phi = pas.dPRR_dlr * data.lr_phi +
-          eta * (Scalar(2) * lr * data.lr_phi * data.lrDot + lr * lr * data.lrDot_phi);
+        data.dPMRDY = pas.dPRR_dlr * data.dLrDY + pas.dPRR_dlt * data.dLtDY +
+          eta * (Scalar(2) * lr * data.dLrDY * data.lrDot + lr * lr * data.dLrDotDY);
+        data.dPMRDPhi = pas.dPRR_dlr * data.dLrDPhi +
+          eta * (Scalar(2) * lr * data.dLrDPhi * data.lrDot + lr * lr * data.dLrDotDPhi);
 
         // Tangential skeletal stress (passive + viscous + active).
         data.PMt = pas.Ptt + eta * lt2 * data.ltDot + Scalar(0.5) * sigma * lt;
-        data.PMt_y = pas.dPtt_dlr * data.lr_y + pas.dPtt_dlt * data.lt_y +
-          eta * (Scalar(2) * lt * data.lt_y * data.ltDot + lt2 * data.ltDot_y) +
-          Scalar(0.5) * (sigma_y * lt + sigma * data.lt_y);
-        data.PMt_phi = pas.dPtt_dlr * data.lr_phi;
-        data.PMt_ec = Scalar(0.5) * sigma_ec * lt;
+        data.dPMtDY = pas.dPtt_dlr * data.dLrDY + pas.dPtt_dlt * data.dLtDY +
+          eta * (Scalar(2) * lt * data.dLtDY * data.ltDot + lt2 * data.dLtDotDY) +
+          Scalar(0.5) * (sigma_y * lt + sigma * data.dLtDY);
+        data.dPMtDPhi = pas.dPtt_dlr * data.dLrDPhi;
+        data.dPMtDEc = Scalar(0.5) * sigma_ec * lt;
 
         // Multiplier from the radial-stress closure sigma_rr = -p_v / 2.
         data.lambdaBar = -Scalar(0.5) * data.pv - data.PMR / lt2;
-        data.dLambdaBar_dy = -(data.PMR_y / lt2 - Scalar(2) * data.PMR * data.lt_y / lt3);
-        data.dLambdaBar_dphi = -data.PMR_phi / lt2;
+        data.dLambdaBar_dy =
+          -(data.dPMRDY / lt2 - Scalar(2) * data.PMR * data.dLtDY / lt3);
+        data.dLambdaBar_dphi = -data.dPMRDPhi / lt2;
         data.dLambdaBar_dpv = -Scalar(0.5);
         data.dLambdaBar_dec = Scalar(0);
 
         // Total tangential nominal stress and shell pressure law.
         const Scalar Ptt = data.PMt + data.lambdaBar * lr * lt;
-        const Scalar Ptt_y = data.PMt_y + data.dLambdaBar_dy * lr * lt +
-          data.lambdaBar * (data.lr_y * lt + lr * data.lt_y);
-        const Scalar Ptt_phi = data.PMt_phi + data.dLambdaBar_dphi * lr * lt +
-          data.lambdaBar * data.lr_phi * lt;
-        const Scalar Ptt_pv = data.dLambdaBar_dpv * lr * lt;
-        const Scalar Ptt_ec = data.PMt_ec;
+        const Scalar dPttDY = data.dPMtDY + data.dLambdaBar_dy * lr * lt +
+          data.lambdaBar * (data.dLrDY * lt + lr * data.dLtDY);
+        const Scalar dPttDPhi = data.dPMtDPhi + data.dLambdaBar_dphi * lr * lt +
+          data.lambdaBar * data.dLrDPhi * lt;
+        const Scalar dPttDPv = data.dLambdaBar_dpv * lr * lt;
+        const Scalar dPttDEc = data.dPMtDEc;
         data.Ptt = Ptt;
 
         const Scalar c = Scalar(2) * m_input.d0 / m_input.R0;
         data.wallPressure = c * Ptt / lt2;
-        data.dWallPressure_dy = c * (Ptt_y / lt2 - Scalar(2) * Ptt * data.lt_y / lt3);
-        data.dWallPressure_dphi = c * Ptt_phi / lt2;
-        data.dWallPressure_dpv = c * Ptt_pv / lt2;
-        data.dWallPressure_dec = c * Ptt_ec / lt2;
+        data.dWallPressure_dy = c * (dPttDY / lt2 - Scalar(2) * Ptt * data.dLtDY / lt3);
+        data.dWallPressure_dphi = c * dPttDPhi / lt2;
+        data.dWallPressure_dpv = c * dPttDPv / lt2;
+        data.dWallPressure_dec = c * dPttDEc / lt2;
       }
 
     private:

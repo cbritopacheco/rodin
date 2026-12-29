@@ -116,7 +116,7 @@ namespace Rodin::Solid
     }
 
     /**
-     * @brief Derivative of the function of @ref getFaceBasis.
+     * @brief Reference derivative of a scalar face basis function.
      * @param fe Vector finite element of the face.
      * @param node Node of the element.
      * @param vdim Number of components of the vector.
@@ -238,32 +238,39 @@ namespace Rodin::Solid
           setTangents(tangents);
         }
 
-        /// @brief Returns a tangent, zero for the second one of a segment.
+        /**
+         * @brief Returns a tangent, zero for the second one of a segment.
+         * @param[in] j Reference coordinate index.
+         * @return Tangent vector in the selected direction.
+         */
         const Math::SpatialVector<Real>& getTangent(size_t j) const
         {
           return m_tangents[j];
         }
 
-        /// @brief Returns the sign that makes the cross product point outwards.
+        /// @return Sign that orients the cross product outwards.
         Real getOrientation() const
         {
           return m_orientation;
         }
 
-        /// @brief Returns the dimension of the face.
+        /// @return Dimension of the face.
         size_t getFaceDimension() const
         {
           return m_faceDimension;
         }
 
-        /// @brief Returns the dimension of the space.
+        /// @return Dimension of the embedding space.
         size_t getSpaceDimension() const
         {
           return m_spaceDimension;
         }
 
       private:
-        /// @brief Keeps the columns of the Jacobian of the face.
+        /**
+         * @brief Keeps the columns of the Jacobian of the face.
+         * @param[in] jacobian Jacobian of the face transformation.
+         */
         void setTangents(const Math::SpatialMatrix<Real>& jacobian)
         {
           for (size_t j = 0; j < 2; ++j)

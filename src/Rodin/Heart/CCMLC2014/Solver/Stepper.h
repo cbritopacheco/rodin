@@ -214,11 +214,17 @@ namespace Rodin::Heart::CCMLC2014::Solver
         m_x = packUnknowns(m_state);
       }
 
-      /// @brief Not copyable: the problem and solvers refer to their owner.
-      StepperT(const StepperT&) = delete;
+      /**
+       * @brief Not copyable: the problem and solvers refer to their owner.
+       * @param[in] other Source whose internal references cannot be copied.
+       */
+      StepperT(const StepperT& other) = delete;
 
-      /// @brief Not copyable: the problem and solvers refer to their owner.
-      StepperT& operator=(const StepperT&) = delete;
+      /**
+       * @brief Not copyable: the problem and solvers refer to their owner.
+       * @param[in] other Source whose internal references cannot be copied.
+       */
+      StepperT& operator=(const StepperT& other) = delete;
 
       /**
        * @brief Sets the Newton absolute residual tolerance.

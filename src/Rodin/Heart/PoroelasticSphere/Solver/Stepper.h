@@ -105,7 +105,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             m_system.getSolution().resize(Model::NumberOfVariables);
           }
 
-          /// @brief Problem bodies are not assigned into this specialized problem.
+          /// @return This problem with its original body unchanged.
           Parent& operator=(const ProblemBodyType&) override
           {
             return *this;
@@ -117,6 +117,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
            * The rows are divided by
            * Numerics::DynamicSystem::evaluateResidualScales, so the Newton
            * residual norm and its tolerances are dimensionless.
+           * @return This problem with the scaled Newton system assembled.
            */
           Problem& assemble() override
           {
@@ -148,7 +149,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             solver.solve(m_system);
           }
 
-          /// @brief Gets the mutable linear system.
+          /// @return Mutable linear system for the current Newton step.
           DenseLinearSystem& getLinearSystem() override
           {
             return m_system;
@@ -160,7 +161,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
             return m_system;
           }
 
-          /// @brief Polymorphically copies this stepper problem.
+          /// @return A newly allocated copy of this stepper problem.
           Problem* copy() const noexcept override
           {
             return new Problem(*this);
@@ -242,11 +243,17 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         m_x = packUnknowns(m_state);
       }
 
-      /// @brief Not copyable: the problem and solvers refer to their owner.
-      StepperT(const StepperT&) = delete;
+      /**
+       * @brief Not copyable: the problem and solvers refer to their owner.
+       * @param[in] other Source whose internal references cannot be copied.
+       */
+      StepperT(const StepperT& other) = delete;
 
-      /// @brief Not copyable: the problem and solvers refer to their owner.
-      StepperT& operator=(const StepperT&) = delete;
+      /**
+       * @brief Not copyable: the problem and solvers refer to their owner.
+       * @param[in] other Source whose internal references cannot be copied.
+       */
+      StepperT& operator=(const StepperT& other) = delete;
 
       /**
        * @brief Sets the Newton absolute residual tolerance.
@@ -405,31 +412,31 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         return m_report;
       }
 
-      /// @brief Returns the model input.
+      /// @return Model input parameters.
       const Input& getInput() const noexcept
       {
         return m_input;
       }
 
-      /// @brief Returns the current state.
+      /// @return Current state.
       const State& getState() const noexcept
       {
         return m_state;
       }
 
-      /// @brief Returns the stored time history.
+      /// @return Stored time history.
       const History& getHistory() const noexcept
       {
         return m_history;
       }
 
-      /// @brief Returns the most recent nonlinear solve report.
+      /// @return Most recent nonlinear solve report.
       const Report& getReport() const noexcept
       {
         return m_report;
       }
 
-      /// @brief Returns the packed unknown vector.
+      /// @return Packed unknown vector.
       const DenseVector& getUnknowns() const noexcept
       {
         return m_x;
@@ -468,6 +475,10 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         m_state.poreViscosity = evalData.poreViscosity;
       }
 
+      /**
+       * @param[in] s State to pack.
+       * @return State variables in the nonlinear solver ordering.
+       */
       static DenseVector packUnknowns(const State& s)
       {
         DenseVector x(Model::NumberOfVariables);
@@ -483,6 +494,12 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         return x;
       }
 
+      /**
+       * @param[in] x Packed unknowns.
+       * @param[in] base State supplying the remaining fields.
+       * @param[in] t Time of the new state.
+       * @return Updated state at the requested time.
+       */
       static State unpackUnknownsIntoState(
         const DenseVector& x, const State& base, Scalar t)
       {
@@ -502,6 +519,10 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         return s;
       }
 
+      /**
+       * @param[in] kc Active stiffness after the solve.
+       * @return Stiffness with small negative roundoff values set to zero.
+       */
       static Scalar normalizeActiveStiffness(Scalar kc)
       {
         if (kc < Scalar(0) && std::abs(kc) < Scalar(1e-14))

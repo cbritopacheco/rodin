@@ -312,14 +312,14 @@ namespace Rodin::Heart::PoroelasticSphere::Model
 
     Scalar lt = 1.0; ///< @f$ \bar\lambda_\theta @f$.
     Scalar lr = 1.0; ///< @f$ \bar\lambda_r @f$.
-    Scalar lt_y = 0.0; ///< @f$ \partial \bar\lambda_\theta / \partial y @f$.
-    Scalar lr_y = 0.0; ///< @f$ \partial \bar\lambda_r / \partial y @f$.
-    Scalar lr_phi = 0.0; ///< @f$ \partial \bar\lambda_r / \partial \bar\Phi @f$.
+    Scalar dLtDY = 0.0; ///< @f$ \partial \bar\lambda_\theta / \partial y @f$.
+    Scalar dLrDY = 0.0; ///< @f$ \partial \bar\lambda_r / \partial y @f$.
+    Scalar dLrDPhi = 0.0; ///< @f$ \partial \bar\lambda_r / \partial \bar\Phi @f$.
     Scalar ltDot = 0.0; ///< @f$ \dot{\bar\lambda}_\theta @f$.
-    Scalar ltDot_y = 0.0; ///< Total derivative wrt @f$ y @f$.
+    Scalar dLtDotDY = 0.0; ///< Total derivative wrt @f$ y @f$.
     Scalar lrDot = 0.0; ///< @f$ \dot{\bar\lambda}_r @f$.
-    Scalar lrDot_y = 0.0; ///< Total derivative wrt @f$ y @f$.
-    Scalar lrDot_phi = 0.0; ///< Total derivative wrt @f$ \bar\Phi @f$.
+    Scalar dLrDotDY = 0.0; ///< Total derivative wrt @f$ y @f$.
+    Scalar dLrDotDPhi = 0.0; ///< Total derivative wrt @f$ \bar\Phi @f$.
     Scalar thickness = 0.0; ///< Current thickness @f$ h_0 \bar\lambda_r @f$.
 
     Scalar lambdaMid = 1.0; ///< Hoop stretch of the contractile unit.
@@ -327,27 +327,52 @@ namespace Rodin::Heart::PoroelasticSphere::Model
       0.0; ///< Hoop Green-Lagrange strain @f$ e = \tfrac12(\lambda_\theta^2 - 1) @f$.
     Scalar diffGreen = 0.0; ///< @f$ \partial e / \partial y @f$.
 
-    Scalar PMR = 0.0, PMR_y = 0.0,
-           PMR_phi = 0.0; ///< Radial skeletal stress and derivatives.
-    Scalar PMt = 0.0, PMt_y = 0.0, PMt_phi = 0.0,
-           PMt_ec = 0.0; ///< Tangential skeletal stress and derivatives.
+    Scalar PMR = 0.0; ///< Radial skeletal stress.
+    Scalar dPMRDY =
+      0.0; ///< Radial skeletal stress derivative with respect to radial displacement.
+    Scalar dPMRDPhi =
+      0.0; ///< Radial skeletal stress derivative with respect to porosity.
+    Scalar PMt = 0.0; ///< Tangential skeletal stress.
+    Scalar dPMtDY =
+      0.0; ///< Tangential skeletal stress derivative with respect to radial displacement.
+    Scalar dPMtDPhi =
+      0.0; ///< Tangential skeletal stress derivative with respect to porosity.
+    Scalar dPMtDEc =
+      0.0; ///< Tangential skeletal stress derivative with respect to fiber deformation.
     Scalar Ptt =
       0.0; ///< Total tangential nominal stress @f$ \bar P_{\theta\theta} @f$.
 
     Scalar wallPressure =
       0.0; ///< Shell pressure law @f$ 2 h_0 \bar P_{\theta\theta} / (R_0 \lambda_\theta^2) @f$.
-    Scalar dWallPressure_dy = 0.0, dWallPressure_dphi = 0.0, dWallPressure_dpv = 0.0,
-           dWallPressure_dec = 0.0; ///< Derivatives of the wall pressure.
+    Scalar dWallPressure_dy =
+      0.0; ///< Wall pressure derivative with respect to radial displacement.
+    Scalar dWallPressure_dphi =
+      0.0; ///< Wall pressure derivative with respect to porosity.
+    Scalar dWallPressure_dpv =
+      0.0; ///< Wall pressure derivative with respect to ventricular pressure.
+    Scalar dWallPressure_dec =
+      0.0; ///< Wall pressure derivative with respect to fiber deformation.
 
     Scalar lambdaBar =
       0.0; ///< Multiplier @f$ \bar\lambda = -p_v/2 - P_{M,R}/\lambda_\theta^2 @f$.
-    Scalar dLambdaBar_dy = 0.0, dLambdaBar_dphi = 0.0, dLambdaBar_dpv = 0.0,
-           dLambdaBar_dec = 0.0; ///< Derivatives of @f$ \bar\lambda @f$.
+    Scalar dLambdaBar_dy =
+      0.0; ///< Constraint multiplier derivative with respect to radial displacement.
+    Scalar dLambdaBar_dphi =
+      0.0; ///< Constraint multiplier derivative with respect to porosity.
+    Scalar dLambdaBar_dpv =
+      0.0; ///< Constraint multiplier derivative with respect to ventricular pressure.
+    Scalar dLambdaBar_dec =
+      0.0; ///< Constraint multiplier derivative with respect to fiber deformation.
 
     Scalar pP = 0.0; ///< Storage pressure @f$ p_P(\bar\Phi) @f$.
     Scalar pf = 0.0; ///< Effective pore pressure @f$ \tilde p @f$.
-    Scalar dPf_dy = 0.0, dPf_dphi = 0.0, dPf_dpv = 0.0,
-           dPf_dec = 0.0; ///< Derivatives of @f$ \tilde p @f$.
+    Scalar dPf_dy =
+      0.0; ///< Pore pressure derivative with respect to radial displacement.
+    Scalar dPf_dphi = 0.0; ///< Pore pressure derivative with respect to porosity.
+    Scalar dPf_dpv =
+      0.0; ///< Pore pressure derivative with respect to ventricular pressure.
+    Scalar dPf_dec =
+      0.0; ///< Pore pressure derivative with respect to fiber deformation.
 
     Scalar perfusionLumped =
       0.0; ///< Lumped supply @f$ \gamma_{ar}(p_{ar} - \tilde p) @f$.
@@ -356,8 +381,15 @@ namespace Rodin::Heart::PoroelasticSphere::Model
     Scalar shearRate = 0.0; ///< Effective pore shear rate.
     Scalar poreViscosity = 0.0; ///< Effective pore viscosity.
     Scalar netPerfusion = 0.0; ///< @f$ Q_{ar} - Q_{ven} @f$.
-    Scalar dNet_dy = 0.0, dNet_dphi = 0.0, dNet_dpv = 0.0, dNet_dpar = 0.0,
-           dNet_dec = 0.0; ///< Derivatives of @f$ Q_{ar} - Q_{ven} @f$.
+    Scalar dNet_dy =
+      0.0; ///< Net perfusion derivative with respect to radial displacement.
+    Scalar dNet_dphi = 0.0; ///< Net perfusion derivative with respect to porosity.
+    Scalar dNet_dpv =
+      0.0; ///< Net perfusion derivative with respect to ventricular pressure.
+    Scalar dNet_dpar =
+      0.0; ///< Net perfusion derivative with respect to arterial pressure.
+    Scalar dNet_dec =
+      0.0; ///< Net perfusion derivative with respect to fiber deformation.
 
     Scalar externalArterialOutflow =
       0.0; ///< External flow drawn from the proximal Windkessel node (@ref InputT::qArterialExternal).

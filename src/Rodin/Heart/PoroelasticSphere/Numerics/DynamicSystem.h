@@ -61,7 +61,10 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
   class DynamicSystem
   {
     public:
-      /// @brief Construct the dynamic system assembler.
+      /**
+       * @brief Construct the dynamic system assembler.
+       * @param[in] input Model parameters.
+       */
       explicit DynamicSystem(const Input& input)
         : m_input(input),
           m_kinematics(input),
@@ -69,7 +72,15 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
           m_perfusion(input)
       {}
 
-      /// @brief Build intermediate evaluation data from candidate unknowns.
+      /**
+       * @brief Build intermediate evaluation data from candidate unknowns.
+       * @param[in] candidateUnknowns Trial values in solver order.
+       * @param[in] currentState State at the start of the step.
+       * @param[in] previousState State one step earlier.
+       * @param[in] tnp1 Time at the end of the step.
+       * @param[in] dt Step length.
+       * @param[out] evalData Intermediate values for the residual and Jacobian.
+       */
       template <class DenseVector, class StateType, class EvalData>
       void buildEvalData(const DenseVector& candidateUnknowns,
         const StateType& currentState, const StateType& previousState,
@@ -102,7 +113,11 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         evaluateValveDiagnostics(evalData);
       }
 
-      /// @brief Evaluate the coupled 0D residual vector.
+      /**
+       * @brief Evaluate the coupled 0D residual vector.
+       * @param[in] evalData Trial state and its derived quantities.
+       * @param[out] residualVector Residual in solver order.
+       */
       template <class DenseVector, class EvalData>
       void evaluateResidual(const EvalData& evalData, DenseVector& residualVector) const
       {
@@ -175,10 +190,15 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         }
       }
 
-      /// @brief Assemble the exact Jacobian of the coupled residual.
+      /**
+       * @brief Assemble the exact Jacobian of the coupled residual.
+       * @param[in] evalData Trial state and its derived quantities.
+       * @param[out] jacobianMatrix Derivatives of the coupled residual.
+       * @param[in] dt Step length retained for compatibility with the stepper. The coefficients use evalData.
+       */
       template <class DenseMatrix, class EvalData>
       void evaluateJacobian(const EvalData& evalData, DenseMatrix& jacobianMatrix,
-        typename DenseMatrix::Scalar) const
+        [[maybe_unused]] typename DenseMatrix::Scalar dt) const
       {
         using Scalar = typename DenseMatrix::Scalar;
         jacobianMatrix.resize(Model::NumberOfVariables, Model::NumberOfVariables);
@@ -329,6 +349,10 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
       }
 
     private:
+      /**
+       * @param[in] data Trial state and time history.
+       * @return Differentiation coefficients for the current step.
+       */
       template <class EvalData>
       auto getTimeCoefficients(const EvalData& data) const
       {
@@ -336,6 +360,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
           m_input.timeScheme, data.sn.t, data.snm1.t, data.dt);
       }
 
+      /// @param[in,out] data Trial state receiving stretches and wall stresses.
       template <class EvalData>
       void evaluateKinematicsAndStresses(EvalData& data) const
       {
@@ -365,6 +390,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         m_perfusion.evaluate(data);
       }
 
+      /// @param[in,out] data Trial state receiving active contraction rates.
       template <class EvalData>
       void evaluateActiveDiagnostics(EvalData& data) const
       {
@@ -381,6 +407,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         data.active.recruitmentFraction = active.recruitment;
       }
 
+      /// @param[in,out] data Trial state receiving valve flows and derivatives.
       template <class EvalData>
       void evaluateValveDiagnostics(EvalData& data) const
       {

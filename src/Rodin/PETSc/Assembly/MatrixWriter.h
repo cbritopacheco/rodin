@@ -118,9 +118,11 @@ namespace Rodin::PETSc::Assembly
         check(MatSeqAIJGetArray(m_matrix, &m_values));
       }
 
-      MatrixWriter(const MatrixWriter&) = delete;
+      /// @param[in] other Source whose internal references cannot be copied.
+      MatrixWriter(const MatrixWriter& other) = delete;
 
-      MatrixWriter& operator=(const MatrixWriter&) = delete;
+      /// @param[in] other Source whose internal references cannot be copied.
+      MatrixWriter& operator=(const MatrixWriter& other) = delete;
 
       /// @brief Closes the operator.
       ~MatrixWriter()

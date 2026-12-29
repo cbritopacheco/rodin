@@ -46,6 +46,7 @@ namespace Rodin::Math
   class BackwardDifferences
   {
     public:
+      /// @brief Scalar type of the coefficients and time steps.
       using Real = Rodin::Real;
 
       /// @brief Largest order.

@@ -83,24 +83,24 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
         const Scalar J = data.J;
 
         data.lt = lt;
-        data.lt_y = Scalar(1) / R0;
+        data.dLtDY = Scalar(1) / R0;
         data.lr = J / lt2;
-        data.lr_y = -Scalar(2) * J / lt3 * data.lt_y;
-        data.lr_phi = Scalar(1) / lt2;
+        data.dLrDY = -Scalar(2) * J / lt3 * data.dLtDY;
+        data.dLrDPhi = Scalar(1) / lt2;
         data.thickness = h0 * data.lr;
 
         data.ltDot = data.yDot / R0;
-        data.ltDot_y = data.a0 / R0;
+        data.dLtDotDY = data.a0 / R0;
         data.lrDot = data.phiDot / lt2 - Scalar(2) * J * data.ltDot / lt3;
-        data.lrDot_y = -Scalar(2) * data.phiDot * data.lt_y / lt3 -
-          Scalar(2) * J * data.ltDot_y / lt3 +
-          Scalar(6) * J * data.ltDot * data.lt_y / lt4;
-        data.lrDot_phi = data.a0 / lt2 - Scalar(2) * data.ltDot / lt3;
+        data.dLrDotDY = -Scalar(2) * data.phiDot * data.dLtDY / lt3 -
+          Scalar(2) * J * data.dLtDotDY / lt3 +
+          Scalar(6) * J * data.ltDot * data.dLtDY / lt4;
+        data.dLrDotDPhi = data.a0 / lt2 - Scalar(2) * data.ltDot / lt3;
 
         // Hoop Green-Lagrange strain of the single contractile unit.
         data.lambdaMid = lt;
         data.strain1D = Scalar(0.5) * (lt2 - Scalar(1));
-        data.diffGreen = lt * data.lt_y;
+        data.diffGreen = lt * data.dLtDY;
       }
 
     private:

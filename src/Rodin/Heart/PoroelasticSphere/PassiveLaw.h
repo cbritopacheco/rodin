@@ -71,12 +71,15 @@ namespace Rodin::Heart
         Scalar brt = Scalar(0); ///< Coupling exponent @f$ b_{r\theta} @f$.
       };
 
-      /// @brief Constructs the law with a parameter set.
+      /**
+       * @brief Constructs the law with a parameter set.
+       * @param[in] params Material parameters.
+       */
       explicit UsykSphericalEnergy(const Parameters& params = Parameters())
         : m_params(params)
       {}
 
-      /// @brief Returns the parameter set.
+      /// @return Material parameters.
       const Parameters& getParameters() const noexcept
       {
         return m_params;
@@ -86,6 +89,7 @@ namespace Rodin::Heart
        * @brief Radial Piola components and their tangent.
        * @param[in] lr Radial stretch @f$ \lambda_r @f$.
        * @param[in] lt Hoop stretch @f$ \lambda_\theta @f$.
+       * @return Piola stress components and their stretch derivatives.
        */
       RadialPiolaStress<Scalar> radialStress(const Scalar lr, const Scalar lt) const
       {
@@ -134,6 +138,7 @@ namespace Rodin::Heart
      * @param[in] law Usyk energy.
      * @param[in] lr Radial stretch.
      * @param[in] lt Hoop stretch.
+     * @return Piola stress components and their stretch derivatives.
      */
     template <class PassiveEnergyLaw>
     RadialPiolaStress<Scalar> operator()(
@@ -188,37 +193,37 @@ namespace Rodin::Heart
       const Scalar J4 = lt * lt;
 
       // First derivatives.
-      const Scalar J1_r = (Scalar(4) * third) *
+      const Scalar dJ1DR = (Scalar(4) * third) *
         (p(lr, third) * p(lt, -4 * third) - p(lr, -5 * third) * p(lt, 2 * third));
-      const Scalar J1_t = (Scalar(4) * third) *
+      const Scalar dJ1DT = (Scalar(4) * third) *
         (-p(lr, 4 * third) * p(lt, -7 * third) + p(lr, -2 * third) * p(lt, -third));
-      const Scalar J2_r = (Scalar(4) * third) *
+      const Scalar dJ2DR = (Scalar(4) * third) *
         (p(lr, -third) * p(lt, -2 * third) - p(lr, -7 * third) * p(lt, 4 * third));
-      const Scalar J2_t = (Scalar(4) * third) *
+      const Scalar dJ2DT = (Scalar(4) * third) *
         (-p(lr, 2 * third) * p(lt, -5 * third) + p(lr, -4 * third) * p(lt, third));
-      const Scalar J4_t = Scalar(2) * lt;
+      const Scalar dJ4DT = Scalar(2) * lt;
 
       // Second derivatives.
       const Scalar ninth = third * third;
-      const Scalar J1_rr = ninth *
+      const Scalar dJ1DRr = ninth *
         (Scalar(4) * p(lr, -2 * third) * p(lt, -4 * third) +
           Scalar(20) * p(lr, -8 * third) * p(lt, 2 * third));
-      const Scalar J1_rt = -ninth *
+      const Scalar dJ1DRt = -ninth *
         (Scalar(16) * p(lr, third) * p(lt, -7 * third) +
           Scalar(8) * p(lr, -5 * third) * p(lt, -third));
-      const Scalar J1_tt = ninth *
+      const Scalar dJ1DTt = ninth *
         (Scalar(28) * p(lr, 4 * third) * p(lt, -10 * third) -
           Scalar(4) * p(lr, -2 * third) * p(lt, -4 * third));
-      const Scalar J2_rr = ninth *
+      const Scalar dJ2DRr = ninth *
         (-Scalar(4) * p(lr, -4 * third) * p(lt, -2 * third) +
           Scalar(28) * p(lr, -10 * third) * p(lt, 4 * third));
-      const Scalar J2_rt = -ninth *
+      const Scalar dJ2DRt = -ninth *
         (Scalar(8) * p(lr, -third) * p(lt, -5 * third) +
           Scalar(16) * p(lr, -7 * third) * p(lt, third));
-      const Scalar J2_tt = ninth *
+      const Scalar dJ2DTt = ninth *
         (Scalar(20) * p(lr, 2 * third) * p(lt, -8 * third) +
           Scalar(4) * p(lr, -4 * third) * p(lt, -2 * third));
-      const Scalar J4_tt = Scalar(2);
+      const Scalar dJ4DTt = Scalar(2);
 
       const ReducedInvariants<Scalar> I{J1, J2, J4};
       const auto D = law.evaluate(I);
@@ -234,24 +239,24 @@ namespace Rodin::Heart
       const Scalar W44 = D.hess.d2W_dJ4dJ4;
 
       // dW_a / dlr and dW_a / dlt by the chain rule through (J1, J2, J4).
-      const Scalar W1_r = W11 * J1_r + W12 * J2_r;
-      const Scalar W2_r = W12 * J1_r + W22 * J2_r;
-      const Scalar W4_r = W14 * J1_r + W24 * J2_r;
-      const Scalar W1_t = W11 * J1_t + W12 * J2_t + W14 * J4_t;
-      const Scalar W2_t = W12 * J1_t + W22 * J2_t + W24 * J4_t;
-      const Scalar W4_t = W14 * J1_t + W24 * J2_t + W44 * J4_t;
+      const Scalar dW1DR = W11 * dJ1DR + W12 * dJ2DR;
+      const Scalar dW2DR = W12 * dJ1DR + W22 * dJ2DR;
+      const Scalar dW4DR = W14 * dJ1DR + W24 * dJ2DR;
+      const Scalar dW1DT = W11 * dJ1DT + W12 * dJ2DT + W14 * dJ4DT;
+      const Scalar dW2DT = W12 * dJ1DT + W22 * dJ2DT + W24 * dJ4DT;
+      const Scalar dW4DT = W14 * dJ1DT + W24 * dJ2DT + W44 * dJ4DT;
 
       RadialPiolaStress<Scalar> out;
-      out.PRR = W1 * J1_r + W2 * J2_r;
-      out.Ptt = Scalar(0.5) * (W1 * J1_t + W2 * J2_t + W4 * J4_t);
+      out.PRR = W1 * dJ1DR + W2 * dJ2DR;
+      out.Ptt = Scalar(0.5) * (W1 * dJ1DT + W2 * dJ2DT + W4 * dJ4DT);
 
-      out.dPRR_dlr = W1_r * J1_r + W1 * J1_rr + W2_r * J2_r + W2 * J2_rr;
-      out.dPRR_dlt = W1_t * J1_r + W1 * J1_rt + W2_t * J2_r + W2 * J2_rt;
+      out.dPRR_dlr = dW1DR * dJ1DR + W1 * dJ1DRr + dW2DR * dJ2DR + W2 * dJ2DRr;
+      out.dPRR_dlt = dW1DT * dJ1DR + W1 * dJ1DRt + dW2DT * dJ2DR + W2 * dJ2DRt;
       out.dPtt_dlr = Scalar(0.5) *
-        (W1_r * J1_t + W1 * J1_rt + W2_r * J2_t + W2 * J2_rt + W4_r * J4_t);
+        (dW1DR * dJ1DT + W1 * dJ1DRt + dW2DR * dJ2DT + W2 * dJ2DRt + dW4DR * dJ4DT);
       out.dPtt_dlt = Scalar(0.5) *
-        (W1_t * J1_t + W1 * J1_tt + W2_t * J2_t + W2 * J2_tt + W4_t * J4_t +
-          W4 * J4_tt);
+        (dW1DT * dJ1DT + W1 * dJ1DTt + dW2DT * dJ2DT + W2 * dJ2DTt + dW4DT * dJ4DT +
+          W4 * dJ4DTt);
       return out;
     }
   };

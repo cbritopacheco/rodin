@@ -37,6 +37,10 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
   /**
    * @brief Carreau-Yasuda dynamic viscosity and its shear-rate derivative.
    * @tparam Params Parameter type with eta0, etaInf, lambda, n, a.
+   * @param[in] cy Carreau-Yasuda parameters.
+   * @param[in] g Shear rate.
+   * @param[out] nu Dynamic viscosity.
+   * @param[out] dnu Derivative of viscosity with respect to shear rate.
    */
   template <class Params, class Scalar>
   inline void carreauYasuda(const Params& cy, Scalar g, Scalar& nu, Scalar& dnu)
@@ -62,7 +66,10 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
   class PerfusionEvaluator
   {
     public:
-      /// @brief Construct with model input parameters.
+      /**
+       * @brief Construct with model input parameters.
+       * @param[in] input Model parameters.
+       */
       explicit PerfusionEvaluator(const Input& input)
         : m_input(input)
       {}
@@ -73,6 +80,9 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
        * Beyond @f$ z_c @f$ (fraction of @f$ \Delta\Phi_{max} @f$) the law is
        * continued linearly so that Newton trials outside the constitutive
        * domain stay finite; converged states inside it are unaffected.
+       * @param[in] phi Lagrangian porosity.
+       * @param[out] pP Storage pressure.
+       * @param[out] dpP Pressure derivative with respect to porosity.
        */
       template <class Scalar>
       void storage(Scalar phi, Scalar& pP, Scalar& dpP) const
@@ -98,6 +108,7 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
        * @brief Evaluate @f$ \tilde p @f$, @f$ Q_{ar} @f$, @f$ Q_{ven} @f$.
        *
        * Requires kinematics, @f$ \bar\lambda @f$ and the external supply.
+       * @param[in,out] data Trial state receiving perfusion rates and their derivatives.
        */
       template <class EvalData>
       void evaluate(EvalData& data) const
@@ -119,29 +130,30 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
         data.perfusionLumped = gAr * (data.par - data.pf);
         data.qArterial = data.perfusionLumped + data.externalPerfusionInflow;
         const Scalar Qa = data.qArterial;
-        const Scalar Qa_y = -gAr * data.dPf_dy;
-        const Scalar Qa_phi = -gAr * data.dPf_dphi;
-        const Scalar Qa_pv = -gAr * data.dPf_dpv;
-        const Scalar Qa_par = gAr;
-        const Scalar Qa_ec = -gAr * data.dPf_dec;
+        const Scalar dQaDY = -gAr * data.dPf_dy;
+        const Scalar dQaDPhi = -gAr * data.dPf_dphi;
+        const Scalar dQaDPv = -gAr * data.dPf_dpv;
+        const Scalar dQaDPar = gAr;
+        const Scalar dQaDEc = -gAr * data.dPf_dec;
 
         // Effective pore shear rate.
         const Scalar K = m_input.permeability;
         assert(K > Scalar(0) && data.phi > Scalar(0));
         const Scalar S2 = data.lr / (data.lt * data.lt * K * data.phi);
-        const Scalar S2_y = S2 * (data.lr_y / data.lr - Scalar(2) * data.lt_y / data.lt);
-        const Scalar S2_phi = S2 * (data.lr_phi / data.lr - Scalar(1) / data.phi);
+        const Scalar dS2DY =
+          S2 * (data.dLrDY / data.lr - Scalar(2) * data.dLtDY / data.lt);
+        const Scalar dS2DPhi = S2 * (data.dLrDPhi / data.lr - Scalar(1) / data.phi);
         const Scalar c =
           m_input.poreShearFactor * m_input.poreShearFactor / (data.Aw0 * data.Aw0);
         const Scalar eps = m_input.poreViscosity.shearRegularization;
         const Scalar g = std::sqrt(c * S2 * Qa * Qa + eps * eps);
         data.shearRate = g;
         const Scalar k = Scalar(0.5) * c / g;
-        const Scalar g_y = k * (S2_y * Qa * Qa + Scalar(2) * S2 * Qa * Qa_y);
-        const Scalar g_phi = k * (S2_phi * Qa * Qa + Scalar(2) * S2 * Qa * Qa_phi);
-        const Scalar g_pv = k * Scalar(2) * S2 * Qa * Qa_pv;
-        const Scalar g_par = k * Scalar(2) * S2 * Qa * Qa_par;
-        const Scalar g_ec = k * Scalar(2) * S2 * Qa * Qa_ec;
+        const Scalar dGDY = k * (dS2DY * Qa * Qa + Scalar(2) * S2 * Qa * dQaDY);
+        const Scalar dGDPhi = k * (dS2DPhi * Qa * Qa + Scalar(2) * S2 * Qa * dQaDPhi);
+        const Scalar dGDPv = k * Scalar(2) * S2 * Qa * dQaDPv;
+        const Scalar dGDPar = k * Scalar(2) * S2 * Qa * dQaDPar;
+        const Scalar dGDEc = k * Scalar(2) * S2 * Qa * dQaDEc;
 
         Scalar nu = 0, nu_g = 0;
         carreauYasuda(m_input.poreViscosity, g, nu, nu_g);
@@ -156,11 +168,11 @@ namespace Rodin::Heart::PoroelasticSphere::Physics
 
         // Net source Q = Q_ar - Q_ven and its derivatives.
         data.netPerfusion = data.qArterial - data.qVenous;
-        data.dNet_dy = Qa_y - (b * data.dPf_dy + a * g_y);
-        data.dNet_dphi = Qa_phi - (b * data.dPf_dphi + a * g_phi);
-        data.dNet_dpv = Qa_pv - (b * data.dPf_dpv + a * g_pv);
-        data.dNet_dpar = Qa_par - a * g_par;
-        data.dNet_dec = Qa_ec - (b * data.dPf_dec + a * g_ec);
+        data.dNet_dy = dQaDY - (b * data.dPf_dy + a * dGDY);
+        data.dNet_dphi = dQaDPhi - (b * data.dPf_dphi + a * dGDPhi);
+        data.dNet_dpv = dQaDPv - (b * data.dPf_dpv + a * dGDPv);
+        data.dNet_dpar = dQaDPar - a * dGDPar;
+        data.dNet_dec = dQaDEc - (b * data.dPf_dec + a * dGDEc);
       }
 
     private:
