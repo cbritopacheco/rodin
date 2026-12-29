@@ -31,16 +31,7 @@ struct P1Mesh
     RealView volume;      ///< Lumped volume of a vertex.
 };
 
-  /// @brief Uploads host values. @return Device copy.
-template <class T>
-::Kokkos::View<T*, Memory> upload(const std::string& name, const T* data, size_t n)
-{
-  ::Kokkos::View<T*, Memory> device(
-    ::Kokkos::view_alloc(name, ::Kokkos::WithoutInitializing), n);
-  ::Kokkos::View<const T*, ::Kokkos::HostSpace, ::Kokkos::MemoryUnmanaged> host(data, n);
-  ::Kokkos::deep_copy(device, host);
-  return device;
-}
+#include "../device.inc"
 
   /// @brief Copies host values to a device view of the same size.
 void toDevice(const Real* data, const RealView& device)

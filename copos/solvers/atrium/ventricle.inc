@@ -106,6 +106,9 @@
     return input;
   }
 
+  /// How far below the atrium the pressure of the ventricle starts (Pa).
+  constexpr Real ventricleOffset = 100;
+
   /**
    * @brief Sets the solver of the lumped ventricle and its state at time zero.
    * @param ventricle Ventricle.
@@ -114,7 +117,7 @@
   [[maybe_unused]] void startVentricle(Ventricle& ventricle, const Ventricle::Input& input)
   {
     Ventricle::State state;
-    state.pv = input.pAt(0) - 100.0;
+    state.pv = input.pAt(0) - ventricleOffset;
     state.par = 11000.0;
     state.pd = 10000.0;
     state.w = input.m0(state.ec);

@@ -14,9 +14,11 @@
 #ifndef COPOS_SOLVERS_ATRIUM_GPU_SERIALKOKKOS_H
 #define COPOS_SOLVERS_ATRIUM_GPU_SERIALKOKKOS_H
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <string>
 #include <vector>
 
 #define KOKKOS_INLINE_FUNCTION inline
@@ -36,6 +38,10 @@ struct View
     : values(std::make_shared<std::vector<T>>(n, T()))
   {}
 
+  View(const std::string&, size_t n)
+    : View(n)
+  {}
+
   T& operator()(long i) const
   {
     return (*values)[static_cast<size_t>(i)];
@@ -52,6 +58,22 @@ using IntView = View<int>;
 
 struct Exec
 {};
+
+/// @brief Copies values of the host to an array of the device. @return The array.
+template <class T>
+View<T> upload(const std::string&, const T* data, size_t n)
+{
+  View<T> out(n);
+  std::copy(data, data + n, out.values->begin());
+  return out;
+}
+
+/// @brief Copies an array of the device to the host. @return The copy.
+template <class T>
+std::vector<T> download(const View<T>& device)
+{
+  return *device.values;
+}
 
 namespace Kokkos
 {
@@ -97,6 +119,12 @@ namespace Kokkos
       value = std::numeric_limits<T>::max();
     }
   };
+
+  template <class T>
+  void atomic_add(T* sum, T value)
+  {
+    *sum += value;
+  }
 
   template <class Policy, class Kernel>
   void parallel_for(const char*, Policy policy, Kernel kernel)
