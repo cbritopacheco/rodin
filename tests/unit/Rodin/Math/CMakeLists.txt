@@ -159,3 +159,7 @@ rodin_discover_tests(RodinMathVectorContractTest PROPERTIES LABELS unit)
 add_executable(RodinMathMatrixContractTest MatrixContractTest.cpp)
 target_link_libraries(RodinMathMatrixContractTest PRIVATE GTest::gtest_main Rodin::Math)
 rodin_discover_tests(RodinMathMatrixContractTest PROPERTIES LABELS unit)
+
+add_executable(RodinMathBackwardDifferencesTest BackwardDifferencesTest.cpp)
+target_link_libraries(RodinMathBackwardDifferencesTest PRIVATE GTest::gtest_main Rodin::Math)
+rodin_discover_tests(RodinMathBackwardDifferencesTest PROPERTIES LABELS unit)
