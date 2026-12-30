@@ -129,3 +129,6 @@ endif()
 # Flow, rheology, thrombosis and wall of the atrium on the device. The checks
 # of its pieces run on the CPU and do not need Kokkos.
 add_subdirectory(atrium/gpu)
+
+# Artery with an aneurysm: shell wall, preload and Robin-Robin coupling.
+add_subdirectory(aneurysm)
