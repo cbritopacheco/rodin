@@ -17,3 +17,24 @@ if (RODIN_BUILD_COPOS_TESTS)
       ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMP_PROC_BIND=false")
   endforeach()
 endif()
+
+# The meshes of the blood are kept as plain gzip files; the programs and their
+# checks read them from the build tree.
+set(COPOS_ANEURYSM_MESHES ${CMAKE_CURRENT_BINARY_DIR}/meshes)
+file(MAKE_DIRECTORY ${COPOS_ANEURYSM_MESHES})
+file(GLOB archives ${CMAKE_CURRENT_SOURCE_DIR}/meshes/*.mesh.gz)
+find_program(COPOS_GZIP gzip)
+foreach(archive ${archives})
+  get_filename_component(name ${archive} NAME_WLE)
+  if (COPOS_GZIP AND ${archive} IS_NEWER_THAN ${COPOS_ANEURYSM_MESHES}/${name})
+    execute_process(COMMAND ${COPOS_GZIP} -dc ${archive}
+      OUTPUT_FILE ${COPOS_ANEURYSM_MESHES}/${name})
+  endif()
+endforeach()
+
+# The blood on the CPU and on the device, each with the wall above.
+foreach(side cpu gpu)
+  if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${side}/CMakeLists.txt)
+    add_subdirectory(${side})
+  endif()
+endforeach()
