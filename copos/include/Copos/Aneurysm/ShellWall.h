@@ -72,8 +72,12 @@ namespace Copos::Aneurysm
     /// Factor of the stabilisation of the pressure along the layer, see WedgeElement.
     Real stabilization = 0.1;
 
-    /// Factor of the stabilisation of the pressure across the thickness.
-    Real stabilizationAcross = 1.0;
+    /**
+     * Factor of the stabilisation of the pressure across the thickness. It stays at
+     * zero: the changes of thickness of the wedges make it needless, and a positive
+     * value makes the wall too soft in bending.
+     */
+    Real stabilizationAcross = 0.0;
 
     /// Stiffness of the supports of a node over @f$ \mu e @f$ of the artery.
     Real supportFactor = 1.0e4;
@@ -196,7 +200,7 @@ namespace Copos::Aneurysm
         const bool hasRim = std::find(m_surface.opening.begin(), m_surface.opening.end(),
                               0) != m_surface.opening.end();
         m_modeCount = hasRim ? RigidModes : 0;
-        const int size = Unknowns * 2 * m_count + m_modeCount;
+        const int size = getSpringOffset() + m_modeCount;
         m_state.setZero(size);
         m_old.setZero(size);
         m_velocity.setZero(size);
@@ -214,6 +218,24 @@ namespace Copos::Aneurysm
       {
         m_solver = std::move(solver);
         m_hasFactors = false;
+      }
+
+      /**
+       * @brief Place of the changes of thickness among the unknowns.
+       * @return Number of the one of the first vertex; they follow those of the nodes.
+       */
+      int getThicknessOffset() const
+      {
+        return Unknowns * 2 * m_count;
+      }
+
+      /**
+       * @brief Place of the forces of the springs of the rigid motions.
+       * @return Number of the first one; they are the last unknowns.
+       */
+      int getSpringOffset() const
+      {
+        return getThicknessOffset() + m_count;
       }
 
       /// @brief Vertices of the lumen. @return Their number; the wall has twice as many.
@@ -234,7 +256,11 @@ namespace Copos::Aneurysm
         return m_parameters;
       }
 
-      /// @brief Unknowns of the wall. @return Displacements and pressure, node by node.
+      /**
+       * @brief Unknowns of the wall.
+       * @return Displacements and pressure, node by node, then the change of thickness
+       *         over each vertex and then the forces of the springs.
+       */
       const Eigen::VectorXd& getState() const
       {
         return m_state;
@@ -423,8 +449,8 @@ namespace Copos::Aneurysm
           m_velocity(Unknowns * n + 3) = 0;
           m_acceleration(Unknowns * n + 3) = 0;
         }
-        m_velocity.tail(m_modeCount).setZero();
-        m_acceleration.tail(m_modeCount).setZero();
+        m_velocity.tail(m_count + m_modeCount).setZero();
+        m_acceleration.tail(m_count + m_modeCount).setZero();
       }
 
       /**
@@ -812,7 +838,22 @@ namespace Copos::Aneurysm
             neighbours[a].insert(nodes.begin(), nodes.end());
         }
         std::vector<Eigen::Triplet<Real>> entries;
-        const int tail = Unknowns * 2 * m_count;
+        const int tail = getSpringOffset();
+        const int thickness = getThicknessOffset();
+        for (int v = 0; v < m_count; ++v)
+        {
+          // The change of thickness over a vertex meets every unknown of its wedges.
+          for (const int b : neighbours[v])
+          {
+            if (b < m_count)
+              entries.emplace_back(thickness + v, thickness + b, 0.0);
+            for (int j = 0; j < Unknowns; ++j)
+            {
+              entries.emplace_back(thickness + v, Unknowns * b + j, 0.0);
+              entries.emplace_back(Unknowns * b + j, thickness + v, 0.0);
+            }
+          }
+        }
         for (int mode = 0; mode < m_modeCount; ++mode)
         {
           entries.emplace_back(tail + mode, tail + mode, 0.0);
@@ -871,13 +912,16 @@ namespace Copos::Aneurysm
             const auto nodes = getWedge(t);
             WedgeElement::NodeMatrix d;
             WedgeElement::NodeVector p;
+            WedgeElement::ModeVector theta;
             for (int a = 0; a < WedgeElement::Nodes; ++a)
             {
               d.row(a) = state.segment<3>(Unknowns * nodes[a]).transpose();
               p(a) = state(Unknowns * nodes[a] + 3);
             }
+            for (int a = 0; a < WedgeElement::Modes; ++a)
+              theta(a) = state(getThicknessOffset() + nodes[a]);
             measures[t - begin] = m_elements[t].compute(getMaterial(t), m_tau[t], d, p,
-              residuals[t - begin], withTangent ? &tangents[t - begin] : nullptr);
+              theta, residuals[t - begin], withTangent ? &tangents[t - begin] : nullptr);
           }
           for (std::ptrdiff_t t = begin; t < end; ++t)
           {
@@ -936,21 +980,20 @@ namespace Copos::Aneurysm
           [&](std::size_t, const auto& nodes, const auto& measures, const auto& force,
             const auto* slope) {
             smallest = std::min(smallest, measures.smallestRatio);
-            for (int a = 0; a < WedgeElement::Nodes; ++a)
+            std::array<int, WedgeElement::Size> rows;
+            for (int a = 0; a < WedgeElement::Size; ++a)
             {
-              residual.segment<Unknowns>(Unknowns * nodes[a]) +=
-                force.template segment<Unknowns>(Unknowns * a);
+              static constexpr int OfNodes = WedgeElement::Nodes * Unknowns;
+              rows[a] = a < OfNodes ? Unknowns * nodes[a / Unknowns] + a % Unknowns
+                                    : getThicknessOffset() + nodes[a - OfNodes];
+              residual(rows[a]) += force(a);
             }
             if (!slope)
               return;
             for (int a = 0; a < WedgeElement::Size; ++a)
             {
-              const int row = Unknowns * nodes[a / Unknowns] + a % Unknowns;
               for (int b = 0; b < WedgeElement::Size; ++b)
-              {
-                m_matrix.coeffRef(row, Unknowns * nodes[b / Unknowns] + b % Unknowns) +=
-                  (*slope)(a, b);
-              }
+                m_matrix.coeffRef(rows[a], rows[b]) += (*slope)(a, b);
             }
           },
           withTangent);
@@ -1067,7 +1110,7 @@ namespace Copos::Aneurysm
           }
         }
         // Force f of each spring of a rigid motion: f m on the nodes, and m . d = f / k.
-        const int tail = Unknowns * 2 * m_count;
+        const int tail = getSpringOffset();
         for (std::size_t k = 0; k < m_modes.size(); ++k)
         {
           const auto& mode = m_modes[k];

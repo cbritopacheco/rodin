@@ -40,19 +40,25 @@ namespace
     return mean / wall.getVertexCount();
   }
 
-  /// @brief Error of the inflation of half a sphere, relative to the displacement.
-  Real getSphereError(const WallMaterial& sac, int level, Real across)
+  /**
+   * @brief Error of the inflation of half a sphere, relative to the displacement.
+   * @param[in] sac Wall.
+   * @param[in] level Subdivisions of the sphere.
+   * @param[in] exactThickness Thickness of the exact solution over that of the wall;
+   *            the control compares with the sphere of another thickness.
+   * @return Inflated radius less the exact one, over the exact displacement.
+   */
+  Real getSphereError(const WallMaterial& sac, int level, Real exactThickness)
   {
     ShellParameters parameters;
     parameters.sac = sac;
     parameters.sac.bulk *= AlmostIncompressible;
-    parameters.stabilizationAcross = across;
     const Real radius = 3.5e-3;
     ShellWall wall(Test::makeHemisphere(radius, level, Region::Sac), parameters);
     if (!wall.solveStatic(Pressure, 4).isConverged)
       return std::numeric_limits<Real>::quiet_NaN();
-    const Real exact = Test::getInflatedRadius(
-      parameters.sac, radius, radius + parameters.sacThickness, Pressure, true);
+    const Real exact = Test::getInflatedRadius(parameters.sac, radius,
+      radius + exactThickness * parameters.sacThickness, Pressure, true);
     return (getRadius(wall, true) - exact) / (exact - radius);
   }
 
@@ -186,10 +192,9 @@ int main()
       std::abs(fine) < 0.006, "S1 inflated radius of the sphere, relative error", fine);
     check(std::abs(coarse) < 0.015, "S1 the same with half the vertices", coarse);
   }
-  // Control: without the stabilisation across the thickness the layer locks.
-  const Real locked = getSphereError(makeStiffSac(), 3, 0.0);
-  check(!(std::abs(locked) < 0.3), "S1 control: no stabilisation across locks the wall",
-    locked);
+  // Control: the exact sphere of a wall a tenth thicker is told apart.
+  const Real other = getSphereError(makeStiffSac(), 4, 1.1);
+  check(std::abs(other) > 0.03, "S1 control: a wall a tenth thicker is seen", other);
 
   // S2: a tube that keeps its length, the artery, with two rims.
   {

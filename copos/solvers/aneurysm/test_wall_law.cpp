@@ -13,6 +13,10 @@
  * derivative left out, which has to fail.
  */
 #include <random>
+#include <vector>
+
+#include <Eigen/Sparse>
+#include <Eigen/SparseLU>
 
 #include "../atrium/gpu/Check.h"
 #include "Copos/Aneurysm/WedgeElement.h"
@@ -109,15 +113,18 @@ namespace
     std::uniform_real_distribution<Real> random(-1.0, 1.0);
     WedgeElement::NodeMatrix d;
     WedgeElement::NodeVector p;
+    WedgeElement::ModeVector theta;
     for (int a = 0; a < WedgeElement::Nodes; ++a)
     {
       for (int c = 0; c < 3; ++c)
         d(a, c) = 1.0e-4 * random(engine); // a tenth of the edge
       p(a) = 0.2 * material.getShearModulus() * random(engine);
     }
+    for (int a = 0; a < WedgeElement::Modes; ++a)
+      theta(a) = 1.0e-4 * random(engine);
     WedgeElement::Residual residual;
     WedgeElement::Tangent tangent;
-    wedge.compute(material, stabilization, d, p, residual, &tangent);
+    wedge.compute(material, stabilization, d, p, theta, residual, &tangent);
     if (isControl)
       tangent.block<3, 3>(0, 4).setZero(); // one block of nine left out
 
@@ -126,7 +133,9 @@ namespace
     Real error = 0;
     for (int k = 0; k < WedgeElement::Size; ++k)
     {
-      const bool isPressure = k % WedgeElement::Unknowns == 3;
+      static constexpr int OfNodes = WedgeElement::Nodes * WedgeElement::Unknowns;
+      const bool isThickness = k >= OfNodes;
+      const bool isPressure = !isThickness && k % WedgeElement::Unknowns == 3;
       const Real step = isPressure ? 1e-6 * material.getShearModulus() : 1e-9;
       WedgeElement::Residual up;
       WedgeElement::Residual down;
@@ -134,7 +143,14 @@ namespace
       auto dDown = d;
       auto pUp = p;
       auto pDown = p;
-      if (isPressure)
+      auto thetaUp = theta;
+      auto thetaDown = theta;
+      if (isThickness)
+      {
+        thetaUp(k - OfNodes) += step;
+        thetaDown(k - OfNodes) -= step;
+      }
+      else if (isPressure)
       {
         pUp(k / 4) += step;
         pDown(k / 4) -= step;
@@ -144,12 +160,141 @@ namespace
         dUp(k / 4, k % 4) += step;
         dDown(k / 4, k % 4) -= step;
       }
-      wedge.compute(material, stabilization, dUp, pUp, up, nullptr);
-      wedge.compute(material, stabilization, dDown, pDown, down, nullptr);
+      wedge.compute(material, stabilization, dUp, pUp, thetaUp, up, nullptr);
+      wedge.compute(material, stabilization, dDown, pDown, thetaDown, down, nullptr);
       const WedgeElement::Residual slope = (up - down) / (2 * step);
       error = larger(error, (slope - tangent.col(k)).norm() / slope.norm());
     }
     return error;
+  }
+
+  /**
+   * @brief Deflection of the end of a clamped strip of wedges under a small force
+   *        across it, over that of the plate.
+   *
+   * The strip does not strain along its width, so it bends as a plate in a cylinder:
+   * with @f$ E' = 4 \mu @f$ for an incompressible wall the end moves
+   * @f$ F L^3 / (3 D) + 6 F L / (5 \mu t) @f$ per unit of width, with
+   * @f$ D = E' t^3 / 12 @f$; the second term is the shear.
+   *
+   * @param[in] material Wall, made almost incompressible by the caller.
+   * @param[in] thickness Thickness @f$ t @f$ (m).
+   * @param[in] size Edge of the triangles (m).
+   * @param[in] across Factor @f$ c_n @f$ of the stabilisation across the thickness.
+   * @return Deflection over the exact one.
+   */
+  Real getBendingRatio(
+    const WallMaterial& material, Real thickness, Real size, Real across)
+  {
+    static constexpr Real Length = 6.0e-3;
+    static constexpr int Rows = 2;
+    static constexpr Real Force = 1.0e-6;
+    static constexpr int Unknowns = WedgeElement::Unknowns;
+    const int columns = std::max(2, static_cast<int>(std::lround(Length / size)));
+    const Real dx = Length / columns;
+    const int layer = (Rows + 1) * (columns + 1);
+    const int offset = Unknowns * 2 * layer; // of the changes of thickness
+    const auto getVertex = [&](int i, int j) { return j * (columns + 1) + i; };
+    std::vector<Vector3> rest(2 * layer);
+    for (int j = 0; j <= Rows; ++j)
+    {
+      for (int i = 0; i <= columns; ++i)
+      {
+        rest[getVertex(i, j)] = Vector3(i * dx, j * size, 0.0);
+        rest[getVertex(i, j) + layer] = Vector3(i * dx, j * size, thickness);
+      }
+    }
+    std::vector<Eigen::Triplet<Real>> entries;
+    for (int j = 0; j < Rows; ++j)
+    {
+      for (int i = 0; i < columns; ++i)
+      {
+        // Two triangles per square, with the diagonal turned from square to square.
+        const int a = getVertex(i, j);
+        const int b = getVertex(i + 1, j);
+        const int c = getVertex(i + 1, j + 1);
+        const int d = getVertex(i, j + 1);
+        const bool isTurned = (i + j) % 2 == 1;
+        const std::array<std::array<int, 3>, 2> triangles = isTurned
+          ? std::array<std::array<int, 3>, 2>{{{a, b, d}, {b, c, d}}}
+          : std::array<std::array<int, 3>, 2>{{{a, b, c}, {a, c, d}}};
+        for (const auto& triangle : triangles)
+        {
+          WedgeElement::NodeMatrix x;
+          std::array<int, WedgeElement::Size> rows;
+          for (int k = 0; k < 3; ++k)
+          {
+            x.row(k) = rest[triangle[k]].transpose();
+            x.row(k + 3) = rest[triangle[k] + layer].transpose();
+            for (int u = 0; u < Unknowns; ++u)
+            {
+              rows[Unknowns * k + u] = Unknowns * triangle[k] + u;
+              rows[Unknowns * (k + 3) + u] = Unknowns * (triangle[k] + layer) + u;
+            }
+            rows[WedgeElement::Nodes * Unknowns + k] = offset + triangle[k];
+          }
+          const WedgeElement wedge(x);
+          const Matrix3 tau =
+            WedgeElement::getSizes(x, 0.1, across) / material.getShearModulus();
+          WedgeElement::Residual residual;
+          WedgeElement::Tangent tangent;
+          wedge.compute(material, tau, WedgeElement::NodeMatrix::Zero(),
+            WedgeElement::NodeVector::Zero(), WedgeElement::ModeVector::Zero(), residual,
+            &tangent);
+          for (int r = 0; r < WedgeElement::Size; ++r)
+          {
+            for (int q = 0; q < WedgeElement::Size; ++q)
+              entries.emplace_back(rows[r], rows[q], tangent(r, q));
+          }
+        }
+      }
+    }
+    const int size_ = offset + layer;
+    // Clamped at x = 0, and no displacement along the width anywhere.
+    std::vector<char> isFixed(size_, 0);
+    for (int n = 0; n < 2 * layer; ++n)
+    {
+      isFixed[Unknowns * n + 1] = 1;
+      if (rest[n](0) == 0)
+        isFixed[Unknowns * n] = isFixed[Unknowns * n + 2] = 1;
+    }
+    Eigen::VectorXd load = Eigen::VectorXd::Zero(size_);
+    for (int j = 0; j <= Rows; ++j)
+    {
+      const Real share = (j == 0 || j == Rows ? 0.5 : 1.0) * Force / (2 * Rows);
+      load(Unknowns * getVertex(columns, j) + 2) = share;
+      load(Unknowns * (getVertex(columns, j) + layer) + 2) = share;
+    }
+    std::vector<Eigen::Triplet<Real>> kept;
+    for (const auto& entry : entries)
+    {
+      if (!isFixed[entry.row()] && !isFixed[entry.col()])
+        kept.push_back(entry);
+    }
+    for (int k = 0; k < size_; ++k)
+    {
+      if (isFixed[k])
+        kept.emplace_back(k, k, 1.0);
+    }
+    Eigen::SparseMatrix<Real> matrix(size_, size_);
+    matrix.setFromTriplets(kept.begin(), kept.end());
+    const Eigen::SparseLU<Eigen::SparseMatrix<Real>> factors(matrix);
+    const Eigen::VectorXd solution = factors.solve(load);
+    Real deflection = 0;
+    for (int j = 0; j <= Rows; ++j)
+    {
+      deflection += 0.5 *
+        (solution(Unknowns * getVertex(columns, j) + 2) +
+          solution(Unknowns * (getVertex(columns, j) + layer) + 2)) /
+        (Rows + 1);
+    }
+    const Real shear = material.getShearModulus();
+    const Real width = Rows * size;
+    const Real stiffness = shear * thickness * thickness * thickness / 3;
+    static constexpr Real ShearFactor = 1.2;
+    const Real exact = Force * Length * Length * Length / (3 * stiffness * width) +
+      ShearFactor * Force * Length / (shear * thickness * width);
+    return deflection / exact;
   }
 
   /// @brief Nominal stress of an incompressible bar pulled to a stretch. @return Pa.
@@ -248,12 +393,43 @@ int main()
     WedgeElement::Tangent tangent;
     WedgeElement::NodeMatrix d = WedgeElement::NodeMatrix::Zero();
     d.col(0).setConstant(1e-4);
-    wedge.compute(material, tau, d, WedgeElement::NodeVector::Zero(), residual, &tangent);
+    wedge.compute(material, tau, d, WedgeElement::NodeVector::Zero(),
+      WedgeElement::ModeVector::Zero(), residual, &tangent);
     check(
       residual.norm() < 1e-12, "W6 a translation makes no force (N)", residual.norm());
     check((tangent - tangent.transpose()).norm() < 1e-9 * tangent.norm(),
       "W6 the tangent is symmetric",
       (tangent - tangent.transpose()).norm() / tangent.norm());
+  }
+
+  // W9: bending. A strip of the wall of the sac, clamped at one end, against the plate.
+  // Linear wedges are too stiff while their edge is longer than the thickness, and
+  // come to the plate as the edge shortens.
+  {
+    WallMaterial sac = makeFlexibleSac();
+    sac.bulk *= 1000.0;
+    static constexpr Real Thickness = 0.38e-3;
+    std::printf(" bending of a strip, deflection over that of the plate:");
+    Real last = 0;
+    bool isMonotone = true;
+    for (const Real ratio : {2.0, 1.0, 0.5, 0.25})
+    {
+      const Real bending = getBendingRatio(sac, Thickness, ratio * Thickness, 0.0);
+      std::printf(" %.3f (h/t = %.2f)", bending, ratio);
+      isMonotone = isMonotone && bending > last;
+      last = bending;
+    }
+    std::printf("\n");
+    check(isMonotone, "W9 the strip softens towards the plate as the edge shortens");
+    check(
+      std::abs(last - 1) < 0.05, "W9 deflection over the plate with h = t / 4", last, 1);
+    const Real coarse = getBendingRatio(sac, Thickness, Thickness, 0.0);
+    check(
+      coarse > 0.7 && coarse < 1.0, "W9 deflection over the plate with h = t", coarse);
+    // Control: the stabilisation across the thickness lets the volume change there and
+    // the strip is far too soft, more so on a fine mesh.
+    const Real soft = getBendingRatio(sac, Thickness, 0.25 * Thickness, 1.0);
+    check(soft > 2.0, "W9 control: stabilised across, the strip is too soft", soft);
   }
 
   // W7: the hardening separates the two sacs. At a stretch of 1.15 the stiff sac is

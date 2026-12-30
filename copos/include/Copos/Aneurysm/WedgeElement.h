@@ -20,11 +20,25 @@ namespace Copos::Aneurysm
 {
   /**
    * @brief One layer of a shell: a wedge of six nodes, linear in its triangle and across
-   *        the thickness, with the displacement and the pressure at every node.
+   *        the thickness, with the displacement and the pressure at every node and a
+   *        quadratic change of thickness over every vertex of its triangle.
    *
    * Nodes 0, 1 and 2 are the face of the lumen and 3, 4 and 5 stand over them on the
    * outer face. The kinematics are those of a solid, without rotations, so the wall
    * carries bending through the two faces and the thickness may change.
+   *
+   * A layer that is linear across the thickness cannot bend without changing its
+   * volume: bending stretches one face and shortens the other, so the strain across has
+   * to change linearly from face to face, and a linear displacement gives a constant
+   * one. Such a layer locks when it is nearly incompressible. So over each vertex
+   * @f$ a @f$ of the triangle the displacement has one more unknown @f$ \theta_a @f$,
+   * @f[
+   *   d = \sum_{b=0}^{5} N_b d_b
+   *     + \sum_{a=0}^{2} \theta_a N_a^{\triangle} (1 - \zeta^2) \, t_a ,
+   * @f]
+   * with @f$ \zeta \in [-1, 1] @f$ across the thickness and @f$ t_a @f$ the unit vector
+   * from the node of the lumen to the outer one at rest. It vanishes on both faces, so
+   * the faces are those of the nodes, and it is continuous from wedge to wedge.
    *
    * With @f$ F = I + \nabla d @f$, @f$ J = \det F @f$ and the isochoric law
    * @f$ \bar W @f$ of WallLaw.h the equations of a wedge @f$ K @f$ are
@@ -42,7 +56,12 @@ namespace Copos::Aneurysm
    * matrix: @f$ (c_t h_t^2 (I - n \otimes n) + c_n h_n^2 \, n \otimes n) / \mu @f$ with
    * the normal @f$ n @f$ of the layer. The matrix of the wedge is symmetric.
    *
-   * The unknowns of a node are its three displacements and then its pressure.
+   * With the unknowns @f$ \theta @f$ the stabilisation is needed along the layer only,
+   * and @f$ c_n = 0 @f$: a positive @f$ c_n @f$ lets the volume change across the
+   * thickness and makes the layer up to three times too soft in bending.
+   *
+   * The unknowns of a node are its three displacements and then its pressure; the
+   * unknowns @f$ \theta @f$ of the three vertices come after those of the six nodes.
    */
   class WedgeElement
   {
@@ -50,13 +69,20 @@ namespace Copos::Aneurysm
       static constexpr int Nodes = 6; ///< Nodes of a wedge.
       static constexpr int Points = 6; ///< Points of the quadrature.
       static constexpr int Unknowns = 4; ///< Unknowns of a node.
-      static constexpr int Size = Nodes * Unknowns; ///< Unknowns of a wedge.
+      static constexpr int Modes = 3; ///< Quadratic changes of thickness of a wedge.
+      static constexpr int Size = Nodes * Unknowns + Modes; ///< Unknowns of a wedge.
 
       /// Positions or displacements of the nodes, one per row.
       using NodeMatrix = Eigen::Matrix<Real, Nodes, 3>;
 
       /// A value per node.
       using NodeVector = Eigen::Matrix<Real, Nodes, 1>;
+
+      /// A value per vertex of the triangle.
+      using ModeVector = Eigen::Matrix<Real, Modes, 1>;
+
+      /// A vector per vertex of the triangle, one per row.
+      using ModeMatrix = Eigen::Matrix<Real, Modes, 3>;
 
       /// Residual of a wedge.
       using Residual = Eigen::Matrix<Real, Size, 1>;
@@ -92,8 +118,12 @@ namespace Copos::Aneurysm
             static constexpr std::array<std::array<Real, 2>, 3> AreaGradient{
               {{-1.0, -1.0}, {1.0, 0.0}, {0.0, 1.0}}};
             NodeMatrix local;
+            ModeMatrix localMode;
             for (int a = 0; a < 3; ++a)
             {
+              const Real bubble = 1 - zeta * zeta;
+              localMode.row(a) << AreaGradient[a][0] * bubble,
+                AreaGradient[a][1] * bubble, -2 * zeta * area[a];
               const Real lower = 0.5 * (1 - zeta);
               const Real upper = 0.5 * (1 + zeta);
               m_shape[q](a) = area[a] * lower;
@@ -106,9 +136,12 @@ namespace Copos::Aneurysm
             const Matrix3 jacobian = rest.transpose() * local;
             m_weight[q] = jacobian.determinant() * Sixth;
             m_gradient[q] = local * jacobian.inverse();
+            m_modeGradient[q] = localMode * jacobian.inverse();
             ++q;
           }
         }
+        for (int a = 0; a < Modes; ++a)
+          m_director.row(a) = (rest.row(a + 3) - rest.row(a)).normalized();
       }
 
       /**
@@ -176,13 +209,15 @@ namespace Copos::Aneurysm
        * @param[in] stabilization Matrix @f$ T_K @f$ of the stabilisation (m^2/Pa).
        * @param[in] displacement Displacement of the nodes (m).
        * @param[in] pressure Pressure of the nodes (Pa).
-       * @param[out] residual Residual, with the unknowns of each node together.
+       * @param[in] thickness Quadratic change of thickness over each vertex (m).
+       * @param[out] residual Residual, with the unknowns of each node together and then
+       *             those of the thickness.
        * @param[out] tangent Derivative of the residual, or null to skip it.
        * @return Energy, present volume and smallest volume ratio.
        */
       Measures compute(const WallMaterial& material, const Matrix3& stabilization,
-        const NodeMatrix& displacement, const NodeVector& pressure, Residual& residual,
-        Tangent* tangent) const
+        const NodeMatrix& displacement, const NodeVector& pressure,
+        const ModeVector& thickness, Residual& residual, Tangent* tangent) const
       {
         Measures measures;
         residual.setZero();
@@ -194,7 +229,23 @@ namespace Copos::Aneurysm
           const NodeMatrix& g = m_gradient[q];
           const NodeVector& n = m_shape[q];
           const Real weight = m_weight[q];
-          const Matrix3 f = Matrix3::Identity() + displacement.transpose() * g;
+          const ModeMatrix& gm = m_modeGradient[q];
+          // Gradient of the displacement per unit of each unknown of the displacement:
+          // three per node and one per change of thickness.
+          std::array<Matrix3, Kinematic> shapes;
+          for (int a = 0; a < Nodes; ++a)
+          {
+            for (int c = 0; c < 3; ++c)
+            {
+              shapes[3 * a + c].setZero();
+              shapes[3 * a + c].row(c) = g.row(a);
+            }
+          }
+          for (int a = 0; a < Modes; ++a)
+            shapes[3 * Nodes + a] = m_director.row(a).transpose() * gm.row(a);
+          Matrix3 f = Matrix3::Identity() + displacement.transpose() * g;
+          for (int a = 0; a < Modes; ++a)
+            f += thickness(a) * shapes[3 * Nodes + a];
           const WallPoint point(material, f);
           const Real j = point.getVolumeRatio();
           const Real p = n.dot(pressure);
@@ -202,43 +253,46 @@ namespace Copos::Aneurysm
           const Vector3 pressureGradient = g.transpose() * pressure;
           const Matrix3 cofactor = j * point.getInverseTranspose();
           const Matrix3 stress = point.getStress() + p * cofactor;
-          const NodeMatrix force = g * stress.transpose(); // row a: P grad N_a
-          const NodeMatrix volumeForce = g * cofactor.transpose(); // J F^-T grad N_a
 
           measures.energy += weight * (point.getEnergy() + 0.5 * compressibility * p * p);
           measures.volume += weight * j;
           measures.smallestRatio = std::min(measures.smallestRatio, j);
 
           const Real constraint = j - 1 - compressibility * p;
+          std::array<Real, Kinematic> volumeChange;
+          for (int k = 0; k < Kinematic; ++k)
+          {
+            residual(getUnknown(k)) += weight * stress.cwiseProduct(shapes[k]).sum();
+            volumeChange[k] = cofactor.cwiseProduct(shapes[k]).sum();
+          }
           for (int a = 0; a < Nodes; ++a)
           {
-            residual.segment<3>(Unknowns * a) += weight * force.row(a).transpose();
             residual(Unknowns * a + 3) +=
               weight * (constraint * n(a) - pressureGradient.dot(smooth.row(a)));
           }
           if (!tangent)
             continue;
-          for (int b = 0; b < Nodes; ++b)
+          for (int l = 0; l < Kinematic; ++l)
           {
-            for (int c = 0; c < 3; ++c)
+            const Matrix3 change =
+              point.getStressChange(shapes[l]) + p * point.getCofactorChange(shapes[l]);
+            const int column = getUnknown(l);
+            for (int k = 0; k < Kinematic; ++k)
             {
-              Matrix3 direction = Matrix3::Zero();
-              direction.row(c) = g.row(b);
-              const Matrix3 change =
-                point.getStressChange(direction) + p * point.getCofactorChange(direction);
-              const NodeMatrix column = g * change.transpose();
-              for (int a = 0; a < Nodes; ++a)
-              {
-                tangent->block<3, 1>(Unknowns * a, Unknowns * b + c) +=
-                  weight * column.row(a).transpose();
-              }
+              (*tangent)(getUnknown(k), column) +=
+                weight * change.cwiseProduct(shapes[k]).sum();
             }
             for (int a = 0; a < Nodes; ++a)
             {
-              const Vector3 coupling = weight * n(b) * volumeForce.row(a).transpose();
-              tangent->block<3, 1>(Unknowns * a, Unknowns * b + 3) += coupling;
-              tangent->block<1, 3>(Unknowns * b + 3, Unknowns * a) +=
-                coupling.transpose();
+              const Real coupling = weight * n(a) * volumeChange[l];
+              (*tangent)(column, Unknowns* a + 3) += coupling;
+              (*tangent)(Unknowns* a + 3, column) += coupling;
+            }
+          }
+          for (int a = 0; a < Nodes; ++a)
+          {
+            for (int b = 0; b < Nodes; ++b)
+            {
               (*tangent)(Unknowns* a + 3, Unknowns * b + 3) -=
                 weight * (compressibility * n(a) * n(b) + smooth.row(a).dot(g.row(b)));
             }
@@ -248,8 +302,27 @@ namespace Copos::Aneurysm
       }
 
     private:
+      /// Unknowns of the displacement: three per node and one per change of thickness.
+      static constexpr int Kinematic = 3 * Nodes + Modes;
+
+      /**
+       * @brief Place in the wedge of an unknown of the displacement.
+       * @param[in] k Its number among the unknowns of the displacement.
+       * @return Its number among all the unknowns of the wedge.
+       */
+      static constexpr int getUnknown(int k)
+      {
+        return k < 3 * Nodes ? Unknowns * (k / 3) + k % 3
+                             : Nodes * Unknowns + (k - 3 * Nodes);
+      }
+
       std::array<NodeVector, Points> m_shape; ///< Shape functions at the points.
       std::array<NodeMatrix, Points> m_gradient; ///< Their gradients at rest (1/m).
+
+      /// Gradients at rest of the functions of the changes of thickness (1/m).
+      std::array<ModeMatrix, Points> m_modeGradient;
+
+      ModeMatrix m_director; ///< Unit vector across the layer over each vertex.
       std::array<Real, Points> m_weight; ///< Volume of each point (m^3).
   };
 

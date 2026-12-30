@@ -197,7 +197,7 @@ namespace Copos::Aneurysm
   namespace Internal
   {
     /// Word that starts the file of a state, with its version.
-    inline constexpr std::uint64_t PreloadMagic = 0x31'4C'41'57'53'4F'50'43; // COPSWAL1
+    inline constexpr std::uint64_t PreloadMagic = 0x32'4C'41'57'53'4F'50'43; // COPSWAL2
 
     /// @brief Numbers of a wall that a state depends on.
     inline std::vector<Real> getSignature(const ShellParameters& p)
@@ -329,9 +329,10 @@ namespace Copos::Aneurysm
         state.segment<Unknowns>(Unknowns * w);
       orderedState.segment<Unknowns>(Unknowns * (v + n)) =
         state.segment<Unknowns>(Unknowns * (w + n));
+      orderedState(wall.getThicknessOffset() + v) = state(wall.getThicknessOffset() + w);
     }
-    orderedState.tail(state.size() - 2 * Unknowns * n) =
-      state.tail(state.size() - 2 * Unknowns * n);
+    const int springs = static_cast<int>(state.size()) - wall.getSpringOffset();
+    orderedState.tail(springs) = state.tail(springs);
     wall.setReference(ordered);
     wall.setState(orderedState);
     wall.setStaticPressure(pressure);
