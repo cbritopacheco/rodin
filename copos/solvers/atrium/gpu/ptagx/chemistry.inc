@@ -17,12 +17,16 @@
    */
   struct Chemistry
   {
-      /// P_ref of eq. (8): normal plasma prothrombin, a fixed constant. It is
-      /// not the P_0 of the patient: with P_ref = P_0 the factor P/P_ref would
-      /// not see a lower P_0 and warfarin would cancel itself at t = 0.
+      /// Normal untreated plasma prothrombin (mol/m^3), the default of the
+      /// supply below and what the tests of the formulation read.
       static constexpr Real prothrombinRef = 1.4e-3;
 
-      Real prothrombin0 = 1.4e-3;   ///< P_0 (mol/m^3) before warfarin.
+      /// P_s of eq. (8): the untreated prothrombin supply of the patient,
+      /// which normalises B, and from which the plasma P_0 = (1 - w) P_s
+      /// follows. It is not that plasma value: with P_s = P_0 the factor
+      /// P/P_s would not see a lower P_0 and warfarin would cancel itself at
+      /// t = 0.
+      Real prothrombin0 = prothrombinRef;
       Real antithrombin0 = 2.8e-3;  ///< A_0
       Real fibrinogen0 = 7.35e-3;   ///< G_0 (2.5 g/L; 4 g/L = 11.76e-3)
       Real amplification = 0.035;   ///< k_a (1/s); see setGain().
@@ -167,7 +171,7 @@
         const Real theta = xaFloor + (1 - xaFloor) * z / (amplificationHalf + z);
         const Real rate = phi * qX *
           (amplification * z * z / (amplificationHalf + z) + xaRate * theta * Xn) /
-          prothrombinRef;
+          prothrombin0;
         const Real Pn = P / (1 + dt * rate);
         const Real dP = P - Pn;
         // Inhibition, eq. (9), with q_T frozen: the quadratic in the amount

@@ -75,6 +75,13 @@ std::vector<T> download(const View<T>& device)
   return *device.values;
 }
 
+/// @brief download() under the name the device code uses. @return The copy.
+template <class T>
+std::vector<T> toHost(const View<T>& device)
+{
+  return download(device);
+}
+
 namespace Kokkos
 {
   using std::exp;

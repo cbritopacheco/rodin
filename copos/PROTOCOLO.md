@@ -319,6 +319,7 @@ Lo que ya falló, de quien sea, para no repetirlo. Se añade una línea por lecc
 | La aurícula con pared gruesa se deformaba 5 cm al bajar la presión; 40 pasos no lo mostraban | un latido entero | una prueba corta no ve un pandeo: la corrida pasa por la presión más baja del ciclo |
 | Dos ramas que quitaban copias a la vez crearon tres pares de cabeceras iguales | buscar repeticiones otra vez después de unirlas | la limpieza se repite sobre el código ya unido |
 | En la GPU el solver abortaba al ensamblar, después de compilar sin un aviso | comparar los kernels que lanza el programa con los que registra: faltaban 48 de 259 | los dos compiladores de CUDA pueden elegir ramas distintas; `dev/check_device_kernels.sh` lo comprueba sin tarjeta |
+| La capa de pared se advectaba interpolando en el tetraedro que contiene el nivel: con la sangre parada el pie no era el propio nivel, sino una mezcla con los vecinos de la pared, y cada paso borraba un 10 % del gradiente | la prueba «advectar la capa de sangre que no se mueve no cambia nada», que exige cero exacto | una advección semi-lagrangiana sobre una superficie se resuelve en las coordenadas de la superficie; toda etapa de transporte lleva su prueba de desplazamiento nulo |
 
 ## 9. Congelado
 

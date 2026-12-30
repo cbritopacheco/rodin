@@ -184,3 +184,165 @@
       b[a] = weight(i + a * nodes);
     return k >= 0 ? Foot::Inside : Foot::Opening;
   }
+
+  /**
+   * @brief traceFoot() from an arbitrary point of the domain, for the levels
+   *        of the wall columns: unlike traceFoot(), which starts at a vertex
+   *        and reads the velocity there, every sub-step interpolates the
+   *        velocity at the current point, the first one included.
+   * @param X0 The point (m). @param c0 A cell at or near it; the walk of
+   *        findFoot() reaches the one that holds it.
+   * @param[out] c Cell of the foot. @param[out] b Its barycentric coordinates.
+   */
+  template <class Ints, class Reals>
+  KOKKOS_INLINE_FUNCTION Foot traceFootFrom(const Real X0[3], int c0, const Reals& replay,
+    int snapshots, int first, int substeps, Real dtSub, const Ints& cv,
+    const Ints& neighbours, const Reals& x, int nodes, int& c, Real b[4])
+  {
+    Real X[3] = {X0[0], X0[1], X0[2]};
+    c = c0;
+    if (findFoot(X, c, b, cv, neighbours, x, nodes) == Foot::Opening)
+      return Foot::Opening;
+    for (int j = 0; j < substeps; ++j)
+    {
+      const int snapshot = ((first - j) % snapshots + snapshots) % snapshots;
+      const long base = 3L * snapshot * nodes;
+      Real u[3] = {0, 0, 0};
+      for (int a = 0; a < 4; ++a)
+      {
+        const int v = cv(4 * c + a);
+        for (int k = 0; k < 3; ++k)
+          u[k] += b[a] * replay(base + v + k * nodes);
+      }
+      for (int k = 0; k < 3; ++k)
+        X[k] -= dtSub * u[k];
+      if (locateFoot(X, c, b, cv, neighbours, x, nodes))
+        return Foot::Opening;
+    }
+    return Foot::Inside;
+  }
+
+  /**
+   * @brief The displacement of the characteristic of a point of the layer:
+   *        the same walk as traceFootFrom(), but it returns where the foot
+   *        went rather than the cell it fell in, so that the layer can be
+   *        advected in the coordinates of the wall.
+   * @param[out] move X_foot - X0, the displacement over the step (m).
+   * @return Whether the path left through an opening.
+   */
+  template <class Ints, class Reals>
+  KOKKOS_INLINE_FUNCTION bool traceDisplacement(const Real X0[3], int c0,
+    const Reals& replay, int snapshots, int first, int substeps, Real dtSub, const Ints& cv,
+    const Ints& neighbours, const Reals& x, int nodes, Real move[3])
+  {
+    Real X[3] = {X0[0], X0[1], X0[2]};
+    int c = c0;
+    Real b[4];
+    bool opening = findFoot(X, c, b, cv, neighbours, x, nodes) == Foot::Opening;
+    for (int j = 0; j < substeps && !opening; ++j)
+    {
+      const int snapshot = ((first - j) % snapshots + snapshots) % snapshots;
+      const long base = 3L * snapshot * nodes;
+      Real u[3] = {0, 0, 0};
+      for (int a = 0; a < 4; ++a)
+      {
+        const int v = cv(4 * c + a);
+        for (int k = 0; k < 3; ++k)
+          u[k] += b[a] * replay(base + v + k * nodes);
+      }
+      for (int k = 0; k < 3; ++k)
+        X[k] -= dtSub * u[k];
+      opening = locateFoot(X, c, b, cv, neighbours, x, nodes);
+    }
+    for (int k = 0; k < 3; ++k)
+      move[k] = X[k] - X0[k];
+    return opening;
+  }
+
+  /**
+   * @brief Barycentric coordinates of the orthogonal projection of @p X on
+   *        the plane of a triangle. For X at a vertex they are exactly that
+   *        vertex, which is what makes the advection of the layer the
+   *        identity when the blood does not move.
+   */
+  KOKKOS_INLINE_FUNCTION void triangleWeights(
+    const Real X[3], const Real P0[3], const Real P1[3], const Real P2[3], Real b[3])
+  {
+    Real e1[3], e2[3], r[3];
+    for (int k = 0; k < 3; ++k)
+    {
+      e1[k] = P1[k] - P0[k];
+      e2[k] = P2[k] - P0[k];
+      r[k] = X[k] - P0[k];
+    }
+    Real a11 = 0, a12 = 0, a22 = 0, r1 = 0, r2 = 0;
+    for (int k = 0; k < 3; ++k)
+    {
+      a11 += e1[k] * e1[k];
+      a12 += e1[k] * e2[k];
+      a22 += e2[k] * e2[k];
+      r1 += e1[k] * r[k];
+      r2 += e2[k] * r[k];
+    }
+    const Real det = a11 * a22 - a12 * a12;
+    if (!(::Kokkos::fabs(det) > 0))
+    {
+      b[0] = 1;
+      b[1] = b[2] = 0;
+      return;
+    }
+    b[1] = (a22 * r1 - a12 * r2) / det;
+    b[2] = (a11 * r2 - a12 * r1) / det;
+    b[0] = 1 - b[1] - b[2];
+  }
+
+  /**
+   * @brief Locates @p X on a triangulated wall by walking from the triangle
+   *        @p t across the edge of the most negative coordinate, the surface
+   *        counterpart of findFoot(). A walk that meets the rim of an
+   *        opening, or that does not end, stops there with the coordinates
+   *        clamped and renormalised, so the value stays a convex average.
+   * @param tri Three vertices per triangle. @param nb The triangle across the
+   *        edge opposite each vertex, -1 at the rim.
+   * @return Whether @p X was found inside the wall.
+   */
+  template <class Ints, class Reals>
+  KOKKOS_INLINE_FUNCTION bool walkSurface(
+    const Real X[3], int& t, Real b[3], const Ints& tri, const Ints& nb, const Reals& x,
+    int nodes)
+  {
+    for (int step = 0; step < 256; ++step)
+    {
+      Real P[3][3];
+      for (int a = 0; a < 3; ++a)
+      {
+        for (int k = 0; k < 3; ++k)
+          P[a][k] = x(tri(3 * t + a) + k * nodes);
+      }
+      triangleWeights(X, P[0], P[1], P[2], b);
+      int out = 0;
+      for (int a = 1; a < 3; ++a)
+      {
+        if (b[a] < b[out])
+          out = a;
+      }
+      if (b[out] >= -1e-12)
+        return true;
+      const int next = nb(3 * t + out);
+      if (next < 0 || step == 255)
+      {
+        Real sum = 0;
+        for (int a = 0; a < 3; ++a)
+        {
+          if (b[a] < 0)
+            b[a] = 0;
+          sum += b[a];
+        }
+        for (int a = 0; a < 3; ++a)
+          b[a] /= sum;
+        return false;
+      }
+      t = next;
+    }
+    return false;
+  }

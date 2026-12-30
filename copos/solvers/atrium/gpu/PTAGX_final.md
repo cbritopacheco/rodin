@@ -74,6 +74,30 @@ Antes era 0.538 con D. Con los valores por omisión y ξ = 5 mm, δ vale 67.8,
 39.4, 26.6, 15.6 y 8.3 µm para γ = 0, 1, 10, 100 y 1000 1/s (tabla de la
 sección 21; lo comprueba `test_film`).
 
+**La columna 1D resuelta (`layer=column`, por omisión desde esta versión).**
+La película de arriba es la forma agrupada de la capa: un solo valor por
+vértice. Ahora cada vértice de la pared lleva su propia columna de
+`layer_r` + 2·`layer_k` niveles de cuadratura a lo largo de su normal
+interior, en [0, L] con L = mín(`layer_reach`·δ, `layer_margin`·h_w), de los
+que los `layer_r` primeros caen dentro de δ y los 2k restantes son la zona
+de empalme hasta la traza del volumen, en h_w. Un paso de la columna es:
+
+1. advección a lo largo de la pared, cada nivel con la sangre de su altura
+   (`layer_advect=1`): el desplazamiento se integra en el volumen y su parte
+   tangencial se lleva sobre la triangulación de la pared, de modo que un
+   nivel cuya sangre no se mueve se queda exactamente donde estaba;
+2. difusión normal implícita (Thomas), con la dosis j_X·E·p_X(t) en s = 0 y
+   el contacto dt·D/(h_w − s_último) con la traza del paso anterior;
+3. la reacción de la sección 2 nivel a nivel, con χ y φ en los niveles
+   regulados y con χ = 0, φ = 1 más allá de δ, igual que en el volumen.
+
+Con un solo nivel en δ/2 la columna se reduce **exactamente** a la película
+de arriba, contacto 2D/δ incluido (`test_layer`, L02), así que las dos
+opciones son el mismo modelo con distinta resolución, no dos modelos. Lo que
+la columna entrega al fluido va a los mismos vecinos y por la misma regla
+conservativa (ecs. 26-27). `layer=film` recupera la capa agrupada de las
+campañas anteriores y `layer=none` reparte la dosis en el volumen.
+
 **Paso de tiempo.** Euler implícito con los coeficientes congelados al inicio
 del paso, especie por especie (X, luego P, T por la cuadrática de la
 inhibición, luego G, luego M, que es implícito en k_p M Mⁿ⁺¹). Es positivo
@@ -174,8 +198,15 @@ Además:
 - **E1 (trombograma, 5 pM de FT).** Lag 1.61 min, pico 311.7 nM y ETP
   1595 nM·min, dentro de los rangos de ELSA-Brasil.
 - **`TestPTAGXSpeciesKokkos`** (solo en la GPU). Comprueba la conservación de
-  G + M + F con volumen y película, la positividad y que la caché de pies
-  equivale al trazado directo.
+  G + M + F con volumen y capa, la positividad, que la caché de pies
+  equivale al trazado directo, que advectar la capa de sangre que no se mueve
+  no cambia nada (exactamente cero) y que la columna y la película coinciden
+  en el Xa de pared dentro de un factor cinco.
+- **`test_layer`** (25 comprobaciones, en CPU). La cuadratura de la columna,
+  la reducción exacta a la película con un nivel, el balance de la etapa de
+  difusión, el perfil lineal exacto de un flujo de pared, la regulación
+  confinada a [0, δ], G + M + F sobre la cuadratura, la positividad con
+  dt = 100 s, los pesos de un triángulo y el paseo por la triangulación.
 
 ## 7. Fármacos a igual efecto (`run_farmacos.sh`)
 

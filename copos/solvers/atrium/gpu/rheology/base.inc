@@ -41,6 +41,16 @@ void toDevice(const Real* data, const RealView& device)
   ::Kokkos::deep_copy(device, host);
 }
 
+  /// @brief Copies a device view of integers to the host. @return Host copy.
+std::vector<int> toHost(const IntView& device)
+{
+  std::vector<int> res(device.extent(0));
+  ::Kokkos::View<int*, ::Kokkos::HostSpace, ::Kokkos::MemoryUnmanaged> host(
+    res.data(), res.size());
+  ::Kokkos::deep_copy(host, device);
+  return res;
+}
+
   /// @brief Copies a device view to the host. @return Host copy.
 Rodin::Math::Vector<Real> toHost(const RealView& device)
 {

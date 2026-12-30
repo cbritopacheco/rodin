@@ -1,0 +1,11 @@
+caso,tipo,p0,a0,g0,protrombina_pct,antitrombina_pct,fibrinogeno_g_L
+c01,referencia,1.400e-3,2.800e-3,7.350e-3,100,100,2.5
+c02,protrombina_baja,0.980e-3,2.800e-3,7.350e-3,70,100,2.5
+c03,protrombina_alta,1.820e-3,2.800e-3,7.350e-3,130,100,2.5
+c04,antitrombina_deficit,1.400e-3,1.400e-3,7.350e-3,100,50,2.5
+c05,antitrombina_baja,1.400e-3,2.240e-3,7.350e-3,100,80,2.5
+c06,antitrombina_alta,1.400e-3,3.360e-3,7.350e-3,100,120,2.5
+c07,fibrinogeno_bajo,1.400e-3,2.800e-3,5.880e-3,100,100,2.0
+c08,fibrinogeno_alto,1.400e-3,2.800e-3,10.290e-3,100,100,3.5
+c09,fibrinogeno_muy_alto,1.400e-3,2.800e-3,13.230e-3,100,100,4.5
+c10,procoagulante,1.820e-3,1.960e-3,13.230e-3,130,70,4.5

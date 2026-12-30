@@ -226,6 +226,20 @@ is the same. Compare runs only if they use the same option.
 it changes TAWSS, OSI, ECAP and RRT, and the activation of the wall, which depends
 on TAWSS. In the campaign scripts it is `EXTRA="wall_shear=balance"`.
 
+**The wall layer.** `KokkosAtriumThrombosisPETSc` resolves it by default
+(`layer=column`): every vertex of the wall carries a column of
+`layer_r` + 2 `layer_k` quadrature levels along its inward normal, with the
+regulation of the formulation on the levels inside $\delta_c$ and the volume's
+law beyond, implicit normal diffusion, the dose at $s = 0$ and the contact to
+the trace in the fluid. `layer=film` is the lumped film of the earlier runs,
+one value per vertex and only where the mesh does not resolve $\delta_c$;
+`layer=none` lumps the dose into the fluid. The column reduces to the film
+exactly when it is given one level at $\delta_c/2$ (`TestPTAGX_layer`), so the
+two differ by what the levels resolve, not by the model. The levels are
+advected along the wall unless `layer_advect=0`, and their feet are kept by
+phase in `layer_cache` megabytes; past that budget they are traced at every
+step, which is slower but gives the same numbers.
+
 **Built-in checks.** `verify=rheology` compares the steady shear of every mode
 with its closed form; `verify=transport transport=2` carries a Gaussian one turn
 inside the mesh, at both orders. Both exit with an error if they fail.
@@ -398,6 +412,7 @@ The scripts next to the programs run whole campaigns with
 | `run_surrogado.sh` | 20 flows on a fixed wall: venous pressure, stiffness of the ventricle, haematocrit (`diseno_surrogado.py`) |
 | `run_surrogado_pared.sh` | 20 flows per geometry on the moving wall (`wall=membrane`, no contraction): those three, the period, the stiffness of the wall and the degree of mitral stenosis, `mitral_scale` (`diseno_surrogado_pared.py`, geometries in `mallas_surrogado.txt`) |
 | `campaign/relanzar_surrogado_pared.sh` | takes up that campaign with `solver=schur` where Jacobi did not converge: builds the branch in a folder of its own and tries one case first |
+| `campaign/lanzar_capa_columna.sh` | one flow per geometry and then the ten plasma cases of `campaign/casos_plasma.csv` on the resolved wall layer (`layer=column`): prothrombin, antithrombin and fibrinogen at the levels an assay reports |
 
 Both surrogate campaigns keep the indices of the last cycle (TAWSS, OSI, ECAP,
 RRT, activation and residence time) in one table; the one of the moving wall

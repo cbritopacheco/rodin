@@ -292,14 +292,17 @@ namespace H
     toDevice(gw.data(), d.wallShear);
     settleResidence(
       d, replay, snapshots, static_cast<int>(std::lround(0.1 / replayDt)), replayDt, P);
+    // The step of the species: setupWall() factors the columns for it.
+    const int substeps = static_cast<int>(std::lround(0.1 / replayDt));
+    const Real dtChem = substeps * replayDt;
     // Steps 1-2, the solver's own code.
     Rodin::Math::Vector<Real> E;
     std::streambuf* old = nullptr;
     std::ostringstream sink;
     if (quiet)
       old = std::cout.rdbuf(sink.rdbuf());
-    const bool ok = setupWall(d, P, chem, m.nodes, m.interior, m.region, m.area, m.volume,
-      m.offsets, m.incident, m.cv, E);
+    const bool ok = setupWall(d, P, chem, dtChem, m.nodes, m.interior, m.region, m.area,
+      m.volume, m.offsets, m.incident, m.cv, E);
     if (quiet)
       std::cout.rdbuf(old);
     if (!ok)
@@ -330,7 +333,24 @@ namespace H
       for (int i = 0; i < m.nodes; ++i)
         if (m.interior[i])
           total += m.volume[i] * (s(NS * i + 2) + s(NS * i + 4) + f(i));
-      if (d.filmDelta.extent(0) > 0)
+      if (d.layerLevels > 0)
+      {
+        const int L = d.layerLevels;
+        const auto cols = toHost(d.filmVertices);
+        const auto st = toHost(d.layerState);
+        const auto ms = toHost(d.layerMass);
+        const auto ar = toHost(d.filmArea);
+        for (int n = 0; n < static_cast<int>(cols.size()); ++n)
+        {
+          const long base = NF * static_cast<long>(n) * L;
+          for (int j = 0; j < L; ++j)
+          {
+            total += ar(cols[n]) * ms[n * L + j] *
+              (st[base + NF * j + 2] + st[base + NF * j + 4] + st[base + NF * j + NS]);
+          }
+        }
+      }
+      else if (d.filmDelta.extent(0) > 0)
       {
         const auto fl = toHost(d.film);
         const auto dl = toHost(d.filmDelta);
@@ -343,16 +363,13 @@ namespace H
       return total;
     };
     r.gf0 = gf();
-    const Real dt = 0.1;
-    const int substeps = static_cast<int>(std::lround(dt / replayDt));
-    const Real dtChem = substeps * replayDt;
     const long steps = std::lround(seconds / dtChem);
     for (long k = 1; k <= steps; ++k)
     {
       const Real tBlood = k * dtChem;
       const long phase = std::llround(tBlood / replayDt) % snapshots;
-      speciesStep(d, replay, snapshots, static_cast<int>(phase), substeps, replayDt, dtChem,
-        chem, P);
+      speciesStep(d, replay, snapshots, static_cast<int>(phase), substeps, replayDt,
+        dtChem, chem, P, P.xaFlux);
       if (k % 50 == 0 || k == steps)
       {
         FilmMeasure fm;
@@ -377,7 +394,22 @@ namespace H
     for (int i = 0; i < m.nodes; ++i)
       if (m.interior[i])
         r.maxXfluid = larger(r.maxXfluid, s(NS * i + 3));
-    if (d.filmDelta.extent(0) > 0)
+    if (d.layerLevels > 0)
+    {
+      const int L = d.layerLevels;
+      const auto st = toHost(d.layerState);
+      for (long q = 0; q < static_cast<long>(st.size()) / NF; ++q)
+      {
+        if (q % L == 0)
+          r.maxXfilm = larger(r.maxXfilm, st[NF * q + 3]);
+        for (int k = 0; k < NF; ++k)
+        {
+          r.finite = r.finite && std::isfinite(st[NF * q + k]);
+          r.minC = smaller(r.minC, st[NF * q + k]);
+        }
+      }
+    }
+    else if (d.filmDelta.extent(0) > 0)
     {
       const auto fl = toHost(d.film);
       const auto dl = toHost(d.filmDelta);
@@ -413,14 +445,50 @@ int main(int argc, char** argv)
       Parameters Q = P;
       Q.xaFlux = 100 * 4e-13;
       const auto r = H::run(m, Q, 0.0, 120.0);
-      std::printf("       films on %zu vertices\n", r.filmVertices);
-      check(r.filmVertices > 0, "the film is on (delta_c = 68 um < h_w = 500 um)",
+      std::printf("       layer on %zu vertices\n", r.filmVertices);
+      check(r.filmVertices > 0, "the wall layer is on (delta_c = 68 um < h_w = 500 um)",
         r.filmVertices, 1);
       check(std::fabs(r.gf1 - r.gf0) < 1e-12 * r.gf0, "quiescent: G + M + F conserved (rel.)",
         std::fabs(r.gf1 - r.gf0) / r.gf0, 0);
       check(r.finite && r.minC > -1e-15, "finite and non-negative", r.minC, 0);
       check(r.maxXfilm > r.maxXfluid,
-        "the film holds more Xa than the fluid (film / fluid max)", r.maxXfilm / std::max(r.maxXfluid, 1e-300), 1);
+        "the layer holds more Xa than the fluid (layer / fluid max)",
+        r.maxXfilm / std::max(r.maxXfluid, 1e-300), 1);
+    }
+
+    // 1b. The column against the film it reduces to, and its own advection on
+    //     blood that does not move: the stage has to be the identity there.
+    {
+      Parameters Q = P;
+      Q.xaFlux = 100 * 4e-13;
+      Parameters F = Q;
+      F.layer = Parameters::Layer::Film;
+      Parameters S = Q;
+      S.layerAdvect = false;
+      const auto column = H::run(m, Q, 0.0, 120.0);
+      const auto film = H::run(m, F, 0.0, 120.0);
+      const auto still = H::run(m, S, 0.0, 120.0);
+      std::printf("       quiescent 120 s: wall Xa column %.3g, film %.3g mol/m^3; "
+                  "fibrin %.3g and %.3g mol\n",
+        column.maxXfilm, film.maxXfilm, column.fibrin, film.fibrin);
+      check(column.maxXfilm > 0 && film.maxXfilm > 0 &&
+          column.maxXfilm / film.maxXfilm > 0.2 && column.maxXfilm / film.maxXfilm < 5,
+        "the column and the film agree within a factor of five on the wall Xa",
+        column.maxXfilm / std::max(film.maxXfilm, Real(1e-300)), 1);
+      const auto rel = [](Real x, Real y) {
+        return x == y ? Real(0) : std::fabs(x - y) / larger(std::fabs(x), std::fabs(y));
+      };
+      Real worst = 0;
+      for (const Real difference :
+        {rel(column.maxT, still.maxT), rel(column.maxXfilm, still.maxXfilm),
+          rel(column.fibrin, still.fibrin), rel(column.gf1, still.gf1)})
+        worst = larger(worst, difference);
+      check(worst < 1e-12,
+        "advecting the layer of blood that does not move changes nothing (rel.)", worst,
+        0);
+      check(std::fabs(column.gf1 - column.gf0) < 1e-12 * column.gf0,
+        "the column keeps G + M + F of volume and wall (rel.)",
+        std::fabs(column.gf1 - column.gf0) / column.gf0, 0);
     }
 
     // 2. Mesh: the film does not scale with h.

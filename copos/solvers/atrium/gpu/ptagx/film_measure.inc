@@ -5,6 +5,7 @@
       Real maxThrombinRegion = 0;
       Real maxActive = 0;       ///< max d_w, the thrombin not bound to the anti-IIa.
       Real fibrin = 0;          ///< sum A_i delta_i F_i (mol), the deposit.
+      Real precursor = 0;       ///< sum A_i delta_i M_i (mol), the soluble precursor.
       Real fibrinRegion = 0;
       Real conversion = 0;      ///< sum A_i delta_i C_i (mol).
       Real conversionRegion = 0;
@@ -50,19 +51,21 @@
       ::Kokkos::Max<Real>(res.maxActive));
     ::Kokkos::parallel_reduce(
       "AtriumThrombosis::filmFibrin", ::Kokkos::RangePolicy<Exec>(0, nodes),
-      KOKKOS_LAMBDA(const int i, Real& total, Real& inside, Real& conv, Real& convIn) {
+      KOKKOS_LAMBDA(const int i, Real& total, Real& inside, Real& conv, Real& convIn,
+        Real& prec) {
         if (!(delta(i) > 0))
           return;
         const Real m = area(i) * delta(i);
         total += m * film(i + NS * nodes);
         conv += m * film(i + (NS + 1) * nodes);
+        prec += m * film(i + 4 * nodes);
         if (region(i))
         {
           inside += m * film(i + NS * nodes);
           convIn += m * film(i + (NS + 1) * nodes);
         }
       },
-      res.fibrin, res.fibrinRegion, res.conversion, res.conversionRegion);
+      res.fibrin, res.fibrinRegion, res.conversion, res.conversionRegion, res.precursor);
     // min_LAA P over the film: the apex running out of substrate is what the
     // protocol of section 7 reads alongside I_dist.
     Real lowest = 0;

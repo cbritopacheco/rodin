@@ -187,28 +187,45 @@
  * cyclic steady state (the drift rate d<tau_R>/dt below tau_tol) and then
  * frozen. At a vertex of the wall tau_R is the mean of the fluid above it.
  *
- * The film. The wall layer and the reach of Xa are below the first cell of
- * these meshes, so each vertex of the wall carries a film of thickness
+ * The wall layer. The layer and the reach of Xa are below the first cell of
+ * these meshes, so each vertex of the wall carries its own layer of thickness
  *   1/delta = c_L (gamma_w/(D_X xi))^(1/3) + sqrt(k_dX/D_X),
  * c_L = Gamma(2/3)/9^(1/3) = 0.651 (Leveque with a prescribed wall flux),
- * gamma_w the cycle mean of the wall shear rate, xi = film_xi, and its own
- * P, T, G, X, M, F and C (eq. 4):
- *   delta dc_w/dt = J + delta S(c_w) - (2 D_c/delta)(c_w - c_int),   J_X = j_X E,
- * where the wall thrombin is partitioned by thrombomodulin,
- * chi = b K_TM/(K_TM + T_w) with b = 1 - beta E, and the protein C brake
- * phi = (1 + (1 - w) chi d_w/K_TM)^-1 multiplies R and k_XI. c_int
- * is the volume mean of the neighbours of the vertex off the wall, and what
- * the film exchanges goes to them conservatively (eqs. 26-27): the same
- * increment to each when it gives, a share of what each holds when it takes.
- * The film is used where delta_c < h_w, the mean height of those neighbours;
- * where the mesh resolves it the dose j_X E is lumped into them instead. The
- * vertices of the wall do not react; they take the mean of their neighbours
- * off the wall.
+ * gamma_w the cycle mean of the wall shear rate and xi = film_xi, with its
+ * own P, T, G, X, M, F and C. In it the thrombin is partitioned by
+ * thrombomodulin, chi = b K_TM/(K_TM + T_w) with b = 1 - beta E, and the
+ * protein C brake phi = (1 + (1 - w) chi d_w/K_TM)^-1 multiplies R and k_XI.
+ *
+ * layer=column (the default) resolves it: the vertex carries a column of
+ * layer_r + 2 layer_k quadrature levels along its inward normal over [0, L],
+ * L = min(layer_reach delta, layer_margin h_w), whose regulated part is
+ * [0, delta] and whose buffer reaches the trace in the volume at h_w, the
+ * mean height of the neighbours off the wall. A step of a column is
+ * advection of the levels along the wall at their own level (layer_advect=1,
+ * the feet kept by phase in layer_cache), then implicit normal diffusion
+ * with the dose j_X E p_X(t) at s = 0 and the contact dt D/(h_w - s_last) to
+ * the lagged trace, then the reaction of each level, with chi and phi on the
+ * regulated levels and chi = 0, phi = 1 beyond, exactly as the volume. The
+ * diffusion stage is conservative to the last digit, and one level at
+ * delta/2 is the lumped film below, exchange 2 D/delta and all.
+ *
+ * layer=film is that lumped film, which the runs before this one used:
+ *   delta dc_w/dt = J + delta S(c_w) - (2 D_c/delta)(c_w - c_int),  J_X = j_X E,
+ * one value per vertex, and only where delta_c < h_w; where the mesh
+ * resolved the layer the dose was lumped into the fluid with no regulation
+ * at all. layer=none lumps it everywhere. c_int is the volume mean of the
+ * neighbours off the wall, and what the layer exchanges goes to them
+ * conservatively (eqs. 26-27) under either model: the same increment to each
+ * when it gives, a share of what each holds when it takes. The vertices of
+ * the wall do not react; they take the mean of their neighbours off the wall.
  *
  * Transport. Semi-Lagrangian: the trajectory is integrated back over
  * species_dt in sub-steps of one stored snapshot with ONE interpolation at
  * the foot, so a step of 0.1 s smears less than ten of 0.01 s. A foot beyond
- * a vein takes plasma; beyond the mitral plane or the wall, the value there.
+ * an opening takes the entering plasma (inflow=plasma, eq. 14); with
+ * inflow=vein only the pulmonary veins do, and blood re-entering by the
+ * mitral plane keeps the values it had, which is what the runs before this
+ * one did.
  * The foot depends only on the stored cycle and its phase, so it is traced
  * once per phase and kept (FootCache): with the default steps the species and
  * tau_R visit 17 of the 85 phases, each of them thousands of times.
@@ -228,14 +245,24 @@
  * k_tau (30 s), tau_max (3600 s), tau_spin (20000 s), tau_tol (1e-3),
  * film_xi (5e-3 m), diffusion (0), seed (none; x,y,z,r,T in mesh units and
  * mol/m^3), foot_cache (1024 MB of device memory for the feet of the
- * characteristics; 0: traced at every step).
+ * characteristics; 0: traced at every step), layer (column; film, none),
+ * layer_r (6), layer_k (4), layer_reach (3), layer_margin (0.8),
+ * layer_advect (1), layer_cache (1024 MB), inflow (plasma; vein),
+ * xa_t0 (0 s), xa_tau (0: the sustained p_X = 1), xa_re (1): with xa_tau > 0
+ * the dose follows the transient release p_X = xa_re exp(-(t - t0)/xa_tau)
+ * for t >= t0 and nothing before.
+ *
+ * p0 is the untreated supply P_s of the patient, which normalises B and from
+ * which the plasma P_0 = (1 - warfarin) p0 follows; a0 is A_0 of the closure
+ * A = A_0 - P_0 + P + T, so p0 and a0 are not independent; g0 is G_0.
  *
  * Species output: <output>_species.csv, one row every species_every steps,
  * with the maxima and integrals of the atrium and of the region (film
  * included; fibrin is the deposit F), those of the film alone, the series of
  * the distal protocol (I_dist, <tau_R>_F, <tau_R>_LAA, min_LAA P over the
  * film and the volume), then maxActive (max d), conversion, conversionRegion
- * (int C) and precursor (int M). Ignition is d >= 100 nM.
+ * (int C), precursor (int M) and netPrecursor (int (M + F - C), the net
+ * precursor transport). Ignition is d >= 100 nM.
  * <output>.xdmf gets thrombin, fibrin (F), prothrombin, factor_xa, precursor,
  * conversion, activation, film_thrombin (mol/m^3), film_fibrin (delta F,
  * mol/m^2) and residence (s).
@@ -366,6 +393,7 @@
  */
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -429,6 +457,7 @@ namespace
 
 #include "ptagx/chemistry.inc"
 #include "rheology/owens.inc"
+#include "ptagx/column.inc"
 #include "ptagx/foot.inc"
 #include "rheology/flow.inc"
 #include "rheology/transport.inc"
@@ -470,8 +499,29 @@ namespace
       Real residenceMax = 3600; ///< Ceiling of tau_R (s).
       Real residenceSpin = 20000; ///< Most seconds of blood of the tau_R spin-up.
       Real residenceTol = 1e-3; ///< Drift rate d<tau_R>/dt that ends it.
-      Real filmLength = 5e-3;   ///< xi of eq. (19), the ostium diameter (m).
+    Real filmLength = 5e-3;   ///< xi of eq. (19), the transport length (m).
       Real footCache = 1024;    ///< Device memory for the feet of the phases (MB).
+
+    /// @brief The wall layer: the resolved column of the formulation, the
+    ///        lumped film of the earlier runs, or none at all.
+    enum class Layer
+    {
+      Column, ///< One 1D column of levels per vertex of the wall.
+      Film,   ///< One value per vertex, with the exchange 2 D/delta.
+      None    ///< The dose goes straight into the fluid.
+    };
+    Layer layer = Layer::Column;
+    size_t layerRegulated = 6;  ///< r: levels of the column inside delta_c.
+    size_t layerBuffer = 4;     ///< k: 2k levels in the buffer beyond it.
+    Real layerReach = 3;        ///< L/delta_c before the cap by the first cell.
+    Real layerMargin = 0.8;     ///< L/h_w at most, so L stays under the trace.
+    bool layerAdvect = true;    ///< Advect the levels along the wall.
+    Real layerCache = 1024;     ///< Device memory for the feet of the levels (MB).
+    bool plasmaInflow = true;   ///< Plasma at every opening, eq. (14); false:
+    ///< at the pulmonary veins alone.
+    Real pulseOnset = 0;        ///< t_0 of p_X(t) (s of blood).
+    Real pulseDecay = 0;        ///< tau_e (s); 0: the sustained stimulus p_X = 1.
+    Real pulseAmplitude = 1;    ///< r_e of the transient release.
 
       // Moving wall and stored cycle. See WALL in the file header.
       bool membrane = false;    ///< wall=membrane
@@ -582,6 +632,8 @@ namespace
       bool m_full = false;
   };
 
+#include "ptagx/layer_feet.inc"
+
   /// @brief The data of the flow and of the coagulation, in device memory.
   struct Nodal : FlowData
   {
@@ -605,7 +657,19 @@ namespace
       RealView source;     ///< s_X/j_X of the lumped layer (1/m), by vertex.
       RealView wallArea;   ///< Lumped area of the vertices of the wall.
       IntView wallVertices; ///< The vertices of the wall.
-      IntView filmVertices; ///< The vertices of the wall that carry a film.
+    IntView filmVertices; ///< The vertices of the wall that carry a film
+    ///< or, with layer=column, a column.
+    int layerLevels = 0;  ///< Levels of every column; 0 without the layer.
+    RealView layerState;  ///< NF values at NF (n levels + j) + k.
+    RealView layerAdvected;
+    RealView layerMass;   ///< m_j (m) at n levels + j.
+    RealView layerLow;    ///< Thomas factors at (3 n + class) (levels - 1) + j.
+    RealView layerInvp;   ///< Inverse pivots at (3 n + class) levels + j.
+    RealView layerEll;    ///< Contact to the trace at 3 n + class.
+    IntView layerRegulated; ///< Levels of column n inside delta_c.
+    LayerWall layerWall;  ///< Where the levels sit and the wall they travel on.
+    IntView layerColumnOf; ///< Column of a vertex, -1 where none.
+    LayerFootCache layerFeet; ///< Feet of the levels by phase.
       RealView species;    ///< P, T, G, X, M of vertex i at NS i + k.
       RealView speciesAdvected;
       RealView fibrin;     ///< The deposit F.
@@ -691,7 +755,7 @@ namespace
    */
   void transportReact(const Nodal& d, const RealView& replay, int snapshots, int first,
     int substeps, Real dtSub, const Chemistry& chem, Real dt, Real flux,
-    const FootTable& feet)
+    const FootTable& feet, bool plasmaInflow)
   {
     const int nodes = d.nodes;
     const auto cv = d.cellVertices;
@@ -739,7 +803,7 @@ namespace
           for (int a = 0; a < 4; ++a)
           {
             const int v = cv(4 * c + a);
-            if (foot == Foot::Opening && onVein(vein, v, nodes))
+            if (foot == Foot::Opening && (plasmaInflow || onVein(vein, v, nodes)))
             {
               value[0] += b[a] * inletP;
               value[2] += b[a] * inletG;
@@ -757,6 +821,39 @@ namespace
           to(NS * i + k) = value[k];
         fibrin(i) = F;
         conversion(i) = C;
+      });
+  }
+
+  /**
+   * @brief Hands the fluid what the wall layer left in filmOut: each vertex
+   *        off the wall gathers from its films or columns, in their order, so
+   *        that there are no atomics and the draws are fractions of its
+   *        content before any of them.
+   * @param d Vertex data; species updated, filmOut read.
+   */
+  void scatterToFluid(const Nodal& d)
+  {
+    const auto species = d.species;
+    const auto out = d.filmOut;
+    const auto receivers = d.receivers;
+    const auto from = d.receiverOffsets;
+    const auto sources = d.receiverFilms;
+    ::Kokkos::parallel_for(
+      "AtriumThrombosis::filmGather",
+      ::Kokkos::RangePolicy<Exec>(0, static_cast<int>(receivers.extent(0))),
+      KOKKOS_LAMBDA(const int r) {
+        const int v = receivers(r);
+        Real c[NS], before[NS];
+        for (int k = 0; k < NS; ++k)
+          c[k] = before[k] = species(NS * v + k);
+        for (int j = from(r); j < from(r + 1); ++j)
+        {
+          const int n = sources(j);
+          for (int k = 0; k < NS; ++k)
+            c[k] += out(2 * NS * n + k) + out(2 * NS * n + NS + k) * before[k];
+        }
+        for (int k = 0; k < NS; ++k)
+          species(NS * v + k) = c[k];
       });
   }
 
@@ -822,28 +919,7 @@ namespace
           out(2 * NS * n + NS + k) = draw > -1 ? draw : Real(-1);
         }
       });
-    // Each neighbour gathers from its films, in their order: no atomics, and
-    // the draws are fractions of its content before any of them.
-    const auto receivers = d.receivers;
-    const auto from = d.receiverOffsets;
-    const auto sources = d.receiverFilms;
-    ::Kokkos::parallel_for(
-      "AtriumThrombosis::filmGather",
-      ::Kokkos::RangePolicy<Exec>(0, static_cast<int>(receivers.extent(0))),
-      KOKKOS_LAMBDA(const int r) {
-        const int v = receivers(r);
-        Real c[NS], before[NS];
-        for (int k = 0; k < NS; ++k)
-          c[k] = before[k] = species(NS * v + k);
-        for (int j = from(r); j < from(r + 1); ++j)
-        {
-          const int n = sources(j);
-          for (int k = 0; k < NS; ++k)
-            c[k] += out(2 * NS * n + k) + out(2 * NS * n + NS + k) * before[k];
-        }
-        for (int k = 0; k < NS; ++k)
-          species(NS * v + k) = c[k];
-      });
+    scatterToFluid(d);
   }
 
 #include "ptagx/residence.inc"
@@ -902,9 +978,11 @@ namespace
    *        c_i += dt D_c (sum_c sum_a V_c (grad phi_a . grad phi_i) c_a)/V_i,
    *        with D for P and T, D_G for G and M and D_X for X.
    *
-   * Stable for dt < h^2/(6 D); at D = 4.6e-11 m^2/s that is 700 s, so it never
-   * binds. Zero flux everywhere, which is the condition left once the wall flux
-   * is a source.
+   * It is conservative: the rows and the columns of the stiffness add up to
+   * zero. Stable for dt < h^2/(6 D); at D = 4.6e-11 m^2/s that is 700 s, so it
+   * never binds, and the bound of the mesh is measured once and stops the run
+   * rather than let the floor below hide an oscillation. Zero flux everywhere,
+   * which is the condition left once the wall flux is a source.
    *
    * @param d Vertex data; species is read and written. @param dt Time step.
    */
@@ -959,6 +1037,45 @@ namespace
           }
           basis(13 * c + 12) = ::Kokkos::fabs(det) / 6;
         });
+      // The explicit stage is stable while dt D lambda_max <= 1, and
+      // lambda_max <= 2 max_i K_ii/V_i for the lumped mass. Past that the
+      // floor below would hide an oscillation instead of an error.
+      const auto gradients = d.basis;
+      Real worst = 0;
+      ::Kokkos::parallel_reduce(
+        "AtriumThrombosis::diffusionBound", ::Kokkos::RangePolicy<Exec>(0, nodes),
+        KOKKOS_LAMBDA(const int i, Real& most) {
+          Real diagonal = 0;
+          for (int j = offsets(i); j < offsets(i + 1); ++j)
+          {
+            const int c = incident(j);
+            int self = 0;
+            for (int a = 0; a < 4; ++a)
+            {
+              if (cv(4 * c + a) == i)
+                self = a;
+            }
+            Real dot = 0;
+            for (int k = 0; k < 3; ++k)
+            {
+              const Real g = gradients(13 * c + 3 * self + k);
+              dot += g * g;
+            }
+            diagonal += gradients(13 * c + 12) * dot;
+          }
+          const Real ratio = diagonal / volume(i);
+          most = ratio > most ? ratio : most;
+        },
+        ::Kokkos::Max<Real>(worst));
+      const Real largest =
+        std::max({chem.diffusivity, chem.diffusivityFibrinogen, chem.diffusivityXa});
+      const Real limit = worst > 0 ? 1 / (2 * largest * worst) : 0;
+      if (limit > 0 && dt > limit)
+      {
+        throw std::runtime_error("species_dt = " + std::to_string(dt) +
+          " s is past the stability of the explicit diffusion on this mesh (" +
+          std::to_string(limit) + " s): lower species_dt or run with diffusion=0.");
+      }
     }
     const auto basis = d.basis;
     const auto from = d.speciesAdvected;
@@ -1094,6 +1211,7 @@ namespace
 #include "ptagx/film_measure.inc"
 
 #include "ptagx/film.inc"
+#include "ptagx/layer.inc"
 
   /// @brief Reads key=value arguments into the parameters.
   Parameters parse(int argc, char** argv)
@@ -1169,6 +1287,49 @@ namespace
     count("replay_every", P.replayEvery);
     count("species_every", P.speciesEvery);
     real("foot_cache", P.footCache);
+    if (settings.has("layer"))
+    {
+      const std::string which = settings.get("layer", "column");
+      if (which == "column")
+        P.layer = Parameters::Layer::Column;
+      else if (which == "film")
+        P.layer = Parameters::Layer::Film;
+      else if (which == "none")
+        P.layer = Parameters::Layer::None;
+      else
+        throw std::invalid_argument("layer is column, film or none.");
+    }
+    count("layer_r", P.layerRegulated);
+    count("layer_k", P.layerBuffer);
+    real("layer_reach", P.layerReach);
+    real("layer_margin", P.layerMargin);
+    real("layer_cache", P.layerCache);
+    if (settings.has("layer_advect"))
+      P.layerAdvect = settings.get("layer_advect", "") != "0";
+    if (settings.has("inflow"))
+    {
+      const std::string which = settings.get("inflow", "plasma");
+      if (which == "plasma")
+        P.plasmaInflow = true;
+      else if (which == "vein")
+        P.plasmaInflow = false;
+      else
+        throw std::invalid_argument("inflow is plasma or vein.");
+    }
+    real("xa_t0", P.pulseOnset);
+    real("xa_tau", P.pulseDecay);
+    real("xa_re", P.pulseAmplitude);
+    if (P.layerRegulated < 1 || P.layerBuffer < 1 ||
+      P.layerRegulated + 2 * P.layerBuffer > static_cast<size_t>(maxLevels))
+    {
+      throw std::invalid_argument(
+        "layer_r >= 1, layer_k >= 1 and layer_r + 2 layer_k <= " +
+        std::to_string(maxLevels) + ".");
+    }
+    if (!(P.layerReach > 1) || !(P.layerMargin > 0) || !(P.layerMargin < 1))
+      throw std::invalid_argument("layer_reach > 1 and layer_margin in (0, 1).");
+    if (!(P.pulseOnset >= 0) || !(P.pulseDecay >= 0) || !(P.pulseAmplitude > 0))
+      throw std::invalid_argument("xa_t0 >= 0, xa_tau >= 0 and xa_re > 0.");
     if (!(P.threshold > 0) || !(P.residenceHalf > 0))
       throw std::invalid_argument("tau_a and k_tau are positive.");
     if (!(P.xaShare >= 0 && P.xaShare < 1))
@@ -1252,8 +1413,8 @@ namespace
    * @param wallActivation E, written (zero off the wall).
    * @return false if the mesh has no wall.
    */
-  bool setupWall(Nodal& nodal, const Parameters& P, const Chemistry& chem, size_t nodes,
-    const std::vector<char>& interior, const std::vector<char>& region,
+  bool setupWall(Nodal& nodal, const Parameters& P, const Chemistry& chem, Real dt,
+    size_t nodes, const std::vector<char>& interior, const std::vector<char>& region,
     const std::vector<Real>& area, const std::vector<Real>& volume,
     const std::vector<int>& offsets, const std::vector<int>& incident,
     const std::vector<int>& cv, Rodin::Math::Vector<Real>& wallActivation)
@@ -1317,6 +1478,26 @@ namespace
     const std::vector<Real> gV(gH.data(), gH.data() + nodes);
     const FilmSetup fs = buildFilm(nodes, offsets, incident, cv, interior, area, volume, xV,
       nV, gV, chem, P.filmLength);
+    // The resolved column of the formulation, where it was asked for: one per
+    // vertex of the wall that reaches the fluid, whatever the mesh resolves,
+    // so that the regulation of the wall never disappears under refinement.
+    const bool column = P.layer == Parameters::Layer::Column;
+    LayerSetup ls;
+    if (column)
+    {
+      const std::vector<int> nbV = toHost(nodal.cellNeighbours);
+      ls = buildLayer(nodes, fs, xV, nV, cv, nbV, offsets, incident, volume, chem, gV,
+        P.filmLength, dt, static_cast<int>(P.layerRegulated),
+        static_cast<int>(P.layerBuffer), P.layerReach, P.layerMargin);
+    }
+    std::vector<Real> deltaOf(nodes, 0);
+    for (size_t i = 0; i < nodes; ++i)
+    {
+      if (column)
+        deltaOf[i] = ls.columnOf[i] >= 0 ? ls.thickness[ls.columnOf[i]] : Real(0);
+      else if (P.layer == Parameters::Layer::Film)
+        deltaOf[i] = fs.delta[i];
+    }
     Vector layerSource = Vector::Zero(nodes);
     std::vector<int> films, walls;
     Real filmDose = 0, filmArea = 0, dMin = 1e300, dMax = 0, hMean = 0;
@@ -1329,13 +1510,13 @@ namespace
         continue;
       hMean += fs.height[i];
       ++counted;
-      if (fs.delta[i] > 0)
+      if (deltaOf[i] > 0)
       {
         films.push_back(static_cast<int>(i));
         filmDose += wallActivation(i) * area[i];
         filmArea += area[i];
-        dMin = std::min(dMin, fs.delta[i]);
-        dMax = std::max(dMax, fs.delta[i]);
+        dMin = std::min(dMin, deltaOf[i]);
+        dMax = std::max(dMax, deltaOf[i]);
         continue;
       }
       const Real dose = wallActivation(i) * area[i] / fs.weight[i];
@@ -1353,12 +1534,28 @@ namespace
       std::cout << "[species] " << fs.isolated
                 << " wall vertices never reach the fluid; their dose is lost" << std::endl;
     }
-    std::cout << "[species] film on " << fs.active << " of " << fs.wall
-              << " wall vertices (" << 100 * filmArea / wallArea << " % of the area), delta_c "
-              << 1e6 * (fs.active ? dMin : 0) << "-" << 1e6 * dMax << " um, mean h_w "
-              << 1e6 * hMean / std::max<size_t>(counted, 1) << " um, xi = "
-              << 1e3 * P.filmLength << " mm, Xa reach "
+    std::cout << "[species] " << (column ? "column" : "film") << " on " << films.size()
+              << " of " << fs.wall << " wall vertices (" << 100 * filmArea / wallArea
+              << " % of the area), delta_c " << 1e6 * (films.empty() ? 0 : dMin) << "-"
+              << 1e6 * dMax << " um, mean h_w "
+              << 1e6 * hMean / std::max<size_t>(counted, 1)
+              << " um, xi = " << 1e3 * P.filmLength << " mm, Xa reach "
               << 1e6 * std::sqrt(chem.diffusivityXa / chem.xaDecay) << " um" << std::endl;
+    if (column && !films.empty())
+    {
+      std::cout << "[species] " << ls.levels << " levels per column (" << P.layerRegulated
+                << " regulated + " << 2 * P.layerBuffer
+                << " of buffer), L = " << 1e6 * ls.minLength << "-" << 1e6 * ls.maxLength
+                << " um, " << ls.covered
+                << " columns that delta_c covers whole, advection "
+                << (P.layerAdvect ? "on" : "off") << std::endl;
+      if (ls.outside > 0)
+      {
+        std::cout << "[species] " << ls.outside
+                  << " levels fell outside the mesh and were brought back to its boundary"
+                  << std::endl;
+      }
+    }
     Real dosed = 0;
     for (size_t i = 0; i < nodes; ++i)
       dosed += volume[i] * layerSource(i);
@@ -1376,7 +1573,7 @@ namespace
     std::vector<Real> areaF(nodes, 0);
     for (int i : films)
       areaF[i] = area[i];
-    nodal.filmDelta = upload("AtriumThrombosis::filmDelta", fs.delta.data(), nodes);
+    nodal.filmDelta = upload("AtriumThrombosis::filmDelta", deltaOf.data(), nodes);
     nodal.filmArea = upload("AtriumThrombosis::filmArea", areaF.data(), nodes);
     nodal.filmOffsets =
       upload("AtriumThrombosis::filmOffsets", fs.offsets.data(), fs.offsets.size());
@@ -1419,6 +1616,8 @@ namespace
     toDevice(f0.data(), nodal.film);
     toDevice(wallActivation.data(), nodal.activation);
     toDevice(layerSource.data(), nodal.source);
+    if (column && !films.empty())
+      uploadLayer(nodal, ls, chem);
     return true;
   }
 
@@ -1430,14 +1629,25 @@ namespace
    *        per step. @param replayDt Time between two snapshots.
    */
   void speciesStep(Nodal& nodal, const RealView& replay, int snapshots, int phase,
-    int substeps, Real replayDt, Real dt, const Chemistry& chem, const Parameters& P)
+    int substeps, Real replayDt, Real dt, const Chemistry& chem, const Parameters& P,
+    Real flux)
   {
     const FootTable& feet =
       nodal.feet.get(nodal, replay, snapshots, phase, substeps, replayDt, P.footCache);
-    transportReact(
-      nodal, replay, snapshots, phase, substeps, replayDt, chem, dt, P.xaFlux, feet);
+    if (nodal.layerLevels > 0 && P.layerAdvect)
+    {
+      const FootTable& levels = nodal.layerFeet.get(nodal, nodal.layerWall, replay,
+        snapshots, phase, substeps, replayDt, P.layerCache);
+      advectLayer(nodal, replay, snapshots, phase, substeps, replayDt, chem, levels,
+        P.plasmaInflow);
+    }
+    transportReact(nodal, replay, snapshots, phase, substeps, replayDt, chem, dt, flux,
+      feet, P.plasmaInflow);
     std::swap(nodal.species, nodal.speciesAdvected);
-    filmSpecies(nodal, chem, dt, P.xaFlux);
+    if (nodal.layerLevels > 0)
+      layerSpecies(nodal, chem, dt, flux);
+    else
+      filmSpecies(nodal, chem, dt, flux);
     if (P.diffusion)
       diffuseSpecies(nodal, dt, chem);
     wallSpecies(nodal);
@@ -1537,7 +1747,7 @@ namespace
   Coagulation measureAll(const Nodal& nodal, const Chemistry& chem, FilmMeasure& film)
   {
     Coagulation m = measure(nodal, chem);
-    film = measureFilm(nodal, chem);
+    film = nodal.layerLevels > 0 ? measureLayer(nodal, chem) : measureFilm(nodal, chem);
     m.maxThrombin = std::max(m.maxThrombin, film.maxThrombin);
     m.maxThrombinRegion = std::max(m.maxThrombinRegion, film.maxThrombinRegion);
     m.maxActive = std::max(m.maxActive, film.maxActive);
@@ -1545,6 +1755,7 @@ namespace
     m.fibrinRegion += film.fibrinRegion;
     m.conversion += film.conversion;
     m.conversionRegion += film.conversionRegion;
+    m.precursor += film.precursor;
     return m;
   }
 }
@@ -2258,8 +2469,8 @@ namespace
           area[i] = wallAreaHost(i);
           volumeV[i] = lumpedVolume(i);
         }
-        if (!setupWall(nodal, P, chem, nodes, interiorMask, regionMask, area, volumeV,
-              hostOffsets, hostIncident, hostCellVertices, wallActivation))
+        if (!setupWall(nodal, P, chem, dtChem, nodes, interiorMask, regionMask, area,
+              volumeV, hostOffsets, hostIncident, hostCellVertices, wallActivation))
           return EXIT_FAILURE;
       }
       const bool filmOn = nodal.filmVertices.extent(0) > 0;
@@ -2320,7 +2531,9 @@ namespace
               "seconds,maxThrombinFilm,maxThrombinFilmRegion,fibrinFilm,fibrinFilmRegion,"
               // Section 7: the time series the distal-localisation protocol reads.
               "distalIndex,tauFibrinMean,tauRegionMean,minProthrombinFilmRegion,"
-              "minProthrombinRegion,maxActive,conversion,conversionRegion,precursor\n";
+              "minProthrombinRegion,maxActive,conversion,conversionRegion,precursor,"
+              // int (M + F - C): the net precursor transport of the formulation.
+              "netPrecursor\n";
       Real previousMax = 0, previousTime = 0, ignition = -1;
       const auto speciesStart = std::chrono::steady_clock::now();
       for (size_t k = 1; k <= speciesSteps; ++k)
@@ -2328,8 +2541,14 @@ namespace
         const Real tBlood = k * dtChem;
         const long phase =
           static_cast<long>(std::llround(tBlood / replayDt)) % static_cast<long>(snapshots);
+        // p_X(t) of eq. (10): the sustained stimulus unless a pulse was asked for.
+        const Real pulse = P.pulseDecay > 0
+          ? (tBlood >= P.pulseOnset
+                ? P.pulseAmplitude * std::exp(-(tBlood - P.pulseOnset) / P.pulseDecay)
+                : Real(0))
+          : Real(1);
         speciesStep(nodal, replay, static_cast<int>(snapshots), static_cast<int>(phase),
-          static_cast<int>(substeps), replayDt, dtChem, chem, P);
+          static_cast<int>(substeps), replayDt, dtChem, chem, P, P.xaFlux * pulse);
         if (k % every == 0 || k == speciesSteps || k == 1)
         {
           FilmMeasure fm;
@@ -2350,11 +2569,11 @@ namespace
                << (m.fibrin > 0 ? m.fibrinRegion / m.fibrin : Real(0)) << ','
                << m.maxFibrin << ',' << m.prothrombin << ',' << m.fibrinogen << ','
                << seconds << ',' << fm.maxThrombin << ',' << fm.maxThrombinRegion << ','
-               << fm.fibrin << ',' << fm.fibrinRegion << ','
-               << fm.distalIndex << ',' << fm.residenceFibrin << ','
-               << fm.residenceRegion << ',' << fm.minProthrombinRegion << ','
-               << volumeProthrombinFloor(nodal) << ',' << m.maxActive << ','
-               << m.conversion << ',' << m.conversionRegion << ',' << m.precursor << '\n';
+               << fm.fibrin << ',' << fm.fibrinRegion << ',' << fm.distalIndex << ','
+               << fm.residenceFibrin << ',' << fm.residenceRegion << ','
+               << fm.minProthrombinRegion << ',' << volumeProthrombinFloor(nodal) << ','
+               << m.maxActive << ',' << m.conversion << ',' << m.conversionRegion << ','
+               << m.precursor << ',' << m.precursor + m.fibrin - m.conversion << '\n';
           scsv.flush();
           if (k % (every * 10) == 0 || k == speciesSteps || k == 1)
           {
@@ -2374,15 +2593,29 @@ namespace
             activationField.setData(wallActivation);
             if (filmOn)
             {
-              const HostVector f = toHost(nodal.film);
-              const HostVector dl = toHost(nodal.filmDelta);
               HostVector ft = HostVector::Zero(nodes), ff = HostVector::Zero(nodes);
-              for (size_t i = 0; i < nodes; ++i)
+              if (nodal.layerLevels > 0)
               {
-                if (dl(i) > 0)
+                // The column: the level nearest the wall and sum_j m_j F_j.
+                std::vector<Real> t, f;
+                layerWallFields(nodal, t, f);
+                for (size_t i = 0; i < nodes; ++i)
                 {
-                  ft(i) = f(i + nodes);
-                  ff(i) = dl(i) * f(i + NS * nodes);
+                  ft(i) = t[i];
+                  ff(i) = f[i];
+                }
+              }
+              else
+              {
+                const HostVector f = toHost(nodal.film);
+                const HostVector dl = toHost(nodal.filmDelta);
+                for (size_t i = 0; i < nodes; ++i)
+                {
+                  if (dl(i) > 0)
+                  {
+                    ft(i) = f(i + nodes);
+                    ff(i) = dl(i) * f(i + NS * nodes);
+                  }
                 }
               }
               filmThrombinField.setData(ft);
