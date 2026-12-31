@@ -18,6 +18,19 @@ if (RODIN_BUILD_COPOS_TESTS)
   endforeach()
 endif()
 
+# The scripts of the cases, run_cases.sh and summarise_cases.py, with programs that
+# only write the files of a run.
+if (RODIN_BUILD_COPOS_TESTS)
+  find_package(Python3 COMPONENTS Interpreter)
+  find_program(COPOS_BASH bash)
+  if (Python3_FOUND AND COPOS_BASH)
+    add_test(NAME Aneurysm_case_scripts
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_case_scripts.py
+        ${CMAKE_CURRENT_BINARY_DIR}/case_scripts)
+    set_tests_properties(Aneurysm_case_scripts PROPERTIES LABELS "copos;aneurysm")
+  endif()
+endif()
+
 # The meshes of the blood are kept as plain gzip files; the programs and their
 # checks read them from the build tree.
 set(COPOS_ANEURYSM_MESHES ${CMAKE_CURRENT_BINARY_DIR}/meshes)

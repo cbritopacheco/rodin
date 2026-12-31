@@ -276,8 +276,9 @@ Then the mean pressure of the blood on the outlet is that of the windkessel with
 ## Checks
 
 `ctest -L aneurysm` runs the three checks of the wall, that of the shear stress of the
-wall on arrays alone (`Aneurysm_wall_shear`, see `../../../benchmarks/README.md`) and
-these ten, each a whole
+wall on arrays alone (`Aneurysm_wall_shear`, see `../../../benchmarks/README.md`), that
+of `run_cases.sh` and `summarise_cases.py` with programs that only write the files of a
+run (`Aneurysm_case_scripts`, `../test_case_scripts.py`) and these ten, each a whole
 run of the program (`TestAneurysmFSI <check> <meshes> <results>`), with the controls
 that must fail. The errors in brackets are the bounds.
 
