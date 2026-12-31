@@ -25,8 +25,13 @@
 #   MESH_LAWS   laws on the coarse and the fine mesh                (LAWS)
 #   BEATS, DT   beats of 0.85 s and time step (s)                   (3, 1e-3)
 #   SAVE_EVERY  steps between fields, 0 for none                    (50)
-#   JOBS        sacs run at the same time                           (1)
+#   JOBS        cases run at the same time                           (1)
+#   THREADS     threads of a case on the coarse, medium and fine mesh ("1 1 1")
 #   EXTRA       more options for the program                        (none)
+#
+# A program is one process, with threads in part of its work. On a server with 60 free
+# cores, JOBS=18 THREADS="1 3 6" runs everything at once, 6 (1 + 3 + 6) threads. The state
+# of the wall under the reference pressure is computed first, once for each mesh and sac.
 #
 # Units. The meshes are in millimetres and -aneurysm_mesh_scale 1e-3 turns them into
 # metres; everything else, options and results, is in SI.
@@ -46,6 +51,7 @@ DT=${DT:-1e-3}
 SAVE_EVERY=${SAVE_EVERY:-50}
 JOBS=${JOBS:-1}
 EXTRA=${EXTRA:-}
+read -r threads_coarse threads_medium threads_fine <<< "${THREADS:-1 1 1}"
 
 # Windkessels, in Pa s/m^3 and m^3/Pa. The mean flow is 2.4e-6 m^3/s (144 ml/min), that
 # of a middle cerebral artery: 0.4 m/s in the inlet of 2.74 mm. With the mean pressure
@@ -80,33 +86,70 @@ count_tetrahedra() {
   awk 'found { print $1; exit } $1 == "Tetrahedra" { found = 1 }' "$MESHES/$1.mesh"
 }
 
+# describe_mesh <mesh>: what tells a mesh from another one with the same name.
+describe_mesh() {
+  echo "mesh $(cksum < "$MESHES/$1.mesh") tetrahedra $(count_tetrahedra "$1")"
+}
+
+# run_solver <mesh> <sac> <law> <folder> <log> <option>...
+# WINDKESSELS and EXTRA are words without spaces inside: they are split on purpose.
+run_solver() {
+  local mesh=$MESHES/$1.mesh sac=$2 law=$3 folder=$4 log=$5
+  local threads=threads_$1
+  shift 5
+  # The threads are not tied to cores: two programs would take the same ones.
+  OMP_NUM_THREADS=${!threads} OPENBLAS_NUM_THREADS=${!threads} OMP_PROC_BIND=false \
+    "$SOLVER" -aneurysm_mesh "$mesh" -aneurysm_mesh_scale 1e-3 -aneurysm_sac "$sac" \
+    -aneurysm_rheology "$law" -aneurysm_dt "$DT" -aneurysm_results "$folder" \
+    $WINDKESSELS $EXTRA "$@" > "$log" 2>&1
+}
+
+# prepare_wall <mesh> <sac>: the state of the wall under the reference pressure, from a
+# run of one step. All the laws read it. One made with another mesh or EXTRA is put aside.
+prepare_wall() {
+  local folder=$RESULTS/$1 start=$SECONDS state origin
+  state=$folder/preload_$2
+  origin="$(describe_mesh "$1") $EXTRA"
+  mkdir -p "$folder/start_$2"
+  if [ -f "$state.bin" ]; then
+    if [ "$(cat "$state.from" 2>/dev/null)" = "$origin" ]; then
+      return 0
+    fi
+    mv "$state.bin" "$state.old"
+  fi
+  if [ -f "$folder/start_$2/preload_$2.bin" ]; then
+    mv "$folder/start_$2/preload_$2.bin" "$folder/start_$2/preload_$2.old"
+  fi
+  if run_solver "$1" "$2" N "$folder/start_$2" "$folder/start_$2/run.log" \
+      -aneurysm_steps 1; then
+    mv "$folder/start_$2/preload_$2.bin" "$state.bin"
+    echo "$origin" > "$state.from"
+    echo "$1 $2: state of the wall in $((SECONDS - start)) s"
+  else
+    echo "$1 $2: the state of the wall FAILED, the end of its log:"
+    tail -n 5 "$folder/start_$2/run.log"
+    return 1
+  fi
+}
+
 # run_case <mesh> <sac> <law>
 run_case() {
-  local folder=$RESULTS/$1 name=$2_$3 start=$SECONDS mesh state record options
-  mkdir -p "$folder"
-  # WINDKESSELS and EXTRA are words without spaces inside: they are split on purpose.
-  options=(-aneurysm_sac "$2" -aneurysm_rheology "$3" -aneurysm_mesh_scale 1e-3
-    -aneurysm_dt "$DT" -aneurysm_steps "$STEPS" -aneurysm_save_every "$SAVE_EVERY"
-    $WINDKESSELS $EXTRA)
-  mesh="mesh $(cksum < "$MESHES/$1.mesh") tetrahedra $(count_tetrahedra "$1")"
-  record="$mesh
+  local folder=$RESULTS/$1 name=$2_$3 start=$SECONDS record
+  record="$(describe_mesh "$1")
 program $(basename "$SOLVER")
-options ${options[*]}"
+options sac $2 law $3 dt $DT steps $STEPS save $SAVE_EVERY $(echo $WINDKESSELS $EXTRA)"
   if [ "$(cat "$folder/$name.done" 2>/dev/null)" = "$record" ]; then
     echo "$1 $2 $3: done before"
     return 0
   fi
-  # The state of the wall under the reference pressure is of a mesh and a wall: one that
-  # was made with others is put aside, and the program computes it again.
-  state=$folder/preload_$2
-  if [ -f "$state.bin" ] && [ "$(cat "$state.from" 2>/dev/null)" != "$mesh $EXTRA" ]; then
-    mv "$state.bin" "$state.old"
+  if [ ! -f "$folder/preload_$2.bin" ]; then
+    echo "$1 $2 $3: not run, it has no state of the wall"
+    return 1
   fi
-  echo "$mesh $EXTRA" > "$state.from"
   rm -f "${folder:?}/${name:?}.done"
   echo "$1 $2 $3: started $(date +%H:%M), log $folder/$name.log"
-  if "$SOLVER" -aneurysm_mesh "$MESHES/$1.mesh" -aneurysm_results "$folder" \
-      "${options[@]}" > "$folder/$name.log" 2>&1; then
+  if run_solver "$1" "$2" "$3" "$folder" "$folder/$name.log" \
+      -aneurysm_steps "$STEPS" -aneurysm_save_every "$SAVE_EVERY"; then
     echo "$record" > "$folder/$name.done"
     echo "$1 $2 $3: finished in $((SECONDS - start)) s"
   else
@@ -116,38 +159,44 @@ options ${options[*]}"
   fi
 }
 
-# run_sac <mesh> <sac> <laws>: one law after another. The first one computes the state
-# of the wall under the reference pressure, and the others read it.
-run_sac() {
-  local law failed=0
-  for law in $3; do
-    run_case "$1" "$2" "$law" || failed=1
+# start_job <command>...: in the background, when one of the JOBS is free.
+start_job() {
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do
+    wait -n || failed=1
   done
-  return $failed
+  "$@" &
 }
 
-# run_all <laws> <mesh>...
-run_all() {
-  local laws=$1 mesh sac failed=0
-  shift
-  for mesh in "$@"; do
-    if [ ! -f "$MESHES/$mesh.mesh" ]; then
-      echo "There is no $MESHES/$mesh.mesh" >&2
-      return 1
-    fi
-  done
-  for mesh in "$@"; do
-    for sac in $SACS; do
-      while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do
-        wait -n || failed=1
-      done
-      run_sac "$mesh" "$sac" "$laws" &
-    done
-  done
+wait_for_jobs() {
   while [ -n "$(jobs -p)" ]; do
     wait -n || failed=1
   done
-  return $failed
+}
+
+# run_all <mesh:laws>...
+run_all() {
+  local item mesh sac law
+  for item in "$@"; do
+    if [ ! -f "$MESHES/${item%%:*}.mesh" ]; then
+      echo "There is no $MESHES/${item%%:*}.mesh" >&2
+      exit 1
+    fi
+  done
+  for item in "$@"; do
+    for sac in $SACS; do
+      start_job prepare_wall "${item%%:*}" "$sac"
+    done
+  done
+  wait_for_jobs
+  for item in "$@"; do
+    mesh=${item%%:*}
+    for sac in $SACS; do
+      for law in ${item#*:}; do
+        start_job run_case "$mesh" "$sac" "$law"
+      done
+    done
+  done
+  wait_for_jobs
 }
 
 summary() {
@@ -155,10 +204,6 @@ summary() {
 }
 
 STEPS=${STEPS:-$(python3 -c "print(round($BEATS * 0.85 / $DT))")}
-# One thread for the wall and the host. On a server without a card the device program
-# can take more, but never more than there are free cores.
-export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1} OPENBLAS_NUM_THREADS=1
-export OMP_PROC_BIND=${OMP_PROC_BIND:-false}
 
 # Ctrl-C stops the programs too, which run behind this script.
 stop() {
@@ -176,17 +221,16 @@ case ${1:-} in
   check)
     SOLVER=$(find_program)
     STEPS=10 SAVE_EVERY=0 RESULTS=$RESULTS/check
-    run_all N coarse medium fine || failed=1
+    run_all "coarse:N" "medium:N" "fine:N"
     ;;
   cases | meshes | all)
     SOLVER=$(find_program)
     echo "$SOLVER, $STEPS steps of $DT s, results in $RESULTS"
-    if [ "$1" != meshes ]; then
-      run_all "$LAWS" medium || failed=1
-    fi
-    if [ "$1" != cases ]; then
-      run_all "$MESH_LAWS" coarse fine || failed=1
-    fi
+    case $1 in
+      cases) run_all "medium:$LAWS" ;;
+      meshes) run_all "coarse:$MESH_LAWS" "fine:$MESH_LAWS" ;;
+      all) run_all "medium:$LAWS" "coarse:$MESH_LAWS" "fine:$MESH_LAWS" ;;
+    esac
     summary || true
     ;;
   summary)

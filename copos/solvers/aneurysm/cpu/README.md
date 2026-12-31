@@ -64,7 +64,8 @@ approach the same wall and share the same neck.
 
 `run_cases.sh` runs the six cases on `medium.mesh`, and on `coarse.mesh` and
 `fine.mesh` for the sensitivity, in a folder for each mesh, because the state of the
-wall under the reference pressure belongs to a mesh. `summarise_cases.py` makes the
+wall under the reference pressure belongs to a mesh. On a server `JOBS` runs several
+cases at once and `THREADS` gives threads to each. `summarise_cases.py` makes the
 tables, with the observed order and the grid convergence index. Its windkessels are for
 an artery of 2.7 mm and not the defaults of the program, which give 5.2e-6 m^3/s, too
 much for that inlet; `WINDKESSELS` changes them.
