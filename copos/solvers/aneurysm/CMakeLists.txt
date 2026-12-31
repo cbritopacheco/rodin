@@ -4,7 +4,7 @@
 # device programs.
 if (RODIN_BUILD_COPOS_TESTS)
   find_package(OpenMP QUIET)
-  foreach(check wall_law shell_wall preload)
+  foreach(check wall_law shell_wall preload wall_shear)
     add_executable(TestAneurysm_${check} test_${check}.cpp $<TARGET_OBJECTS:CoposBanner>)
     target_include_directories(TestAneurysm_${check}
       PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/copos/include)
