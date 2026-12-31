@@ -165,11 +165,14 @@ run of it left in the folder are removed. `summarise_cases.py` makes the tables,
 the observed order and the grid convergence index, and adds to them the last whole beat
 of `beats_<sac>_<law>.csv`: TAWSS of the sac and of the artery, OSI, RRT and ECAP of the
 sac, its area of low TAWSS (%), the mean viscosity (mPa s) and shear rate of the blood,
-its elastic energy (nJ) and the elastic share of the shear of the sac (%). It says by
-how much the TAWSS of the sac of the last beat differs from that of the beat before, and
-leaves those rows out, saying so, for results that have no such file or no whole beat in
-it. Its windkessels are for an artery of 2.7 mm and not the defaults of the program,
-which give 5.2e-6 m^3/s, too much for that inlet; `WINDKESSELS` changes them.
+its elastic energy (nJ) and the elastic share of the shear of the sac (%). A beat is a
+window of `0.85 / dt` steps that is complete: windows of another length
+(`-aneurysm_indices_steps`) are not summarised. It says by how much the TAWSS of the sac
+of the last beat differs from that of the beat before, says when that beat does not end
+with the run, whose last 0.85 s the other rows are of, and leaves those rows out, saying
+why, for results that have no such file or no whole beat in it. Its windkessels are for
+an artery of 2.7 mm and not the defaults of the program, which give 5.2e-6 m^3/s, too
+much for that inlet; `WINDKESSELS` changes them.
 
 ## Options
 

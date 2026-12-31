@@ -26,6 +26,7 @@
 #   SACS, LAWS  cases                                               ("H S", "N CY VE")
 #   MESH_SACS, MESH_LAWS  cases on the coarse and the fine mesh     ("S", "VE")
 #   BEATS, DT   beats of 0.85 s and time step (s)                   (3, 1e-3)
+#   STEPS       steps of a case                    (BEATS whole beats of round(0.85 / DT))
 #   SAVE_EVERY  steps between fields, 0 for none                    (50)
 #   JOBS        cases run at the same time                           (1)
 #   THREADS     threads of a case on the coarse, medium and fine mesh ("1 1 1")
@@ -44,7 +45,8 @@
 # that the results will not have those files: PROGRAM=AneurysmFSI asks for them.
 # EXTRA="-aneurysm_indices_steps 100" takes windows of 100 steps for a beat, to try the
 # files in a short run; the device program does nothing with it, so the script stops.
-# "summary" adds the last whole beat to its tables, when the results have it.
+# "summary" adds to its tables the last window that is a beat long, when the results
+# have one, and says so when it is not the beat of the other rows.
 #
 # The sensitivity takes the softer sac, which moves the most, with the blood that has
 # every term. MESH_SACS="H S" MESH_LAWS="N CY VE" runs the six cases on the three meshes.
@@ -281,7 +283,8 @@ summary() {
   python3 "$here/summarise_cases.py" "$RESULTS"
 }
 
-STEPS=${STEPS:-$(python3 -c "print(round($BEATS * 0.85 / $DT))")}
+# Whole beats, each of the steps that the program takes for a window of its indices.
+STEPS=${STEPS:-$(python3 -c "import math; print($BEATS * math.floor(0.85 / $DT + 0.5))")}
 
 # Ctrl-C stops the programs too, which run behind this script.
 stop() {

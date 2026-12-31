@@ -13,10 +13,12 @@ of its name. It prints the tables and writes them in <results>/cases.csv and
 <results>/meshes.csv.
 
 The rows of the wall shear stress and of the rheology of the blood are those of the last
-complete window of beats_<case>.csv, which the solvers write at the end of each beat:
-TAWSS, OSI, RRT and ECAP are means over the area of the sac or of the artery, and the
-viscosity and the shear rate means over the volume of the blood and the beat. Results
-made before the solvers wrote that file are summarised without those rows.
+window of beats_<case>.csv that is complete and a beat long; the host program writes a
+line at the end of each window. TAWSS, OSI, RRT and ECAP are means over the area of the
+sac or of the artery, and the viscosity and the shear rate means over the volume of the
+blood and the beat. A line says so when that window does not end with the history, whose
+last beat the other rows are of. Results without that file, or with windows that are not
+beats, are summarised without those rows, and a line says which.
 
 For the sensitivity to the mesh, h is the cube root of the volume of a cell, from the
 number of tetrahedra of each run. Where the three values converge in one direction, the
@@ -67,7 +69,7 @@ def get_quantities(folder, case):
     history = read_table(os.path.join(folder, f"history_{case}.csv"))
     energy = read_table(os.path.join(folder, f"energy_{case}.csv"))
     dt = history["t"][0]
-    beat = round(PERIOD / dt)
+    beat = get_beat_steps(dt)
     if len(history["t"]) < beat:
         return None
     h = {name: values[-beat:] for name, values in history.items()}
@@ -98,31 +100,57 @@ def get_quantities(folder, case):
     if len(before) >= beat - 1:
         drift = (max(abs(a - b) for a, b in zip(reversed(h["q_in"]), reversed(before)))
                  / swing(h["q_in"]) * 100)
-    return out, drift
+    return out, drift, dt, history["t"][-1]
 
 
-def get_beat_quantities(folder, case):
-    """Rows of the last complete window of the wall shear stress of a case.
+def get_beat_steps(dt):
+    """Steps of a beat, rounded as the programs do for the windows of their indices."""
+    return math.floor(PERIOD / dt + 0.5)
 
-    Returns None when the case has no file of the windows, which the solvers did not
-    write at first. Otherwise the rows, empty when no window is complete, and the
-    change of the TAWSS of the sac between the last two complete windows, in per cent
-    of the last one, or None with a single one.
+
+def get_beat_quantities(folder, case, dt, end):
+    """Rows of the last beat of the wall shear stress of a case.
+
+    dt is the time step and end the last time of the history. Returns the rows, the
+    change of the TAWSS of the sac from the beat before in per cent of the last one, or
+    None without a beat before, and the lines to print about them. The rows are of the
+    last window of beats_<case>.csv that is complete and a beat long, and they are empty
+    when there is no such file or no such window.
     """
     path = os.path.join(folder, f"beats_{case}.csv")
     if not os.path.exists(path):
-        return None
+        return {}, None, ["no file of the wall shear stress"]
     with open(path, encoding="utf-8") as source:
-        rows = [row for row in csv.DictReader(source) if float(row["complete"]) == 1]
+        rows = list(csv.DictReader(source))
+    # The windows follow each other from the start of the run: lengths and ends in
+    # steps, which are whole numbers.
+    steps = 0
+    for row in rows:
+        row["steps"] = round(float(row["seconds"]) / dt)
+        steps += row["steps"]
+        row["end"] = steps
+    rows = [row for row in rows if float(row["complete"]) == 1]
     if not rows:
-        return {}, None
-    last = rows[-1]
-    out = {name: float(last[column]) * factor for name, column, factor in BEAT_ROWS}
+        return {}, None, ["no complete window of the wall shear stress"]
+    beats = [row for row in rows if row["steps"] == get_beat_steps(dt)]
+    if not beats:
+        return {}, None, [f"its windows of the wall shear stress are of "
+                          f"{float(rows[-1]['seconds']):.4g} s and not of a beat"]
+    last = beats[-1]
+    notes = []
+    if last["end"] != round(end / dt):
+        notes.append(f"the rows of the wall shear stress are of the beat that ends at "
+                     f"{last['end'] * dt:.4g} s, and the others of the last {PERIOD:.4g} "
+                     f"s of the run, which ends at {end:.4g} s")
+    out = {}
+    for name, column, factor in BEAT_ROWS:
+        if column in last:
+            out[name] = float(last[column]) * factor
     change = None
-    if len(rows) > 1 and float(last["tawss_sac"]) != 0:
-        change = ((float(last["tawss_sac"]) - float(rows[-2]["tawss_sac"]))
+    if len(beats) > 1 and float(last["tawss_sac"]) != 0:
+        change = ((float(last["tawss_sac"]) - float(beats[-2]["tawss_sac"]))
                   / float(last["tawss_sac"]) * 100)
-    return out, change
+    return out, change, notes
 
 
 def read_record(folder, case):
@@ -189,8 +217,8 @@ def compare_meshes(data, cells, settings):
             if any(name not in data[mesh, case] for mesh in MESHES):
                 continue
             coarse, medium, fine = (data[mesh, case][name] for mesh in MESHES)
-            percent = abs(fine) / 100 if fine else math.nan
             order = observed_order(coarse, medium, fine, r21, r32)
+            percent = abs(fine) / 100 if fine else math.nan
             index = "-"
             if not isinstance(order, str):
                 growth = r21 ** min(order, FORMAL_ORDER) - 1
@@ -216,22 +244,19 @@ def main():
             if found is None:
                 print(f"{mesh} {case}: shorter than a beat, left out")
                 continue
-            data[mesh, case], drift = found
+            data[mesh, case], drift, dt, end = found
             cells[mesh], settings[mesh, case] = read_record(folder, case)
             if drift is None:
                 print(f"{mesh} {case}: a single beat, which still has its start in it")
             else:
                 print(f"{mesh} {case}: the inflow of the last beat differs from that of "
                       f"the beat before by {drift:.2g} % of its swing at most")
-            beats = get_beat_quantities(folder, case)
-            if beats is None:
-                without.append(f"{mesh} {case}")
-                continue
-            rows, change = beats
+            rows, change, notes = get_beat_quantities(folder, case, dt, end)
             if not rows:
-                print(f"{mesh} {case}: no complete window of the wall shear stress")
-                without.append(f"{mesh} {case}")
+                without.append(f"{mesh} {case} ({notes[0]})")
                 continue
+            for note in notes:
+                print(f"{mesh} {case}: {note}")
             data[mesh, case].update(rows)
             if change is not None:
                 print(f"{mesh} {case}: the TAWSS of the sac of the last beat differs "
@@ -239,8 +264,8 @@ def main():
     if not data:
         sys.exit(f"No finished case of a beat or more in {results}")
     if without:
-        print("Without the rows of the wall shear stress and the rheology, which their "
-              f"results do not have: {', '.join(without)}")
+        print("Without the rows of the wall shear stress and the rheology: "
+              f"{', '.join(without)}")
 
     cases = [case for mesh, case in data if mesh == "medium"]
     if cases:
