@@ -158,10 +158,12 @@ default of the script that follows.
 `fine.mesh` for the sensitivity (sac S with the blood VE; `MESH_SACS` and `MESH_LAWS`
 choose others), in a folder for each mesh, because the state of the wall under the
 reference pressure belongs to a mesh. On a server `JOBS` runs several cases at once and
-`THREADS` gives threads to each. Before a case runs, the files that an earlier run of it
-left in the folder are removed. `summarise_cases.py` makes the tables, with the observed
-order and the grid convergence index, and adds to them the last whole beat of
-`beats_<sac>_<law>.csv`: TAWSS of the sac and of the artery, OSI, RRT and ECAP of the
+`THREADS` gives threads to each. It takes the device program when both are in `BIN`,
+which writes none of the files of the wall shear stress, and says so when it starts:
+`PROGRAM=AneurysmFSI` asks for this one. Before a case runs, the files that an earlier
+run of it left in the folder are removed. `summarise_cases.py` makes the tables, with
+the observed order and the grid convergence index, and adds to them the last whole beat
+of `beats_<sac>_<law>.csv`: TAWSS of the sac and of the artery, OSI, RRT and ECAP of the
 sac, its area of low TAWSS (%), the mean viscosity (mPa s) and shear rate of the blood,
 its elastic energy (nJ) and the elastic share of the shear of the sac (%). It says by
 how much the TAWSS of the sac of the last beat differs from that of the beat before, and

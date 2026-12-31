@@ -19,6 +19,7 @@
 #
 #   BIN         folder of the programs, <build>/copos/bin           (looked for)
 #   PROGRAM     KokkosAneurysmFSI (device) or AneurysmFSI (host)    (the first found)
+#               Only AneurysmFSI writes the wall shear stress, see below
 #   MESHES      folder of coarse.mesh, medium.mesh and fine.mesh,   (meshes/anr106)
 #               which can be .mesh.gz
 #   RESULTS     folder of the results                               (./results_aneurysm)
@@ -35,12 +36,15 @@
 # fields every SAVE_EVERY steps. What a run of the same case had left there is removed
 # first, so every file of a case is of its last run.
 #
-# AneurysmFSI writes also what tells one blood from another: rheology_<sac>_<law>.csv (a
-# line per step: shear stress of the wall, shear rate, viscosity and elastic stress of
-# the blood), and at the end of each beat a line of beats_<sac>_<law>.csv and
-# indices_<sac>_<law>_beat<k>.vtk (TAWSS, OSI, RRT and ECAP).
-# EXTRA="-aneurysm_indices_steps 100" takes windows of 100 steps for a beat. "summary"
-# adds the last whole beat to its tables, when the results have it.
+# Only AneurysmFSI, the program of the host, writes what tells one blood from another:
+# rheology_<sac>_<law>.csv (a line per step: shear stress of the wall, shear rate,
+# viscosity and elastic stress of the blood), and at the end of each beat a line of
+# beats_<sac>_<law>.csv and indices_<sac>_<law>_beat<k>.vtk (TAWSS, OSI, RRT and ECAP).
+# The script takes the program of the device when both are in BIN, and says at its start
+# that the results will not have those files: PROGRAM=AneurysmFSI asks for them.
+# EXTRA="-aneurysm_indices_steps 100" takes windows of 100 steps for a beat, to try the
+# files in a short run; the device program does nothing with it, so the script stops.
+# "summary" adds the last whole beat to its tables, when the results have it.
 #
 # The sensitivity takes the softer sac, which moves the most, with the blood that has
 # every term. MESH_SACS="H S" MESH_LAWS="N CY VE" runs the six cases on the three meshes.
@@ -110,6 +114,25 @@ find_program() {
   done
   echo "No program found: give BIN=<build>/copos/bin" >&2
   return 1
+}
+
+# check_program: says what the program found does not write, and stops when EXTRA has
+# an option of those outputs, which the program would read and not use.
+check_program() {
+  local option
+  if [ "$(basename "$SOLVER")" = AneurysmFSI ]; then
+    return 0
+  fi
+  echo "$(basename "$SOLVER") does not write the wall shear stress nor the rheology" \
+    "(rheology_, beats_, indices_): PROGRAM=AneurysmFSI writes them"
+  for option in -aneurysm_indices_steps -aneurysm_low_shear; do
+    case " $EXTRA " in
+      *" $option "*)
+        echo "EXTRA has $option, which only AneurysmFSI uses: give PROGRAM=AneurysmFSI" >&2
+        exit 1
+        ;;
+    esac
+  done
 }
 
 count_tetrahedra() {
@@ -274,11 +297,13 @@ failed=0
 case ${1:-} in
   check)
     SOLVER=$(find_program)
+    check_program
     STEPS=10 SAVE_EVERY=0 RESULTS=$RESULTS/check
     run_all "coarse:$MESH_SACS:N" "medium:$SACS:N" "fine:$MESH_SACS:N"
     ;;
   cases | meshes | all)
     SOLVER=$(find_program)
+    check_program
     echo "$SOLVER, $STEPS steps of $DT s, results in $RESULTS"
     case $1 in
       cases) run_all "medium:$SACS:$LAWS" ;;
