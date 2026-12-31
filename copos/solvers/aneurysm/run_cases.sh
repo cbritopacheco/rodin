@@ -30,6 +30,14 @@
 #   THREADS     threads of a case on the coarse, medium and fine mesh ("1 1 1")
 #   EXTRA       more options for the program                        (none)
 #
+# A case leaves in RESULTS/<mesh> its history and its energy, a line per step, and the
+# fields every SAVE_EVERY steps. AneurysmFSI writes also what tells one blood from
+# another: rheology_<sac>_<law>.csv (a line per step: shear stress of the wall, shear
+# rate, viscosity and elastic stress of the blood), and at the end of each beat a line
+# of beats_<sac>_<law>.csv and indices_<sac>_<law>_beat<k>.vtk (TAWSS, OSI, RRT and
+# ECAP). EXTRA="-aneurysm_indices_steps 100" takes windows of 100 steps for a beat.
+# "summary" adds the last whole beat to its tables, when the results have it.
+#
 # The sensitivity takes the softer sac, which moves the most, with the blood that has
 # every term. MESH_SACS="H S" MESH_LAWS="N CY VE" runs the six cases on the three meshes.
 #

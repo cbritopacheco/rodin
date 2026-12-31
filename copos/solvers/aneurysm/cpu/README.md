@@ -42,15 +42,92 @@ It writes `<results>/history_<sac>_<law>.csv` (one line per step, the columns of
 `History` in `Copos/Aneurysm/Case.h`), `energy_<sac>_<law>.csv` (every term of the
 balance below) and, every `-aneurysm_save_every` steps, the fields of the blood as
 XDMF (`fields_<sac>_<law>_fluid.xdmf`: `FluidVelocity`, `FluidPressure`, `ALEDisp`,
-and `ConformationTrace` for `VE`) and the lumen face of the wall as legacy VTK
+`ShearRate`, `Viscosity`, and for `VE` `ConformationTrace`, `ElasticStress`,
+`ElasticEnergy` and `Weissenberg`) and the lumen face of the wall as legacy VTK
 (`fields_<sac>_<law>_wall_<step>.vtk`: displacement from the observed lumen, pressure
-of the wall, region).
+of the wall, region, `wss` and `wall_viscosity`). What tells one law of the blood from
+another is in `rheology_<sac>_<law>.csv`, `beats_<sac>_<law>.csv` and
+`indices_<sac>_<law>_beat<k>.vtk`, see
+[Wall shear stress and rheology](#wall-shear-stress-and-rheology).
 
 A step solves the wall and the blood in turn until the wall changes by less than
 `-aneurysm_coupling_tolerance` (`Copos/Aneurysm/CouplingSweeps.h`, which the device
 program uses too). A beat of 850 steps on `bif_h090` (sac `S`, `N`) took 9.2
 minutes with other runs on the server, 27 % of it in the wall, 11 % in the motion of the
 mesh and 62 % in the blood, with 4.7 iterations per step on average and 14 at most.
+
+## Wall shear stress and rheology
+
+`Copos/Aneurysm/WallShear.h` computes them on plain arrays, for this program and that
+of the device; `BloodShear` gives it the fields of this one. Everything is in SI units.
+
+The stress of the blood without its pressure is `sigma_d = 2 mu D(u)` for `N`,
+`2 mu_CY(gamma) D(u)` for `CY` and `2 eta_s D(u) + G (c - I)` for `VE`, with
+`gamma = sqrt(2 D:D)` the shear rate of the cell and of the velocity of the step. The
+shear stress of a face of the wall is `(I - n n^T) sigma_d n`, with `n` the normal out
+of the blood, the gradient of the velocity of the cell of the face and, for `VE`, the
+elastic stress `G (c - I)` of its three vertices. It is the force of the wall on the
+blood, against the flow; the drag of the blood on the wall is its opposite. A vertex
+has the mean of its faces weighted by their areas, and the mean of a field over the
+sac or the artery gives a vertex a third of the area of its faces there, which is the
+integral of the linear field.
+
+`rheology_<sac>_<law>.csv` has a line per step:
+
+| Column | Unit | Meaning |
+|---|---|---|
+| `t` | s | Time at the end of the step |
+| `wss_sac_mean`, `wss_artery_mean` | Pa | Mean of the modulus of the shear stress over the area of the sac and of the artery |
+| `wss_sac_max`, `wss_artery_max` | Pa | Its largest value at a vertex of each |
+| `low_shear_area` | - | Part of the area of the sac with the modulus below `-aneurysm_low_shear` |
+| `shear_rate_mean`, `shear_rate_max` | 1/s | Mean over the volume and largest of a cell of `gamma` |
+| `viscosity_mean`, `viscosity_min`, `viscosity_max` | Pa s | Viscosity of the law in the cells: `mu` for `N`, `mu_CY(gamma)` for `CY`, and for `VE` that of its model in steady shear at `gamma`, `eta_s + G lambda(gamma)` (Carreau-Yasuda for Owens, `eta_s + eta_p` for Oldroyd-B) |
+| `apparent_viscosity` | Pa s | `int sigma_d : D / int 2 D : D`, the viscosity of a Newtonian blood that would take the same power from that flow. For `VE` it has the elastic stress as it is, so it is below `viscosity_min` while that stress has not grown, and it is not bounded by the viscosities |
+| `elastic_energy` | J | `int (G/2) (tr c - 3)`, zero for `N` and `CY` as the three that follow |
+| `elastic_stress_max` | Pa | Largest norm of `G (c - I)` at a vertex |
+| `weissenberg_max` | - | Largest `lambda(gamma) gamma` of a cell |
+| `elastic_share` | - | Part of the shear stress of the sac that the elastic stress carries: the integral of its component along the whole shear, over that of the modulus |
+
+The indices of a beat are those of `Copos/Flow/PlanarWallShear.h`, vertex by vertex, over
+a window of `-aneurysm_indices_steps` steps (0, the default, is a beat: `0.85 / dt`):
+`TAWSS` the mean in time of the modulus, `OSI = (1 - |mean vector| / TAWSS) / 2`
+between 0 and 1/2, `RRT = 1 / ((1 - 2 OSI) TAWSS)` and `ECAP = OSI / TAWSS`, the last two
+with a floor of 1e-9 Pa in the denominator. At the end of each window the program writes
+`indices_<sac>_<law>_beat<k>.vtk` (the lumen face of the wall with `tawss`, `osi`, `rrt`,
+`ecap`, `wss_peak`, `wall_viscosity` in the mean of the window, the vector `wss_mean` and
+the region of each face) and a line of `beats_<sac>_<law>.csv`:
+
+| Column | Unit | Meaning |
+|---|---|---|
+| `beat`, `seconds`, `complete` | -, s, - | Number of the window from 1, its length, and 1 when it has all its steps. A run shorter than a window leaves one line with 0; steps after the last whole window are left out |
+| `tawss_sac`, `tawss_artery` | Pa | Means over the area |
+| `osi_sac`, `osi_artery` | - | The same of the OSI |
+| `rrt_sac`, `rrt_artery` | 1/Pa | The same of the RRT |
+| `ecap_sac`, `ecap_artery` | 1/Pa | The same of the ECAP |
+| `tawss_sac_min`, `tawss_sac_max` | Pa | Smallest and largest TAWSS of a vertex of the sac |
+| `low_shear_area` | - | Part of the area of the sac with the TAWSS below `-aneurysm_low_shear` |
+| `viscosity_mean`, `shear_rate_mean` | Pa s, 1/s | Means over the volume and the time of the viscosity of the law and of `gamma` |
+| `elastic_energy_mean`, `elastic_energy_max` | J | Mean in time and largest of the elastic energy |
+| `elastic_share` | - | The part of the elastic stress in the TAWSS of the sac: the mean in time of its component along the shear, over the TAWSS |
+
+At rest the OSI, the RRT and the ECAP are ratios of two zeros: the OSI is written as 0
+and the others take the floor.
+
+The gradient of a cell is constant, so the shear of the wall is of first order in the
+height of the cells of the wall: across a parabola it is that of the chord, low by that
+height over the diameter. In the tube of the checks its force is 20 % below the fall
+of the pressure times the section with `tube_h080` (0.8 mm in 4 mm) and 11 % with
+`tube_h050`; against `4 mu Q / (pi R^3)` with the flow of each mesh, which is low too,
+it is 7.7 and 6.1 % below. The sizes of the three meshes of `anr106` are 15, 10 and 7 %
+of the diameter of the inlet: the shear stress of the wall is a quantity to read with
+the sensitivity to the mesh, and between laws on the same mesh. The largest shear rate
+and the largest Weissenberg number of a cell grow with the mesh where an opening meets
+the wall, see [Checks](#checks). The viscosity that the momentum takes is that of the
+step before; the outputs take that of the velocity of the step.
+
+These outputs took 0.06 s of the 111 s of 40 steps of `N` on the coarse mesh of
+`anr106`, 0.13 s of 158 s for `CY` and 0.18 s of 139 s for `VE`, and the history and
+the energy of the three runs are the same to the last digit as without them.
 
 ## A geometry of SimVascular, its cases and the sensitivity to the mesh
 
@@ -79,7 +156,13 @@ and `fine.mesh` for the sensitivity (sac S with the blood VE; `MESH_SACS` and
 `MESH_LAWS` choose others), in a folder for each mesh, because the state of the
 wall under the reference pressure belongs to a mesh. On a server `JOBS` runs several
 cases at once and `THREADS` gives threads to each. `summarise_cases.py` makes the
-tables, with the observed order and the grid convergence index. Its windkessels are for
+tables, with the observed order and the grid convergence index, and adds to them the
+last whole beat of `beats_<sac>_<law>.csv`: TAWSS of the sac and of the artery, OSI, RRT
+and ECAP of the sac, its area of low TAWSS (%), the mean viscosity (mPa s) and shear rate
+of the blood, its elastic energy (nJ) and the elastic share of the shear of the sac (%).
+It says by how much the TAWSS of the sac of the last beat differs from that of the beat
+before, and leaves those rows out, saying so, for results that have no such file or no
+whole beat in it. Its windkessels are for
 an artery of 2.7 mm and not the defaults of the program, which give 5.2e-6 m^3/s, too
 much for that inlet; `WINDKESSELS` changes them.
 
@@ -101,6 +184,8 @@ options of the wall, `-aneurysm_robin_alpha`, `-aneurysm_robin_gamma`,
 | `-aneurysm_coupling_iqn` | 1 | Quasi-Newton step after each solve of the blood (`Copos/Coupling/InterfaceQuasiNewton.h`); 0 leaves the plain iterations. `_reuse` (4) and `_columns` (40) as in the coronary programs |
 | `-aneurysm_coupling_largest_change` | 1 | The run stops when the last iteration of a step changes the wall by more than this fraction of its largest motion in a step so far |
 | `-aneurysm_outlet_profile_correction` | 1 | Divides the resistance of each outlet by the factor of its profile, see [Outlets](#outlets) |
+| `-aneurysm_indices_steps` | 0 | Steps of a window of the indices of the wall shear stress; 0 is a beat |
+| `-aneurysm_low_shear` | 0.4 Pa | Shear stress below which the area of the sac is counted as of low shear |
 | `-aneurysm_preload_corrections` | 200 | Most corrections of the search of the unloaded shape of the wall. Each one is a static solve of the wall |
 | `-aneurysm_preload_tolerance` | 1e-5 | Distance to the observed lumen, root mean square over D, at which that search stops; at most 0.01, the goal of the protocol |
 
@@ -169,21 +254,23 @@ Then the mean pressure of the blood on the outlet is that of the windkessel with
 
 ## Checks
 
-`ctest -L aneurysm` runs the three checks of the wall and these ten, each a whole
+`ctest -L aneurysm` runs the three checks of the wall, that of the shear stress of the
+wall on arrays alone (`Aneurysm_wall_shear`, see `../../../benchmarks/README.md`) and
+these ten, each a whole
 run of the program (`TestAneurysmFSI <check> <meshes> <results>`), with the controls
 that must fail. The errors in brackets are the bounds.
 
 | Test | What it checks | Measured | Control |
 |---|---|---|---|
-| `AneurysmFSI_rest` | Inlet and both venous pressures at the reference pressure: nothing moves, so the reference pressure is not applied twice (10 steps, `bif_h090`, sac S) | velocity 1.5e-10 m/s (1e-7), flow 3.4e-16 m^3/s (1e-12), drift of the wall 3.6e-14 m (1e-10), wall 1.5e-7 m from the observed lumen (1e-6) | blood started at zero pressure: 1.3e-5 m^3/s |
+| `AneurysmFSI_rest` | Inlet and both venous pressures at the reference pressure: nothing moves, so the reference pressure is not applied twice (10 steps, `bif_h090`, sac S) | velocity 1.5e-10 m/s (1e-7), flow 3.4e-16 m^3/s (1e-12), drift of the wall 3.6e-14 m (1e-10), wall 1.5e-7 m from the observed lumen (1e-6); nothing shears: shear stress of the wall 9e-10 Pa and TAWSS of a window 5e-10 Pa (1e-7), shear rate 3.5e-7 1/s (1e-4), and with the blood VE an elastic stress of 2.4e-10 Pa (1e-7) and the viscosity of rest of its law, 0.072 Pa s; two windows of four steps in ten, and one that is not complete when the window is a beat | blood started at zero pressure: 1.3e-5 m^3/s, 5.4e-5 Pa on the wall and 0.02 1/s |
 | `AneurysmFSI_motion` | The blood alone in a tube that moves as one body: sideways, and turning about its axis, where the pressure rises as `rho Omega^2 r^2 / 2` | sideways exact; turning, velocity 1.2 % of that of the wall (15 %), rise of the pressure 0.967 of the exact one (15 %), 0.994 with half the time step | mesh that does not move: 104 % |
 | `AneurysmFSI_energy` | The balance of a pulsatile run, 60 steps, with unlike outlets: see [Energy](#energy). The inlet has the pressure of a ventricle run alone, and each outlet that of its windkessel run alone with the same flow | defect of the blood 4e-12 of the largest power of the inlet (1e-6); windkessels 2e-13 of their work; scheme of the wall 0.89 % of the work that it receives (5 %); energy of the coupling -1.8e-5 of the work of the inlet; inlet 0 Pa, outlets 0.10 and 0.06 Pa (5) | each of six terms left out or with the other sign: 0.7 to 98 %; half the swing of the ventricle 1 108 Pa; the windkessel of the other outlet 183 and 190 Pa |
 | `AneurysmFSI_coupling` | Slip and change fall with the iterations; the default run and the theta scheme against eight iterations (step 10) | plain: slip falls 21 times in 8 iterations; quasi-Newton: slip falls 3.7e4 times, change to 7e-4; default 1.9e-4 from 8 iterations (2e-3); theta 2.1e-5; three iterations 1.2 % (3 %) | one iteration: 96 % |
 | `AneurysmFSI_wave` | A pressure pulse in the elastic tube: compliance and inertance of the wave, from its impedance and its speed | compliance 0.90 of that of the free wall (between 0.84, held along the axis, and 1, +-5 %); inertance 1.19 of a flat profile (1 to 1.4); ratio of the speeds with a wall ten times stiffer 1.010 sqrt(10) (5 %) | the compliance of the stiffer wall: 0.088 |
-| `AneurysmFSI_tube` | Steady flow in the stiff tube against Poiseuille; outlet against the windkessel alone | flow -15.2 % (20 %), largest velocity -1.6 % (8 %), power that no term explains 2e-9; windkessel alone 6e-5 of the swing (1e-3); pressure of the blood on the outlet 0.41 % (3 %) | half the viscosity -58 %; without the viscous power 84 %; twice the compliance 8.5 %; no proximal resistance 116 %; without the factor of the profile 21 % |
+| `AneurysmFSI_tube` | Steady flow in the stiff tube against Poiseuille, with the shear stress of its wall; outlet against the windkessel alone | flow -15.2 % (20 %), largest velocity -1.6 % (8 %), power that no term explains 2e-9; force of the wall shear 0.799 of the fall of the pressure times the section (25 %), its modulus 0.923 of `4 mu Q / (pi R^3)` with the flow of the run (12 %), apparent viscosity that of the blood (1e-12); windkessel alone 6e-5 of the swing (1e-3); pressure of the blood on the outlet 0.41 % (3 %) | half the viscosity -58 %, and 0.40 of the force; the normals of the other side -0.80; without the viscous power 84 %; twice the compliance 8.5 %; no proximal resistance 116 %; without the factor of the profile 21 % |
 | `AneurysmFSI_laws` | N computes the preload of sac S, CY and VE read it; H against S (16 steps); a search of the unloaded shape cut at two corrections | CY and VE: read, 0 corrections, file not rewritten, same elastic energy of the start to the last digit; displacement of the sac 2.7 times larger in S than in H, growth of its volume 3.8 times; two corrections end at 1.5e-3 D, above the tolerance of the search and within the goal of 0.01 D, and the run starts | a run with another reference pressure refuses the state; without corrections the lumen is 0.042 D away and the volume of the sac 26 % off: the run stops and writes no state |
-| `AneurysmFSI_elastic` | Transport on a moving mesh; steady shear; steady Oldroyd-B flow in the stiff tube against the exact conformation (Weissenberg number 1 at the wall) | transport 1e-10; shear 2.9e-7 (1e-5); inside the tube, shear component 13.6 % (25 %) and component along the flow 15.6 % (40 %); on the wall 34 % (45 %) and 56 % (70 %), component across it 0.25 % (10 %) | transport with `u` alone 33 %; lower convected derivative 2.8; twice the relaxation time 40 % inside, 67 % on the wall |
-| `AneurysmFSI_owens` | Steady flow of Owens' blood against Carreau-Yasuda, whose viscosity it has by construction | -1.7 % (3 %) | against the Newtonian blood: -15.5 % |
+| `AneurysmFSI_elastic` | Transport on a moving mesh; steady shear; steady Oldroyd-B flow in the stiff tube against the exact conformation (Weissenberg number 1 at the wall) | transport 1e-10; shear 2.9e-7 (1e-5); inside the tube, shear component 13.6 % (25 %) and component along the flow 15.6 % (40 %); on the wall 34 % (45 %) and 56 % (70 %), component across it 0.25 % (10 %); force of the wall shear 0.772 of the fall of the pressure times the section (30 %), 0.982 of `eta_p / eta` of it elastic (5 %); elastic energy 0.681 of `eta_p lambda gamma^2` over the tube (40 %) and its density on the wall 0.565 (50 %); Weissenberg number on the wall 0.764 (30 %); apparent viscosity 0.886 of `eta_s + eta_p` (15 %) | transport with `u` alone 33 %; lower convected derivative 2.8; twice the relaxation time 40 % inside, 67 % on the wall, 0.34 of its energy; the wall shear without the elastic stress 0.274 |
+| `AneurysmFSI_owens` | Steady flow of Owens' blood against Carreau-Yasuda, whose viscosity it has by construction; the shear stress of the wall of the three laws | -1.7 % (3 %); force of the wall shear over that of the pressure 0.802 for CY, 0.762 for VE and 0.799 for N (30 %): CY 1.004 of N (2 %), VE 0.953 (8 %), 69 % of it elastic; viscosity of CY 3.90 to 9.97 mPa s, between its plateaus, 1.16 times larger near the axis than near the wall (above 1.05); mean viscosity of VE 0.999 of that of CY (2 %) | against the Newtonian blood: -15.5 %; the shear of CY with the viscosity of N 0.866 of N; that of VE without its elastic stress 0.291; the viscosity of N near the axis over that of the wall, 1 |
 | `AneurysmFSI_limit` | Oldroyd-B with a relaxation time of a twentieth of the time step against the Newtonian blood of the sum of the viscosities (elastic tube, 20 steps, ten times the viscosities) | flow and displacement 1.9 % (3 %); energy that the stress takes +8.7 % (15 %) | Newtonian blood of the solvent: 11.5 % |
 
 `AneurysmPrograms_{N,CY,VE}` compare this program with that of the device, see
@@ -192,7 +279,9 @@ that must fail. The errors in brackets are the bounds.
 To know that the checks see what they should, five errors were put into the program one
 at a time. The velocity of the mesh left out of the convection, half the viscosity, half
 the swing of the inlet, an outlet with the elements of the other and the transposed
-gradient on the wall each made at least one check fail.
+gradient on the wall each made at least one check fail. The checks of the shear stress
+of the wall have their own: the normals of the other side, the traction without its
+projection on the wall, the viscosity of another law and the elastic stress left out.
 One error is not seen: the velocity of the mesh left out of the stabilisation alone, whose
 effect is of the order of the stabilisation itself. Some checks only guard against a
 gross failure and say little about accuracy: E1 and E5 (identities that follow from the
@@ -223,6 +312,21 @@ Notes on the numbers:
   low, 34 % on `tube_h080`: a wall vertex takes the mean of the gradients of its cells,
   which is first order in the size of the cell. It is
   20 % on `tube_h050`.
+- **Shear stress of the wall.** It is that of the cell of each face, which for a
+  parabola is low by the height of the cell over the diameter: that estimate is 0.8
+  with `tube_h080` and 0.875 with `tube_h050`, and the force of the wall shear of the
+  Newtonian blood over the fall of the pressure times the section is 0.799 and 0.892.
+  Its modulus is 0.923 and 0.939 of `4 mu Q / (pi R^3)` with the flow of each mesh.
+  For Oldroyd-B on `tube_h050` the force is 0.875 (0.772 on `tube_h080`), the elastic
+  share 0.991 of `eta_p / eta`, the elastic energy 0.868 and its density on the wall
+  0.752 of the exact ones (0.681 and 0.565), the Weissenberg number on the wall 0.872
+  (0.764) and the apparent viscosity 0.947 (0.886): first order. The force of
+  Carreau-Yasuda is 0.998 of the Newtonian one (1.004) and that of Owens' blood 0.971
+  (0.953), and the viscosity of Carreau-Yasuda near the axis is 1.29 times that of the
+  wall (1.16). The largest Weissenberg number of a cell is not that of the wall of the
+  middle of the tube: on `tube_h080` the vertex with the largest one is on the inlet,
+  and it grows with the mesh, 1.28 times that of the wall on `tube_h080` and 1.81 on
+  `tube_h050`.
 - **Limit.** The energy is above the Newtonian one because the implicit stabilising
   term is a viscosity `eta_d` on the change of the strain rate in a step,
   `eta_d (D(u) - D(u_old))`: first order in time, zero in a steady flow. It is 8.4 %

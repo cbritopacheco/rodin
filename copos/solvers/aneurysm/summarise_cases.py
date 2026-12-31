@@ -12,6 +12,12 @@ the energies that the solvers write. Every quantity is that of the last beat, in
 of its name. It prints the tables and writes them in <results>/cases.csv and
 <results>/meshes.csv.
 
+The rows of the wall shear stress and of the rheology of the blood are those of the last
+complete window of beats_<case>.csv, which the solvers write at the end of each beat:
+TAWSS, OSI, RRT and ECAP are means over the area of the sac or of the artery, and the
+viscosity and the shear rate means over the volume of the blood and the beat. Results
+made before the solvers wrote that file are summarised without those rows.
+
 For the sensitivity to the mesh, h is the cube root of the volume of a cell, from the
 number of tetrahedra of each run. Where the three values converge in one direction, the
 table has the observed order p > 0 and the grid convergence index of the fine mesh,
@@ -30,6 +36,23 @@ SAFETY = 1.25  # factor of the grid convergence index with three meshes
 FORMAL_ORDER = 2.0
 LARGEST_ORDER = 20.0  # an observed order above it is written as this one
 ROUND_OFF = 1e-9  # two values nearer than this, relative, are equal
+
+# Rows of the wall shear stress and the rheology: name, column of beats_<case>.csv and
+# the factor that takes it to the unit of the name.
+BEAT_ROWS = (
+    ("TAWSS of the sac (Pa)", "tawss_sac", 1.0),
+    ("TAWSS of the artery (Pa)", "tawss_artery", 1.0),
+    ("smallest TAWSS of the sac (Pa)", "tawss_sac_min", 1.0),
+    ("OSI of the sac", "osi_sac", 1.0),
+    ("RRT of the sac (1/Pa)", "rrt_sac", 1.0),
+    ("ECAP of the sac (1/Pa)", "ecap_sac", 1.0),
+    ("area of the sac of low TAWSS (%)", "low_shear_area", 100.0),
+    ("mean viscosity of the blood (mPa s)", "viscosity_mean", 1e3),
+    ("mean shear rate of the blood (1/s)", "shear_rate_mean", 1.0),
+    ("mean elastic energy of the blood (nJ)", "elastic_energy_mean", 1e9),
+    ("peak elastic energy of the blood (nJ)", "elastic_energy_max", 1e9),
+    ("elastic share of the shear of the sac (%)", "elastic_share", 100.0),
+)
 
 
 def read_table(path):
@@ -76,6 +99,30 @@ def get_quantities(folder, case):
         drift = (max(abs(a - b) for a, b in zip(reversed(h["q_in"]), reversed(before)))
                  / swing(h["q_in"]) * 100)
     return out, drift
+
+
+def get_beat_quantities(folder, case):
+    """Rows of the last complete window of the wall shear stress of a case.
+
+    Returns None when the case has no file of the windows, which the solvers did not
+    write at first. Otherwise the rows, empty when no window is complete, and the
+    change of the TAWSS of the sac between the last two complete windows, in per cent
+    of the last one, or None with a single one.
+    """
+    path = os.path.join(folder, f"beats_{case}.csv")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as source:
+        rows = [row for row in csv.DictReader(source) if float(row["complete"]) == 1]
+    if not rows:
+        return {}, None
+    last = rows[-1]
+    out = {name: float(last[column]) * factor for name, column, factor in BEAT_ROWS}
+    change = None
+    if len(rows) > 1 and float(last["tawss_sac"]) != 0:
+        change = ((float(last["tawss_sac"]) - float(rows[-2]["tawss_sac"]))
+                  / float(last["tawss_sac"]) * 100)
+    return out, change
 
 
 def read_record(folder, case):
@@ -139,6 +186,8 @@ def compare_meshes(data, cells, settings):
         r21 = (cells["fine"] / cells["medium"]) ** (1 / 3)
         r32 = (cells["medium"] / cells["coarse"]) ** (1 / 3)
         for name in data["fine", case]:
+            if any(name not in data[mesh, case] for mesh in MESHES):
+                continue
             coarse, medium, fine = (data[mesh, case][name] for mesh in MESHES)
             percent = abs(fine) / 100 if fine else math.nan
             order = observed_order(coarse, medium, fine, r21, r32)
@@ -157,7 +206,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     results = sys.argv[1]
-    data, cells, settings = {}, {}, {}
+    data, cells, settings, without = {}, {}, {}, []
     for mesh in MESHES:
         folder = os.path.join(results, mesh)
         for case in (f"{sac}_{law}" for sac in "HS" for law in ("N", "CY", "VE")):
@@ -174,13 +223,31 @@ def main():
             else:
                 print(f"{mesh} {case}: the inflow of the last beat differs from that of "
                       f"the beat before by {drift:.2g} % of its swing at most")
+            beats = get_beat_quantities(folder, case)
+            if beats is None:
+                without.append(f"{mesh} {case}")
+                continue
+            rows, change = beats
+            if not rows:
+                print(f"{mesh} {case}: no complete window of the wall shear stress")
+                without.append(f"{mesh} {case}")
+                continue
+            data[mesh, case].update(rows)
+            if change is not None:
+                print(f"{mesh} {case}: the TAWSS of the sac of the last beat differs "
+                      f"from that of the beat before by {change:.2g} %")
     if not data:
         sys.exit(f"No finished case of a beat or more in {results}")
+    if without:
+        print("Without the rows of the wall shear stress and the rheology, which their "
+              f"results do not have: {', '.join(without)}")
 
     cases = [case for mesh, case in data if mesh == "medium"]
     if cases:
-        rows = [[name, *(data["medium", case][name] for case in cases)]
-                for name in data["medium", cases[0]]]
+        # A case made before the rows of the shear existed has "-" in them.
+        names = dict.fromkeys(name for case in cases for name in data["medium", case])
+        rows = [[name, *(data["medium", case].get(name, "-") for case in cases)]
+                for name in names]
         print_table(f"Cases on the medium mesh, {cells['medium']} tetrahedra",
                     ["last beat", *cases], rows, os.path.join(results, "cases.csv"))
     rows = compare_meshes(data, cells, settings)

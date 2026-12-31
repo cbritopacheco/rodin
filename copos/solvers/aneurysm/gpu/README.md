@@ -226,6 +226,11 @@ swing of the pressure of an outlet and 3.8 % of the kinetic energy.
 - The relaxation time of the elastic law must be at least `dt/32`; the run stops
   with a message below that.
 - One process only.
+- It does not write yet the shear stress of the wall, its indices of a beat nor the
+  rheology of the blood that the host program writes (`rheology_*.csv`, `beats_*.csv`,
+  `indices_*_beat*.vtk`, see its README); it reads `-aneurysm_indices_steps` and
+  `-aneurysm_low_shear` and does nothing with them. `Copos/Aneurysm/WallShear.h` and
+  `RheologyOutput.h` are made for both programs.
 - The mesh is moved by a harmonic extension without stiffening; the run stops if a
   cell falls under 5 % of its volume.
 
