@@ -20,6 +20,8 @@
  * Its control is a search without corrections, which must stop the run and write no
  * state.
  */
+#include <limits>
+
 #include "TestCase.h"
 
 namespace Copos::Aneurysm::Test
@@ -31,18 +33,68 @@ namespace Copos::Aneurysm::Test
     constexpr std::size_t Steps = 16; ///< Steps of each run.
 
     /**
+     * @brief Distance of the outputs of the wall shear of the last step of a run to
+     *        those of the fields that the run has at the end of that step.
+     */
+    struct TimeLevel
+    {
+      /**
+       * With the velocity and the elastic stress of the end of the step, over the
+       * largest shear stress of the wall: zero.
+       */
+      Real present = 0;
+
+      /// With the velocity of the start of the step: the control.
+      Real old = 0;
+
+      /// Relative distance of the mean shear rate of the blood, with those of the end.
+      Real shearRate = 0;
+    };
+
+    /**
      * @brief Runs the start of a beat.
      * @param[in] folders Folders of the check.
      * @param[in] sac `H` or `S`.
      * @param[in] rheology Law of the blood.
+     * @param[out] level Time level of the outputs of the wall shear, when asked for.
      * @return Result of the run.
      */
-    RunResult runLaw(const Folders& folders, const std::string& sac, Rheology rheology)
+    RunResult runLaw(const Folders& folders, const std::string& sac, Rheology rheology,
+      TimeLevel* level = nullptr)
     {
       Case data = makeCase(folders, "bif_h090", sac, "laws");
       data.rheology = rheology;
       data.steps = Steps;
-      const RunResult result = run(data, BloodOptions(), makeQuiet());
+      RunControls controls = makeQuiet();
+      // The observer sees the fields after the corrector of the elastic stress and
+      // before the step is closed: the shear of the run must be that of those fields.
+      controls.observe = [&](const StepView& view) {
+        if (!level || view.step != Steps)
+          return;
+        const auto& stress = view.shear.getWall().getStress();
+        BloodShear again(view.shear.getLaw(), view.blood.getMesh(), view.lumen.surface);
+        const auto getDistance = [&](const BloodMesh::Field& velocity) {
+          again.update(view.record.time, velocity, view.elasticity);
+          Real distance = 0;
+          Real largest = 0;
+          for (std::size_t v = 0; v < stress.size(); ++v)
+          {
+            distance = Check::larger(
+              distance, (again.getWall().getStress()[v] - stress[v]).norm());
+            largest = Check::larger(largest, stress[v].norm());
+          }
+          return distance / largest;
+        };
+        level->old = getDistance(view.blood.getOldVelocity());
+        level->present = getDistance(view.blood.getVelocity());
+        level->shearRate =
+          std::abs(again.getRecord().shearRate / view.shear.getRecord().shearRate - 1) +
+          std::abs(
+            again.getRecord().elasticEnergy - view.shear.getRecord().elasticEnergy) /
+            std::max(
+              view.shear.getRecord().elasticEnergy, std::numeric_limits<Real>::min());
+      };
+      const RunResult result = run(data, BloodOptions(), controls);
       const StepRecord& last = result.history.back();
       std::printf(" %s: preload %s (%d corrections), elastic energy of the start %.12g "
                   "J; last step: inlet %.5g m^3/s, displacement of the sac %.5g m, of "
@@ -60,16 +112,22 @@ namespace Copos::Aneurysm::Test
     static constexpr Real Same = 1.0e-12;
     static constexpr Real Different = 0.05;
     static constexpr Real LargestTrace = 1.0e3;
+    // Least distance of the shear stress of the wall of two steps that follow, over
+    // the largest one.
+    static constexpr Real OtherStep = 0.01;
     const std::string file = folders.results + "/laws/preload_S.bin";
-    const RunResult newtonian = runLaw(folders, "S", Rheology::Newtonian);
+    TimeLevel newtonianLevel, carreauLevel, elasticLevel;
+    const RunResult newtonian =
+      runLaw(folders, "S", Rheology::Newtonian, &newtonianLevel);
     check(!newtonian.readsPreload && newtonian.preload.iterations > 0,
       "G1 the first run of the sac computes the preload", newtonian.preload.iterations,
       1.0);
     check(std::filesystem::exists(file), "G2 and writes its state");
     const auto written = std::filesystem::last_write_time(file);
 
-    const RunResult carreau = runLaw(folders, "S", Rheology::CarreauYasuda);
-    const RunResult elastic = runLaw(folders, "S", Rheology::Viscoelastic);
+    const RunResult carreau =
+      runLaw(folders, "S", Rheology::CarreauYasuda, &carreauLevel);
+    const RunResult elastic = runLaw(folders, "S", Rheology::Viscoelastic, &elasticLevel);
     check(carreau.readsPreload && carreau.preload.iterations == 0,
       "G3 the run of Carreau-Yasuda reads it", carreau.preload.iterations, 0.0);
     check(elastic.readsPreload && elastic.preload.iterations == 0,
@@ -90,6 +148,27 @@ namespace Copos::Aneurysm::Test
     check(elastic.smallestEigenvalue > 0 && elastic.largestTrace < LargestTrace,
       "G8 the conformation stays positive definite and bounded",
       elastic.smallestEigenvalue, 1.0);
+
+    // The shear stress of the wall that a step leaves is that of its end. The flow
+    // grows from step to step here, so the velocity of the start of the step, or an
+    // elastic stress that the corrector has not touched, gives another one.
+    std::printf(" shear stress of the wall of the last step against that of the fields "
+                "of its end: N %.3g, CY %.3g, VE %.3g; with the velocity of its start: "
+                "%.4g, %.4g, %.4g\n",
+      newtonianLevel.present, carreauLevel.present, elasticLevel.present,
+      newtonianLevel.old, carreauLevel.old, elasticLevel.old);
+    check(newtonianLevel.present < Same && carreauLevel.present < Same &&
+        elasticLevel.present < Same,
+      "G16 the shear stress of the wall is that of the end of the step",
+      elasticLevel.present, 0.0);
+    check(newtonianLevel.shearRate < Same && carreauLevel.shearRate < Same &&
+        elasticLevel.shearRate < Same,
+      "G16 and so are the shear rate and the elastic energy of the blood",
+      elasticLevel.shearRate, 0.0);
+    check(!(newtonianLevel.old < OtherStep) && !(carreauLevel.old < OtherStep) &&
+        !(elasticLevel.old < OtherStep),
+      "G17 control: with the velocity of the start of the step it fails",
+      newtonianLevel.old);
 
     const RunResult stiff = runLaw(folders, "H", Rheology::Newtonian);
     check(!stiff.readsPreload, "G9 the other sac computes its own preload");
