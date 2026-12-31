@@ -38,3 +38,20 @@ foreach(side cpu gpu)
     add_subdirectory(${side})
   endif()
 endforeach()
+
+# The two programs against each other, where both are built.
+if (RODIN_BUILD_COPOS_TESTS AND TARGET AneurysmFSI AND TARGET KokkosAneurysmFSI)
+  find_package(Python3 COMPONENTS Interpreter)
+  if (Python3_FOUND)
+    foreach(law N CY VE)
+      add_test(NAME AneurysmPrograms_${law}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compare_programs.py
+          $<TARGET_FILE:AneurysmFSI> $<TARGET_FILE:KokkosAneurysmFSI>
+          ${COPOS_ANEURYSM_MESHES}/bif_h090.mesh
+          ${CMAKE_CURRENT_BINARY_DIR}/programs_${law} ${law})
+      set_tests_properties(AneurysmPrograms_${law} PROPERTIES
+        LABELS "copos;aneurysm;device" TIMEOUT 600
+        ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;OMP_PROC_BIND=false")
+    endforeach()
+  endif()
+endif()
