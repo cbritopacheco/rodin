@@ -288,14 +288,21 @@ def compare_meshes(data, cells, settings):
                 continue
             coarse, medium, fine = (data[mesh, case][name] for mesh in MESHES)
             order = observed_order(coarse, medium, fine, r21, r32)
-            percent = abs(fine) / 100 if fine else math.nan
             index = "-"
-            if not isinstance(order, str):
-                growth = r21 ** min(order, FORMAL_ORDER) - 1
-                index = SAFETY * abs(medium - fine) / growth / percent
-            rows.append([f"{case} {name}", coarse, medium, fine,
-                         (coarse - fine) / percent, (medium - fine) / percent,
-                         order, index])
+            if fine:
+                percent = abs(fine) / 100
+                differences = [(coarse - fine) / percent, (medium - fine) / percent]
+                if not isinstance(order, str):
+                    growth = r21 ** min(order, FORMAL_ORDER) - 1
+                    index = SAFETY * abs(medium - fine) / growth / percent
+            else:
+                # Nothing to be relative to: three zeros differ by nothing, such as the
+                # elastic rows of a blood without elastic stress.
+                differences = [0.0 if value == fine else "-" for value in (coarse, medium)]
+                if not isinstance(order, str):
+                    order = "-"
+            rows.append([f"{case} {name}", coarse, medium, fine, *differences, order,
+                         index])
     return rows
 
 
