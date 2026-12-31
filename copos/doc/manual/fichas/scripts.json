@@ -518,5 +518,21 @@
   "needs": "`AneurysmFSI` y `TestAneurysmFSI`.",
   "writes": "Las historias y un registro por caso.",
   "notes": "---"
+ },
+ {
+  "file": "solvers/aneurysm/run_cases.sh",
+  "role": "Corre los seis casos (dos sacos por tres leyes de la sangre) en una malla de paciente y uno de ellos en otras dos mallas, y llama al resumen.",
+  "command": "`MESHES=mallas RESULTS=resultados BIN=build/copos/bin PROGRAM=AneurysmFSI run_cases.sh all`",
+  "needs": "`AneurysmFSI` o `KokkosAneurysmFSI`, y `coarse.mesh`, `medium.mesh` y `fine.mesh` en `MESHES`.",
+  "writes": "Una carpeta por malla con los archivos de cada caso, su registro y un `.done` al terminar.",
+  "notes": "Si están los dos programas toma el del dispositivo, que no escribe el esfuerzo cortante de la pared: lo avisa al empezar, y se detiene si `EXTRA` lleva una opción de los índices. Antes de cada caso borra los archivos que dejó una corrida anterior suya. `BEATS` da latidos enteros de $0{,}85/\\Delta t$ pasos."
+ },
+ {
+  "file": "solvers/aneurysm/summarise_cases.py",
+  "role": "Tablas de los casos terminados: cambio del volumen del saco, desplazamientos, caudales, energías y, del último latido entero de `beats_`, TAWSS, OSI, RRT y ECAP con sus medianas, viscosidad y energía elástica; sensibilidad a la malla con orden observado e índice de convergencia.",
+  "command": "`run_cases.sh summary`, o `python3 summarise_cases.py RESULTADOS`",
+  "needs": "Los resultados de `run_cases.sh`. Solo la biblioteca estándar de Python.",
+  "writes": "`cases.csv` y `meshes.csv` en la carpeta de resultados.",
+  "notes": "Un latido es una ventana completa de $0{,}85/\\Delta t$ pasos: no resume ventanas de otra longitud, y avisa si ese latido no termina con la corrida. Las medianas de resultados sin esas columnas salen de `indices_*_beat<k>.vtk`. Lo comprueba `Aneurysm_case_scripts`."
  }
 ]

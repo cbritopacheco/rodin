@@ -10,11 +10,13 @@
     "copos/solvers/aneurysm/cpu/Blood.cpp",
     "copos/solvers/aneurysm/cpu/BloodElasticity.h",
     "copos/solvers/aneurysm/cpu/BloodElasticity.cpp",
+    "copos/solvers/aneurysm/cpu/BloodShear.h",
+    "copos/solvers/aneurysm/cpu/BloodShear.cpp",
     "copos/solvers/aneurysm/cpu/BloodBalance.h",
     "copos/solvers/aneurysm/cpu/CapLift.h"
    ],
    "one_line": "Arteria con un aneurisma y dos salidas: sangre newtoniana, Carreau-Yasuda o viscoelástica, y pared deformable en toda la arteria y el saco, acopladas con Robin-Robin.",
-   "when_to_use": "Para comparar cómo se mueve el saco con un material rígido (`H`) o flexible (`S`) y con las tres leyes de la sangre. Son escenarios mecánicos: no dicen nada del estado de un paciente. Con un dispositivo, usa `KokkosAneurysmFSI`, que tiene las mismas opciones.",
+   "when_to_use": "Para comparar cómo se mueve el saco con un material rígido (`H`) o flexible (`S`) y con las tres leyes de la sangre. Son escenarios mecánicos: no dicen nada del estado de un paciente. Es el programa que escribe el esfuerzo cortante de la pared, sus índices de un latido y la reología de la sangre, que es lo que distingue una ley de otra. Con un dispositivo, usa `KokkosAneurysmFSI`, que tiene las mismas opciones y todavía no escribe esos archivos.",
    "equations": [
     "W=C_{10}(\\bar I_1-3)+C_{01}(\\bar I_2-3)+C_{11}(\\bar I_1-3)(\\bar I_2-3)+U(J),\\quad \\mu_0=2(C_{10}+C_{01})",
     "\\rho_f\\left(\\partial_t u+(u-w)\\cdot\\nabla u\\right)-\\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\varepsilon(u)+\\tau\\right)+\\nabla p=0,\\quad \\nabla\\cdot u=0",
@@ -63,6 +65,11 @@
      "option": "-aneurysm_artery_thickness y -aneurysm_sac_thickness",
      "default_value": "0,60e-3 m y 0,38e-3 m",
      "meaning": "Espesores de la pared descargada."
+    },
+    {
+     "option": "-aneurysm_artery_young y -aneurysm_artery_poisson",
+     "default_value": "3e6 Pa y 0,49",
+     "meaning": "Módulo y coeficiente de Poisson de la pared de la arteria, que es neo-Hooke. Los valores por defecto la hacen rígida a propósito."
     },
     {
      "option": "-aneurysm_external_pressure y -aneurysm_external_stiffness",
@@ -123,6 +130,16 @@
      "option": "-aneurysm_save_every",
      "default_value": "0",
      "meaning": "Pasos entre dos escrituras de los campos. Con 0 no se escriben."
+    },
+    {
+     "option": "-aneurysm_indices_steps",
+     "default_value": "0",
+     "meaning": "Pasos de una ventana de los índices del esfuerzo cortante de la pared. Con 0 la ventana es un latido, $0{,}85/\\Delta t$ pasos. `summarise_cases.py` solo resume ventanas de un latido."
+    },
+    {
+     "option": "-aneurysm_low_shear",
+     "default_value": "0,4 Pa",
+     "meaning": "Esfuerzo cortante por debajo del cual el área del saco cuenta como de esfuerzo bajo."
     }
    ],
    "outputs": [
@@ -140,12 +157,24 @@
     },
     {
      "file": "fields_<saco>_<ley>_fluid.xdmf y …_wall_<paso>.vtk",
-     "content": "Campos de la sangre y cara interior de la pared, con `-aneurysm_save_every`."
+     "content": "Con `-aneurysm_save_every`. En la sangre: velocidad (m/s), presión (Pa), desplazamiento de la malla (m), `ShearRate` (1/s) y `Viscosity` (Pa s), que en cada vértice son la media de sus celdas ponderada por el volumen y quedan por debajo de los máximos de celda de los csv; con `VE`, además, `ConformationTrace`, `ElasticStress` (Pa), `ElasticEnergy` (J/m^3, una densidad) y `Weissenberg`. En la pared: desplazamiento (m), presión (Pa), `wss` (Pa, la fuerza de la pared sobre la sangre por unidad de área), `wall_viscosity` (Pa s) y `region` en las caras: 0 la arteria y 1 el saco."
+    },
+    {
+     "file": "rheology_<saco>_<ley>.csv",
+     "content": "Una fila por paso: esfuerzo cortante de la pared del saco y de la arteria (media sobre el área y máximo), área del saco con esfuerzo bajo, velocidad de cizalla y viscosidad de la sangre (media y extremos de celda), viscosidad aparente y, con `VE`, energía elástica (J), tensión elástica, número de Weissenberg y la parte del esfuerzo del saco que lleva la tensión elástica. Esa parte puede ser negativa en un transitorio."
+    },
+    {
+     "file": "beats_<saco>_<ley>.csv",
+     "content": "Una fila por ventana (un latido por defecto): TAWSS del saco y de la arteria, OSI, RRT y ECAP del saco como medias sobre el área, y la mediana y el percentil 90 de RRT y ECAP sobre el área del saco. `complete` vale 0 en la ventana que la corrida no terminó."
+    },
+    {
+     "file": "indices_<saco>_<ley>_beat<k>.vtk",
+     "content": "En los vértices de la pared: `tawss` y `wss_peak` (Pa), `osi` (entre 0 y 1/2), `rrt` y `ecap` (1/Pa), `wss_mean` (Pa, el vector medio) y `wall_viscosity` (Pa s); en las caras, `region`."
     }
    ],
    "example": "./AneurysmFSI -aneurysm_mesh copos/solvers/aneurysm/meshes/bif_h090.mesh -aneurysm_sac S -aneurysm_rheology N -aneurysm_steps 20",
    "expected": "Con la malla `bif_h090` y un latido, el saco `S` se mueve 36 µm y el `H` 13 µm; el volumen del saco cambia un 3,6 % y un 0,9 %. Las tres leyes de la sangre cambian esos números menos de un 1 %.",
-   "limits": "Un proceso. El ventrículo empuja a la arteria y no la siente. Las cuñas son lineales: con celdas más largas que el espesor la flexión sale rígida, y para estudiar tensiones en el saco hacen falta celdas de 0,38 mm o menos. En la malla gruesa la estabilización gasta tanta energía como la viscosidad. El esfuerzo viscoelástico en los vértices de la pared es de primer orden: en el tubo de prueba el cortante sale un 34 % bajo.",
+   "limits": "Un proceso. El ventrículo empuja a la arteria y no la siente. Las cuñas son lineales: con celdas más largas que el espesor la flexión sale rígida, y para estudiar tensiones en el saco hacen falta celdas de 0,38 mm o menos. En la malla gruesa la estabilización gasta tanta energía como la viscosidad. El esfuerzo viscoelástico en los vértices de la pared es de primer orden: en el tubo de prueba el cortante sale un 34 % bajo. El esfuerzo cortante de la pared es el de la celda de cada cara, de primer orden: en el tubo de prueba su fuerza es $1-h/D$ de la que pide la caída de presión, 0,80 con celdas de 0,8 mm en 4 mm. Las medias de RRT y ECAP sobre el área las llevan unos pocos vértices con el TAWSS casi nulo: hay que leerlas con sus medianas. En reposo el esfuerzo es redondeo, y OSI, RRT y ECAP no significan nada donde el TAWSS no llega a 1e-6 Pa.",
    "problems": [
     {
      "symptom": "Se niega a leer el estado inicial.",
@@ -166,12 +195,17 @@
      "symptom": "Avisa de pasos que terminan por encima de la tolerancia.",
      "cause": "El acoplamiento no llegó a converger con esas correcciones, y algo de sangre cruza la pared.",
      "remedy": "Subir `-aneurysm_coupling_iterations` o acortar el paso."
+    },
+    {
+     "symptom": "En la carpeta de resultados hay campos o índices de pasos que la corrida no tiene.",
+     "cause": "Son de una corrida anterior del mismo caso: el programa escribe encima de sus archivos y no borra los que no vuelve a escribir.",
+     "remedy": "Usar `run_cases.sh`, que los borra antes de cada caso, o una carpeta nueva."
     }
    ],
    "structure": [
     {
      "part": "`Copos/Aneurysm/`",
-     "role": "Pared, precarga, windkessel, ventrículo de la entrada y correcciones del paso: lo comparten los dos programas."
+     "role": "Pared, precarga, windkessel, ventrículo de la entrada y correcciones del paso: lo comparten los dos programas. `WallShear.h` y `RheologyOutput.h` tienen el esfuerzo cortante de la pared, sus índices y los archivos de la reología."
     },
     {
      "part": "`Run`",
@@ -184,6 +218,10 @@
     {
      "part": "`BloodElasticity`",
      "role": "Conformación en los vértices y esfuerzo viscoelástico."
+    },
+    {
+     "part": "`BloodShear`",
+     "role": "Gradiente de la velocidad de cada celda y lo que `Copos/Aneurysm/WallShear.h` necesita de la sangre para el esfuerzo de la pared y la reología."
     }
    ],
    "improvements": [
@@ -223,7 +261,7 @@
     {
      "option": "las de `AneurysmFSI`",
      "default_value": "las mismas",
-     "meaning": "Todas las opciones de esa ficha valen aquí."
+     "meaning": "Todas las opciones de esa ficha valen aquí, salvo `-aneurysm_indices_steps` y `-aneurysm_low_shear`, que lee y no usa."
     }
    ],
    "outputs": [
@@ -234,7 +272,7 @@
    ],
    "example": "./KokkosAneurysmFSI -aneurysm_mesh copos/solvers/aneurysm/meshes/bif_h090.mesh -aneurysm_sac H -aneurysm_rheology VE",
    "expected": "Los números de `AneurysmFSI`: en el arranque de un latido los dos programas difieren entre un 1 y un 3 % con un paso de 0,25 ms y menos de un 1 % al extrapolar a paso cero. Un latido en `bif_h090` tarda de 4 a 6 minutos con un hilo de CPU y dos corridas a la vez.",
-   "limits": "No se ha compilado ni medido con CUDA: se probó con hilos en la CPU. Un proceso. En la malla gruesa la pared ocupa casi la mitad del tiempo, y una tarjeta no la acelera.",
+   "limits": "No se ha compilado ni medido con CUDA: se probó con hilos en la CPU. Un proceso. En la malla gruesa la pared ocupa casi la mitad del tiempo, y una tarjeta no la acelera. Todavía no escribe el esfuerzo cortante de la pared, sus índices ni la reología (`rheology_`, `beats_`, `indices_`): eso lo hace `AneurysmFSI`.",
    "problems": [
     {
      "symptom": "El solver lineal no converge.",

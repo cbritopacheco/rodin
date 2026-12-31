@@ -1746,6 +1746,12 @@
    "notes": ""
   },
   {
+   "file": "copos/include/Copos/Aneurysm/RheologyOutput.h",
+   "role": "Los archivos `rheology_`, `beats_` e `indices_` de una corrida.",
+   "used_by": "`AneurysmFSI`",
+   "notes": "Las columnas nuevas van al final, para que los archivos anteriores se sigan leyendo."
+  },
+  {
    "file": "copos/include/Copos/Aneurysm/ShellWall.h",
    "role": "La pared: ensamblaje, Newton, soportes, Newmark y energías.",
    "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
@@ -1756,6 +1762,12 @@
    "role": "El lado de la pared del acoplamiento de Robin.",
    "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
    "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/WallShear.h",
+   "role": "Esfuerzo cortante de la pared $(I-nn^T)\\,\\sigma_d\\,n$ en caras y vértices, TAWSS, OSI, RRT y ECAP de una ventana, medias y cuantiles sobre el área de una región, y sumas de la reología de la sangre.",
+   "used_by": "`AneurysmFSI`, `Aneurysm_wall_shear`",
+   "notes": "Solo usa Eigen: recibe los gradientes y las tensiones de cada cara. Los cuantiles dan a cada vértice el área que pesa."
   },
   {
    "file": "copos/include/Copos/Aneurysm/WallLaw.h",

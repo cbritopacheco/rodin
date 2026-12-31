@@ -13,7 +13,10 @@ biochemical model is in it.
 
 Every number of this page was measured on the development server (CPU, one thread,
 reference BLAS), with the meshes `bif_h090` (1 541 vertices), `bif_h060` (3 920) and
-`tube_h080` (1 625), and `tube_h050` (5 230) for the convergence.
+`tube_h080` (1 625), and `tube_h050` (5 230) for the convergence. The last one is not
+among the meshes of the repository and no registered check has its numbers:
+`run_studies.sh <bin> <meshes> <results> fine` runs the checks of the tube on it, and its
+header has the command that makes it.
 
 ## Run
 
@@ -89,7 +92,7 @@ integral of the linear field.
 | `elastic_energy` | J | `int (G/2) (tr c - 3)`, zero for `N` and `CY` as the three that follow |
 | `elastic_stress_max` | Pa | Largest norm of `G (c - I)` at a vertex |
 | `weissenberg_max` | - | Largest `lambda(gamma) gamma` of a cell |
-| `elastic_share` | - | Part of the shear stress of the sac that the elastic stress carries: the integral of its component along the whole shear, over that of the modulus |
+| `elastic_share` | - | Part of the shear stress of the sac that the elastic stress carries: the integral of its component along the whole shear, over that of the modulus. It is negative while the elastic stress, which lags the flow, pulls against the shear, as where the flow reverses near the wall: -0.03 in one of the first steps of a start on `bif_h090` |
 
 The indices of a beat are those of `Copos/Flow/PlanarWallShear.h`, vertex by vertex, over
 a window of `-aneurysm_indices_steps` steps (0, the default, is a beat: `0.85 / dt`):
@@ -123,8 +126,32 @@ on it), the mean of the ECAP of the sac is 13 to 23 times its median for the thr
 with five vertices carrying 40 to 59 % of it, and that of the RRT 1.3 to 1.7 times; five
 vertices carry 6 to 8 % of the TAWSS. `summarise_cases.py` writes both.
 
-At rest the OSI, the RRT and the ECAP are ratios of two zeros: the OSI is written as 0
-and the others take the floor.
+At rest the shear stress is round-off, 1e-10 Pa, and not zero, so the OSI is noise
+between 0 and 1/2 (it is 0 only where the stress is exactly zero in every step), the RRT
+is one over the floor, 1e9 1/Pa, and the ECAP the OSI over the floor. None of the three
+means anything where the TAWSS is below about 1e-6 Pa.
+
+The fields, at the vertices unless said otherwise:
+
+| File | Field | Unit | Meaning |
+|---|---|---|---|
+| `fields_*_fluid.xdmf` | `FluidVelocity`, `FluidPressure`, `ALEDisp` | m/s, Pa, m | Velocity and pressure of the blood, displacement of its mesh |
+| | `ShearRate` | 1/s | `gamma` of the cells of each vertex, in the mean weighted by their volumes. A mean of cells is below the largest of them: 244 1/s against a `shear_rate_max` of 347 in a step of the start of a beat |
+| | `Viscosity` | Pa s | Viscosity of the law in those cells, the same mean |
+| | `ConformationTrace` | - | Trace of the conformation `c`, 3 at rest (`VE`) |
+| | `ElasticStress` | Pa | Norm of `G (c - I)` (`VE`) |
+| | `ElasticEnergy` | J/m^3 | `(G/2) (tr c - 3)`: a density, whose integral is the `elastic_energy` of the files, in J (`VE`) |
+| | `Weissenberg` | - | `lambda(gamma) gamma` with the `ShearRate` of the vertex, so below `weissenberg_max`, which is of a cell (`VE`) |
+| `fields_*_wall_<step>.vtk` | `displacement`, `wall_pressure` | m, Pa | Displacement from the observed lumen and pressure unknown of the wall |
+| | `wss` | Pa | Shear stress vector, the force of the wall on the blood per unit of area |
+| | `wall_viscosity` | Pa s | Viscosity of the law in the cells of the faces of the vertex, in the mean weighted by their areas |
+| | `region` (faces) | - | 0 the artery, 1 the sac |
+| `indices_*_beat<k>.vtk` | `tawss`, `wss_peak` | Pa | Mean in time and largest modulus of `wss` in the window |
+| | `osi` | - | Between 0 and 1/2 |
+| | `rrt`, `ecap` | 1/Pa | With the floor in their denominators |
+| | `wss_mean` | Pa | Mean in time of the vector `wss` |
+| | `wall_viscosity` | Pa s | Mean in time of that of the steps |
+| | `region` (faces) | - | 0 the artery, 1 the sac |
 
 The gradient of a cell is constant, so the shear of the wall is of first order in the
 height of the cells of the wall: across a parabola it is that of the chord, low by that
