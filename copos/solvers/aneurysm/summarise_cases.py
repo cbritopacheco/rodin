@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+#          Copyright Oscar RUZ NUNES 2026.
+# Distributed under the Boost Software License, Version 1.0.
+#       (See accompanying file LICENSE or copy at
+#          https://www.boost.org/LICENSE_1_0.txt)
+"""Tables of the cases of run_cases.sh: the six cases and their change with the mesh.
+
+  summarise_cases.py <results>
+
+<results> has a folder for each mesh, coarse, medium and fine, with the histories and
+the energies that the solvers write. Every quantity is that of the last beat, in the unit
+of its name. It prints the tables and writes them in <results>/cases.csv and
+<results>/meshes.csv.
+
+For the sensitivity to the mesh, h is the cube root of the volume of a cell, from the
+number of tetrahedra of each run. Where the three values converge in one direction, the
+table has the observed order p > 0 and the grid convergence index of the fine mesh,
+1.25 |f_medium - f_fine| / (r^p - 1) over |f_fine| (Celik et al. 2008), with p taken no
+larger than 2, the order of linear elements. Elsewhere it says equal, oscillates or
+diverges, and there is no index.
+"""
+import csv
+import math
+import os
+import sys
+
+MESHES = ("coarse", "medium", "fine")
+PERIOD = 0.85  # length of a beat (s)
+SAFETY = 1.25  # factor of the grid convergence index with three meshes
+FORMAL_ORDER = 2.0
+LARGEST_ORDER = 20.0  # an observed order above it is written as this one
+ROUND_OFF = 1e-9  # two values nearer than this, relative, are equal
+
+
+def read_table(path):
+    """Columns of a CSV file as lists of numbers."""
+    with open(path, encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    return {name: [float(row[name]) for row in rows] for name in rows[0]}
+
+
+def get_quantities(folder, case):
+    """Quantities of the last beat of a case, and how periodic its inflow is."""
+    history = read_table(os.path.join(folder, f"history_{case}.csv"))
+    energy = read_table(os.path.join(folder, f"energy_{case}.csv"))
+    dt = history["t"][0]
+    beat = round(PERIOD / dt)
+    if len(history["t"]) < beat:
+        return None
+    h = {name: values[-beat:] for name, values in history.items()}
+    e = {name: values[-beat:] for name, values in energy.items()}
+
+    def swing(values):
+        return max(values) - min(values)
+
+    out = {
+        "mean inflow (ml/s)": sum(h["q_in"]) / beat * 1e6,
+        "peak inflow (ml/s)": max(h["q_in"]) * 1e6,
+        "mean flow of outlet 1 (ml/s)": sum(h["q_out1"]) / beat * 1e6,
+        "mean flow of outlet 2 (ml/s)": sum(h["q_out2"]) / beat * 1e6,
+        "peak pressure of outlet 1 (Pa)": max(h["p_out1"]),
+        "peak displacement of the sac (um)": max(h["sac_displacement"]) * 1e6,
+        # After the first step the sac still has the volume of the observed lumen.
+        "swing of the sac volume (%)":
+            swing(h["sac_volume"]) / history["sac_volume"][0] * 100,
+        "swing of the elastic energy of the wall (uJ)": swing(h["wall_elastic"]) * 1e6,
+        "peak kinetic energy of the blood (uJ)": max(h["blood_energy"]) * 1e6,
+        # The history has the whole stress in it, also the elastic one of VE.
+        "viscous loss in a beat (uJ)": sum(h["viscous_power"]) * dt * 1e6,
+        "stabilisation loss in a beat (uJ)": sum(e["stabilization_power"]) * dt * 1e6,
+    }
+    drift = None
+    before = history["q_in"][-2 * beat:-beat]
+    # Two beats can be a step short when a beat is not a whole number of steps.
+    if len(before) >= beat - 1:
+        drift = (max(abs(a - b) for a, b in zip(reversed(h["q_in"]), reversed(before)))
+                 / swing(h["q_in"]) * 100)
+    return out, drift
+
+
+def read_record(folder, case):
+    """Tetrahedra of the mesh of a finished case, and its program and options."""
+    with open(os.path.join(folder, f"{case}.done"), encoding="utf-8") as source:
+        mesh, *settings = source.read().splitlines()
+    return int(mesh.split()[-1]), settings
+
+
+def observed_order(coarse, medium, fine, r21, r32):
+    """Order p of three values, or the word that says why they have none.
+
+    r21 = h_medium / h_fine and r32 = h_coarse / h_medium. The order solves
+    (coarse - medium) / (medium - fine) = r21^p (r32^p - 1) / (r21^p - 1).
+    """
+    first, second = coarse - medium, medium - fine
+    small = ROUND_OFF * abs(fine)
+    if abs(second) <= small:
+        return "equal" if abs(first) <= small else LARGEST_ORDER
+    target = first / second
+    if target < 0:
+        return "oscillates"
+
+    def ratio(p):
+        return r21 ** p * (r32 ** p - 1) / (r21 ** p - 1)
+
+    low, high = 1e-6, LARGEST_ORDER
+    if target <= ratio(low):
+        return "diverges"
+    for _ in range(100):
+        middle = (low + high) / 2
+        low, high = (middle, high) if ratio(middle) < target else (low, middle)
+    return low
+
+
+def print_table(title, head, rows, path):
+    """Print a table and write it as CSV."""
+    text = [[f"{v:.4g}" if isinstance(v, float) else str(v) for v in row] for row in rows]
+    width = [max(len(row[k]) for row in [head, *text]) for k in range(len(head))]
+    print(f"\n{title}")
+    for row in [head, *text]:
+        print("  " + "  ".join(cell.ljust(width[k]) if k == 0 else cell.rjust(width[k])
+                               for k, cell in enumerate(row)))
+    with open(path, "w", newline="", encoding="utf-8") as out:
+        writer = csv.writer(out)
+        writer.writerow(head)
+        writer.writerows(rows)
+    print(f"  written in {path}")
+
+
+def compare_meshes(data, cells, settings):
+    """Rows of the sensitivity of the cases that have the three meshes."""
+    rows = []
+    for case in dict.fromkeys(case for _, case in data):
+        if not all((mesh, case) in data for mesh in MESHES):
+            continue
+        if any(settings[mesh, case] != settings["fine", case] for mesh in MESHES):
+            print(f"{case}: its three meshes ran with different programs or options, so it "
+                  "is not in the sensitivity")
+            continue
+        r21 = (cells["fine"] / cells["medium"]) ** (1 / 3)
+        r32 = (cells["medium"] / cells["coarse"]) ** (1 / 3)
+        for name in data["fine", case]:
+            coarse, medium, fine = (data[mesh, case][name] for mesh in MESHES)
+            percent = abs(fine) / 100 if fine else math.nan
+            order = observed_order(coarse, medium, fine, r21, r32)
+            index = "-"
+            if not isinstance(order, str):
+                growth = r21 ** min(order, FORMAL_ORDER) - 1
+                index = SAFETY * abs(medium - fine) / growth / percent
+            rows.append([f"{case} {name}", coarse, medium, fine,
+                         (coarse - fine) / percent, (medium - fine) / percent,
+                         order, index])
+    return rows
+
+
+def main():
+    """Print the tables of the cases that have finished."""
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    results = sys.argv[1]
+    data, cells, settings = {}, {}, {}
+    for mesh in MESHES:
+        folder = os.path.join(results, mesh)
+        for case in (f"{sac}_{law}" for sac in "HS" for law in ("N", "CY", "VE")):
+            if not os.path.exists(os.path.join(folder, f"{case}.done")):
+                continue
+            found = get_quantities(folder, case)
+            if found is None:
+                print(f"{mesh} {case}: shorter than a beat, left out")
+                continue
+            data[mesh, case], drift = found
+            cells[mesh], settings[mesh, case] = read_record(folder, case)
+            if drift is None:
+                print(f"{mesh} {case}: a single beat, which still has its start in it")
+            else:
+                print(f"{mesh} {case}: the inflow of the last beat differs from that of "
+                      f"the beat before by {drift:.2g} % of its swing at most")
+    if not data:
+        sys.exit(f"No finished case of a beat or more in {results}")
+
+    cases = [case for mesh, case in data if mesh == "medium"]
+    if cases:
+        rows = [[name, *(data["medium", case][name] for case in cases)]
+                for name in data["medium", cases[0]]]
+        print_table(f"Cases on the medium mesh, {cells['medium']} tetrahedra",
+                    ["last beat", *cases], rows, os.path.join(results, "cases.csv"))
+    rows = compare_meshes(data, cells, settings)
+    if rows:
+        print_table("Sensitivity to the mesh",
+                    ["last beat", "coarse", "medium", "fine", "coarse-fine (%)",
+                     "medium-fine (%)", "order", "GCI fine (%)"],
+                    rows, os.path.join(results, "meshes.csv"))
+    else:
+        print("\nThe sensitivity needs a case finished on the three meshes with the same "
+              "options")
+
+
+if __name__ == "__main__":
+    main()

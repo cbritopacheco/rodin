@@ -44,6 +44,31 @@ program uses too). A beat of 850 steps on `bif_h090` (sac `S`, `N`) took 9.2
 minutes with other runs on the server, 27 % of it in the wall, 11 % in the motion of the
 mesh and 62 % in the blood, with 4.7 iterations per step on average and 14 at most.
 
+## A geometry of SimVascular, its cases and the sensitivity to the mesh
+
+`mesh_lumen_surface.py` turns the surface of a mesh or a model of SimVascular (the
+`.vtp` with `ModelFaceID`; its `.msh` has only the options of the mesher) into the mesh
+of the solvers, in millimetres and with their labels. The unit of the file must be
+given, because SimVascular works in cgs and in mm:
+
+```
+pip install numpy scipy vtk mmgpy gmsh
+mesh_lumen_surface.py model.vtp --unit cm --inlet 4 --outlets 3 2 \
+  --neck X Y Z NX NY NZ --h 0.28 --out medium.mesh
+```
+
+The sac has no face of its own in such a file: `--neck` is a point of the plane of the
+neck and its normal towards the dome, in the unit of the file. The wall is smoothed
+between the vertices of the file before it is meshed, so meshes of several sizes
+approach the same wall and share the same neck.
+
+`run_cases.sh` runs the six cases on `medium.mesh`, and on `coarse.mesh` and
+`fine.mesh` for the sensitivity, in a folder for each mesh, because the state of the
+wall under the reference pressure belongs to a mesh. `summarise_cases.py` makes the
+tables, with the observed order and the grid convergence index. Its windkessels are for
+an artery of 2.7 mm and not the defaults of the program, which give 5.2e-6 m^3/s, too
+much for that inlet; `WINDKESSELS` changes them.
+
 ## Options
 
 Those of `Case::readOptions` (`Copos/Aneurysm/Case.h`), which both programs share:

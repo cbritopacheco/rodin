@@ -23,6 +23,9 @@ The target exists only with `RODIN_USE_KOKKOS` and PETSc built with Kokkos
 process. On a server set `OMP_NUM_THREADS` to the cores that are free: with more
 threads than free cores the linear solver was some thirty times slower here.
 
+`../run_cases.sh` runs the six cases and their sensitivity to the mesh with this
+program (see the README of the host program).
+
 The run writes into the folder of the results
 
 - `history_<sac>_<law>.csv`, the columns of `Copos::Aneurysm::History` (same file as
