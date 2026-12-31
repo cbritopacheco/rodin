@@ -22,8 +22,16 @@
  * with the size of the faces, and its force is the fall of the pressure of Poiseuille
  * times the section.
  *
+ * Unequal faces. The checks above have equal faces and one state, which the plain mean
+ * of the faces of a vertex and the fields of the other region pass too. Three faces
+ * of areas 1, 5 and 10 with their own gradients, viscosities and elastic stresses fix
+ * the weights of a vertex and of a region, and a run whose shear, volume, viscosity and
+ * elastic energy change from step to step, in steps of unequal length, fixes the peak,
+ * the means in time and the largest value of a window.
+ *
  * Every check has a control that must fail: the normal of the other side, the traction
- * without its projection on the wall, another viscosity, the elastic part left out.
+ * without its projection on the wall, another viscosity, the elastic part left out, the
+ * plain mean of the faces, the other region, the mean without the weights.
  */
 #include <algorithm>
 #include <numbers>
@@ -351,6 +359,199 @@ namespace
   }
 
   /**
+   * @brief Checks of the means of a vertex and of a region where the faces differ.
+   *
+   * Three triangles around a vertex, of areas 1, 5 and 10 and two normals: the small
+   * one is of the artery and the others of the sac. Each has its own gradient and
+   * viscosities behind it, and each vertex its own elastic stress, so the mean of a
+   * vertex is exact only with the areas of its faces, and the sums of a region only
+   * with its own faces.
+   */
+  void checkUnequalFaces()
+  {
+    std::printf(" faces of unequal areas\n");
+    static constexpr Real Size = 1e-3;
+    static constexpr int Faces = 3;
+    static constexpr int Vertices = 5;
+    static constexpr Real Third = 1.0 / 3.0;
+    LumenSurface surface;
+    surface.points = {
+      {0, 0, 0}, {Size, 0, 0}, {0, Size, 0}, {-3 * Size, 0, 4 * Size}, {0, -2 * Size, 0}};
+    surface.triangles = {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}};
+    surface.region = {Region::Artery, Region::Sac, Region::Sac};
+    surface.opening.assign(surface.points.size(), -1);
+    // Their areas and normals, by hand: the last two are in the plane 4 x + 3 z = 0.
+    const std::array<Real, Faces> area{
+      0.5 * Size * Size, 2.5 * Size * Size, 5 * Size * Size};
+    const std::array<Vector3, Faces> normal{
+      Vector3(0, 0, 1), Vector3(0.8, 0, 0.6), Vector3(0.8, 0, 0.6)};
+    // The artery is sheared less than the sac and the largest face the most, so that
+    // the two regions differ in their means and in their largest values.
+    static constexpr std::array<Real, Faces> Rate{60.0, 250.0, 400.0};
+    static constexpr std::array<Real, Faces> Viscosity{3.5e-3, 5.0e-3, 4.2e-3};
+    static constexpr std::array<Real, Faces> LawViscosity{6.0e-3, 9.0e-3, 4.5e-3};
+    static constexpr Real Stress = 0.4;
+    std::mt19937 engine(23);
+    WallShear::Input input;
+    for (int f = 0; f < Faces; ++f)
+    {
+      input.gradients.push_back(makeMatrix(engine, Rate[f]));
+      input.viscosity.push_back(Viscosity[f]);
+      input.lawViscosity.push_back(LawViscosity[f]);
+    }
+    for (int v = 0; v < Vertices; ++v)
+    {
+      const Matrix3 elastic = makeMatrix(engine, Stress);
+      input.elastic.push_back(elastic + elastic.transpose());
+    }
+    WallShear shear(surface);
+    shear.update(surface.points, input);
+
+    // Shear of each face and its elastic part, then those of the vertices: the vertex 0
+    // has the three faces, 2 the first two, 3 the last two, and 1 and 4 one each.
+    const auto getTraction = [](const Matrix3& stress, const Vector3& n) {
+      return Vector3((Matrix3::Identity() - n * n.transpose()) * stress * n);
+    };
+    std::array<Vector3, Faces> faceStress, faceElastic;
+    for (int f = 0; f < Faces; ++f)
+    {
+      const auto& [a, b, c] = surface.triangles[f];
+      const Matrix3 mean =
+        Third * (input.elastic[a] + input.elastic[b] + input.elastic[c]);
+      const Matrix3& gradient = input.gradients[f];
+      faceElastic[f] = getTraction(mean, normal[f]);
+      faceStress[f] = faceElastic[f] +
+        getTraction(Viscosity[f] * (gradient + gradient.transpose()), normal[f]);
+    }
+    const auto getVertices = [&](const auto& face, const auto& weight) {
+      using Value = std::decay_t<decltype(face[0])>;
+      return std::array<Value, Vertices>{
+        Value((weight[0] * face[0] + weight[1] * face[1] + weight[2] * face[2]) /
+          (weight[0] + weight[1] + weight[2])),
+        face[0],
+        Value((weight[0] * face[0] + weight[1] * face[1]) / (weight[0] + weight[1])),
+        Value((weight[1] * face[1] + weight[2] * face[2]) / (weight[1] + weight[2])),
+        face[2]};
+    };
+    const std::array<Real, Faces> one{1.0, 1.0, 1.0};
+    const auto stress = getVertices(faceStress, area);
+    const auto elastic = getVertices(faceElastic, area);
+    const auto viscosity = getVertices(LawViscosity, area);
+    const auto plain = getVertices(faceStress, one);
+    Real scale = 0;
+    Real error = 0;
+    Real elasticError = 0;
+    Real viscosityError = 0;
+    Real plainError = 0;
+    for (int v = 0; v < Vertices; ++v)
+    {
+      scale = larger(scale, stress[v].norm());
+      error = larger(error, (shear.getStress()[v] - stress[v]).norm());
+      elasticError =
+        larger(elasticError, (shear.getElasticStress()[v] - elastic[v]).norm());
+      viscosityError =
+        larger(viscosityError, std::abs(shear.getViscosity()[v] / viscosity[v] - 1));
+      plainError = larger(plainError, (shear.getStress()[v] - plain[v]).norm());
+    }
+    check(error < Rounding * scale,
+      "S18 shear of a vertex: the mean of its faces by their areas", error / scale, 0.0);
+    check(elasticError < Rounding * scale && viscosityError < Rounding,
+      "S18 its elastic part and its viscosity, the same mean", elasticError / scale, 0.0);
+    check(!(plainError < 0.01 * scale),
+      "S19 control: the plain mean of the faces of a vertex fails", plainError / scale);
+
+    // Weights of the vertices in each region: a third of their faces there.
+    const std::array<Real, Vertices> arteryWeight{
+      Third * area[0], Third * area[0], Third * area[0], 0.0, 0.0};
+    const std::array<Real, Vertices> sacWeight{Third * (area[1] + area[2]), 0.0,
+      Third * area[1], Third * (area[1] + area[2]), Third * area[2]};
+    Real weightError = 0;
+    for (int v = 0; v < Vertices; ++v)
+    {
+      weightError = larger(weightError,
+        std::abs(shear.getVertexArea(Region::Artery)[v] - arteryWeight[v]) / area[0]);
+      weightError = larger(weightError,
+        std::abs(shear.getVertexArea(Region::Sac)[v] - sacWeight[v]) / area[0]);
+    }
+    check(weightError < Rounding &&
+        std::abs(shear.getArea(Region::Artery) / area[0] - 1) < Rounding &&
+        std::abs(shear.getArea(Region::Sac) / (area[1] + area[2]) - 1) < Rounding,
+      "S20 area of each region that a vertex weighs", weightError, 0.0);
+
+    // The record of a step: means, largest values, low shear and elastic share of
+    // each region, from the vectors of the vertices above.
+    struct Sums
+    {
+      Real mean = 0; ///< Mean of the modulus (Pa).
+      Real largest = 0; ///< Largest modulus of a vertex of the region (Pa).
+      Real low = 0; ///< Part of the area below the threshold.
+      Real share = 0; ///< Share of the elastic stress, with the areas.
+      Real plainShare = 0; ///< The same with every vertex weighing the same.
+    };
+    // The threshold is between the moduli of the vertices 2 and 3 of the sac.
+    const Real threshold = 0.5 * (stress[2].norm() + stress[3].norm());
+    const auto getSums = [&](const std::array<Real, Vertices>& weight) {
+      Sums sums;
+      Real whole = 0;
+      Real carried = 0;
+      Real plainWhole = 0;
+      Real plainCarried = 0;
+      Real total = 0;
+      for (int v = 0; v < Vertices; ++v)
+      {
+        if (!(weight[v] > 0))
+          continue;
+        const Real modulus = stress[v].norm();
+        total += weight[v];
+        whole += weight[v] * modulus;
+        carried += weight[v] * elastic[v].dot(stress[v]) / modulus;
+        plainWhole += modulus;
+        plainCarried += elastic[v].dot(stress[v]) / modulus;
+        sums.largest = std::max(sums.largest, modulus);
+        sums.low += modulus < threshold ? weight[v] : 0.0;
+      }
+      sums.mean = whole / total;
+      sums.low /= total;
+      sums.share = carried / whole;
+      sums.plainShare = plainCarried / plainWhole;
+      return sums;
+    };
+    const Sums artery = getSums(arteryWeight);
+    const Sums sac = getSums(sacWeight);
+    const RheologyRecord record =
+      makeRheologyRecord(0.0, shear, BulkRheology(), threshold);
+    const auto isNear = [](Real value, Real exact) {
+      return std::abs(value / exact - 1) < Rounding;
+    };
+    static constexpr Real Apart = 0.05; // Least distance of two values that differ.
+    const auto isApart = [](Real value, Real other) {
+      return !(std::abs(value / other - 1) < Apart);
+    };
+    check(isNear(record.sacShear, sac.mean) && isNear(record.arteryShear, artery.mean),
+      "S21 mean shear of the sac and of the artery in the record of a step (Pa)",
+      record.sacShear, sac.mean);
+    check(isNear(record.sacLargestShear, sac.largest) &&
+        isNear(record.arteryLargestShear, artery.largest),
+      "S21 largest shear of each one (Pa)", record.sacLargestShear, sac.largest);
+    check(isNear(record.lowShearArea, sac.low) && sac.low > 0 && sac.low < 1,
+      "S22 part of the area of the sac of low shear", record.lowShearArea, sac.low);
+    check(isNear(record.elasticShare, sac.share) &&
+        isNear(shear.getElasticShare(Region::Artery), artery.share),
+      "S23 elastic share of the shear of the sac", record.elasticShare, sac.share);
+    // Controls: none of them is the value of the other region, and the share is not
+    // that of vertices that weigh the same.
+    check(isApart(record.sacShear, artery.mean) &&
+        isApart(record.arteryShear, sac.mean) &&
+        isApart(record.sacLargestShear, artery.largest) &&
+        isApart(record.lowShearArea, artery.low) &&
+        isApart(record.elasticShare, artery.share),
+      "S24 control: the values of the other region fail", record.sacShear / artery.mean);
+    check(isApart(record.elasticShare, sac.plainShare),
+      "S25 control: the share without the areas of the vertices fails",
+      record.elasticShare / sac.plainShare);
+  }
+
+  /**
    * @brief Largest error of the shear on a tube with the gradient of a parabola.
    * @param[in] around Vertices around the tube.
    * @param[out] force Axial force of the shear over that of Poiseuille.
@@ -595,6 +796,241 @@ namespace
     return records;
   }
 
+  /// @brief What a run on the flat square whose state changes leaves, and its data.
+  struct Varying
+  {
+    static constexpr int Steps = 3; ///< Steps of the run.
+    static constexpr Real Viscosity = 3.5e-3; ///< Viscosity of the stress (Pa s).
+    static constexpr Real Rate = 300.0; ///< Shear rate of the unit of the scale (1/s).
+    static constexpr Real Volume = 2e-9; ///< Volume of the unit of the scale (m^3).
+    static constexpr Real Energy = 4e-9; ///< Elastic energy of the unit (J).
+    static constexpr Real Elastic = 0.3; ///< Elastic shear stress of the unit (Pa).
+
+    /// Length of each step (s): the last one counts twice in a mean in time.
+    static constexpr std::array<Real, Steps> TimeStep{1e-3, 1e-3, 2e-3};
+
+    /// Shear of the wall and of the blood in each step, in units of Rate.
+    static constexpr std::array<Real, Steps> Shear{1.0, 3.0, 1.5};
+
+    /// Volume of the blood in each step, in units of Volume.
+    static constexpr std::array<Real, Steps> Size{1.0, 2.0, 1.0};
+
+    /// Viscosity of the law in each step, in units of Viscosity.
+    static constexpr std::array<Real, Steps> Law{1.0, 2.0, 4.0};
+
+    /// Elastic energy of the blood in each step, in units of Energy.
+    static constexpr std::array<Real, Steps> Stored{1.0, 3.0, 2.5};
+
+    /// Elastic shear stress of the far half of the sac in each step, in units of Elastic.
+    static constexpr std::array<Real, Steps> Pull{1.0, 1.0, 0.5};
+
+    /// Where the elastic stress starts (m): the sac is from 2 to 4 mm.
+    static constexpr Real ElasticFrom = 2.5e-3;
+
+    RheologyRecord step; ///< Record of the last step.
+    BeatRecord beat; ///< Record of the window of the three steps.
+    std::vector<Real> peak; ///< Largest modulus of each vertex in the window (Pa).
+    std::vector<Real> tawss; ///< TAWSS of each vertex (Pa).
+    std::vector<Vector3> mean; ///< Mean vector of each vertex (Pa).
+    std::vector<Real> pull; ///< Elastic shear of each vertex in the first step (Pa).
+    std::vector<Real> sacWeight; ///< Area of the sac that each vertex weighs (m^2).
+    std::vector<Real> arteryWeight; ///< Area of the artery that each one weighs (m^2).
+    LumenSurface surface; ///< The square.
+
+    /**
+     * @brief Mean in time of a quantity of the steps.
+     * @param[in] values Value in each step.
+     * @return Mean weighted by the lengths of the steps.
+     */
+    static constexpr Real getTimeMean(const std::array<Real, Steps>& values)
+    {
+      Real sum = 0;
+      Real time = 0;
+      for (int k = 0; k < Steps; ++k)
+      {
+        sum += TimeStep[k] * values[k];
+        time += TimeStep[k];
+      }
+      return sum / time;
+    }
+  };
+
+  /**
+   * @brief Runs three steps of unequal length on the flat square with a shear, a volume,
+   *        a viscosity and an elastic energy that change, and an elastic stress in the
+   *        far half of the sac only.
+   * @param[in] lowShear Threshold of the low shear (Pa).
+   * @return Records of the run and the fields of its vertices.
+   */
+  Varying runVarying(Real lowShear)
+  {
+    Varying run;
+    run.surface = makeSquare(false);
+    const LumenSurface& surface = run.surface;
+    WallShear shear(surface);
+    ShearIndices indices(shear.getVertexCount());
+    BeatSums sums;
+    for (int k = 0; k < Varying::Steps; ++k)
+    {
+      Matrix3 gradient = Matrix3::Zero();
+      gradient(0, 2) = Varying::Shear[k] * Varying::Rate;
+      // The energy of the sums is half the trace of the stress times the volume.
+      const Real volume = Varying::Size[k] * Varying::Volume;
+      const Matrix3 stored =
+        2 * Varying::Stored[k] * Varying::Energy / (3 * volume) * Matrix3::Identity();
+      BulkRheology bulk;
+      bulk.add(volume, gradient, Varying::Viscosity, Varying::Law[k] * Varying::Viscosity,
+        stored);
+      WallShear::Input input;
+      input.gradients.assign(surface.triangles.size(), gradient);
+      input.viscosity.assign(surface.triangles.size(), Varying::Viscosity);
+      for (const Vector3& point : surface.points)
+      {
+        Matrix3 elastic = Matrix3::Zero();
+        if (point(0) > Varying::ElasticFrom)
+          elastic(0, 2) = elastic(2, 0) = Varying::Pull[k] * Varying::Elastic;
+        input.elastic.push_back(elastic);
+      }
+      shear.update(surface.points, input);
+      if (k == 0)
+      {
+        for (const Vector3& elastic : shear.getElasticStress())
+          run.pull.push_back(elastic(0));
+      }
+      indices.add(Varying::TimeStep[k], shear);
+      sums.add(Varying::TimeStep[k], bulk);
+      run.step = makeRheologyRecord(0.0, shear, bulk, lowShear);
+    }
+    run.beat = makeBeatRecord(1, true, indices, sums, shear, lowShear);
+    for (int v = 0; v < shear.getVertexCount(); ++v)
+    {
+      run.peak.push_back(indices.getPeak(v));
+      run.tawss.push_back(indices.getIndex(v).tawss);
+      run.mean.push_back(indices.getMeanStress(v));
+    }
+    run.sacWeight = shear.getVertexArea(Region::Sac);
+    run.arteryWeight = shear.getVertexArea(Region::Artery);
+    return run;
+  }
+
+  /// @brief Checks of the records of a run whose state changes from step to step.
+  void checkVaryingRecords()
+  {
+    std::printf(" records of a state that changes\n");
+    using V = Varying;
+    static constexpr Real Stress = V::Viscosity * V::Rate;
+    static constexpr int Last = V::Steps - 1;
+    static constexpr int Corner = 0; // A vertex of the artery far from the sac.
+    static constexpr Real Largest = *std::max_element(V::Shear.begin(), V::Shear.end());
+    static constexpr Real MeanShear = V::getTimeMean(V::Shear);
+    static constexpr Real MeanPull = V::getTimeMean(V::Pull);
+    const auto isNear = [](Real value, Real exact) {
+      return std::abs(value / exact - 1) < Rounding;
+    };
+    // The threshold is between the TAWSS of the border of the sac with the artery and
+    // that of the rest of the sac, which has most of the elastic stress.
+    const Varying run = runVarying(Stress * MeanShear + 0.5 * V::Elastic * MeanPull);
+    const BeatRecord& beat = run.beat;
+
+    // A vertex without elastic stress: the peak is that of the second step and the
+    // means weigh the last step twice.
+    check(isNear(run.peak[Corner], Largest * Stress),
+      "R12 peak of the shear of a vertex in the window (Pa)", run.peak[Corner],
+      Largest * Stress);
+    check(isNear(run.tawss[Corner], MeanShear * Stress) &&
+        (run.mean[Corner] - Vector3(MeanShear * Stress, 0, 0)).norm() < Rounding,
+      "R12 its TAWSS, a mean over the time and not over the steps (Pa)",
+      run.tawss[Corner], MeanShear * Stress);
+    check(!isNear(run.peak[Corner], V::Shear[Last] * Stress) &&
+        !isNear(
+          run.tawss[Corner], (V::Shear[0] + V::Shear[1] + V::Shear[2]) / 3 * Stress),
+      "R13 control: the shear of the last step is not the peak, nor the plain mean "
+      "the TAWSS",
+      V::Shear[Last] * Stress);
+
+    // Sums of the blood: the means weigh each step by its length and its volume.
+    Real volume = 0;
+    Real viscosity = 0;
+    Real shearRate = 0;
+    for (int k = 0; k < V::Steps; ++k)
+    {
+      volume += V::TimeStep[k] * V::Size[k];
+      viscosity += V::TimeStep[k] * V::Size[k] * V::Law[k] * V::Viscosity;
+      shearRate += V::TimeStep[k] * V::Size[k] * V::Shear[k] * V::Rate;
+    }
+    check(isNear(beat.viscosity, viscosity / volume) &&
+        isNear(beat.shearRate, shearRate / volume),
+      "R14 viscosity of the window, a mean over the volume and the time (Pa s)",
+      beat.viscosity, viscosity / volume);
+    check(!isNear(beat.viscosity, V::getTimeMean(V::Law) * V::Viscosity) &&
+        !isNear(beat.shearRate, MeanShear * V::Rate),
+      "R15 control: the mean over the time alone fails",
+      V::getTimeMean(V::Law) * V::Viscosity);
+    static constexpr Real MostStored =
+      *std::max_element(V::Stored.begin(), V::Stored.end());
+    check(isNear(beat.elasticEnergy, V::getTimeMean(V::Stored) * V::Energy) &&
+        isNear(beat.largestElasticEnergy, MostStored * V::Energy) &&
+        isNear(run.step.elasticEnergy, V::Stored[Last] * V::Energy),
+      "R16 elastic energy of the window: mean in time, and the largest of a step (J)",
+      beat.elasticEnergy, V::getTimeMean(V::Stored) * V::Energy);
+    check(!isNear(V::Stored[Last], V::getTimeMean(V::Stored)) &&
+        !isNear(V::Stored[Last], MostStored),
+      "R17 control: the energy of the last step is neither of them",
+      V::Stored[Last] * V::Energy);
+
+    // The wall. The shear is along x at every step, so a vertex has the TAWSS of the
+    // viscous part plus the mean in time of its elastic part: the whole elastic stress
+    // on the far column of the sac, most of it on the middle one, a part on the border
+    // with the artery, whose faces of the sac have vertices of the middle column, and
+    // nothing in the rest of the artery.
+    Real carried = 0;
+    Real whole = 0;
+    Real plainCarried = 0;
+    Real plainWhole = 0;
+    Real arteryWhole = 0;
+    Real border = std::numeric_limits<Real>::max();
+    for (std::size_t v = 0; v < run.pull.size(); ++v)
+    {
+      const Real tawss = MeanShear * Stress + MeanPull * run.pull[v];
+      arteryWhole += run.arteryWeight[v] * tawss;
+      const Real weight = run.sacWeight[v];
+      if (!(weight > 0))
+        continue;
+      carried += weight * MeanPull * run.pull[v];
+      whole += weight * tawss;
+      plainCarried += MeanPull * run.pull[v];
+      plainWhole += tawss;
+      border = std::min(border, tawss);
+    }
+    static constexpr Real Far = MeanShear * Stress + MeanPull * V::Elastic;
+    static constexpr Real SacArea = 10.4e-6; // As in S8 (m^2).
+    static constexpr Real ArteryArea = 8.8e-6;
+    static constexpr int Sac = static_cast<int>(Region::Sac);
+    static constexpr int Artery = static_cast<int>(Region::Artery);
+    check(isNear(beat.tawss[Sac], whole / SacArea) && isNear(beat.largestTawss, Far) &&
+        isNear(beat.smallestTawss, border),
+      "R18 TAWSS of the sac: mean, largest and smallest (Pa)", beat.tawss[Sac],
+      whole / SacArea);
+    check(isNear(beat.tawss[Artery], arteryWhole / ArteryArea),
+      "R18 TAWSS of the artery (Pa)", beat.tawss[Artery], arteryWhole / ArteryArea);
+    // Below the threshold, the border of the sac alone, which weighs 37/156 of its
+    // area as in S11. All the artery is below it.
+    static constexpr Real BorderShare = 37.0 / 156.0;
+    check(isNear(beat.lowShearArea, BorderShare), "R19 part of the sac with a low TAWSS",
+      beat.lowShearArea, BorderShare);
+    check(isNear(beat.elasticShare, carried / whole),
+      "R20 elastic share of the TAWSS of the sac", beat.elasticShare, carried / whole);
+    // Controls: the share with vertices that weigh the same, and the values of the
+    // artery, whose smallest TAWSS is that of the viscous part alone.
+    static constexpr Real Apart = 0.02; // Least distance of two values that differ.
+    static constexpr Real Above = 1.001; // Of the border over the viscous part, at least.
+    check(!(std::abs(beat.elasticShare / (plainCarried / plainWhole) - 1) < Apart) &&
+        !(std::abs(beat.tawss[Sac] / beat.tawss[Artery] - 1) < Apart) &&
+        border > Above * MeanShear * Stress,
+      "R21 control: the share without the areas and the TAWSS of the artery fail",
+      beat.elasticShare / (plainCarried / plainWhole));
+  }
+
   /// @brief Checks of the records of a step and of a window.
   void checkRecords()
   {
@@ -699,8 +1135,10 @@ int main()
   std::printf("Shear stress of the wall and rheology of the blood\n");
   checkIndices();
   checkFlatWall();
+  checkUnequalFaces();
   checkTube();
   checkCells();
   checkRecords();
+  checkVaryingRecords();
   return Copos::Check::finish();
 }
