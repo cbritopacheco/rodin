@@ -466,6 +466,8 @@ namespace Copos::Aneurysm::Device
                            << (m.readsPreload ? "read" : "computed") << " ("
                            << m.preload.rootMeanSquare << " D from the observed lumen)"
                            << Rodin::Alert::Raise;
+      Rodin::Alert::Info() << "The shell is a " << m.wall.describe()
+                           << Rodin::Alert::Raise;
       m.scheme.print();
     }
   }

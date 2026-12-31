@@ -322,6 +322,7 @@ namespace Copos::Aneurysm
              << " of wall, reference pressure " << reference << " Pa, preload "
              << (result.readsPreload ? "read" : "computed") << " ("
              << result.preload.rootMeanSquare << " D from the observed lumen)" << Raise;
+      Info() << "The shell is a " << wall.describe() << Raise;
       scheme.print();
     }
 
