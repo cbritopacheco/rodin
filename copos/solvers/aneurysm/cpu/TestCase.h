@@ -172,6 +172,35 @@ namespace Copos::Aneurysm::Test
   }
 
   /**
+   * @brief Share of the shear of a parabola at the wall that the cell of a face has.
+   *
+   * The gradient of a cell is that of the chord of the profile across it, which for a
+   * parabola is low by the height of the cell over the diameter: first order. The
+   * size of the cells is taken as the mean edge of the faces of the wall.
+   *
+   * @param[in] view Step of a run on the straight tube.
+   * @param[in] radius Radius of the tube (m).
+   * @return @f$ 1 - h / D @f$.
+   */
+  inline Real getChordShare(const StepView& view, Real radius)
+  {
+    static constexpr int Corners = 3;
+    const LumenSurface& surface = view.lumen.surface;
+    Real edges = 0;
+    for (const auto& triangle : surface.triangles)
+    {
+      for (int a = 0; a < Corners; ++a)
+      {
+        edges +=
+          (surface.points[triangle[(a + 1) % Corners]] - surface.points[triangle[a]])
+            .norm();
+      }
+    }
+    const Real size = edges / (Corners * surface.triangles.size());
+    return 1 - size / (2 * radius);
+  }
+
+  /**
    * @brief The same means with a shear computed again, for the controls.
    * @param[in] view Step of a run on the straight tube.
    * @param[in] length Length of the tube (m).
