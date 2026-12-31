@@ -32,12 +32,15 @@
 #   WALL        options of the wall of the artery, see below      (0.30 mm thick)
 #
 # A case leaves in RESULTS/<mesh> its history and its energy, a line per step, and the
-# fields every SAVE_EVERY steps. AneurysmFSI writes also what tells one blood from
-# another: rheology_<sac>_<law>.csv (a line per step: shear stress of the wall, shear
-# rate, viscosity and elastic stress of the blood), and at the end of each beat a line
-# of beats_<sac>_<law>.csv and indices_<sac>_<law>_beat<k>.vtk (TAWSS, OSI, RRT and
-# ECAP). EXTRA="-aneurysm_indices_steps 100" takes windows of 100 steps for a beat.
-# "summary" adds the last whole beat to its tables, when the results have it.
+# fields every SAVE_EVERY steps. What a run of the same case had left there is removed
+# first, so every file of a case is of its last run.
+#
+# AneurysmFSI writes also what tells one blood from another: rheology_<sac>_<law>.csv (a
+# line per step: shear stress of the wall, shear rate, viscosity and elastic stress of
+# the blood), and at the end of each beat a line of beats_<sac>_<law>.csv and
+# indices_<sac>_<law>_beat<k>.vtk (TAWSS, OSI, RRT and ECAP).
+# EXTRA="-aneurysm_indices_steps 100" takes windows of 100 steps for a beat. "summary"
+# adds the last whole beat to its tables, when the results have it.
 #
 # The sensitivity takes the softer sac, which moves the most, with the blood that has
 # every term. MESH_SACS="H S" MESH_LAWS="N CY VE" runs the six cases on the three meshes.
@@ -173,7 +176,11 @@ options sac $2 law $3 dt $DT steps $STEPS save $SAVE_EVERY $(echo $WINDKESSELS $
     echo "$1 $2 $3: not run, it has no state of the wall"
     return 1
   fi
-  rm -f "${folder:?}/${name:?}.done"
+  # What an earlier run of the case left: a shorter run, or one of the device program,
+  # which does not write all of them, would leave them next to its own files.
+  rm -f "${folder:?}/${name:?}.done" "$folder/beats_$name.csv" \
+    "$folder/rheology_$name.csv" "$folder/indices_$name"_beat*.vtk \
+    "$folder/fields_$name"_wall_*.vtk "$folder/fields_$name"_fluid.*
   echo "$1 $2 $3: started $(date +%H:%M), log $folder/$name.log"
   if run_solver "$1" "$2" "$3" "$folder" "$folder/$name.log" \
       -aneurysm_steps "$STEPS" -aneurysm_save_every "$SAVE_EVERY"; then

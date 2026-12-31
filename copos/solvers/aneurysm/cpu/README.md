@@ -48,7 +48,10 @@ XDMF (`fields_<sac>_<law>_fluid.xdmf`: `FluidVelocity`, `FluidPressure`, `ALEDis
 of the wall, region, `wss` and `wall_viscosity`). What tells one law of the blood from
 another is in `rheology_<sac>_<law>.csv`, `beats_<sac>_<law>.csv` and
 `indices_<sac>_<law>_beat<k>.vtk`, see
-[Wall shear stress and rheology](#wall-shear-stress-and-rheology).
+[Wall shear stress and rheology](#wall-shear-stress-and-rheology), which has the units
+of every field. The program writes over the files of an earlier run of the same case in
+that folder, and does not remove those that it does not write again, such as the fields
+of a later step or the indices of a later window; `run_cases.sh` removes them.
 
 A step solves the wall and the blood in turn until the wall changes by less than
 `-aneurysm_coupling_tolerance` (`Copos/Aneurysm/CouplingSweeps.h`, which the device
@@ -151,20 +154,20 @@ approach the same wall and share the same neck.
 0.395, 0.283 and 0.20 (14 841, 35 887 and 96 399 tetrahedra) and their reports. It is the
 default of the script that follows.
 
-`run_cases.sh` runs the six cases on `medium.mesh`, and one of them on `coarse.mesh`
-and `fine.mesh` for the sensitivity (sac S with the blood VE; `MESH_SACS` and
-`MESH_LAWS` choose others), in a folder for each mesh, because the state of the
-wall under the reference pressure belongs to a mesh. On a server `JOBS` runs several
-cases at once and `THREADS` gives threads to each. `summarise_cases.py` makes the
-tables, with the observed order and the grid convergence index, and adds to them the
-last whole beat of `beats_<sac>_<law>.csv`: TAWSS of the sac and of the artery, OSI, RRT
-and ECAP of the sac, its area of low TAWSS (%), the mean viscosity (mPa s) and shear rate
-of the blood, its elastic energy (nJ) and the elastic share of the shear of the sac (%).
-It says by how much the TAWSS of the sac of the last beat differs from that of the beat
-before, and leaves those rows out, saying so, for results that have no such file or no
-whole beat in it. Its windkessels are for
-an artery of 2.7 mm and not the defaults of the program, which give 5.2e-6 m^3/s, too
-much for that inlet; `WINDKESSELS` changes them.
+`run_cases.sh` runs the six cases on `medium.mesh`, and one of them on `coarse.mesh` and
+`fine.mesh` for the sensitivity (sac S with the blood VE; `MESH_SACS` and `MESH_LAWS`
+choose others), in a folder for each mesh, because the state of the wall under the
+reference pressure belongs to a mesh. On a server `JOBS` runs several cases at once and
+`THREADS` gives threads to each. Before a case runs, the files that an earlier run of it
+left in the folder are removed. `summarise_cases.py` makes the tables, with the observed
+order and the grid convergence index, and adds to them the last whole beat of
+`beats_<sac>_<law>.csv`: TAWSS of the sac and of the artery, OSI, RRT and ECAP of the
+sac, its area of low TAWSS (%), the mean viscosity (mPa s) and shear rate of the blood,
+its elastic energy (nJ) and the elastic share of the shear of the sac (%). It says by
+how much the TAWSS of the sac of the last beat differs from that of the beat before, and
+leaves those rows out, saying so, for results that have no such file or no whole beat in
+it. Its windkessels are for an artery of 2.7 mm and not the defaults of the program,
+which give 5.2e-6 m^3/s, too much for that inlet; `WINDKESSELS` changes them.
 
 ## Options
 
