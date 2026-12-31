@@ -66,8 +66,9 @@ approach the same wall and share the same neck.
 0.395, 0.283 and 0.20 (14 841, 35 887 and 96 399 tetrahedra) and their reports. It is the
 default of the script that follows.
 
-`run_cases.sh` runs the six cases on `medium.mesh`, and on `coarse.mesh` and
-`fine.mesh` for the sensitivity, in a folder for each mesh, because the state of the
+`run_cases.sh` runs the six cases on `medium.mesh`, and one of them on `coarse.mesh`
+and `fine.mesh` for the sensitivity (sac S with the blood VE; `MESH_SACS` and
+`MESH_LAWS` choose others), in a folder for each mesh, because the state of the
 wall under the reference pressure belongs to a mesh. On a server `JOBS` runs several
 cases at once and `THREADS` gives threads to each. `summarise_cases.py` makes the
 tables, with the observed order and the grid convergence index. Its windkessels are for

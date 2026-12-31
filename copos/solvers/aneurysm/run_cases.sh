@@ -5,11 +5,11 @@
 #          https://www.boost.org/LICENSE_1_0.txt)
 #
 # The six cases of an artery with an aneurysm, sacs H and S with the blood N, CY and
-# VE, and the same cases on a coarser and a finer mesh for the sensitivity to the mesh.
+# VE, and one of them on a coarser and a finer mesh for the sensitivity to the mesh.
 #
-#   run_cases.sh check      ten steps of N on the three meshes, both sacs
+#   run_cases.sh check      ten steps of N of what "all" runs: its meshes and sacs
 #   run_cases.sh cases      the six cases on the medium mesh
-#   run_cases.sh meshes     the cases on the coarse and the fine mesh
+#   run_cases.sh meshes     the case of the sensitivity on the coarse and the fine mesh
 #   run_cases.sh all        cases and meshes
 #   run_cases.sh summary    the tables of what has finished
 #
@@ -23,16 +23,20 @@
 #               which can be .mesh.gz
 #   RESULTS     folder of the results                               (./results_aneurysm)
 #   SACS, LAWS  cases                                               ("H S", "N CY VE")
-#   MESH_LAWS   laws on the coarse and the fine mesh                (LAWS)
+#   MESH_SACS, MESH_LAWS  cases on the coarse and the fine mesh     ("S", "VE")
 #   BEATS, DT   beats of 0.85 s and time step (s)                   (3, 1e-3)
 #   SAVE_EVERY  steps between fields, 0 for none                    (50)
 #   JOBS        cases run at the same time                           (1)
 #   THREADS     threads of a case on the coarse, medium and fine mesh ("1 1 1")
 #   EXTRA       more options for the program                        (none)
 #
+# The sensitivity takes the softer sac, which moves the most, with the blood that has
+# every term. MESH_SACS="H S" MESH_LAWS="N CY VE" runs the six cases on the three meshes.
+#
 # A program is one process, with threads in part of its work. On a server with 60 free
-# cores, JOBS=18 THREADS="1 3 6" runs everything at once, 6 (1 + 3 + 6) threads. The state
-# of the wall under the reference pressure is computed first, once for each mesh and sac.
+# cores, JOBS=8 THREADS="2 6 12" runs everything at once: 6 x 6 + 2 + 12 threads. The
+# state of the wall under the reference pressure is computed first, once for each mesh
+# and sac.
 #
 # Units. The meshes are in millimetres and -aneurysm_mesh_scale 1e-3 turns them into
 # metres; everything else, options and results, is in SI.
@@ -46,7 +50,8 @@ fi
 RESULTS=${RESULTS:-$PWD/results_aneurysm}
 SACS=${SACS:-H S}
 LAWS=${LAWS:-N CY VE}
-MESH_LAWS=${MESH_LAWS:-$LAWS}
+MESH_SACS=${MESH_SACS:-S}
+MESH_LAWS=${MESH_LAWS:-VE}
 BEATS=${BEATS:-3}
 DT=${DT:-1e-3}
 SAVE_EVERY=${SAVE_EVERY:-50}
@@ -191,9 +196,9 @@ unpack_meshes() {
   MESHES=$RESULTS/meshes
 }
 
-# run_all <mesh:laws>...
+# run_all <mesh:sacs:laws>..., the sacs and the laws being words between spaces.
 run_all() {
-  local item mesh sac law
+  local item mesh sacs sac law
   unpack_meshes
   for item in "$@"; do
     if [ ! -f "$MESHES/${item%%:*}.mesh" ]; then
@@ -202,15 +207,17 @@ run_all() {
     fi
   done
   for item in "$@"; do
-    for sac in $SACS; do
+    sacs=${item#*:}
+    for sac in ${sacs%%:*}; do
       start_job prepare_wall "${item%%:*}" "$sac"
     done
   done
   wait_for_jobs
   for item in "$@"; do
     mesh=${item%%:*}
-    for sac in $SACS; do
-      for law in ${item#*:}; do
+    sacs=${item#*:}
+    for sac in ${sacs%%:*}; do
+      for law in ${item##*:}; do
         start_job run_case "$mesh" "$sac" "$law"
       done
     done
@@ -240,15 +247,18 @@ case ${1:-} in
   check)
     SOLVER=$(find_program)
     STEPS=10 SAVE_EVERY=0 RESULTS=$RESULTS/check
-    run_all "coarse:N" "medium:N" "fine:N"
+    run_all "coarse:$MESH_SACS:N" "medium:$SACS:N" "fine:$MESH_SACS:N"
     ;;
   cases | meshes | all)
     SOLVER=$(find_program)
     echo "$SOLVER, $STEPS steps of $DT s, results in $RESULTS"
     case $1 in
-      cases) run_all "medium:$LAWS" ;;
-      meshes) run_all "coarse:$MESH_LAWS" "fine:$MESH_LAWS" ;;
-      all) run_all "medium:$LAWS" "coarse:$MESH_LAWS" "fine:$MESH_LAWS" ;;
+      cases) run_all "medium:$SACS:$LAWS" ;;
+      meshes) run_all "coarse:$MESH_SACS:$MESH_LAWS" "fine:$MESH_SACS:$MESH_LAWS" ;;
+      all)
+        run_all "medium:$SACS:$LAWS" "coarse:$MESH_SACS:$MESH_LAWS" \
+          "fine:$MESH_SACS:$MESH_LAWS"
+        ;;
     esac
     summary || true
     ;;
