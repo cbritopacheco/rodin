@@ -186,6 +186,7 @@ options of the wall, `-aneurysm_robin_alpha`, `-aneurysm_robin_gamma`,
 | `-aneurysm_outlet_profile_correction` | 1 | Divides the resistance of each outlet by the factor of its profile, see [Outlets](#outlets) |
 | `-aneurysm_indices_steps` | 0 | Steps of a window of the indices of the wall shear stress; 0 is a beat |
 | `-aneurysm_low_shear` | 0.4 Pa | Shear stress below which the area of the sac is counted as of low shear |
+| `-aneurysm_artery_thickness`, `_artery_young`, `_artery_poisson` | 0.60e-3 m, 3e6 Pa, 0.49 | Wall of the parent artery, neo-Hookean. The defaults are the artery of Sanchez et al., made stiff on purpose; `run_cases.sh` passes a measured thickness, see its `WALL` |
 | `-aneurysm_preload_corrections` | 200 | Most corrections of the search of the unloaded shape of the wall. Each one is a static solve of the wall |
 | `-aneurysm_preload_tolerance` | 1e-5 | Distance to the observed lumen, root mean square over D, at which that search stops; at most 0.01, the goal of the protocol |
 

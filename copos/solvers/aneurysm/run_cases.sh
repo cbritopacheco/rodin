@@ -29,6 +29,7 @@
 #   JOBS        cases run at the same time                           (1)
 #   THREADS     threads of a case on the coarse, medium and fine mesh ("1 1 1")
 #   EXTRA       more options for the program                        (none)
+#   WALL        options of the wall of the artery, see below      (0.30 mm thick)
 #
 # A case leaves in RESULTS/<mesh> its history and its energy, a line per step, and the
 # fields every SAVE_EVERY steps. AneurysmFSI writes also what tells one blood from
@@ -65,6 +66,18 @@ DT=${DT:-1e-3}
 SAVE_EVERY=${SAVE_EVERY:-50}
 JOBS=${JOBS:-1}
 EXTRA=${EXTRA:-}
+
+# Wall of the parent artery: a thickness of 0.30 mm with the modulus of 3 MPa of the
+# program. Histology gives 0.25 +/- 0.04 mm for 14 middle cerebral arteries of 2.8 mm
+# of lumen (Gutierrez et al., Neuropathology 33, 2013, table 1), and the consensus of
+# Mandell et al. (AJNR 38, 2017) 0.2 to 0.3 mm, a tenth of the lumen; the inlet here is
+# 2.74 mm. With it the lumen changes its volume by 2.2 % in a beat of 27 mmHg of pulse,
+# and 4.2 +/- 2.0 % is measured in vivo (Kuroda et al., Stroke 43, 2012). The artery of
+# Sanchez et al. (AJNR 35, 2014), 0.60 mm, was made stiff on purpose and changes it by
+# 1.1 %: WALL=" " leaves it. A thinner or softer artery is not preloaded today: from
+# rest to the pressure the wall next to the neck then moves by a quarter of a diameter
+# and the search of the unloaded shape stalls.
+WALL=${WALL:-"-aneurysm_artery_thickness 0.30e-3"}
 read -r threads_coarse threads_medium threads_fine <<< "${THREADS:-1 1 1}"
 
 # Windkessels, in Pa s/m^3 and m^3/Pa. The mean flow is 2.4e-6 m^3/s (144 ml/min), that
@@ -106,7 +119,7 @@ describe_mesh() {
 }
 
 # run_solver <mesh> <sac> <law> <folder> <log> <option>...
-# WINDKESSELS and EXTRA are words without spaces inside: they are split on purpose.
+# WINDKESSELS, WALL and EXTRA are words without spaces inside: they are split on purpose.
 run_solver() {
   local mesh=$MESHES/$1.mesh sac=$2 law=$3 folder=$4 log=$5
   local threads=threads_$1
@@ -115,7 +128,7 @@ run_solver() {
   OMP_NUM_THREADS=${!threads} OPENBLAS_NUM_THREADS=${!threads} OMP_PROC_BIND=false \
     "$SOLVER" -aneurysm_mesh "$mesh" -aneurysm_mesh_scale 1e-3 -aneurysm_sac "$sac" \
     -aneurysm_rheology "$law" -aneurysm_dt "$DT" -aneurysm_results "$folder" \
-    $WINDKESSELS $EXTRA "$@" > "$log" 2>&1
+    $WINDKESSELS $WALL $EXTRA "$@" > "$log" 2>&1
 }
 
 # prepare_wall <mesh> <sac>: the state of the wall under the reference pressure, from a
@@ -123,7 +136,7 @@ run_solver() {
 prepare_wall() {
   local folder=$RESULTS/$1 start=$SECONDS state origin
   state=$folder/preload_$2
-  origin="$(describe_mesh "$1") $EXTRA"
+  origin="$(describe_mesh "$1") $(echo $WALL $EXTRA)"
   mkdir -p "$folder/start_$2"
   if [ -f "$state.bin" ]; then
     if [ "$(cat "$state.from" 2>/dev/null)" = "$origin" ]; then
@@ -151,7 +164,7 @@ run_case() {
   local folder=$RESULTS/$1 name=$2_$3 start=$SECONDS record
   record="$(describe_mesh "$1")
 program $(basename "$SOLVER")
-options sac $2 law $3 dt $DT steps $STEPS save $SAVE_EVERY $(echo $WINDKESSELS $EXTRA)"
+options sac $2 law $3 dt $DT steps $STEPS save $SAVE_EVERY $(echo $WINDKESSELS $WALL $EXTRA)"
   if [ "$(cat "$folder/$name.done" 2>/dev/null)" = "$record" ]; then
     echo "$1 $2 $3: done before"
     return 0

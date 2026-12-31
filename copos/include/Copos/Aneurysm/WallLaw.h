@@ -107,6 +107,12 @@ namespace Copos::Aneurysm
     return m;
   }
 
+  /// Young modulus at rest of the parent artery of Sanchez et al., @f$ E_0 @f$ (Pa).
+  inline constexpr Real ParentArteryYoung = 3.0e6;
+
+  /// Poisson ratio of the parent artery, @f$ \nu_0 @f$.
+  inline constexpr Real ParentArteryPoisson = 0.49;
+
   /**
    * @brief Parent artery: neo-Hookean with @f$ E_0 = 3 @f$ MPa and @f$ \nu_0 = 0.49 @f$,
    *        so @f$ \mu \approx 1.007 @f$ MPa and @f$ \kappa = 50 @f$ MPa.
@@ -114,7 +120,7 @@ namespace Copos::Aneurysm
    */
   inline WallMaterial makeParentArtery()
   {
-    return WallMaterial::makeNeoHookean(3.0e6, 0.49);
+    return WallMaterial::makeNeoHookean(ParentArteryYoung, ParentArteryPoisson);
   }
 
   /**

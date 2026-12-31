@@ -175,6 +175,17 @@ namespace Copos::Aneurysm
       }
       Run::readOption(p + "wall_density", wall.density, 1.0);
       Run::readOption(p + "artery_thickness", wall.arteryThickness, 1.0e-9);
+      // The law of the artery is rebuilt only when an option asks for another one.
+      static constexpr Real SmallestYoung = 1.0;
+      static constexpr Real LargestPoisson = 0.4999;
+      Real young = ParentArteryYoung;
+      Real poisson = ParentArteryPoisson;
+      const bool changesYoung =
+        Run::readOption(p + "artery_young", young, SmallestYoung);
+      const bool changesPoisson =
+        Run::readOption(p + "artery_poisson", poisson, 0.0, LargestPoisson);
+      if (changesYoung || changesPoisson)
+        wall.artery = WallMaterial::makeNeoHookean(young, poisson);
       Run::readOption(p + "sac_thickness", wall.sacThickness, 1.0e-9);
       Run::readOption(p + "external_pressure", wall.externalPressure);
       Run::readOption(p + "external_stiffness", wall.externalStiffness, 0.0);
