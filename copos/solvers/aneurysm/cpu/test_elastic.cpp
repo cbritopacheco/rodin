@@ -21,11 +21,16 @@
  *
  * Tube. The steady flow of Oldroyd-B in the stiff tube is that of Poiseuille with the
  * sum of the two viscosities, and its conformation is the one of the shear above with
- * the shear rate @f$ \Delta p \, r / (2 \eta L) @f$ of each radius.
+ * the shear rate @f$ \Delta p \, r / (2 \eta L) @f$ of each radius. The force of the
+ * shear stress of its wall is the fall of the pressure times the section, as for any
+ * law, the elastic stress carries @f$ \eta_p / (\eta_s + \eta_p) @f$ of it, and the
+ * density of the elastic energy is @f$ \eta_p \lambda \dot\gamma^2 @f$.
  *
  * Owens. The steady viscosity of Owens' blood is that of Carreau-Yasuda by
  * construction, so the two laws must give the same steady flow in the tube, which is
- * not that of the Newtonian blood.
+ * not that of the Newtonian blood. The shear of the wall of each law balances the fall
+ * of its pressure with the same error of the mesh, which the shear of another law
+ * does not.
  *
  * Limit. With a relaxation time far below the time step the elastic stress is the
  * viscous one of the polymer, and a pulsatile run must be that of the Newtonian blood
@@ -281,6 +286,15 @@ namespace Copos::Aneurysm::Test
       static constexpr Real AcrossTolerance = 0.1;
       static constexpr Real WallShearTolerance = 0.45;
       static constexpr Real WallNormalTolerance = 0.7;
+      // The gradient of the cell of a face of the wall is that of the chord of the
+      // parabola across the cell, lower by the height of the cell over the diameter;
+      // the stress of a vertex of the wall is low too (T12, T13).
+      static constexpr Real ForceTolerance = 0.3;
+      static constexpr Real ShareTolerance = 0.05;
+      static constexpr Real EnergyTolerance = 0.4;
+      static constexpr Real WallEnergyTolerance = 0.5;
+      static constexpr Real WeissenbergTolerance = 0.3;
+      static constexpr Real ApparentTolerance = 0.15;
       BloodOptions options;
       options.elastic.model = ElasticModel::OldroydB;
       const ElasticLaw& law = options.elastic;
@@ -292,13 +306,31 @@ namespace Copos::Aneurysm::Test
       Real acrossError = 0; // Component across the wall, which the flow leaves alone.
       Real smallest = 0;
       Real slope = 0;
+      TubeShear shear, solvent;
+      Real wallEnergy = 0; // Density of the elastic energy at the vertices of the wall.
+      Real wallNumber = 0; // Weissenberg number there.
+      Real largestNumber = 0; // Largest Weissenberg number of a vertex of the tube.
+      Real largestStation = 0; // Where it is along the tube (m).
+      int wallCount = 0;
+      Real volume = 0;
       const auto observe = [&](const StepView& view) {
         slope = getPressureSlope(view, Length);
         const Real wallRate = slope * Radius / (2 * viscosity);
         smallest = view.elasticity->getSmallestEigenvalue();
+        shear = getTubeShear(view, view.shear.getWall(), Length);
+        // Control: the shear of the solvent alone, without the elastic stress.
+        solvent = getTubeShear(view, Length, view.shear.getLaw(), false, false);
+        const Field energy = view.shear.getElasticEnergy();
+        const Field number = view.shear.getWeissenberg();
+        volume = view.shear.getBulk().volume;
         for (int v = 0; v < tube.mesh.getVertexCount(); ++v)
         {
           const Real station = tube.getStation(v);
+          if (number(v) > largestNumber)
+          {
+            largestNumber = number(v);
+            largestStation = station;
+          }
           if (station < Length / 3 || station > 2 * Length / 3)
             continue;
           const Vector3 radial = tube.getRadial(v);
@@ -321,6 +353,9 @@ namespace Copos::Aneurysm::Test
           }
           if (place == 1)
           {
+            wallEnergy += energy(v);
+            wallNumber += number(v);
+            ++wallCount;
             const Vector3 across = radial.normalized();
             const Real wall = law.relaxation * wallRate;
             acrossError = std::max(
@@ -361,17 +396,123 @@ namespace Copos::Aneurysm::Test
         acrossError, 0.0);
       check(!(shearError[1][1] < WallShearTolerance),
         "T15 control: twice the relaxation time fails on the wall", shearError[1][1]);
+
+      // Shear stress of the wall and what the elastic stress has of it.
+      const RheologyRecord& rheology = result.rheology.back();
+      const Real weissenberg = law.relaxation * wallRate;
+      const Real exactEnergy =
+        law.polymerViscosity * law.relaxation * wallRate * wallRate;
+      const Real exactShare = law.polymerViscosity / viscosity;
+      wallEnergy /= wallCount;
+      wallNumber /= wallCount;
+      std::printf(
+        " shear of the wall along the axis %.5g Pa (%.5g Pa of the solvent "
+        "alone); the fall of the pressure asks for %.5g Pa\n elastic energy "
+        "%.5g J, on the wall %.5g J/m^3 against %.5g; Weissenberg number on "
+        "the wall %.4g, largest of a cell %.4g and of a vertex %.4g, at %.3g of "
+        "the length; apparent viscosity %.5g Pa s\n",
+        shear.axial, solvent.axial, shear.balance, rheology.elasticEnergy, wallEnergy,
+        exactEnergy, wallNumber, rheology.largestWeissenberg, largestNumber,
+        largestStation / Length, rheology.apparentViscosity);
+      check(std::abs(shear.getRatio() - 1) < ForceTolerance,
+        "T16 force of the wall shear over the fall of the pressure times the section",
+        shear.getRatio(), 1.0);
+      check(std::abs(shear.elasticShare / exactShare - 1) < ShareTolerance,
+        "T17 share of the wall shear of the elastic stress, over eta_p / eta",
+        shear.elasticShare / exactShare, 1.0);
+      check(
+        !(std::abs(solvent.getRatio() - 1) < ForceTolerance) && solvent.elasticShare == 0,
+        "T18 control: the elastic part left out, the force fails", solvent.getRatio());
+      // The energy of the whole tube: eta_p lambda gamma^2 with the shear rate of each
+      // radius, which is half that of the wall over the volume.
+      const Real wholeEnergy = 0.5 * exactEnergy * volume;
+      check(std::abs(rheology.elasticEnergy / wholeEnergy - 1) < EnergyTolerance,
+        "T19 elastic energy of the blood over eta_p lambda gamma^2 of each radius",
+        rheology.elasticEnergy / wholeEnergy, 1.0);
+      check(std::abs(wallEnergy / exactEnergy - 1) < WallEnergyTolerance,
+        "T20 density of the elastic energy on the wall over eta_p lambda gamma^2",
+        wallEnergy / exactEnergy, 1.0);
+      // The largest of a cell is above that of the wall of the middle of the tube.
+      check(std::abs(wallNumber / weissenberg - 1) < WeissenbergTolerance &&
+          rheology.largestWeissenberg > wallNumber,
+        "T21 Weissenberg number on the wall over lambda times its shear rate",
+        wallNumber / weissenberg, 1.0);
+      check(std::abs(rheology.apparentViscosity / viscosity - 1) < ApparentTolerance &&
+          std::abs(rheology.viscosity / viscosity - 1) < ApparentTolerance,
+        "T22 apparent viscosity over the sum of the two viscosities",
+        rheology.apparentViscosity / viscosity, 1.0);
+      // Control: the energy of twice the relaxation time is not that one.
+      check(!(std::abs(rheology.elasticEnergy / (2 * wholeEnergy) - 1) < EnergyTolerance),
+        "T23 control: the energy of twice the relaxation time fails",
+        rheology.elasticEnergy / (2 * wholeEnergy));
     }
+
+    /// @brief What a steady run of a law of the blood in the stiff tube leaves.
+    struct SteadyLaw
+    {
+      Real conductance = 0; ///< Flow over the fall of the pressure along the tube.
+      TubeShear shear; ///< Shear stress of the wall.
+      TubeShear other; ///< Control: the shear with a part of another law.
+      RheologyRecord rheology; ///< Rheology of the last step.
+      Real axisViscosity = 0; ///< Viscosity of the law near the axis (Pa s).
+      Real wallViscosity = 0; ///< Viscosity of the law on the wall (Pa s).
+    };
 
     /// @brief Checks the steady flow of Owens' blood. @param[in] folders Folders.
     void checkSteadyOwens(const Folders& folders)
     {
       static constexpr Real Tolerance = 0.03;
-      // Flow of each law over the fall of its pressure along the tube.
-      const auto getConductance = [&](Rheology rheology) {
+      static constexpr Real ForceTolerance = 0.3; // As in the tube of Oldroyd-B.
+      // The force of the shear over that of the pressure, against the Newtonian one,
+      // which has the same error of the mesh.
+      static constexpr Real LawTolerance = 0.02;
+      static constexpr Real ElasticLawTolerance = 0.08;
+      static constexpr Real ViscosityTolerance = 0.02;
+      static constexpr Real Rounding = 1.0e-12;
+      static constexpr Real NearAxis = 0.3; // Share of the radius.
+      static constexpr Real AxisOverWall = 1.05; // Least ratio of the viscosities.
+      const Case defaults;
+      // Flow of each law over the fall of its pressure along the tube, and its shear.
+      const auto runLaw = [&](Rheology rheology) {
+        SteadyLaw law;
         Real slope = 0;
-        const RunResult result = runSteadyTube(folders, rheology, BloodOptions(),
-          [&](const StepView& view) { slope = getPressureSlope(view, Length); });
+        const RunResult result =
+          runSteadyTube(folders, rheology, BloodOptions(), [&](const StepView& view) {
+            slope = getPressureSlope(view, Length);
+            law.shear = getTubeShear(view, view.shear.getWall(), Length);
+            // Controls: the shear of Carreau-Yasuda with the viscosity of the
+            // Newtonian blood, and that of Owens' blood without its elastic stress.
+            BloodShear::Law wrong = view.shear.getLaw();
+            if (rheology == Rheology::CarreauYasuda)
+              wrong.viscosity = [mu = defaults.viscosity](Real) { return mu; };
+            law.other = getTubeShear(view, Length, wrong, false, false);
+            const BloodMesh& mesh = view.blood.getMesh();
+            const Vector3 origin = view.lumen.openingCentre[0];
+            const Vector3 axis = (view.lumen.openingCentre[1] - origin).normalized();
+            const Field viscosity = view.shear.getViscosity();
+            int count[2] = {0, 0};
+            Real sum[2] = {0, 0};
+            for (int v = 0; v < mesh.getVertexCount(); ++v)
+            {
+              const Vector3 offset = mesh.points[v] - origin;
+              const Real station = offset.dot(axis);
+              const Real radius = (offset - station * axis).norm();
+              if (station < Length / 3 || station > 2 * Length / 3)
+                continue;
+              // On the wall, or near the axis, or neither.
+              const int place = radius > (1 - NearAxis / 2) * Radius
+                ? 1
+                : (radius < NearAxis * Radius ? 0 : -1);
+              if (place < 0)
+                continue;
+              sum[place] += viscosity(v);
+              ++count[place];
+            }
+            law.axisViscosity = sum[0] / count[0];
+            law.wallViscosity = sum[1] / count[1];
+          });
+        law.conductance = result.history.back().outletFlow[0] / slope;
+        law.rheology = result.rheology.back();
         std::printf(" %s: flow %.5g m^3/s, slope of the pressure %.5g Pa/m",
           getName(rheology), result.history.back().outletFlow[0], slope);
         if (rheology == Rheology::Viscoelastic)
@@ -379,17 +520,63 @@ namespace Copos::Aneurysm::Test
           std::printf(", largest trace %.4g, smallest eigenvalue %.4g",
             result.largestTrace, result.smallestEigenvalue);
         }
-        std::printf("\n");
-        return result.history.back().outletFlow[0] / slope;
+        std::printf("\n   shear of the wall along the axis %.5g Pa of %.5g Pa, %.4g of "
+                    "it elastic; viscosity of the law %.5g to %.5g Pa s, %.5g near the "
+                    "axis and %.5g near the wall, apparent %.5g\n",
+          law.shear.axial, law.shear.balance, law.shear.elasticShare,
+          law.rheology.smallestViscosity, law.rheology.largestViscosity,
+          law.axisViscosity, law.wallViscosity, law.rheology.apparentViscosity);
+        return law;
       };
-      const Real elastic = getConductance(Rheology::Viscoelastic);
-      const Real carreau = getConductance(Rheology::CarreauYasuda);
-      const Real newtonian = getConductance(Rheology::Newtonian);
-      check(std::abs(elastic / carreau - 1) < Tolerance,
-        "T10 steady flow of Owens' blood against Carreau-Yasuda", elastic / carreau - 1,
-        0.0);
-      check(!(std::abs(elastic / newtonian - 1) < Tolerance),
-        "T11 control: against the Newtonian blood it fails", elastic / newtonian - 1);
+      const SteadyLaw elastic = runLaw(Rheology::Viscoelastic);
+      const SteadyLaw carreau = runLaw(Rheology::CarreauYasuda);
+      const SteadyLaw newtonian = runLaw(Rheology::Newtonian);
+      check(std::abs(elastic.conductance / carreau.conductance - 1) < Tolerance,
+        "T10 steady flow of Owens' blood against Carreau-Yasuda",
+        elastic.conductance / carreau.conductance - 1, 0.0);
+      check(!(std::abs(elastic.conductance / newtonian.conductance - 1) < Tolerance),
+        "T11 control: against the Newtonian blood it fails",
+        elastic.conductance / newtonian.conductance - 1);
+
+      // The shear of the wall of each law balances the fall of its pressure, with the
+      // error of the gradient of the cells of the wall, which is that of the mesh.
+      const Real ratio = newtonian.shear.getRatio();
+      check(std::abs(carreau.shear.getRatio() - 1) < ForceTolerance &&
+          std::abs(elastic.shear.getRatio() - 1) < ForceTolerance &&
+          std::abs(ratio - 1) < ForceTolerance,
+        "T24 force of the wall shear of Carreau-Yasuda over that of the pressure",
+        carreau.shear.getRatio(), 1.0);
+      check(std::abs(carreau.shear.getRatio() / ratio - 1) < LawTolerance,
+        "T25 the same over that of the Newtonian blood", carreau.shear.getRatio() / ratio,
+        1.0);
+      check(!(std::abs(carreau.other.getRatio() / ratio - 1) < LawTolerance),
+        "T26 control: with the viscosity of the Newtonian blood it fails",
+        carreau.other.getRatio() / ratio);
+      check(std::abs(elastic.shear.getRatio() / ratio - 1) < ElasticLawTolerance,
+        "T27 force of the wall shear of Owens' blood over that of the Newtonian",
+        elastic.shear.getRatio() / ratio, 1.0);
+      check(!(std::abs(elastic.other.getRatio() / ratio - 1) < ElasticLawTolerance),
+        "T28 control: without its elastic stress it fails",
+        elastic.other.getRatio() / ratio);
+      // Carreau-Yasuda: between its plateaus, and thicker where the blood shears less.
+      const CarreauYasudaLaw plateaus;
+      const RheologyRecord& r = carreau.rheology;
+      check(r.smallestViscosity > defaults.viscosity &&
+          r.largestViscosity < plateaus.mu0 && r.viscosity > r.smallestViscosity &&
+          r.viscosity < r.largestViscosity,
+        "T29 viscosity of Carreau-Yasuda between its plateaus (Pa s)", r.viscosity);
+      check(carreau.axisViscosity > AxisOverWall * carreau.wallViscosity &&
+          carreau.wallViscosity > defaults.viscosity,
+        "T30 its viscosity near the axis over that of the wall",
+        carreau.axisViscosity / carreau.wallViscosity);
+      check(!(newtonian.axisViscosity > AxisOverWall * newtonian.wallViscosity) &&
+          std::abs(newtonian.axisViscosity / defaults.viscosity - 1) < Rounding &&
+          std::abs(newtonian.wallViscosity / defaults.viscosity - 1) < Rounding,
+        "T31 control: the Newtonian blood has one viscosity, and fails",
+        newtonian.axisViscosity / newtonian.wallViscosity);
+      check(std::abs(elastic.rheology.viscosity / r.viscosity - 1) < ViscosityTolerance,
+        "T32 mean viscosity of Owens' blood over that of Carreau-Yasuda",
+        elastic.rheology.viscosity / r.viscosity, 1.0);
     }
 
     /// @brief Last step of a pulsatile run of the tube.

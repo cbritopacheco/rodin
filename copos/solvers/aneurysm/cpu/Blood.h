@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "BloodMesh.h"
 #include "Copos/Aneurysm/LumenMesh.h"
@@ -177,14 +178,34 @@ namespace Copos::Aneurysm
       /// @brief Ends the step: the new fields are the old ones of the next step.
       void commit();
 
+      /// Name of the scalar field of the calls that give no name.
+      static constexpr const char* DefaultScalar = "ConformationTrace";
+
       /**
        * @brief Opens the file of the fields.
        * @param[in] path Path without extension.
-       * @param[in] hasScalar Whether the scalar of setScalar() is written too.
+       * @param[in] scalars Names of the scalar fields that are written with the
+       *            velocity, the pressure and the displacement of the mesh. Each one
+       *            is zero until setScalar() gives it.
+       */
+      void openOutput(const std::string& path, const std::vector<std::string>& scalars);
+
+      /**
+       * @brief Opens the file of the fields.
+       * @param[in] path Path without extension.
+       * @param[in] hasScalar Whether the scalar of setScalar() is written too, with
+       *            the name DefaultScalar.
        */
       void openOutput(const std::string& path, bool hasScalar);
 
-      /// @brief Sets the scalar field of the output. @param[in] values One per vertex.
+      /**
+       * @brief Sets a scalar field of the output.
+       * @param[in] name One of the names given to openOutput().
+       * @param[in] values One per vertex.
+       */
+      void setScalar(const std::string& name, const Field& values);
+
+      /// @brief Sets the scalar DefaultScalar. @param[in] values One per vertex.
       void setScalar(const Field& values);
 
       /// @brief Writes the fields. @param[in] time Time (s).

@@ -812,10 +812,8 @@ namespace Copos::Aneurysm
     Real ecap[RegionCount] = {0, 0}; ///< Mean ECAP of each one (1/Pa).
     Real smallestTawss = 0; ///< Smallest TAWSS of a vertex of the sac (Pa).
     Real largestTawss = 0; ///< Largest one (Pa).
-    Real lowShearArea =
-      0; ///< Part of the area of the sac with TAWSS below the threshold.
-    Real viscosity =
-      0; ///< Mean viscosity of the law over the volume and the time (Pa s).
+    Real lowShearArea = 0; ///< Part of the area of the sac with a low TAWSS.
+    Real viscosity = 0; ///< Mean viscosity of the law, in volume and time (Pa s).
     Real shearRate = 0; ///< Mean shear rate over the volume and the time (1/s).
     Real elasticEnergy = 0; ///< Mean elastic energy of the blood (J).
     Real largestElasticEnergy = 0; ///< Largest one of a step (J).

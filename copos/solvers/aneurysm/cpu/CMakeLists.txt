@@ -7,7 +7,8 @@ endif()
 
 # The blood is one heavy translation unit; the time loop and the elastic stress are
 # light, and the checks only link them.
-add_library(AneurysmBlood STATIC Blood.cpp Run.cpp BloodElasticity.cpp)
+add_library(AneurysmBlood STATIC Blood.cpp Run.cpp BloodElasticity.cpp
+  BloodShear.cpp)
 copos_link(AneurysmBlood PETSC)
 target_link_libraries(AneurysmBlood PUBLIC Eigen3::Eigen)
 find_package(OpenMP QUIET)

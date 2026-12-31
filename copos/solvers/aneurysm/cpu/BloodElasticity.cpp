@@ -593,6 +593,15 @@ namespace Copos::Aneurysm
     return m_implementation->getRelaxation(shearRate);
   }
 
+  BloodElasticity::Real BloodElasticity::getSteadyViscosity(Real shearRate) const
+  {
+    const auto& s = *m_implementation;
+    const Real lambda = s.getRelaxation(shearRate);
+    return s.parameters.law.solventViscosity +
+      s.modulus * lambda /
+      Owens::steadyPTTFactor(lambda * shearRate, s.parameters.law.ptt);
+  }
+
   bool BloodElasticity::isOnWall(int vertex) const
   {
     return m_implementation->onWall[vertex] != 0;

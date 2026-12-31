@@ -15,7 +15,10 @@
  * @f$ Q = \pi R^4 \Delta p / (8 \mu L) @f$, its largest velocity is twice the mean one,
  * and the power of the two openings is the one that the viscosity dissipates. The
  * stabilisation vanishes for this flow, so that the last one is a check of the terms of
- * the balance of the energy that has no remainder to hide in.
+ * the balance of the energy that has no remainder to hide in. The force of the shear
+ * stress of the wall is the fall of the pressure times the section, and its modulus
+ * @f$ 4 \mu Q / (\pi R^3) @f$; the shear is that of the cell of each face of the wall,
+ * which is of first order in the size of the cells.
  *
  * Windkessel. In a run from the ventricle with the elastic wall, the pressure of the
  * outlet is compared with the three elements integrated alone, with the exact solution
@@ -56,6 +59,13 @@ namespace Copos::Aneurysm::Test
       static constexpr Real PowerTolerance = 0.08;
       static constexpr Real DefectTolerance = 1.0e-6;
       static constexpr Real SteadyTolerance = 1.0e-3;
+      // The gradient of the cell of a face of the wall is that of the chord of the
+      // parabola across the cell, lower by the height of the cell over the diameter:
+      // 0.8 mm over 4 mm here, first order.
+      static constexpr Real ForceTolerance = 0.25;
+      static constexpr Real ShearTolerance = 0.12;
+      static constexpr Real LawTolerance = 1.0e-12;
+      static constexpr Real HalfViscosity = 0.5;
       Case data = makeTube(folders, "poiseuille");
       WallMaterial& artery = data.wall.artery;
       artery.c10 *= Stiffer;
@@ -76,6 +86,7 @@ namespace Copos::Aneurysm::Test
       Real largest = 0;
       Real gradient = 0;
       Real area = 0;
+      TubeShear shear, turned, thinner;
       controls.observe = [&](const StepView& view) {
         if (view.step != Steps)
           return;
@@ -84,6 +95,13 @@ namespace Copos::Aneurysm::Test
           largest = std::max(largest, view.blood.getVelocity().segment<3>(3 * v).norm());
         gradient = getPressureSlope(view, Length);
         area = mesh.getArea(1);
+        shear = getTubeShear(view, view.shear.getWall(), Length);
+        // Controls: the normals of the other side, and a blood of half the viscosity.
+        const BloodShear::Law& law = view.shear.getLaw();
+        turned = getTubeShear(view, Length, law, true, false);
+        BloodShear::Law half = law;
+        half.viscosity = [mu = HalfViscosity * data.viscosity](Real) { return mu; };
+        thinner = getTubeShear(view, Length, half, false, false);
       };
       const RunResult result = run(data, BloodOptions(), controls);
       const StepRecord& last = result.history.back();
@@ -138,6 +156,38 @@ namespace Copos::Aneurysm::Test
       check(!(std::abs(defect + energy.viscousPower) < DefectTolerance * netPower),
         "P8 control: the power fails without the viscous one",
         (defect + energy.viscousPower) / netPower);
+
+      // Shear stress of the wall.
+      const Real exactShear = 4 * data.viscosity * last.outletFlow[0] /
+        (std::numbers::pi * std::pow(Radius, 3));
+      const RheologyRecord& rheology = result.rheology.back();
+      std::printf(" shear of the wall along the axis %.5g Pa, modulus %.5g Pa; the fall "
+                  "of the pressure asks for %.5g Pa and the flow for %.5g Pa\n largest "
+                  "shear rate %.5g 1/s, mean %.5g 1/s; viscosity of the law %.5g to "
+                  "%.5g Pa s, apparent %.9g Pa s\n",
+        shear.axial, shear.modulus, shear.balance, exactShear, rheology.largestShearRate,
+        rheology.shearRate, rheology.smallestViscosity, rheology.largestViscosity,
+        rheology.apparentViscosity);
+      check(std::abs(shear.getRatio() - 1) < ForceTolerance,
+        "P10 force of the wall shear over the fall of the pressure times the section",
+        shear.getRatio(), 1.0);
+      check(std::abs(shear.modulus / exactShear - 1) < ShearTolerance,
+        "P11 modulus of the wall shear over 4 mu Q / (pi R^3)",
+        shear.modulus / exactShear, 1.0);
+      check(std::abs(rheology.apparentViscosity / data.viscosity - 1) < LawTolerance &&
+          rheology.smallestViscosity == data.viscosity &&
+          rheology.largestViscosity == data.viscosity &&
+          std::abs(rheology.viscosity / data.viscosity - 1) < LawTolerance &&
+          rheology.elasticEnergy == 0 && rheology.largestWeissenberg == 0 &&
+          rheology.elasticShare == 0,
+        "P12 viscosity of the Newtonian blood, with no elastic part (Pa s)",
+        rheology.apparentViscosity, data.viscosity);
+      check(!(std::abs(turned.getRatio() - 1) < ForceTolerance),
+        "P13 control: with the normals of the other side the force fails",
+        turned.getRatio());
+      check(!(std::abs(thinner.getRatio() - 1) < ForceTolerance) &&
+          !(std::abs(thinner.modulus / exactShear - 1) < ShearTolerance),
+        "P14 control: the shear of half the viscosity fails", thinner.getRatio());
     }
 
     /// @brief Outlet of a run of the elastic tube from the ventricle.

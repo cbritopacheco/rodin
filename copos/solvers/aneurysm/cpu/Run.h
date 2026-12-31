@@ -18,6 +18,7 @@
 #include "Blood.h"
 #include "BloodElasticity.h"
 #include "BloodLaw.h"
+#include "BloodShear.h"
 #include "Copos/Aneurysm/Case.h"
 #include "Copos/Aneurysm/WallCoupling.h"
 
@@ -136,6 +137,9 @@ namespace Copos::Aneurysm
 
     /// Relative change of the wall in each coupling iteration of the step.
     const std::vector<Real>& changes;
+
+    /// Shear stress of the wall and rheology of the blood of the step.
+    const BloodShear& shear;
   };
 
   /// @brief Changes of a run that the checks need and the options do not give.
@@ -169,6 +173,9 @@ namespace Copos::Aneurysm
     Real wallSeconds = 0; ///< Time in the solves of the wall (s).
     Real meshSeconds = 0; ///< Time in the motion of the mesh (s).
     Real bloodSeconds = 0; ///< Time in the solves of the blood (s).
+    Real shearSeconds = 0; ///< Time in the shear of the wall and the rheology (s).
+    std::vector<RheologyRecord> rheology; ///< Shear and rheology, step by step.
+    std::vector<BeatRecord> beats; ///< Indices of each window of the wall shear stress.
     Real largestTrace = 0; ///< Largest trace of the conformation, viscoelastic only.
     Real smallestEigenvalue = 1; ///< Smallest eigenvalue of the conformation.
   };
@@ -176,9 +183,11 @@ namespace Copos::Aneurysm
   /**
    * @brief Runs a case.
    *
-   * It writes `history_<sac>_<law>.csv` and `energy_<sac>_<law>.csv` in the folder of
-   * the results, the state of the preload of the sac when no run had written it, and
-   * the fields every `saveEvery` steps.
+   * It writes `history_<sac>_<law>.csv`, `energy_<sac>_<law>.csv` and
+   * `rheology_<sac>_<law>.csv` in the folder of the results, the state of the preload of
+   * the sac when no run had written it, the fields every `saveEvery` steps, and at the
+   * end of each window of getIndicesSteps() steps a line of `beats_<sac>_<law>.csv`
+   * and the indices of the wall shear stress, `indices_<sac>_<law>_beat<k>.vtk`.
    *
    * @param[in] data Data of the run.
    * @param[in] options Options of the blood.

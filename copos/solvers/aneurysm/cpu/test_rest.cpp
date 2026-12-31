@@ -12,7 +12,8 @@
  * it. With the inlet and the two venous pressures held at that value nothing may move:
  * a reference pressure applied twice, or on one side only, would show as a flow and as
  * a drift of the wall. The control starts the blood, and its traction on the wall, at
- * zero pressure.
+ * zero pressure. Nothing shears either: the shear stress of the wall, its mean over a
+ * window, the shear rate and the elastic stress of a viscoelastic blood are zero.
  *
  * Coupling. Within a step the difference of the two velocities on the wall and the
  * change of the wall must fall with the iterations, and the default run and the theta
@@ -40,23 +41,40 @@ namespace Copos::Aneurysm::Test
       Real flow = 0; ///< Largest flow through an opening (m^3/s).
       Real drift = 0; ///< Largest motion of a vertex of the wall after step one (m).
       Real offset = 0; ///< Largest distance of the wall from the observed lumen (m).
+      Real shear = 0; ///< Largest shear stress of the wall (Pa).
+      Real shearRate = 0; ///< Largest shear rate of a cell (1/s).
+      Real elasticStress = 0; ///< Largest norm of the elastic stress (Pa).
+      Real elasticEnergy = 0; ///< Largest elastic energy of the blood (J).
+      Real tawss = 0; ///< Largest TAWSS of a vertex of the sac in a window (Pa).
+      Real viscosity = 0; ///< Mean viscosity of the law of the last window (Pa s).
+      std::size_t windows = 0; ///< Windows of the wall shear stress that ended.
+      Real seconds = 0; ///< Length of the last one (s).
+      bool isComplete = false; ///< Whether the last one had all its steps.
       bool isBroken = false; ///< Whether the run stopped with an error.
     };
+
+    constexpr std::size_t RestSteps = 10; ///< Steps of a run at rest.
+    constexpr std::size_t WindowSteps = 4; ///< Steps of a window of the runs at rest.
 
     /**
      * @brief Runs the artery with every pressure held at the reference one.
      * @param[in] folders Folders of the check.
      * @param[in] startPressure Pressure of the blood at the start (Pa), or negative for
      *            the reference one.
+     * @param[in] rheology Law of the blood.
+     * @param[in] indicesSteps Steps of a window of the wall shear stress, or zero for
+     *            a beat, which the run does not reach.
      * @return Motion of the blood and of the wall.
      */
-    Rest runRest(const Folders& folders, Real startPressure)
+    Rest runRest(const Folders& folders, Real startPressure,
+      Rheology rheology = Rheology::Newtonian, std::size_t indicesSteps = WindowSteps)
     {
-      static constexpr std::size_t Steps = 10;
       static constexpr Real NoRamp = 1.0e30;
       Case data = makeCase(folders, "bif_h090", "S", "rest");
-      data.steps = Steps;
+      data.steps = RestSteps;
       data.ramp = NoRamp;
+      data.rheology = rheology;
+      data.indicesSteps = indicesSteps;
       for (WindkesselParameters& outlet : data.outlets)
         outlet.venous = ReferencePressure;
       Rest rest;
@@ -69,6 +87,13 @@ namespace Copos::Aneurysm::Test
         rest.flow = std::max({rest.flow, std::abs(view.record.inletFlow),
           std::abs(view.record.outletFlow[0]), std::abs(view.record.outletFlow[1])});
         rest.offset = std::max(rest.offset, view.record.largestDisplacement);
+        const RheologyRecord& rheology = view.shear.getRecord();
+        rest.shear =
+          std::max({rest.shear, rheology.sacLargestShear, rheology.arteryLargestShear});
+        rest.shearRate = std::max(rest.shearRate, rheology.largestShearRate);
+        rest.elasticStress = std::max(rest.elasticStress, rheology.largestElasticStress);
+        rest.elasticEnergy =
+          std::max(rest.elasticEnergy, std::abs(rheology.elasticEnergy));
         const ShellWall& wall = view.coupling.getWall();
         if (first.empty())
         {
@@ -80,7 +105,15 @@ namespace Copos::Aneurysm::Test
       };
       try
       {
-        run(data, BloodOptions(), controls);
+        const RunResult result = run(data, BloodOptions(), controls);
+        rest.windows = result.beats.size();
+        for (const BeatRecord& beat : result.beats)
+        {
+          rest.tawss = std::max(rest.tawss, beat.largestTawss);
+          rest.viscosity = beat.viscosity;
+          rest.seconds = beat.seconds;
+          rest.isComplete = beat.isComplete;
+        }
       }
       catch (const std::exception& error)
       {
@@ -324,13 +357,66 @@ namespace Copos::Aneurysm::Test
     check(rest.offset < OffsetTolerance,
       "A4 distance of the wall from the observed lumen (m)", rest.offset, 0.0);
     check(isAtRest(rest), "A5 the artery is at rest");
+    // Nothing shears. Scales of a beat: 1 Pa on the wall, 100 1/s in the blood, 1 Pa
+    // of elastic stress and 1e-8 J of elastic energy.
+    static constexpr Real ShearTolerance = 1.0e-7;
+    static constexpr Real RateTolerance = 1.0e-4;
+    static constexpr Real EnergyTolerance = 1.0e-15;
+    // The floor of the shear rate of the law, 1e-8 1/s, is not that of rest.
+    static constexpr Real ViscosityTolerance = 1.0e-6;
+    static constexpr Real Rounding = 1.0e-12;
+    static constexpr std::size_t Windows = 2; // Ten steps have two windows of four.
+    const Case defaults;
+    const auto shearsNothing = [](const Rest& run) {
+      return !run.isBroken && run.shear < ShearTolerance && run.tawss < ShearTolerance &&
+        run.shearRate < RateTolerance && run.elasticStress < ShearTolerance &&
+        run.elasticEnergy < EnergyTolerance;
+    };
+    check(rest.shear < ShearTolerance, "A7 largest shear stress of the wall (Pa)",
+      rest.shear, 0.0);
+    check(rest.tawss < ShearTolerance, "A8 largest TAWSS of the sac in a window (Pa)",
+      rest.tawss, 0.0);
+    check(rest.shearRate < RateTolerance, "A9 largest shear rate of a cell (1/s)",
+      rest.shearRate, 0.0);
+    check(rest.windows == Windows && rest.isComplete &&
+        std::abs(rest.seconds / (WindowSteps * defaults.dt) - 1) < Rounding,
+      "A10 windows of four steps in ten steps, and their length (s)", rest.seconds,
+      WindowSteps * defaults.dt);
+    check(std::abs(rest.viscosity / defaults.viscosity - 1) < Rounding &&
+        rest.elasticStress == 0 && rest.elasticEnergy == 0,
+      "A11 the Newtonian blood has its viscosity and no elastic stress (Pa s)",
+      rest.viscosity, defaults.viscosity);
+
+    // The viscoelastic blood at rest has no elastic stress, and the viscosity of rest
+    // of its law. Its run is shorter than its window of a beat, which is written as
+    // not complete.
+    const Rest elastic = runRest(folders, -1.0, Rheology::Viscoelastic, 0);
+    const CarreauYasudaLaw carreau;
+    std::printf(" viscoelastic: shear %.3g Pa, shear rate %.3g 1/s, elastic stress %.3g "
+                "Pa and energy %.3g J, viscosity %.6g Pa s\n",
+      elastic.shear, elastic.shearRate, elastic.elasticStress, elastic.elasticEnergy,
+      elastic.viscosity);
+    check(isAtRest(elastic) && shearsNothing(elastic),
+      "A12 the viscoelastic blood at rest: largest elastic stress (Pa)",
+      elastic.elasticStress, 0.0);
+    check(std::abs(elastic.viscosity / carreau.mu0 - 1) < ViscosityTolerance,
+      "A13 its viscosity is that of rest of its law (Pa s)", elastic.viscosity,
+      carreau.mu0);
+    check(elastic.windows == 1 && !elastic.isComplete &&
+        std::abs(elastic.seconds / (RestSteps * defaults.dt) - 1) < Rounding,
+      "A14 a run shorter than a beat leaves one window that is not complete (s)",
+      elastic.seconds, RestSteps * defaults.dt);
 
     // Control: the reference pressure on the side of the wall only.
     const Rest control = runRest(folders, 0.0);
-    std::printf(" control: velocity %.3g m/s, flow %.3g m^3/s, drift %.3g m\n",
-      control.speed, control.flow, control.drift);
+    std::printf(" control: velocity %.3g m/s, flow %.3g m^3/s, drift %.3g m, shear of "
+                "the wall %.3g Pa, shear rate %.3g 1/s\n",
+      control.speed, control.flow, control.drift, control.shear, control.shearRate);
     check(!isAtRest(control),
       "A6 control: the blood started at zero pressure is not at rest", control.speed);
+    check(!shearsNothing(control) && !(control.shear < ShearTolerance) &&
+        !(control.tawss < ShearTolerance) && !(control.shearRate < RateTolerance),
+      "A15 control: that blood shears on the wall (Pa)", control.shear);
     return Check::failures;
   }
 

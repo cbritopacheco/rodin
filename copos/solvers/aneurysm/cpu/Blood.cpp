@@ -209,7 +209,6 @@ namespace Copos::Aneurysm
     VectorField oldVelocity; ///< Velocity at the start of the step.
     VectorField traction; ///< Traction of the Robin condition at the wall.
     VectorField wallDisplacement; ///< Displacement of the wall at its vertices.
-    ScalarField scalar; ///< Scalar of the output.
     CapLift<Mesh, VectorSpace> lift; ///< Motion of the mesh.
     std::map<Attribute, Real> facePressure; ///< Pressure of each opening (Pa).
     std::map<Attribute, Real> faceResistance; ///< Resistance of each one (Pa s/m).
@@ -220,6 +219,9 @@ namespace Copos::Aneurysm
     Run::ReusedFactors factors; ///< Its factors, kept between solves.
     bool hasFieldSplits = false; ///< Whether the solver knows the two fields.
     std::unique_ptr<IO::XDMF> file; ///< Fields of the output.
+
+    /// Scalar fields of the output, by their names.
+    std::map<std::string, std::unique_ptr<ScalarField>> outputs;
 
     BloodMesh plain; ///< Plain copy of the mesh.
     std::vector<BloodMesh::Vector3> oldPoints; ///< Positions at the start of the step.
@@ -283,7 +285,6 @@ namespace Copos::Aneurysm
         oldVelocity(vectors),
         traction(vectors),
         wallDisplacement(vectors),
-        scalar(scalars),
         lift(mesh, vectors, wallDisplacement, getWalls(data.labels),
           getOpenings(data.labels), data.meshStiffening, MeshPrefix),
         subscales(getSubscales(data), scalars, vectors),
@@ -518,7 +519,8 @@ namespace Copos::Aneurysm
     s.p.getSolution() = RealFunction(pressure);
     s.traction = VectorFunction(0.0, 0.0, 0.0);
     s.wallDisplacement = VectorFunction(0.0, 0.0, 0.0);
-    s.scalar = RealFunction(0.0);
+    for (auto& [name, field] : s.outputs)
+      *field = RealFunction(0.0);
     s.writeWall(wallDisplacement, s.wallDisplacement);
     s.lift.start();
     s.readPoints();
@@ -658,7 +660,7 @@ namespace Copos::Aneurysm
     s.oldPoints = s.plain.points;
   }
 
-  void Blood::openOutput(const std::string& path, bool hasScalar)
+  void Blood::openOutput(const std::string& path, const std::vector<std::string>& scalars)
   {
     auto& s = *m_implementation;
     s.file = std::make_unique<IO::XDMF>(path);
@@ -666,16 +668,45 @@ namespace Copos::Aneurysm
       .add("FluidVelocity", s.u.getSolution())
       .add("FluidPressure", s.p.getSolution())
       .add("ALEDisp", s.lift.getDisplacement());
+    s.outputs.clear();
+    for (const std::string& name : scalars)
+    {
+      auto field = std::make_unique<ScalarField>(s.scalars);
+      *field = RealFunction(0.0);
+      s.file->add(name, *field);
+      if (!s.outputs.emplace(name, std::move(field)).second)
+      {
+        throw std::invalid_argument(
+          "Two fields of the output have the name " + name + ".");
+      }
+    }
+  }
+
+  void Blood::openOutput(const std::string& path, bool hasScalar)
+  {
+    std::vector<std::string> scalars;
     if (hasScalar)
-      s.file->add("ConformationTrace", s.scalar);
+      scalars.emplace_back(DefaultScalar);
+    openOutput(path, scalars);
+  }
+
+  void Blood::setScalar(const std::string& name, const Field& values)
+  {
+    auto& s = *m_implementation;
+    const auto found = s.outputs.find(name);
+    if (found == s.outputs.end())
+      throw std::invalid_argument("The output has no field with the name " + name + ".");
+    if (values.size() != static_cast<Eigen::Index>(s.scalarRows.size()))
+      throw std::invalid_argument("The field " + name + " has a wrong size.");
+    ScalarField& field = *found->second;
+    for (std::size_t vertex = 0; vertex < s.scalarRows.size(); ++vertex)
+      field[s.scalarRows[vertex]] = values(vertex);
+    field.flush();
   }
 
   void Blood::setScalar(const Field& values)
   {
-    auto& s = *m_implementation;
-    for (std::size_t vertex = 0; vertex < s.scalarRows.size(); ++vertex)
-      s.scalar[s.scalarRows[vertex]] = values(vertex);
-    s.scalar.flush();
+    setScalar(DefaultScalar, values);
   }
 
   void Blood::write(Real time)

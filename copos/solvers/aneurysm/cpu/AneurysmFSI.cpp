@@ -45,7 +45,9 @@ int main(int argc, char** argv)
     const RunResult result = run(data, options);
     Rodin::Alert::Info() << "Seconds in the wall " << result.wallSeconds
                          << ", in the mesh " << result.meshSeconds << ", in the blood "
-                         << result.bloodSeconds << Rodin::Alert::Raise;
+                         << result.bloodSeconds
+                         << ", in the shear of the wall and the rheology "
+                         << result.shearSeconds << Rodin::Alert::Raise;
     if (data.rheology == Rheology::Viscoelastic)
     {
       Rodin::Alert::Info() << "Conformation: largest trace " << result.largestTrace

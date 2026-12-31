@@ -17,6 +17,7 @@
 #include "BloodBalance.h"
 #include "BloodElasticity.h"
 #include "Copos/Aneurysm/CouplingSweeps.h"
+#include "Copos/Aneurysm/RheologyOutput.h"
 #include "Copos/Flow/CarreauYasuda.h"
 #include "Copos/Run/Program.h"
 
@@ -52,8 +53,10 @@ namespace Copos::Aneurysm
      * @param[in] path File.
      * @param[in] lumen Wall of the mesh.
      * @param[in] coupling Wall side of the coupling.
+     * @param[in] shear Shear stress of the blood at the vertices of the wall.
      */
-    void writeWall(const std::string& path, const Lumen& lumen, WallCoupling& coupling)
+    void writeWall(const std::string& path, const Lumen& lumen, WallCoupling& coupling,
+      const WallShear& shear)
     {
       const ShellWall& wall = coupling.getWall();
       const int count = wall.getVertexCount();
@@ -79,6 +82,12 @@ namespace Copos::Aneurysm
       file << "SCALARS wall_pressure double 1\nLOOKUP_TABLE default\n";
       for (int v = 0; v < count; ++v)
         file << wall.getState()(ShellWall::Unknowns * v + 3) << '\n';
+      file << "VECTORS wss double\n";
+      for (const Vector3& stress : shear.getStress())
+        file << stress.transpose() << '\n';
+      file << "SCALARS wall_viscosity double 1\nLOOKUP_TABLE default\n";
+      for (const Real viscosity : shear.getViscosity())
+        file << viscosity << '\n';
     }
 
     /// @brief History of the energies of a run as a CSV file.
@@ -120,6 +129,12 @@ namespace Copos::Aneurysm
       private:
         std::ofstream m_file; ///< CSV file.
     };
+
+    const char* const ShearRateField = "ShearRate"; ///< Shear rate of the blood (1/s).
+    const char* const ViscosityField = "Viscosity"; ///< Viscosity of the law (Pa s).
+    const char* const StressField = "ElasticStress"; ///< Norm of the elastic stress (Pa).
+    const char* const EnergyField = "ElasticEnergy"; ///< Elastic energy (J/m^3).
+    const char* const WeissenbergField = "Weissenberg"; ///< Weissenberg number.
 
     /**
      * @brief Displacement of the vertices of the wall that moves the mesh.
@@ -286,6 +301,35 @@ namespace Copos::Aneurysm
           mesh);
     }
 
+    // ---- Shear stress of the wall and rheology, which only read the fields ----
+    BloodShear::Law shearLaw;
+    shearLaw.lowShear = data.lowShear;
+    switch (data.rheology)
+    {
+      case Rheology::Newtonian:
+        shearLaw.viscosity = [mu = data.viscosity](Real) { return mu; };
+        break;
+      case Rheology::CarreauYasuda:
+        shearLaw.viscosity = [carreauViscosity](Real shearRate) {
+          return carreauViscosity(shearRate * shearRate);
+        };
+        break;
+      case Rheology::Viscoelastic:
+        shearLaw.viscosity = [model = elasticity.get()](Real shearRate) {
+          return model->getSteadyViscosity(shearRate);
+        };
+        shearLaw.stressViscosity = [mu = elastic.solventViscosity](Real) { return mu; };
+        shearLaw.relaxation = [model = elasticity.get()](Real shearRate) {
+          return model->getRelaxation(shearRate);
+        };
+        break;
+    }
+    BloodShear shear(shearLaw, mesh, lumen.surface);
+    shear.update(0.0, blood.getVelocity(), elasticity.get());
+    ShearIndices indices(shear.getWall().getVertexCount());
+    BeatSums beatSums;
+    const std::size_t indicesSteps = getIndicesSteps(data);
+
     // ---- Outlets ----
     const std::size_t outletCount = data.labels.outlets.size();
     std::vector<Windkessel> windkessels;
@@ -302,18 +346,56 @@ namespace Copos::Aneurysm
     const std::string name = data.getName();
     History history(data.results + "/history_" + name + ".csv");
     EnergyHistory energies(data.results + "/energy_" + name + ".csv");
+    RheologyHistory rheology(data.results + "/rheology_" + name + ".csv");
+    BeatHistory beats(data.results + "/beats_" + name + ".csv");
     const std::string fields = data.results + "/fields_" + name;
     const auto writeFields = [&](std::size_t step) {
+      blood.setScalar(ShearRateField, shear.getShearRate());
+      blood.setScalar(ViscosityField, shear.getViscosity());
       if (elasticity)
+      {
         blood.setScalar(elasticity->getTrace());
+        blood.setScalar(StressField, shear.getElasticStress());
+        blood.setScalar(EnergyField, shear.getElasticEnergy());
+        blood.setScalar(WeissenbergField, shear.getWeissenberg());
+      }
       blood.write(step * dt);
-      writeWall(fields + "_wall_" + std::to_string(step) + ".vtk", lumen, coupling);
+      writeWall(fields + "_wall_" + std::to_string(step) + ".vtk", lumen, coupling,
+        shear.getWall());
     };
     if (data.saveEvery > 0)
     {
-      blood.openOutput(fields + "_fluid", isElastic);
+      std::vector<std::string> scalars{ShearRateField, ViscosityField};
+      if (isElastic)
+      {
+        scalars.insert(scalars.end(),
+          {Blood::DefaultScalar, StressField, EnergyField, WeissenbergField});
+      }
+      blood.openOutput(fields + "_fluid", scalars);
       writeFields(0);
     }
+    // A window of the indices ends: a line of its file and its fields on the wall.
+    const auto closeWindow = [&](bool isComplete) {
+      const BeatRecord beat = makeBeatRecord(result.beats.size() + 1, isComplete, indices,
+        beatSums, shear.getWall(), data.lowShear);
+      beats.write(beat);
+      writeIndices(
+        data.results + "/indices_" + name + "_beat" + std::to_string(beat.beat) + ".vtk",
+        shear.getWallPoints(), shear.getWall(), indices);
+      result.beats.push_back(beat);
+      if (!controls.isQuiet)
+      {
+        static constexpr int Sac = static_cast<int>(Region::Sac);
+        Info() << "Window " << beat.beat << " of the wall shear stress, " << beat.seconds
+               << " s" << (isComplete ? "" : " (not complete)") << ": on the sac TAWSS "
+               << beat.tawss[Sac] << " Pa, OSI " << beat.osi[Sac] << ", "
+               << 100 * beat.lowShearArea << " % of its area below " << data.lowShear
+               << " Pa; mean viscosity " << beat.viscosity << " Pa s, mean shear rate "
+               << beat.shearRate << " 1/s" << Raise;
+      }
+      indices.reset();
+      beatSums = BeatSums();
+    };
     if (!controls.isQuiet)
     {
       Info() << "Artery with an aneurysm, sac " << data.sac << ", blood "
@@ -471,6 +553,12 @@ namespace Copos::Aneurysm
       energy.wallKinetic = wall.getKineticEnergy();
       energy.wallElastic = wall.getElasticEnergy();
       energy.outletEnergy = getOutletEnergy();
+      {
+        const Timer timer(result.shearSeconds);
+        shear.update(time, u, elasticity.get());
+        indices.add(dt, shear.getWall());
+        beatSums.add(dt, shear.getBulk());
+      }
 
       record.sacVolume = wall.getSacVolume(wall.getLumen());
       record.lumenVolume = mesh.getVolume();
@@ -503,14 +591,18 @@ namespace Copos::Aneurysm
 
       history.write(record);
       energies.write(energy, last);
+      rheology.write(shear.getRecord());
       result.history.push_back(record);
       result.energy.push_back(energy);
+      result.rheology.push_back(shear.getRecord());
       if (controls.observe)
       {
         controls.observe(StepView{step, lumen, blood, coupling, record, energy,
-          elasticity.get(), profiles, slips, changes});
+          elasticity.get(), profiles, slips, changes, shear});
       }
       last = energy;
+      if (indices.getSteps() == indicesSteps)
+        closeWindow(true);
 
       blood.commit();
       // The linear solvers have read their options in the first step: one that nobody
@@ -529,6 +621,9 @@ namespace Copos::Aneurysm
                << " coupling iterations (change " << report.change << ")" << Raise;
       }
     }
+    // A run shorter than a window leaves what it has, and its length says so.
+    if (result.beats.empty() && indices.getSteps() > 0)
+      closeWindow(false);
     sweeps.printUnfinishedSteps();
     result.unfinishedSteps = sweeps.getUnfinishedSteps();
     return result;

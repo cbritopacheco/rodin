@@ -142,6 +142,15 @@ namespace Copos::Aneurysm
       /// @brief Relaxation time. @param[in] shearRate Shear rate (1/s). @return s.
       Real getRelaxation(Real shearRate) const;
 
+      /**
+       * @brief Viscosity of the model in a steady simple shear.
+       * @param[in] shearRate Shear rate (1/s).
+       * @return @f$ \eta_s + G \lambda(\dot\gamma) / f @f$ with the factor @f$ f @f$
+       *         of the linear PTT term, one without it (Pa s): that of Carreau-Yasuda
+       *         for Owens' model, the sum of the two viscosities for Oldroyd-B.
+       */
+      Real getSteadyViscosity(Real shearRate) const;
+
       /// @brief Whether a vertex is on the wall. @param[in] vertex Vertex. @return It.
       bool isOnWall(int vertex) const;
 

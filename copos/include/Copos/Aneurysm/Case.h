@@ -19,6 +19,7 @@
 
 #include "Copos/Aneurysm/LumenMesh.h"
 #include "Copos/Aneurysm/Preload.h"
+#include "Copos/Aneurysm/WallShear.h"
 #include "Copos/Aneurysm/Windkessel.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coupling/ExplicitCoupling.h"
@@ -136,6 +137,15 @@ namespace Copos::Aneurysm
     std::string results = "results/aneurysm"; ///< Folder of the results.
     std::size_t saveEvery = 0; ///< Steps between fields written; zero writes none.
 
+    /**
+     * Steps of a window of the indices of the wall shear stress; zero takes a beat of
+     * the ventricle, see getIndicesSteps().
+     */
+    std::size_t indicesSteps = 0;
+
+    /// Shear stress below which the wall of the sac counts as of low shear (Pa).
+    Real lowShear = LowShearStress;
+
     /// @brief Reads the options of the command line and checks them.
     void readOptions()
     {
@@ -182,6 +192,8 @@ namespace Copos::Aneurysm
         p + "preload_tolerance", preloadTolerance, 0.0, PreloadReport::DistanceGoal);
       Run::readOption(p + "results", results);
       Run::readOption(p + "save_every", saveEvery);
+      Run::readOption(p + "indices_steps", indicesSteps);
+      Run::readOption(p + "low_shear", lowShear, 0.0);
       wall.sac = makeSac(sac);
       if (mesh.empty())
         throw std::invalid_argument("Give the mesh of the blood with -aneurysm_mesh.");
@@ -284,6 +296,19 @@ namespace Copos::Aneurysm
       Coronary::Ventricle::Input m_input; ///< Data of the ventricle.
       Coronary::Ventricle m_model; ///< Reduced model.
   };
+
+  /**
+   * @brief Steps of a window of the indices of the wall shear stress.
+   * @param[in] data Data of the run.
+   * @return `indicesSteps`, or the steps of a beat of the ventricle when it is zero.
+   */
+  inline std::size_t getIndicesSteps(const Case& data)
+  {
+    if (data.indicesSteps > 0)
+      return data.indicesSteps;
+    return static_cast<std::size_t>(
+      std::max(std::llround(VentricleInlet::Period / data.dt), 1LL));
+  }
 
   /**
    * @brief Pressure of the inlet during the start.
