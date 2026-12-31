@@ -11,6 +11,7 @@
 #ifndef COPOS_ANEURYSM_WINDKESSEL_H
 #define COPOS_ANEURYSM_WINDKESSEL_H
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -143,6 +144,53 @@ namespace Copos::Aneurysm
       WindkesselParameters m_parameters; ///< Elements.
       double m_pressure; ///< Pressure of the compliance (Pa).
       double m_flow = 0; ///< Flow of the last step (m^3/s).
+  };
+
+  /**
+   * @brief Factor of the profile of the velocity on an outlet.
+   *
+   * The resistance @f$ Z @f$ of the windkessel acts on the normal velocity of each point,
+   * @f$ Z A (u \cdot n)(v \cdot n) @f$, which keeps the system of the blood local. The
+   * power that it takes is @f$ \beta Z Q^2 @f$ with
+   * @f[
+   *   \beta = \frac{A}{Q^2} \int (u \cdot n)^2 ,
+   * @f]
+   * which is one for a flat profile only: the blood would feel the resistance of the
+   * windkessel times @f$ \beta @f$. Dividing the resistance by the factor of the end of
+   * the step before leaves that of the windkessel.
+   */
+  class OutletProfile
+  {
+    public:
+      /**
+       * @brief Takes the profile of the end of a step.
+       * @param[in] area Area of the outlet (m^2).
+       * @param[in] flow Flow through it (m^3/s).
+       * @param[in] square Integral of the square of the normal velocity (m^4/s^2).
+       */
+      void update(double area, double flow, double square)
+      {
+        // A flow that is too small against the square of the velocity has no profile.
+        if (square > 0 && flow * flow > SmallestFlow * area * square)
+          m_factor = area * square / (flow * flow);
+      }
+
+      /// @brief Factor of the last profile. @return @f$ \beta @f$.
+      double getFactor() const
+      {
+        return m_factor;
+      }
+
+      /// @brief What divides the resistance. @return @f$ \beta @f$ between bounds.
+      double getDivisor() const
+      {
+        return std::clamp(m_factor, 1.0, LargestFactor);
+      }
+
+    private:
+      static constexpr double SmallestFlow = 1.0e-3; ///< Least inverse of the factor.
+      static constexpr double LargestFactor = 2.0; ///< That of a parabola is 4/3.
+      double m_factor = 1.0; ///< Factor of the last profile.
   };
 }
 

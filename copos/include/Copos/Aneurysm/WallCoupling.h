@@ -170,9 +170,20 @@ namespace Copos::Aneurysm
         return m_traction;
       }
 
-      /// @brief Velocity of the wall at a vertex. @return @f$ w @f$ (m/s).
+      /// @brief Sets the traction. @param[in] traction Three per vertex (Pa).
+      void setTraction(const Eigen::VectorXd& traction)
+      {
+        m_traction = traction;
+      }
+
+      /**
+       * @brief Velocity of the wall at a vertex.
+       * @return @f$ w @f$, which is zero before the first step (m/s).
+       */
       Vector3 getWallVelocity(int vertex) const
       {
+        if (!(m_dt > 0))
+          return Vector3::Zero();
         return m_wall.getMeshVelocity(vertex, m_dt);
       }
 

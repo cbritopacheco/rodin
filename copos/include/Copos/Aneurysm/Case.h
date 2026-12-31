@@ -22,6 +22,7 @@
 #include "Copos/Aneurysm/Windkessel.h"
 #include "Copos/Coronary/Ventricle.h"
 #include "Copos/Coupling/ExplicitCoupling.h"
+#include "Copos/Coupling/InterfaceQuasiNewton.h"
 #include "Copos/Coupling/Options.h"
 #include "Copos/Run/Options.h"
 
@@ -101,7 +102,25 @@ namespace Copos::Aneurysm
     Real ramp = 0.05; ///< Time over which the inlet leaves the reference pressure (s).
     WindkesselParameters outlets[2]; ///< Windkessel of each outlet.
     ShellParameters wall; ///< Wall; `sac` chooses its sac.
-    Coupling::Parameters coupling; ///< Robin-Robin coupling.
+
+    /**
+     * Robin-Robin coupling. The sweeps of a step go on until the wall changes by less
+     * than the tolerance over its largest motion in a step so far, and not a fixed
+     * number of times: after a few sweeps blood still crosses the wall.
+     */
+    Coupling::Parameters coupling{.iterations = 20, .tolerance = 1.0e-3};
+
+    /// Quasi-Newton acceleration of those sweeps; `isOn` zero leaves them plain.
+    Coupling::QuasiNewtonParameters acceleration;
+
+    /**
+     * Largest change of the wall in the last sweep of a step, over its largest motion
+     * in a step so far. Above it the sweeps do not contract and the run stops.
+     */
+    Real largestChange = 1.0;
+
+    /// Whether the resistance of each outlet is divided by the factor of its profile.
+    bool correctsOutletProfile = true;
 
     std::string preload; ///< File of the state of the wall; empty computes it.
     std::string results = "results/aneurysm"; ///< Folder of the results.
@@ -144,6 +163,9 @@ namespace Copos::Aneurysm
       Run::readOption(p + "wall_beta", wall.scheme.beta);
       Run::readOption(p + "wall_gamma", wall.scheme.gamma, 0.5);
       Coupling::readOptions(coupling, "aneurysm_");
+      Coupling::readOptions(acceleration, "aneurysm_");
+      Run::readOption(p + "coupling_largest_change", largestChange, 0.0);
+      Run::readOption(p + "outlet_profile_correction", correctsOutletProfile);
       Run::readOption(p + "preload", preload);
       Run::readOption(p + "results", results);
       Run::readOption(p + "save_every", saveEvery);
@@ -200,20 +222,23 @@ namespace Copos::Aneurysm
 
       /**
        * @brief Runs the ventricle alone until its beats repeat.
+       *
+       * The time step is always WarmUpStep and not that of the run: the mean pressure
+       * is the reference of the preload, which must not depend on the step.
+       *
        * @param[in] beats Number of beats.
-       * @param[in] dt Time step (s).
        * @return Mean arterial pressure of the last beat (Pa).
        */
-      Real warmUp(std::size_t beats, Real dt)
+      Real warmUp(std::size_t beats)
       {
-        const auto perBeat = static_cast<std::size_t>(std::llround(Period / dt));
+        const auto perBeat = static_cast<std::size_t>(std::llround(Period / WarmUpStep));
         Real mean = m_model.getState().par;
         for (std::size_t beat = 0; beat < beats; ++beat)
         {
           mean = 0;
           for (std::size_t step = 0; step < perBeat; ++step)
           {
-            Coronary::advance(m_model, dt);
+            Coronary::advance(m_model, WarmUpStep);
             mean += m_model.getState().par / static_cast<Real>(perBeat);
           }
         }
@@ -239,6 +264,8 @@ namespace Copos::Aneurysm
       }
 
       static constexpr Real Period = 0.85; ///< Length of a beat (s).
+
+      static constexpr Real WarmUpStep = 1.0e-3; ///< Time step of the warm-up (s).
 
     private:
       Coronary::Ventricle::Input m_input; ///< Data of the ventricle.
