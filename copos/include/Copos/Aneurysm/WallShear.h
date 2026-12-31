@@ -20,6 +20,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Copos/Aneurysm/ShellWall.h"
@@ -35,6 +36,12 @@ namespace Copos::Aneurysm
    * stress.
    */
   inline constexpr Real ShearStressFloor = 1.0e-9;
+
+  /**
+   * Part of the area of the sac that has an index below the high value that is written
+   * next to its median: the 90th percentile, as in the atrium programs.
+   */
+  inline constexpr Real HighQuantile = 0.9;
 
   /// Number of regions of the wall: the artery and the sac.
   inline constexpr int RegionCount = 2;
@@ -414,6 +421,42 @@ namespace Copos::Aneurysm
             below += weights[v];
         }
         return getArea(region) > 0 ? below / getArea(region) : 0.0;
+      }
+
+      /**
+       * @brief Value of a field below which a part of the area of a region lies.
+       *
+       * Each vertex stands for the area that it weighs, as in getFractionBelow(). It is
+       * the area statistic of the atrium programs (rheology/indices.inc).
+       *
+       * @param[in] region Region.
+       * @param[in] values Value at each vertex of the wall.
+       * @param[in] fraction Part of the area, 0 to 1: a half is the median.
+       * @return Smallest value of a vertex with that part of the area at or below it;
+       *         zero for a region without triangles.
+       */
+      Real getQuantile(
+        Region region, const std::vector<Real>& values, Real fraction) const
+      {
+        const auto& weights = getVertexArea(region);
+        std::vector<std::pair<Real, Real>> samples;
+        for (int v = 0; v < m_vertices; ++v)
+        {
+          if (weights[v] > 0)
+            samples.emplace_back(values[v], weights[v]);
+        }
+        if (samples.empty())
+          return 0.0;
+        std::sort(samples.begin(), samples.end());
+        const Real wanted = fraction * getArea(region);
+        Real below = 0;
+        for (const auto& [value, weight] : samples)
+        {
+          below += weight;
+          if (below >= wanted)
+            return value;
+        }
+        return samples.back().first;
       }
 
       /**
@@ -810,6 +853,16 @@ namespace Copos::Aneurysm
     Real osi[RegionCount] = {0, 0}; ///< Mean OSI of each one.
     Real rrt[RegionCount] = {0, 0}; ///< Mean RRT of each one (1/Pa).
     Real ecap[RegionCount] = {0, 0}; ///< Mean ECAP of each one (1/Pa).
+
+    /**
+     * Median over the area of the sac of its RRT (1/Pa). The mean is carried by the few
+     * vertices where the TAWSS is almost zero, and the median is not.
+     */
+    Real rrtMedian = 0;
+
+    Real rrtHigh = 0; ///< RRT that HighQuantile of the area of the sac is below (1/Pa).
+    Real ecapMedian = 0; ///< Median over the area of the sac of its ECAP (1/Pa).
+    Real ecapHigh = 0; ///< ECAP that HighQuantile of that area is below (1/Pa).
     Real smallestTawss = 0; ///< Smallest TAWSS of a vertex of the sac (Pa).
     Real largestTawss = 0; ///< Largest one (Pa).
     Real lowShearArea = 0; ///< Part of the area of the sac with a low TAWSS.
@@ -854,6 +907,11 @@ namespace Copos::Aneurysm
       r.rrt[k] = shear.getMean(region, rrt);
       r.ecap[k] = shear.getMean(region, ecap);
     }
+    static constexpr Real Median = 0.5;
+    r.rrtMedian = shear.getQuantile(Region::Sac, rrt, Median);
+    r.rrtHigh = shear.getQuantile(Region::Sac, rrt, HighQuantile);
+    r.ecapMedian = shear.getQuantile(Region::Sac, ecap, Median);
+    r.ecapHigh = shear.getQuantile(Region::Sac, ecap, HighQuantile);
     r.smallestTawss = shear.getSmallest(Region::Sac, tawss);
     r.largestTawss = shear.getLargest(Region::Sac, tawss);
     r.lowShearArea = shear.getFractionBelow(Region::Sac, tawss, lowShear);

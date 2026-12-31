@@ -112,6 +112,16 @@ the region of each face) and a line of `beats_<sac>_<law>.csv`:
 | `viscosity_mean`, `shear_rate_mean` | Pa s, 1/s | Means over the volume and the time of the viscosity of the law and of `gamma` |
 | `elastic_energy_mean`, `elastic_energy_max` | J | Mean in time and largest of the elastic energy |
 | `elastic_share` | - | The part of the elastic stress in the TAWSS of the sac: the mean in time of its component along the shear, over the TAWSS |
+| `rrt_sac_median`, `rrt_sac_p90` | 1/Pa | Median of the RRT over the area of the sac, and the value that 90 % of its area is below: each vertex stands for the area that it weighs, as in the area statistics of the atrium programs |
+| `ecap_sac_median`, `ecap_sac_p90` | 1/Pa | The same of the ECAP |
+
+The means of the RRT and of the ECAP are to be read with their medians. Both have the
+TAWSS below, so a mean over the area is carried by the few vertices where the TAWSS is
+almost zero, which are also those where the gradient of a cell is least accurate. In
+steps 21 to 40 of the start of a beat on the coarse mesh of `anr106` (sac S, 339 vertices
+on it), the mean of the ECAP of the sac is 13 to 23 times its median for the three laws,
+with five vertices carrying 40 to 59 % of it, and that of the RRT 1.3 to 1.7 times; five
+vertices carry 6 to 8 % of the TAWSS. `summarise_cases.py` writes both.
 
 At rest the OSI, the RRT and the ECAP are ratios of two zeros: the OSI is written as 0
 and the others take the floor.
@@ -164,15 +174,17 @@ which writes none of the files of the wall shear stress, and says so when it sta
 run of it left in the folder are removed. `summarise_cases.py` makes the tables, with
 the observed order and the grid convergence index, and adds to them the last whole beat
 of `beats_<sac>_<law>.csv`: TAWSS of the sac and of the artery, OSI, RRT and ECAP of the
-sac, its area of low TAWSS (%), the mean viscosity (mPa s) and shear rate of the blood,
-its elastic energy (nJ) and the elastic share of the shear of the sac (%). A beat is a
-window of `0.85 / dt` steps that is complete: windows of another length
-(`-aneurysm_indices_steps`) are not summarised. It says by how much the TAWSS of the sac
-of the last beat differs from that of the beat before, says when that beat does not end
-with the run, whose last 0.85 s the other rows are of, and leaves those rows out, saying
-why, for results that have no such file or no whole beat in it. Its windkessels are for
-an artery of 2.7 mm and not the defaults of the program, which give 5.2e-6 m^3/s, too
-much for that inlet; `WINDKESSELS` changes them.
+sac with the medians of the last two, its area of low TAWSS (%), the mean viscosity (mPa
+s) and shear rate of the blood, its elastic energy (nJ) and the elastic share of the
+shear of the sac (%). A beat is a window of `0.85 / dt` steps that is complete: windows
+of another length (`-aneurysm_indices_steps`) are not summarised. It says by how much
+the TAWSS of the sac of the last beat differs from that of the beat before, says when
+that beat does not end with the run, whose last 0.85 s the other rows are of, and leaves
+those rows out, saying why, for results that have no such file or no whole beat in it.
+The medians of results whose file does not have them are taken from
+`indices_<sac>_<law>_beat<k>.vtk`. Its windkessels are for an artery of 2.7 mm and not
+the defaults of the program, which give 5.2e-6 m^3/s, too much for that inlet;
+`WINDKESSELS` changes them.
 
 ## Options
 

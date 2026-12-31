@@ -25,6 +25,7 @@
  * Every check has a control that must fail: the normal of the other side, the traction
  * without its projection on the wall, another viscosity, the elastic part left out.
  */
+#include <algorithm>
 #include <numbers>
 #include <random>
 
@@ -218,6 +219,9 @@ namespace
     static constexpr Real Viscosity = 3.5e-3;
     static constexpr Real Rate = 200.0;
     static constexpr Real Stress = 2.0;
+    // Part of the area of the sac of the square that its vertices on the border with
+    // the artery weigh: a third of the triangles of the sac that have them.
+    static constexpr Real BorderShare = 37.0 / 156.0;
     std::mt19937 engine(11);
     const Matrix3 gradient = makeMatrix(engine, Rate);
     Matrix3 elastic = makeMatrix(engine, Stress);
@@ -313,12 +317,37 @@ namespace
     // Vertices below 2.5 mm on the sac: those of its border with the artery, which
     // weigh a third of the triangles of the sac that have them.
     const Real below = shear.getFractionBelow(Region::Sac, field, 2.5e-3);
-    check(below > 0.2 && below < 0.3, "S11 part of the area of the sac below a value",
-      below, 0.23);
+    check(std::abs(below / BorderShare - 1) < Rounding,
+      "S11 part of the area of the sac below a value", below, BorderShare);
     check(shear.getFractionBelow(Region::Sac, field, 5e-3) > 1 - Rounding &&
         shear.getFractionBelow(Region::Sac, field, 1e-3) == 0,
       "S11 all of it and none of it", shear.getFractionBelow(Region::Sac, field, 5e-3),
       1.0);
+    // The three columns of vertices of the sac, at 2, 3 and 4 mm, weigh 37/156, 1/2 and
+    // 41/156 of its area: the value below which a part of the area lies steps there.
+    static constexpr Real AfterMiddle = BorderShare + 0.5;
+    static constexpr Real Margin = 0.01;
+    check(shear.getQuantile(Region::Sac, field, 0.5) == 3e-3 &&
+        shear.getQuantile(Region::Sac, field, HighQuantile) == 4e-3 &&
+        shear.getQuantile(Region::Sac, field, BorderShare - Margin) == 2e-3,
+      "S16 median of a field over the area of the sac",
+      shear.getQuantile(Region::Sac, field, 0.5), 3e-3);
+    check(shear.getQuantile(Region::Sac, field, BorderShare + Margin) == 3e-3 &&
+        shear.getQuantile(Region::Sac, field, AfterMiddle - Margin) == 3e-3 &&
+        shear.getQuantile(Region::Sac, field, AfterMiddle + Margin) == 4e-3 &&
+        shear.getQuantile(Region::Sac, field, 1.0) == 4e-3,
+      "S16 its steps are at the areas of the vertices",
+      shear.getQuantile(Region::Sac, field, AfterMiddle + Margin), 4e-3);
+    // Controls: the median of the other region, and a count of the vertices, of which
+    // each column has a third, in the place of their areas.
+    check(!(shear.getQuantile(Region::Artery, field, 0.5) == 3e-3),
+      "S17 control: the median over the other region fails",
+      shear.getQuantile(Region::Artery, field, 0.5));
+    static constexpr Real ThirdOfVertices = 1.0 / 3.0;
+    check(BorderShare + Margin < ThirdOfVertices &&
+        !(shear.getQuantile(Region::Sac, field, ThirdOfVertices - Margin) == 2e-3),
+      "S17 control: the same part of the vertices is another value",
+      shear.getQuantile(Region::Sac, field, ThirdOfVertices - Margin));
   }
 
   /**
@@ -517,13 +546,20 @@ namespace
     BeatRecord beat; ///< Window of all the steps.
   };
 
+  /// Where the shear of the square reverses from (m): nowhere, as it is 4 mm long.
+  constexpr Real Nowhere = 1.0;
+
+  constexpr Real WholeSac = 2e-3; ///< The same for all the sac, which starts there (m).
+  constexpr Real FarSac = 3e-3; ///< The same for the far half of the sac (m).
+
   /**
    * @brief Runs a shear of constant modulus on the flat square.
-   * @param[in] reverses Whether the shear of the sac reverses every other step.
+   * @param[in] reversesFrom The shear of the faces beyond this x reverses every other
+   *            step (m).
    * @param[in] lowShear Threshold of the low shear (Pa).
    * @return Records of the run.
    */
-  Records runSquare(bool reverses, Real lowShear)
+  Records runSquare(Real reversesFrom, Real lowShear)
   {
     static constexpr Real Viscosity = 3.5e-3;
     static constexpr Real Rate = 300.0;
@@ -542,9 +578,11 @@ namespace
     for (int k = 0; k < Steps; ++k)
     {
       WallShear::Input input;
-      for (const Region region : surface.region)
+      for (const auto& [a, b, c] : surface.triangles)
       {
-        const bool isBack = reverses && region == Region::Sac && k % 2 == 1;
+        const Real centre =
+          (surface.points[a](0) + surface.points[b](0) + surface.points[c](0)) / 3;
+        const bool isBack = centre > reversesFrom && k % 2 == 1;
         input.gradients.push_back(isBack ? Matrix3(-gradient) : gradient);
       }
       input.viscosity.assign(surface.triangles.size(), Viscosity);
@@ -572,7 +610,7 @@ namespace
     };
 
     // The same shear everywhere and at every step.
-    const Records steady = runSquare(false, 2 * stress);
+    const Records steady = runSquare(Nowhere, 2 * stress);
     const RheologyRecord& step = steady.step;
     check(isNear(step.arteryShear, stress) && isNear(step.arteryLargestShear, stress) &&
         isNear(step.sacShear, stress) && isNear(step.sacLargestShear, stress),
@@ -591,17 +629,20 @@ namespace
     check(isNear(beat.rrt[sac] * stress, 1.0) && beat.ecap[sac] < Rounding &&
         isNear(beat.smallestTawss, stress) && isNear(beat.largestTawss, stress),
       "R5 RRT of the sac times its TAWSS", beat.rrt[sac] * stress, 1.0);
+    check(isNear(beat.rrtMedian * stress, 1.0) && isNear(beat.rrtHigh * stress, 1.0) &&
+        beat.ecapMedian < Rounding && beat.ecapHigh < Rounding,
+      "R5 median of the RRT of the sac times its TAWSS", beat.rrtMedian * stress, 1.0);
     check(isNear(beat.lowShearArea, 1.0) && isNear(beat.viscosity, Viscosity) &&
         isNear(beat.shearRate, Rate),
       "R6 means over the volume and the time", beat.viscosity, Viscosity);
     // Control: with the threshold below the shear no part of the sac is of low shear.
-    const Records high = runSquare(false, 0.5 * stress);
+    const Records high = runSquare(Nowhere, 0.5 * stress);
     check(high.step.lowShearArea == 0 && high.beat.lowShearArea == 0,
       "R7 control: nothing is below half the shear", high.beat.lowShearArea);
 
     // The shear of the sac reverses every other step. The vertices of its border with
     // the artery have faces of both, so they see a part of it.
-    const Records reversing = runSquare(true, 0.9 * stress);
+    const Records reversing = runSquare(WholeSac, 0.9 * stress);
     const BeatRecord& other = reversing.beat;
     check(other.osi[sac] > 0.35 && other.osi[sac] < 0.5,
       "R8 OSI of the sac, which reverses away from its border", other.osi[sac], 0.5);
@@ -614,6 +655,42 @@ namespace
     check(!(other.osi[sac] < Rounding) && other.ecap[sac] > 0.3 / stress,
       "R11 control: the sac that reverses does not have the OSI of the steady one",
       other.osi[sac]);
+    // Away from its border, three quarters of the sac only reverse: OSI 1/2 there, so
+    // the median of the ECAP is 1/2 over the TAWSS and that of the RRT one over the
+    // floor. Their means have the border in them, which reverses in part.
+    check(isNear(other.ecapMedian * stress, 0.5) &&
+        isNear(other.ecapHigh * stress, 0.5) &&
+        isNear(other.rrtMedian * ShearStressFloor, 1.0) &&
+        isNear(other.rrtHigh * ShearStressFloor, 1.0),
+      "R22 medians of the ECAP and of the RRT of a sac that reverses",
+      other.ecapMedian * stress, 0.5);
+    check(!isNear(other.ecap[sac] * stress, 0.5) &&
+        !isNear(other.rrt[sac] * ShearStressFloor, 1.0),
+      "R23 control: their means are not their medians", other.ecap[sac] * stress);
+    // Only the far half of the sac reverses. Its last column of vertices, 41/156 of
+    // the area of the sac, has OSI 1/2: it is above the median and has the 90th
+    // percentile. The middle column, half of the area, reverses in part and has the
+    // median, and the border with the artery does not reverse.
+    const BeatRecord& far = runSquare(FarSac, 0.9 * stress).beat;
+    check(
+      isNear(far.ecapHigh * stress, 0.5) && isNear(far.rrtHigh * ShearStressFloor, 1.0),
+      "R24 90th percentile of the ECAP of a sac that reverses in its far half",
+      far.ecapHigh * stress, 0.5);
+    // An inner vertex of the middle column has 1.9 of its 3.9 mm^2 of faces on the side
+    // that does not reverse: every other step its shear is -0.1 / 3.9 of the whole one,
+    // so its OSI is 1/40 and its TAWSS 20/39 of the shear.
+    static constexpr Real MiddleOsi = 1.0 / 40.0;
+    static constexpr Real MiddleTawss = 20.0 / 39.0;
+    static constexpr Real MiddleEcap = MiddleOsi / MiddleTawss;
+    static constexpr Real MiddleRrt = 1 / ((1 - 2 * MiddleOsi) * MiddleTawss);
+    check(isNear(far.ecapMedian * stress, MiddleEcap) &&
+        isNear(far.rrtMedian * stress, MiddleRrt),
+      "R25 its median, that of the column that reverses in part", far.ecapMedian * stress,
+      MiddleEcap);
+    check(!isNear(far.ecapMedian, far.ecapHigh) &&
+        !isNear(far.ecapMedian, far.ecap[sac]) && !isNear(far.rrtMedian, far.rrtHigh),
+      "R26 control: the median is neither the 90th percentile nor the mean",
+      far.ecapMedian / far.ecap[sac]);
   }
 }
 

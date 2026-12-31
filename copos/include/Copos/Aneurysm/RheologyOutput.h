@@ -70,7 +70,8 @@ namespace Copos::Aneurysm
         m_file << "beat,seconds,complete,tawss_sac,tawss_artery,osi_sac,osi_artery,"
                   "rrt_sac,rrt_artery,ecap_sac,ecap_artery,tawss_sac_min,tawss_sac_max,"
                   "low_shear_area,viscosity_mean,shear_rate_mean,elastic_energy_mean,"
-                  "elastic_energy_max,elastic_share\n"
+                  "elastic_energy_max,elastic_share,rrt_sac_median,rrt_sac_p90,"
+                  "ecap_sac_median,ecap_sac_p90\n"
                << std::setprecision(OutputDigits);
         m_file.flush();
       }
@@ -86,7 +87,8 @@ namespace Copos::Aneurysm
                << r.ecap[Sac] << ',' << r.ecap[Artery] << ',' << r.smallestTawss << ','
                << r.largestTawss << ',' << r.lowShearArea << ',' << r.viscosity << ','
                << r.shearRate << ',' << r.elasticEnergy << ',' << r.largestElasticEnergy
-               << ',' << r.elasticShare << '\n';
+               << ',' << r.elasticShare << ',' << r.rrtMedian << ',' << r.rrtHigh << ','
+               << r.ecapMedian << ',' << r.ecapHigh << '\n';
         m_file.flush();
       }
 

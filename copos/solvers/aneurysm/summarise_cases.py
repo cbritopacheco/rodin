@@ -16,9 +16,12 @@ The rows of the wall shear stress and of the rheology of the blood are those of 
 window of beats_<case>.csv that is complete and a beat long; the host program writes a
 line at the end of each window. TAWSS, OSI, RRT and ECAP are means over the area of the
 sac or of the artery, and the viscosity and the shear rate means over the volume of the
-blood and the beat. A line says so when that window does not end with the history, whose
-last beat the other rows are of. Results without that file, or with windows that are not
-beats, are summarised without those rows, and a line says which.
+blood and the beat. The means of RRT and ECAP are carried by the few vertices where the
+TAWSS is almost zero, so their medians over the area of the sac are next to them: from
+the file, or from indices_<case>_beat<k>.vtk for results whose file has no medians. A
+line says so when that window does not end with the history, whose last beat the other
+rows are of. Results without that file, or with windows that are not beats, are
+summarised without those rows, and a line says which.
 
 For the sensitivity to the mesh, h is the cube root of the volume of a cell, from the
 number of tetrahedra of each run. Where the three values converge in one direction, the
@@ -38,6 +41,7 @@ SAFETY = 1.25  # factor of the grid convergence index with three meshes
 FORMAL_ORDER = 2.0
 LARGEST_ORDER = 20.0  # an observed order above it is written as this one
 ROUND_OFF = 1e-9  # two values nearer than this, relative, are equal
+SAC = 1  # region of the faces of the sac in the files of the wall; the artery is 0
 
 # Rows of the wall shear stress and the rheology: name, column of beats_<case>.csv and
 # the factor that takes it to the unit of the name.
@@ -47,7 +51,9 @@ BEAT_ROWS = (
     ("smallest TAWSS of the sac (Pa)", "tawss_sac_min", 1.0),
     ("OSI of the sac", "osi_sac", 1.0),
     ("RRT of the sac (1/Pa)", "rrt_sac", 1.0),
+    ("median RRT of the sac (1/Pa)", "rrt_sac_median", 1.0),
     ("ECAP of the sac (1/Pa)", "ecap_sac", 1.0),
+    ("median ECAP of the sac (1/Pa)", "ecap_sac_median", 1.0),
     ("area of the sac of low TAWSS (%)", "low_shear_area", 100.0),
     ("mean viscosity of the blood (mPa s)", "viscosity_mean", 1e3),
     ("mean shear rate of the blood (1/s)", "shear_rate_mean", 1.0),
@@ -108,6 +114,57 @@ def get_beat_steps(dt):
     return math.floor(PERIOD / dt + 0.5)
 
 
+def read_wall_file(path):
+    """Points, triangles, region of each triangle and scalars of the vertices of a
+    legacy VTK file of the wall, as the programs write them."""
+    with open(path, encoding="utf-8") as source:
+        words = source.read().split("\n", 3)[3].split()
+    at = words.index("POINTS")
+    count = int(words[at + 1])
+    numbers = [float(word) for word in words[at + 3:at + 3 + 3 * count]]
+    points = [numbers[3 * v:3 * v + 3] for v in range(count)]
+    at = words.index("POLYGONS")
+    faces = int(words[at + 1])
+    triangles = [[int(word) for word in words[at + 4 + 4 * t:at + 7 + 4 * t]]
+                 for t in range(faces)]
+    at = words.index("region")
+    region = [int(word) for word in words[at + 5:at + 5 + faces]]
+    scalars = {}
+    for at, word in enumerate(words):
+        if word == "SCALARS" and words[at + 2] == "double":
+            scalars[words[at + 1]] = [float(value)
+                                      for value in words[at + 6:at + 6 + count]]
+    return points, triangles, region, scalars
+
+
+def get_sac_median(path, names):
+    """Medians over the area of the sac of fields of the vertices of a file of the
+    wall: a vertex weighs a third of the area of its faces of the sac, and the median is
+    the smallest value with half of the area at or below it, as in the programs."""
+    points, triangles, region, scalars = read_wall_file(path)
+    weight = [0.0] * len(points)
+    for triangle, where in zip(triangles, region):
+        if where != SAC:
+            continue
+        a, b, c = (points[v] for v in triangle)
+        u = [b[k] - a[k] for k in range(3)]
+        w = [c[k] - a[k] for k in range(3)]
+        cross = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2],
+                 u[0] * w[1] - u[1] * w[0])
+        for v in triangle:
+            weight[v] += math.sqrt(sum(x * x for x in cross)) / 6
+    medians = []
+    for name in names:
+        below = 0.0
+        for value, area in sorted((value, area)
+                                  for value, area in zip(scalars[name], weight) if area > 0):
+            below += area
+            if below >= sum(weight) / 2:
+                medians.append(value)
+                break
+    return medians
+
+
 def get_beat_quantities(folder, case, dt, end):
     """Rows of the last beat of the wall shear stress of a case.
 
@@ -146,6 +203,19 @@ def get_beat_quantities(folder, case, dt, end):
     for name, column, factor in BEAT_ROWS:
         if column in last:
             out[name] = float(last[column]) * factor
+    # A file without the medians: they are in the indices of the vertices of the beat.
+    medians = [(name, column, factor) for name, column, factor in BEAT_ROWS
+               if column.endswith("_median") and column not in last]
+    indices = os.path.join(folder, f"indices_{case}_beat{last['beat']}.vtk")
+    if medians and os.path.exists(indices):
+        values = get_sac_median(indices,
+                                [column.split("_")[0] for _, column, _ in medians])
+        out.update({name: value * factor
+                    for (name, _, factor), value in zip(medians, values)})
+        out = {name: out[name] for name, _, _ in BEAT_ROWS if name in out}
+    elif medians:
+        notes.append("no medians of RRT and ECAP: neither its file of the wall shear "
+                     "stress nor the indices of its last beat have them")
     change = None
     if len(beats) > 1 and float(last["tawss_sac"]) != 0:
         change = ((float(last["tawss_sac"]) - float(beats[-2]["tawss_sac"]))
