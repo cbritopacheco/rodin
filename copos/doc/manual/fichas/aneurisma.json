@@ -1,0 +1,290 @@
+{
+ "programs": [
+  {
+   "name": "AneurysmFSI",
+   "files": [
+    "copos/solvers/aneurysm/cpu/AneurysmFSI.cpp",
+    "copos/solvers/aneurysm/cpu/Run.h",
+    "copos/solvers/aneurysm/cpu/Run.cpp",
+    "copos/solvers/aneurysm/cpu/Blood.h",
+    "copos/solvers/aneurysm/cpu/Blood.cpp",
+    "copos/solvers/aneurysm/cpu/BloodElasticity.h",
+    "copos/solvers/aneurysm/cpu/BloodElasticity.cpp",
+    "copos/solvers/aneurysm/cpu/BloodBalance.h",
+    "copos/solvers/aneurysm/cpu/CapLift.h"
+   ],
+   "one_line": "Arteria con un aneurisma y dos salidas: sangre newtoniana, Carreau-Yasuda o viscoelástica, y pared deformable en toda la arteria y el saco, acopladas con Robin-Robin.",
+   "when_to_use": "Para comparar cómo se mueve el saco con un material rígido (`H`) o flexible (`S`) y con las tres leyes de la sangre. Son escenarios mecánicos: no dicen nada del estado de un paciente. Con un dispositivo, usa `KokkosAneurysmFSI`, que tiene las mismas opciones.",
+   "equations": [
+    "W=C_{10}(\\bar I_1-3)+C_{01}(\\bar I_2-3)+C_{11}(\\bar I_1-3)(\\bar I_2-3)+U(J),\\quad \\mu_0=2(C_{10}+C_{01})",
+    "\\rho_f\\left(\\partial_t u+(u-w)\\cdot\\nabla u\\right)-\\nabla\\cdot\\left(2\\mu(\\dot\\gamma)\\,\\varepsilon(u)+\\tau\\right)+\\nabla p=0,\\quad \\nabla\\cdot u=0",
+    "Pn+\\alpha\\,\\dot d=\\alpha u+\\lambda,\\quad \\sigma_f n+\\alpha u=\\alpha\\,\\dot d-\\lambda,\\quad \\lambda\\leftarrow\\lambda+\\alpha\\,(u-\\dot d)",
+    "p_k=p_{c,k}+R_{p,k}Q_k,\\quad C_k\\,\\dot p_{c,k}=Q_k-\\frac{p_{c,k}-p_{v,k}}{R_{d,k}}"
+   ],
+   "method": "La pared es una capa de cuñas de seis nodos con desplazamiento y presión en cada nodo y una estabilización de la presión. El saco usa Mooney-Rivlin con el término $C_{11}$ y la arteria, una ley neo-Hooke con la tangente de $E_0=3$ MPa y $\\nu_0=0{,}49$. Antes del primer paso se busca la forma descargada que, con la presión de referencia, devuelve la luz de la malla; el estado se guarda por saco y las tres leyes de la sangre parten de él. La sangre usa velocidad y presión lineales estabilizadas en una malla que sigue a la pared. El esfuerzo viscoelástico se avanza con el logaritmo de la conformación. En la entrada va la presión arterial del ventrículo 0D y en cada salida un windkessel de tres elementos. Cada paso repite pared y sangre, con un paso cuasi-Newton, hasta que la pared deja de cambiar. Los extremos no se mueven a lo largo de su eje y pueden dilatarse; se quitan solo los movimientos rígidos que quedan.",
+   "inputs": "La malla de la luz. `copos/solvers/aneurysm/make_aneurysm_mesh.py` escribe una bifurcación con saco o un tubo recto, y con `--check` revisa una malla de otro origen. La compilación copia varias en `copos/solvers/aneurysm/meshes`.",
+   "options": [
+    {
+     "option": "-aneurysm_mesh",
+     "default_value": "ninguno: es obligatoria",
+     "meaning": "Malla de la sangre en formato MEDIT y en milímetros, con las etiquetas 1 entrada, 2 y 3 salidas, 4 pared de la arteria y 5 pared del saco."
+    },
+    {
+     "option": "-aneurysm_sac",
+     "default_value": "`H`",
+     "meaning": "Material del saco: `H`, el más rígido, o `S`, el flexible."
+    },
+    {
+     "option": "-aneurysm_rheology",
+     "default_value": "`N`",
+     "meaning": "Ley de la sangre: `N`, `CY` o `VE`."
+    },
+    {
+     "option": "-aneurysm_dt y -aneurysm_steps",
+     "default_value": "1e-3 s y 850",
+     "meaning": "Paso de tiempo y número de pasos. Los valores por defecto son un latido de 0,85 s."
+    },
+    {
+     "option": "-aneurysm_reference_pressure",
+     "default_value": "la media del latido de calentamiento",
+     "meaning": "Presión de la luz (Pa) con la que se observó la forma de la malla. Dala si conoces la fase de la imagen."
+    },
+    {
+     "option": "-aneurysm_ramp",
+     "default_value": "0,05 s",
+     "meaning": "Tiempo en que la entrada pasa de la presión de referencia a la del ventrículo."
+    },
+    {
+     "option": "-aneurysm_outlet1_…, -aneurysm_outlet2_…",
+     "default_value": "1,2e9 y 4,8e9 Pa s/m^3; 3,0e-10 m^3/Pa; 0 Pa",
+     "meaning": "`proximal`, `distal`, `compliance` y `venous` de cada salida, en unidades SI."
+    },
+    {
+     "option": "-aneurysm_artery_thickness y -aneurysm_sac_thickness",
+     "default_value": "0,60e-3 m y 0,38e-3 m",
+     "meaning": "Espesores de la pared descargada."
+    },
+    {
+     "option": "-aneurysm_external_pressure y -aneurysm_external_stiffness",
+     "default_value": "0 Pa y 0 Pa/m",
+     "meaning": "Presión y lecho elástico en la cara de fuera. Deben ser los mismos en las reologías que se comparan."
+    },
+    {
+     "option": "-aneurysm_coupling",
+     "default_value": "`robin`",
+     "meaning": "Método de acoplamiento: `robin` o `theta`."
+    },
+    {
+     "option": "-aneurysm_coupling_tolerance",
+     "default_value": "1e-3",
+     "meaning": "Un paso termina cuando la pared cambia menos que esto, relativo a su movimiento."
+    },
+    {
+     "option": "-aneurysm_coupling_iterations",
+     "default_value": "20",
+     "meaning": "Máximo de correcciones por paso. Al final se avisa de cuántos pasos no llegaron a la tolerancia."
+    },
+    {
+     "option": "-aneurysm_robin_gamma",
+     "default_value": "1",
+     "meaning": "Factor de $\\rho c$ en el coeficiente de Robin. `-aneurysm_robin_alpha` da el coeficiente directamente (Pa s/m)."
+    },
+    {
+     "option": "-aneurysm_outlet_profile_correction",
+     "default_value": "1",
+     "meaning": "Divide la resistencia de cada salida por el factor de su perfil, para que la sangre sienta la del windkessel."
+    },
+    {
+     "option": "-aneurysm_ve_model",
+     "default_value": "`owens`",
+     "meaning": "Con `VE`: `owens` u `oldroyd`."
+    },
+    {
+     "option": "-aneurysm_preload",
+     "default_value": "vacío",
+     "meaning": "Archivo con el estado inicial de la pared. Sin él lee `preload_<saco>.bin` de los resultados, o lo calcula y lo guarda."
+    },
+    {
+     "option": "-aneurysm_results",
+     "default_value": "`results/aneurysm`",
+     "meaning": "Carpeta de los resultados."
+    },
+    {
+     "option": "-aneurysm_save_every",
+     "default_value": "0",
+     "meaning": "Pasos entre dos escrituras de los campos. Con 0 no se escriben."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "history_<saco>_<ley>.csv",
+     "content": "Una fila por paso: presiones y caudales de las tres bocas, volumen del saco y de la luz, desplazamientos, energías, diferencia de velocidad en la pared y correcciones."
+    },
+    {
+     "file": "energy_<saco>_<ley>.csv",
+     "content": "Cada término del balance de energía, calculado aparte."
+    },
+    {
+     "file": "preload_<saco>.bin",
+     "content": "Estado inicial de la pared. Se rechaza si la presión de referencia o el material no son los de la corrida."
+    },
+    {
+     "file": "fields_<saco>_<ley>_fluid.xdmf y …_wall_<paso>.vtk",
+     "content": "Campos de la sangre y cara interior de la pared, con `-aneurysm_save_every`."
+    }
+   ],
+   "example": "./AneurysmFSI -aneurysm_mesh copos/solvers/aneurysm/meshes/bif_h090.mesh -aneurysm_sac S -aneurysm_rheology N -aneurysm_steps 20",
+   "expected": "Con la malla `bif_h090` y un latido, el saco `S` se mueve 36 µm y el `H` 13 µm; el volumen del saco cambia un 3,6 % y un 0,9 %. Las tres leyes de la sangre cambian esos números menos de un 1 %.",
+   "limits": "Un proceso. El ventrículo empuja a la arteria y no la siente. Las cuñas son lineales: con celdas más largas que el espesor la flexión sale rígida, y para estudiar tensiones en el saco hacen falta celdas de 0,38 mm o menos. En la malla gruesa la estabilización gasta tanta energía como la viscosidad. El esfuerzo viscoelástico en los vértices de la pared es de primer orden: en el tubo de prueba el cortante sale un 34 % bajo.",
+   "problems": [
+    {
+     "symptom": "Se niega a leer el estado inicial.",
+     "cause": "Se calculó con otra presión de referencia, otro material u otra malla.",
+     "remedy": "Borrar ese `preload_<saco>.bin`, o dar otra carpeta de resultados."
+    },
+    {
+     "symptom": "Avisa de pasos que terminan por encima de la tolerancia.",
+     "cause": "El acoplamiento no llegó a converger con esas correcciones, y algo de sangre cruza la pared.",
+     "remedy": "Subir `-aneurysm_coupling_iterations` o acortar el paso."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Copos/Aneurysm/`",
+     "role": "Pared, precarga, windkessel, ventrículo de la entrada y correcciones del paso: lo comparten los dos programas."
+    },
+    {
+     "part": "`Run`",
+     "role": "Bucle de tiempo y balance de energía."
+    },
+    {
+     "part": "`Blood`",
+     "role": "Sistema de la sangre, estabilización y condiciones de las bocas."
+    },
+    {
+     "part": "`BloodElasticity`",
+     "role": "Conformación en los vértices y esfuerzo viscoelástico."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Remediar la rigidez a flexión de las cuñas.",
+     "why": "Permitiría tensiones del saco fiables con mallas más gruesas.",
+     "priority": "media"
+    },
+    {
+     "what": "Devolver el caudal de la arteria al ventrículo.",
+     "why": "Hoy la presión de entrada no depende de la arteria.",
+     "priority": "media"
+    }
+   ]
+  },
+  {
+   "name": "KokkosAneurysmFSI",
+   "files": [
+    "copos/solvers/aneurysm/gpu/AneurysmFSI.cpp",
+    "copos/solvers/aneurysm/gpu/Simulation.h",
+    "copos/solvers/aneurysm/gpu/Simulation.cpp",
+    "copos/solvers/aneurysm/gpu/AneurysmDevice.h",
+    "copos/solvers/aneurysm/gpu/FlowSystem.cpp",
+    "copos/solvers/aneurysm/gpu/FlowSolver.cpp",
+    "copos/solvers/aneurysm/gpu/BloodRheology.cpp",
+    "copos/solvers/aneurysm/gpu/MeshMover.cpp",
+    "copos/solvers/aneurysm/gpu/BloodSums.cpp"
+   ],
+   "one_line": "El mismo caso que `AneurysmFSI` con la sangre, su esfuerzo y la malla en el dispositivo (Kokkos) y la pared en la CPU.",
+   "when_to_use": "Para mallas de sangre grandes o campañas de los seis casos en una tarjeta. Corre también con hilos en una máquina sin tarjeta.",
+   "equations": [
+    "\\text{Las de }\\texttt{AneurysmFSI}"
+   ],
+   "method": "La pared, la precarga, la circulación y las correcciones del paso son el mismo código que en la CPU. La sangre se ensambla con las rutinas de la aurícula en el dispositivo y se resuelve con GMRES flexible y un precondicionador por vértice. Su estabilización difiere de la del programa de CPU en primer orden del paso de tiempo: los dos resultados se acercan al reducir el paso, y la prueba `AneurysmPrograms` lo comprueba.",
+   "inputs": "La misma malla que `AneurysmFSI`, y su `preload_<saco>.bin` si existe.",
+   "options": [
+    {
+     "option": "las de `AneurysmFSI`",
+     "default_value": "las mismas",
+     "meaning": "Todas las opciones de esa ficha valen aquí."
+    }
+   ],
+   "outputs": [
+    {
+     "file": "history_<saco>_<ley>.csv, energy_<saco>_<ley>.csv, preload_<saco>.bin",
+     "content": "Con las mismas columnas de historia que `AneurysmFSI`. Los campos, con `-aneurysm_save_every`, salen en VTK: `fields_<saco>_<ley>_fluid_<paso>.vtk` y `…_wall_<paso>.vtk`."
+    }
+   ],
+   "example": "./KokkosAneurysmFSI -aneurysm_mesh copos/solvers/aneurysm/meshes/bif_h090.mesh -aneurysm_sac H -aneurysm_rheology VE",
+   "expected": "Los números de `AneurysmFSI`: en el arranque de un latido los dos programas difieren entre un 1 y un 3 % con un paso de 0,25 ms y menos de un 1 % al extrapolar a paso cero. Un latido en `bif_h090` tarda de 4 a 6 minutos con un hilo de CPU y dos corridas a la vez.",
+   "limits": "No se ha compilado ni medido con CUDA: se probó con hilos en la CPU. Un proceso. En la malla gruesa la pared ocupa casi la mitad del tiempo, y una tarjeta no la acelera.",
+   "problems": [
+    {
+     "symptom": "El solver lineal no converge.",
+     "cause": "Paso de tiempo largo o celdas muy deformadas.",
+     "remedy": "Acortar `-aneurysm_dt`."
+    }
+   ],
+   "structure": [
+    {
+     "part": "`Simulation`",
+     "role": "Bucle de tiempo."
+    },
+    {
+     "part": "`FlowSystem` y `FlowSolver`",
+     "role": "Ensamblaje y solver de la sangre."
+    },
+    {
+     "part": "`BloodRheology`",
+     "role": "Esfuerzo en la malla que se mueve."
+    },
+    {
+     "part": "`MeshMover`",
+     "role": "Movimiento de la malla."
+    }
+   ],
+   "improvements": [
+    {
+     "what": "Medir en una tarjeta con CUDA y decidir si la pared pasa al dispositivo.",
+     "why": "La parte de la CPU limita lo que gana la tarjeta.",
+     "priority": "alta"
+    }
+   ]
+  }
+ ],
+ "support": [
+  {
+   "file": "copos/solvers/aneurysm/TestShapes.h",
+   "role": "Superficies con solución exacta (esfera, tubo) para las pruebas de la pared.",
+   "used_by": "`Aneurysm_shell_wall`, `Aneurysm_preload`",
+   "notes": ""
+  },
+  {
+   "file": "copos/solvers/aneurysm/cpu/TestCase.h",
+   "role": "Lo que comparten las pruebas del programa de CPU.",
+   "used_by": "`TestAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/solvers/aneurysm/gpu/TestRun.h",
+   "role": "Lo que comparten las pruebas del programa del dispositivo.",
+   "used_by": "`TestAneurysmDevice_*`",
+   "notes": ""
+  },
+  {
+   "file": "copos/solvers/aneurysm/gpu/AtriumPieces.h",
+   "role": "Lo que piden las rutinas de la aurícula para trabajar con esta sangre.",
+   "used_by": "`KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/solvers/aneurysm/cpu/BloodLaw.h",
+   "role": "Constantes de las tres leyes de la sangre.",
+   "used_by": "`AneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/solvers/aneurysm/cpu/BloodMesh.h",
+   "role": "Copia de la malla de la sangre e integrales exactas de campos lineales.",
+   "used_by": "`AneurysmFSI`",
+   "notes": ""
+  }
+ ]
+}

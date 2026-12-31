@@ -10,7 +10,7 @@ ctest --test-dir build/copos -L energy     # solo las de energía
 ctest --test-dir build -R 'CCMLC2014|PoroelasticSphere|ReferenceALEFluid'
 ```
 
-Etiquetas: `energy`, `flow`, `fsi`, `arteries`, `atrium`, `transport`, `ventricle` y `run`. Las de `run` revisan
+Etiquetas: `energy`, `flow`, `fsi`, `aneurysm`, `arteries`, `atrium`, `transport`, `ventricle` y `run`. Las de `run` revisan
 `copos/include/Copos/Run`: las opciones, el fin de un programa con error y las señales medidas (periódicas, lineales entre
 muestras; un archivo sin orden en el tiempo se rechaza).
 
@@ -417,6 +417,28 @@ menores hasta 0,5 ms: con 1 ms, un 2,0 % del caudal frente a un 1,3 %. Con la su
 y 2,3, y da igual cómo tome sus proyecciones (`-coronary_convection`): en este tubo pequeño la convección pesa poco, y el
 caudal cambia un 0,03 % con 2 ms. Necesita de 6 a 9 iteraciones por
 paso en lugar de 16 a 22, por la aceleración.
+
+### Arteria con aneurisma
+
+`ctest -L aneurysm`. Los detalles y los números están en los README de `solvers/aneurysm/cpu` y `solvers/aneurysm/gpu`.
+Los controles se comprobaron además con cinco errores introducidos en el programa de CPU: velocidad de la malla omitida,
+viscosidad a la mitad, media presión de entrada, una salida con los datos de la otra y gradiente traspuesto en la pared.
+Cada uno hace fallar al menos una prueba.
+
+| prueba | demuestra | control que falla |
+|---|---|---|
+| `Aneurysm_wall_law` | $\mu_0=2(C_{10}+C_{01})$ para H, S y la arteria; la tensión de Mooney-Rivlin con C11 y de la neo-Hooke es la derivada de su energía y la tangente, la de la tensión (1e-7); la barra estirada, contra su fórmula; la tangente de la cuña y la de la carga de presión, contra diferencias finitas; una tira a flexión se acerca a la placa | C11 por 0,9; un bloque de la tangente quitado; la tira estabilizada a través del espesor |
+| `Aneurysm_shell_wall` | inflado exacto de una esfera y de un tubo, tangente de la pared entera, soportes, energía de la pared que vibra sola, y el término de Robin | los de cada caso |
+| `Aneurysm_preload` | el estado descargado de H y de S recupera la luz observada; al leerlo la pared está en reposo; ley, energía y orden del windkessel | cargar la forma observada, que es aplicar la presión dos veces, se aleja más de 0,01 D; el estado de S se rechaza con una pared H |
+| `AneurysmFSI_rest`, `AneurysmDevice_rest` | con todas las presiones en la de referencia nada se mueve | sangre que parte con presión nula |
+| `AneurysmFSI_motion`, `AneurysmDevice_translation` | arteria, malla y sangre se mueven juntas: traslación exacta y, en CPU, giro con la presión $\rho\Omega^2r^2/2$ | sin la velocidad de la malla |
+| `AneurysmFSI_energy`, `AneurysmDevice_energy_{N,CY,VE}` | cada término del balance se calcula aparte; la sangre cierra hasta el redondeo; la entrada es la del ventrículo y cada salida, la de su windkessel | cada término quitado o con el signo contrario; la otra salida; media presión |
+| `AneurysmFSI_coupling`, `AneurysmDevice_robin` | la diferencia de velocidad en la pared cae con las pasadas; θ y Robin-Robin dan lo mismo; el término de Robin es el del otro lado | una sola pasada; el signo de λ |
+| `AneurysmFSI_wave`, `AneurysmDevice_wave` | compliancia e inertancia de la onda en un tubo elástico; velocidad que crece con la raíz de la rigidez | pared diez veces más rígida |
+| `AneurysmFSI_tube` | Poiseuille y el windkessel aparte | media viscosidad; elementos equivocados |
+| `AneurysmFSI_{elastic,owens,limit}`, `AneurysmDevice_elastic` | conformación exacta en cizalla y en un tubo, también en la pared; límite newtoniano; transporte relativo a la malla | transporte con $u$; la otra derivada; el doble del tiempo de relajación |
+| `AneurysmFSI_laws`, `AneurysmDevice_preload` | las tres reologías parten del mismo estado del saco | otra presión de referencia |
+| `AneurysmPrograms_{N,CY,VE}` | los programas de CPU y de dispositivo se acercan en proporción al paso de tiempo | el otro saco |
 
 ## Sólido
 
@@ -840,6 +862,7 @@ leyéndolo.
 | `ArterialLesion2D`, `ArterialLesionAxi` | las de su tabla, `PulsatileInflowTest`, `PlanarWallShearTest`, `AxisymmetricWomersley*`, `AxisymmetricOldroyd*`, `PlaneWomersley*`, `AxisymmetricWallViscosity*`, `ConfinedCylinder*`, `planar_contraction.py`, `ViscoelasticEnergyTest`, `lesion_energy.py` | el orden del esfuerzo del polímero en el tubo solo se midió a mano |
 | `ArterialLesion3D` | `PulsatileInflowTest`, `LogConformationTest`, `ArteryJacobian*`, `ArteryTube*`, `ArteryWallShearTest`, `ResidenceTimeTest`, `lesion_energy.py` | sin cota de energía demostrada; con paso variable, un paso que crece puede recibir más de lo guardado; los órdenes, `exp`, `psi` y Wi > 1 en el tubo se miden a mano, y con ε = 0 y Wi > 3 no es fiable; `gsptt` y `owens` frente a una solución exacta |
 | `Atrium`, CPU y dispositivo | las de flujo, `AtriumRunTest`; los dos caminos coinciden hasta 5·10⁻¹¹ en P1 y P2 | la energía y el modo Newton se miden a mano; GPU real |
+| `AneurysmFSI`, `KokkosAneurysmFSI` | `ctest -L aneurysm` | GPU real; varios procesos; una geometría de paciente |
 | solvers `KokkosAtrium*` | `AtriumFlow_*`, `AtriumRheology_*`, `AtriumFSI_*`, `PTAGX_*` | GPU real; el fluido PTT de varios modos frente a una solución exacta |
 | `Pathlines3D` | `KaplanMeierTest`, `PathlinesShearTest` | una velocidad que no sea paralela; su trazador, `Variational::Flow`, tiene pruebas en `tests/unit` |
 | `ProteinTest`, `KokkosAtriumRemesh` | — | sin prueba propia |

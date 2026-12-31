@@ -1720,6 +1720,60 @@
    "role": "La pared con los mismos coeficientes BDF que la sangre, para que las dos caras compartan una sola velocidad.",
    "used_by": "`CoronaryArtery_FSI_Explicit_PETSc_Seq` con `-coronary_time_order 2`; `FlexibleCavityTest`, `MultistepCouplingTest`, `TurekHronTest`.",
    "notes": "Ocupa el lugar de Newmark. Con `rest` el primer paso ya tiene el orden del esquema, si la pared parte quieta."
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/Case.h",
+   "role": "Datos y opciones de una corrida, presión del ventrículo en la entrada y columnas de la historia.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/CouplingSweeps.h",
+   "role": "Correcciones de un paso hasta una tolerancia, con Robin-Robin o θ y un paso cuasi-Newton que actúa una vez por corrección.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/LumenMesh.h",
+   "role": "Superficie de la luz a partir de las caras de la malla de la sangre.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/Preload.h",
+   "role": "Forma descargada de la pared, su comprobación y el archivo del estado inicial.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/ShellWall.h",
+   "role": "La pared: ensamblaje, Newton, soportes, Newmark y energías.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/WallCoupling.h",
+   "role": "El lado de la pared del acoplamiento de Robin.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/WallLaw.h",
+   "role": "Mooney-Rivlin de tres coeficientes y neo-Hooke: energía, tensión y tangente.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/WedgeElement.h",
+   "role": "La cuña con desplazamiento y presión, y la presión que sigue a la cara.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
+  },
+  {
+   "file": "copos/include/Copos/Aneurysm/Windkessel.h",
+   "role": "Windkessel de tres elementos, implícito en el caudal de su paso, y factor del perfil de una salida.",
+   "used_by": "`AneurysmFSI`, `KokkosAneurysmFSI`",
+   "notes": ""
   }
  ]
 }

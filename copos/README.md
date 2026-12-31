@@ -8,7 +8,7 @@ cada programa, qué se espera de él, sus límites y qué se puede mejorar.
 
 ```
 copos/
-  include/Copos/   cabeceras compartidas: Coupling, Flow, Solid, Ventricle, Coronary, Transport, Species, Run
+  include/Copos/   cabeceras compartidas: Aneurysm, Coupling, Flow, Solid, Ventricle, Coronary, Transport, Species, Run
   solvers/         un solver por programa: <aplicación>/<cpu|gpu>
   run/             saludo que da cada programa al arrancar
   benchmarks/      pruebas manufacturadas de cada formulación, con su control
@@ -46,10 +46,11 @@ biblioteca ausente (PETSc, MPI, Kokkos) no se compila.
 | aurícula | `Atrium` | P1 o P2/P1, paso de Oseen o Newton; con `-atrium_device` el paso de flujo va al dispositivo | MPI |
 | | `LeftAtrium2D`, `LeftAtrium2D_viscous`, `…_logarithmic`, `…_logarithmic_implicit` | sección plana: newtoniano generalizado y viscoelástico. Con flujo fuerte, el `…_implicit`: `…_viscous` solo sirve con λ·max\|u\|/H pequeño y `…_logarithmic` pide Courant menor que 4 | MPI |
 | aurícula, fluido-estructura | `AtriumFSI_Theta_PETSc_MPI` | particionado θ, P1/P1, pared neo-Hookeana gruesa extruida desde la superficie, con la tensión de la imagen; ventrículo 0D | MPI |
+| aneurisma, fluido-estructura | `AneurysmFSI` | arteria con saco y dos salidas: Robin-Robin, P1/P1 con sangre newtoniana, Carreau-Yasuda o viscoelástica (Owens, Oldroyd-B); pared de cuñas (d, p), Mooney-Rivlin en el saco (`H` o `S`) y neo-Hooke en la arteria; precarga, ventrículo 0D a la entrada y windkessel de tres elementos: [README](solvers/aneurysm/cpu/README.md) | 1 |
 | transporte | `ProteinTest` | escalares transportados con SUPG y difusión transversal | 1 |
 
 Todos los programas particionados usan `Copos/Coupling/ExplicitCoupling.h` y eligen el método con una opción:
-`-coronary_coupling robin` o `theta` (`-atrium_coupling` en la aurícula).
+`-coronary_coupling robin` o `theta` (`-atrium_coupling` en la aurícula, `-aneurysm_coupling` en el aneurisma).
 
 ### Figuras y estudios
 
@@ -61,6 +62,8 @@ Python con `numpy`, `pandas` y `matplotlib`. Cada script explica sus opciones al
 | `coronary/cpu/flow/nonnewtonian_comparison.py` | viscosidad aparente en las salidas de `CoronaryArtery` frente a la newtoniana |
 | `coronary/cpu/poroelastic/run_*.sh` y `postprocess/` | campañas de la pared poroelástica: [README_PoroElastic.md](solvers/coronary/cpu/poroelastic/README_PoroElastic.md) |
 | `atrium/cpu/LeftAtrium2D/make_la2d_mesh.py` | malla plana de dos coordenadas para `LeftAtrium2D` |
+| `aneurysm/make_aneurysm_mesh.py` | malla de la bifurcación con saco, o de un tubo recto, con las etiquetas de los dos programas (necesita `gmsh`) |
+| `aneurysm/cpu/run_studies.sh` | los seis casos (H y S con las tres reologías) y los estudios largos del aneurisma |
 | `atrium/cpu/LeftAtrium2D/valve_check.py` | sangre que cruza la mitral cerrada en el CSV de `LeftAtrium2D` |
 
 ## Solvers en GPU
@@ -71,7 +74,8 @@ Python con `numpy`, `pandas` y `matplotlib`. Cada script explica sus opciones al
 | aurícula, reología | `KokkosAtriumRheologyPETSc` | newtoniano, Carreau-Yasuda y log-conformación por características |
 | aurícula, transporte y pared | `KokkosAtriumThrombosisPETSc` | los fluidos anteriores, escalares sobre un ciclo grabado y pared de membrana |
 | aurícula, electromecánica | `KokkosAtriumElectromechanics` | pared sola: activación eikonal, tensión activa de las fibras y cavidad con circulación, sin resolver el flujo |
+| aneurisma, fluido-estructura | `KokkosAneurysmFSI` | los mismos casos, opciones y pared que `AneurysmFSI`; la sangre, su esfuerzo y la malla van en el dispositivo y la pared en la CPU: [README](solvers/aneurysm/gpu/README.md) |
 | mallas | `KokkosAtriumRemesh` | refinamiento graduado (CPU, MMG) |
 | aurícula, cierre de pared | `PTAGXColumnAtrium` | columnas del modelo de especies sobre la malla real, sin flujo (CPU); su estudio está en `solvers/atrium/gpu/ptagx_pared/` |
 
-No hay solver de GPU para ventrículo (un sistema denso de 9×9 por paso no lo necesita), coronarias ni arterias.
+No hay solver de GPU para ventrículo (un sistema denso de 9×9 por paso no lo necesita), coronarias ni lesiones de arterias.

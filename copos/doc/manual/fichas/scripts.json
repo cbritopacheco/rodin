@@ -494,5 +494,29 @@
   "needs": "El csv de `PoroelasticSphere_0D`. Python con `numpy`, `pandas` y `matplotlib`.",
   "writes": "En la carpeta de salida (`salida_figures`, junto al csv, por defecto): una figura PNG por ventana, `beats.csv` con las medidas de cada latido y `summary.csv` con la estadística de cada columna.",
   "notes": "No hay que darle parámetros: obtiene el radio, el espesor y la porosidad de referencia de la primera fila del csv. `blood balance` compara la sangre que entra y sale de la pared con la que se guarda; en una corrida correcta vale unos $10^{-7}$. `storage balance` compara la presión de los poros con la de almacenamiento y vale unos $10^{-10}$ mmHg. `--show` abre las ventanas y `--watch 5` sigue una corrida. El principio del archivo explica cada columna. Una fila del csv es el final de su paso, así que la fila de $t=0.85$ s pertenece al primer latido. El periodo (0.85 s) y la sístole (de 0.15 a 0.45 s) están en `dashboard.py`."
+ },
+ {
+  "file": "solvers/aneurysm/make_aneurysm_mesh.py",
+  "role": "Escribe la malla de la luz de una bifurcación con saco o de un tubo recto, y revisa mallas con las mismas etiquetas.",
+  "command": "`python3 make_aneurysm_mesh.py --out bif.mesh --h 0.5`",
+  "needs": "`gmsh` y `numpy`; con `--check`, solo `numpy`.",
+  "writes": "La malla y un informe JSON.",
+  "notes": "Las medidas van en milímetros."
+ },
+ {
+  "file": "solvers/aneurysm/compare_programs.py",
+  "role": "Corre los programas de CPU y del dispositivo con varios pasos de tiempo y comprueba que se acercan.",
+  "command": "`ctest -R AneurysmPrograms`",
+  "needs": "Los dos programas compilados.",
+  "writes": "Las historias de cada corrida.",
+  "notes": "---"
+ },
+ {
+  "file": "solvers/aneurysm/cpu/run_studies.sh",
+  "role": "Estudios largos del aneurisma: coeficiente de Robin, malla fina y un latido de los seis casos.",
+  "command": "`run_studies.sh BIN MALLAS RESULTADOS beat`",
+  "needs": "`AneurysmFSI` y `TestAneurysmFSI`.",
+  "writes": "Las historias y un registro por caso.",
+  "notes": "---"
  }
 ]

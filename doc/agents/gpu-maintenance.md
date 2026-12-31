@@ -227,6 +227,8 @@ fetch a branch.
   host launched 48 kernels that had no device code, and the program stopped with
   `cudaErrorInvalidResourceHandle`. Write the condition as a concept outside the
   lambda (`BindsCapacity`), and run `dev/check_device_kernels.sh` on the program.
+- **nvcc takes no kernel inside a constructor**, nor in a private or protected member
+  function; g++ builds both without a warning. Put the kernel in a free function.
 - **The compiler can be at fault.** GCC 13 at `-O3` lost the size of an inlined
   gradient and returned zeros in host builds. Compare the generic form with the
   fused one, and an optimized build with a debug one, when a term vanishes.

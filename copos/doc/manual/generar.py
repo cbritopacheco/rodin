@@ -17,7 +17,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 FAMILIES = ("cabeceras", "plana", "lesion3d", "poroelasticas", "auricula3d",
-            "coronarias", "fsi")
+            "coronarias", "fsi", "aneurisma")
 
 # ---- Text to LaTeX ----------------------------------------------------------
 
@@ -290,6 +290,13 @@ class Manual:
             files("Mallas y notas", "arterias-archivos",
                   [c for c in self.support("plana", "arteries") if not c["file"].endswith(".sh")]))
         self.write(
+            "14-aneurisma", "Arteria con aneurisma: sangre y pared juntas", "aneurisma",
+            "La arteria y el saco se mueven con la sangre. La pared parte de un estado que equilibra "
+            "la presión con que se observó su forma, uno por cada material del saco.",
+            self.cards("Arteria con aneurisma", ["AneurysmFSI", "KokkosAneurysmFSI"]),
+            files("Archivos de apoyo", "aneurisma-archivos",
+                  self.support("aneurisma", "solvers/aneurysm")))
+        self.write(
             "15-auricula-plana", "Aurícula en un corte plano", "auricula-plana",
             "Cuatro programas con la misma geometría, las mismas presiones y la misma salida. "
             "Cambia la ley de la sangre y la forma de resolver el esfuerzo. La sección "
@@ -312,7 +319,7 @@ class Manual:
     def write_headers(self):
         """Chapter of the shared headers."""
         folders = {
-            "Coupling": "Acoplamiento", "Flow": "Flujo", "Coronary": "Coronarias", "Solid": "Paredes", "Transport": "Escalares",
+            "Aneurysm": "Aneurisma", "Coupling": "Acoplamiento", "Flow": "Flujo", "Coronary": "Coronarias", "Solid": "Paredes", "Transport": "Escalares",
             "Ventricle": "Ventrículo", "Run": "Programas"}
         self.write(
             "18-cabeceras", "Las cabeceras compartidas", "cabeceras",
@@ -350,7 +357,8 @@ class Manual:
         """Chapter of the scripts."""
         folders = {
             "benchmarks": "Pruebas", "coronary": "Coronarias", "ventricle": "Ventrículo",
-            "arteries": "Arterias", "atrium": "Aurícula", "": "Otros"}
+            "arteries": "Arterias", "aneurysm": "Aneurisma",
+            "atrium": "Aurícula", "": "Otros"}
         labels = {"command": "Orden", "needs": "Necesita", "writes": "Escribe", "notes": "Cuidado"}
         sections = {title: [] for title in folders.values()}
         for script in sorted(self.scripts, key=lambda s: s["file"]):
