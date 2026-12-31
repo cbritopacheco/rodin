@@ -78,10 +78,11 @@ EXTRA=${EXTRA:-}
 # program. Histology gives 0.25 +/- 0.04 mm for 14 middle cerebral arteries of 2.8 mm
 # of lumen (Gutierrez et al., Neuropathology 33, 2013, table 1), and the consensus of
 # Mandell et al. (AJNR 38, 2017) 0.2 to 0.3 mm, a tenth of the lumen; the inlet here is
-# 2.74 mm. With it the lumen changes its volume by 2.2 % in a beat of 27 mmHg of pulse,
-# and 4.2 +/- 2.0 % is measured in vivo (Kuroda et al., Stroke 43, 2012). The artery of
-# Sanchez et al. (AJNR 35, 2014), 0.60 mm, was made stiff on purpose and changes it by
-# 1.1 %: WALL=" " leaves it. A thinner or softer artery is not preloaded today: from
+# 2.74 mm. With it the lumen changes its volume in a beat of 27 mmHg of pulse by 2.2 %
+# with the sac H and 3.6 % with the sac S (coarse mesh), and 4.2 +/- 2.0 % is measured
+# in vivo (Kuroda et al., Stroke 43, 2012). The artery of Sanchez et al. (AJNR 35,
+# 2014), 0.60 mm, was made stiff on purpose and changes it by 1.1 % with H and 1.7 %
+# with S: WALL=" " leaves it. A thinner or softer artery is not preloaded today: from
 # rest to the pressure the wall next to the neck then moves by a quarter of a diameter
 # and the search of the unloaded shape stalls.
 WALL=${WALL:-"-aneurysm_artery_thickness 0.30e-3"}
