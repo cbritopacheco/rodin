@@ -62,6 +62,10 @@ neck and its normal towards the dome, in the unit of the file. The wall is smoot
 between the vertices of the file before it is meshed, so meshes of several sizes
 approach the same wall and share the same neck.
 
+`meshes/anr106` has the three meshes of a bifurcation of 2.7 mm made so, with `--h`
+0.395, 0.283 and 0.20 (14 841, 35 887 and 96 399 tetrahedra) and their reports. It is the
+default of the script that follows.
+
 `run_cases.sh` runs the six cases on `medium.mesh`, and on `coarse.mesh` and
 `fine.mesh` for the sensitivity, in a folder for each mesh, because the state of the
 wall under the reference pressure belongs to a mesh. On a server `JOBS` runs several

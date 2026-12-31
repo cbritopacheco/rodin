@@ -19,7 +19,8 @@
 #
 #   BIN         folder of the programs, <build>/copos/bin           (looked for)
 #   PROGRAM     KokkosAneurysmFSI (device) or AneurysmFSI (host)    (the first found)
-#   MESHES      folder of coarse.mesh, medium.mesh and fine.mesh    (that of this script)
+#   MESHES      folder of coarse.mesh, medium.mesh and fine.mesh,   (meshes/anr106)
+#               which can be .mesh.gz
 #   RESULTS     folder of the results                               (./results_aneurysm)
 #   SACS, LAWS  cases                                               ("H S", "N CY VE")
 #   MESH_LAWS   laws on the coarse and the fine mesh                (LAWS)
@@ -38,7 +39,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-MESHES=${MESHES:-$here}
+MESHES=${MESHES:-$here/meshes/anr106}
 if [ -d "$MESHES" ]; then
   MESHES=$(cd "$MESHES" && pwd)
 fi
@@ -173,9 +174,27 @@ wait_for_jobs() {
   done
 }
 
+# unpack_meshes: the .mesh.gz of MESHES go to RESULTS/meshes, which is then MESHES.
+unpack_meshes() {
+  local archive mesh
+  if ! compgen -G "$MESHES/*.mesh.gz" > /dev/null; then
+    return 0
+  fi
+  mkdir -p "$RESULTS/meshes"
+  for archive in "$MESHES"/*.mesh.gz; do
+    mesh=$RESULTS/meshes/$(basename "$archive" .gz)
+    if [ ! -f "$mesh" ] || [ "$archive" -nt "$mesh" ]; then
+      gzip -dc "$archive" > "$mesh.part"
+      mv "$mesh.part" "$mesh"
+    fi
+  done
+  MESHES=$RESULTS/meshes
+}
+
 # run_all <mesh:laws>...
 run_all() {
   local item mesh sac law
+  unpack_meshes
   for item in "$@"; do
     if [ ! -f "$MESHES/${item%%:*}.mesh" ]; then
       echo "There is no $MESHES/${item%%:*}.mesh" >&2

@@ -1,0 +1,147 @@
+{
+  "units": "mm",
+  "shape": "bifurcation",
+  "labels": {
+    "inlet": 1,
+    "outlet_a": 2,
+    "outlet_b": 3,
+    "artery_wall": 4,
+    "sac_wall": 5
+  },
+  "counts": {
+    "vertices": 8202,
+    "tetrahedra": 35887,
+    "triangles": 8046,
+    "triangles_per_label": {
+      "1": 177,
+      "2": 117,
+      "3": 98,
+      "4": 6552,
+      "5": 1102
+    }
+  },
+  "area_per_label": {
+    "1": 5.917914265782754,
+    "2": 3.983936981684707,
+    "3": 3.192720001268777,
+    "4": 222.24896130495495,
+    "5": 38.09402902865638
+  },
+  "lumen_volume": 210.37773583100983,
+  "lumen_volume_from_boundary": 210.37773583101065,
+  "boundary_euler_characteristic": 2,
+  "quality": {
+    "min": 0.3900163096263203,
+    "mean": 0.8505758682354063,
+    "min_dihedral_angle_deg": 18.69363515074827,
+    "shortest_edge": 0.08252503894367597,
+    "longest_edge": 0.6809246159644912,
+    "mean_edge": 0.3707318889110064
+  },
+  "openings": {
+    "1": {
+      "centre": [
+        241.64114134428183,
+        234.9264360836508,
+        57.83028985482885
+      ],
+      "axis": [
+        0.4636115726452852,
+        -0.6354583680298991,
+        -0.6174600976663536
+      ],
+      "area": 5.917914265782754,
+      "equivalent_diameter": 2.7449813233512095,
+      "planarity": 1.872316003372547e-14,
+      "rim_vertices": 35,
+      "rim_radius_min": 1.221370112205494,
+      "rim_radius_max": 1.4795148151262858
+    },
+    "2": {
+      "centre": [
+        228.39693501537968,
+        236.44884488928614,
+        61.457457615773315
+      ],
+      "axis": [
+        -0.6470772401345739,
+        -0.39334534129945087,
+        -0.6531236389672643
+      ],
+      "area": 3.983936981684707,
+      "equivalent_diameter": 2.252222482086043,
+      "planarity": 2.040566193551812e-14,
+      "rim_vertices": 31,
+      "rim_radius_min": 1.0188355399828775,
+      "rim_radius_max": 1.2552533689296703
+    },
+    "3": {
+      "centre": [
+        242.9852200200326,
+        232.48617650422915,
+        66.34587830202395
+      ],
+      "axis": [
+        0.8584484230505244,
+        -0.4985235128536353,
+        -0.12058446041733278
+      ],
+      "area": 3.192720001268777,
+      "equivalent_diameter": 2.0162086600553786,
+      "planarity": 2.1722989914040562e-14,
+      "rim_vertices": 26,
+      "rim_radius_min": 0.9223787916775986,
+      "rim_radius_max": 1.1224927228766806
+    }
+  },
+  "neck": {
+    "centre": [
+      235.5777384947349,
+      235.52506390785243,
+      66.02186387928086
+    ],
+    "normal": [
+      -0.15888557860085242,
+      -0.9730773884829942,
+      0.16696038133577765
+    ],
+    "area": 19.138909674678995,
+    "equivalent_diameter": 4.936437646817357,
+    "loop_vertices": 72,
+    "planarity": 6.764548318833713e-05,
+    "sac_area": 38.09402902865638,
+    "sac_volume": 29.27829821342279
+  },
+  "wall_offset": {
+    "distance": 0.6,
+    "folded_triangles": 6,
+    "min_concave_curvature_radius": 0.6230690206631219
+  },
+  "source": "ANR_106cgs.vtp",
+  "unit": "cm",
+  "h": 0.283,
+  "neck_plane": [
+    23.553458,
+    23.55304,
+    6.601183,
+    -0.158885,
+    -0.973077,
+    0.166963
+  ],
+  "smooth_volume": 211.1397573476669,
+  "checks": {
+    "positive_tetrahedra": true,
+    "all_vertices_in_tetrahedra": true,
+    "triangles_are_the_boundary_faces": true,
+    "outward_triangles": true,
+    "closed_manifold_boundary": true,
+    "expected_labels": true,
+    "volume_matches_boundary_flux": true,
+    "tetrahedron_quality": true,
+    "planar_caps": true,
+    "no_wall_vertex_inside_a_cap": true,
+    "single_neck_loop": true,
+    "few_folds_of_the_wall": true
+  },
+  "passed": true
+}
