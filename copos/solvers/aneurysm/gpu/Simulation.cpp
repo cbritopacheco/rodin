@@ -464,8 +464,9 @@ namespace Copos::Aneurysm::Device
                            << m.wall.getVertexCount() << " of wall, reference pressure "
                            << m.reference << " Pa, preload "
                            << (m.readsPreload ? "read" : "computed") << " ("
-                           << m.preload.rootMeanSquare << " D from the observed lumen)"
-                           << Rodin::Alert::Raise;
+                           << m.preload.rootMeanSquare << " D from the observed lumen"
+                           << (m.readsPreload ? "" : "; " + m.preload.describeSearch())
+                           << ")" << Rodin::Alert::Raise;
       Rodin::Alert::Info() << "The shell is a " << m.wall.describe()
                            << Rodin::Alert::Raise;
       m.scheme.print();

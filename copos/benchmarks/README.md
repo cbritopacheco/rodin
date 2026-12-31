@@ -429,7 +429,7 @@ Cada uno hace fallar al menos una prueba.
 |---|---|---|
 | `Aneurysm_wall_law` | $\mu_0=2(C_{10}+C_{01})$ para H, S y la arteria; la tensión de Mooney-Rivlin con C11 y de la neo-Hooke es la derivada de su energía y la tangente, la de la tensión (1e-7); la barra estirada, contra su fórmula; la tangente de la cuña y la de la carga de presión, contra diferencias finitas; una tira a flexión se acerca a la placa | C11 por 0,9; un bloque de la tangente quitado; la tira estabilizada a través del espesor |
 | `Aneurysm_shell_wall` | inflado exacto de una esfera y de un tubo, tangente de la pared entera, soportes, energía de la pared que vibra sola, y el término de Robin | los de cada caso |
-| `Aneurysm_preload` | el estado descargado de H y de S recupera la luz observada; al leerlo la pared está en reposo; ley, energía y orden del windkessel | cargar la forma observada, que es aplicar la presión dos veces, se aleja más de 0,01 D; el estado de S se rechaza con una pared H |
+| `Aneurysm_preload` | el estado descargado de H y de S recupera la luz observada; al leerlo la pared está en reposo; un estado se acepta por los dos objetivos del protocolo (0,01 D y 1 % del volumen del saco) aunque la búsqueda acabe por encima de su tolerancia; una corrección cuya forma la pared no sostiene se reduce a la mitad; ley, energía y orden del windkessel | cargar la forma observada, que es aplicar la presión dos veces, se aleja más de 0,01 D; el estado de S se rechaza con una pared H; sin correcciones no se cumple la distancia y el informe lo dice; sin reducir la corrección la búsqueda se detiene |
 | `AneurysmFSI_rest`, `AneurysmDevice_rest` | con todas las presiones en la de referencia nada se mueve | sangre que parte con presión nula |
 | `AneurysmFSI_motion`, `AneurysmDevice_translation` | arteria, malla y sangre se mueven juntas: traslación exacta y, en CPU, giro con la presión $\rho\Omega^2r^2/2$ | sin la velocidad de la malla |
 | `AneurysmFSI_energy`, `AneurysmDevice_energy_{N,CY,VE}` | cada término del balance se calcula aparte; la sangre cierra hasta el redondeo; la entrada es la del ventrículo y cada salida, la de su windkessel | cada término quitado o con el signo contrario; la otra salida; media presión |
@@ -437,7 +437,7 @@ Cada uno hace fallar al menos una prueba.
 | `AneurysmFSI_wave`, `AneurysmDevice_wave` | compliancia e inertancia de la onda en un tubo elástico; velocidad que crece con la raíz de la rigidez | pared diez veces más rígida |
 | `AneurysmFSI_tube` | Poiseuille y el windkessel aparte | media viscosidad; elementos equivocados |
 | `AneurysmFSI_{elastic,owens,limit}`, `AneurysmDevice_elastic` | conformación exacta en cizalla y en un tubo, también en la pared; límite newtoniano; transporte relativo a la malla | transporte con $u$; la otra derivada; el doble del tiempo de relajación |
-| `AneurysmFSI_laws`, `AneurysmDevice_preload` | las tres reologías parten del mismo estado del saco | otra presión de referencia |
+| `AneurysmFSI_laws`, `AneurysmDevice_preload` | las tres reologías parten del mismo estado del saco; una búsqueda de dos correcciones cumple los objetivos y la corrida arranca | otra presión de referencia; sin correcciones la corrida se detiene y no escribe el estado |
 | `AneurysmPrograms_{N,CY,VE}` | los programas de CPU y de dispositivo se acercan en proporción al paso de tiempo | el otro saco |
 
 ## Sólido

@@ -14,8 +14,12 @@
  * as it was and start from the same wall: the same positions and the same elastic
  * energy, so that the reference pressure is in the wall once and in no run twice.
  *
- * Control: a run that asks for another reference pressure in the same folder would
- * start from a wall that balances the wrong pressure; the program must refuse.
+ * A state is accepted by the two goals of the protocol and not by the tolerance of the
+ * search of the unloaded shape: a search cut at two corrections must start the run.
+ *
+ * Controls: a run that asks for another reference pressure in the same folder would
+ * start from a wall that balances the wrong pressure; the program must refuse. And a
+ * search without corrections misses the goals: the program must stop and write no state.
  */
 #include <fstream>
 #include <iterator>
@@ -41,6 +45,7 @@ namespace
   {
     bool reads = false; ///< Whether the state of the wall was read.
     int corrections = 0; ///< Corrections of the shape that the preload did.
+    PreloadReport preload; ///< Report of the preload.
     Real energy = 0; ///< Elastic energy of the wall at the start (J).
     std::vector<Vector3> lumen; ///< Positions of the wall at the start (m).
     Real speed = 0; ///< Largest velocity after two steps of the beat (m/s).
@@ -61,6 +66,7 @@ namespace
     Start result;
     result.reads = simulation.readsPreload();
     result.corrections = simulation.getPreload().iterations;
+    result.preload = simulation.getPreload();
     result.energy = simulation.getCoupling().getWall().getElasticEnergy();
     result.lumen = simulation.getCoupling().getWall().getLumen();
     simulation.advance();
@@ -135,5 +141,42 @@ int main(int argc, char** argv)
       }
       check(isRefused, "control, another reference pressure: the run is refused",
         isRefused, 1);
+
+      // The goals of the protocol accept a state, and not the tolerance of the search:
+      // a search of two corrections ends above it and within them, and the run starts.
+      static constexpr int ShortSearch = 2;
+      Case cut = data;
+      cut.results = results + "/cut";
+      cut.preloadCorrections = ShortSearch;
+      const Start shortened = start(cut, Rheology::Newtonian);
+      check(!shortened.preload.isConverged && shortened.corrections == ShortSearch &&
+          shortened.preload.rootMeanSquare > cut.preloadTolerance,
+        "a search of two corrections ends above its tolerance (D)",
+        shortened.preload.rootMeanSquare, cut.preloadTolerance);
+      check(shortened.preload.isAccepted() && shortened.speed > 0 &&
+          std::filesystem::exists(cut.results + "/preload_" + data.sac + ".bin"),
+        "within the goals of the protocol: the run starts and writes the state (D)",
+        shortened.preload.rootMeanSquare, PreloadReport::DistanceGoal);
+
+      // Control: without corrections the observed shape is taken as the unloaded one.
+      // The run must stop, name the goal and the search, and write no state.
+      Case none = data;
+      none.results = results + "/uncorrected";
+      none.preloadCorrections = 0;
+      std::string refusal;
+      try
+      {
+        start(none, Rheology::Newtonian);
+      }
+      catch (const std::runtime_error& e)
+      {
+        refusal = e.what();
+        std::printf(" control: %s\n", e.what());
+      }
+      const bool isNamed = refusal.find("misses its") != std::string::npos &&
+        refusal.find("did not reach its tolerance") != std::string::npos &&
+        !std::filesystem::exists(none.results + "/preload_" + data.sac + ".bin");
+      check(isNamed, "control, no correction: the goals are missed, no state is written",
+        isNamed, 1);
     });
 }

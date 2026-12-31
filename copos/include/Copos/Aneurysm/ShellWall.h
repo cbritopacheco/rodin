@@ -353,7 +353,8 @@ namespace Copos::Aneurysm
        * @brief Equilibrium under a pressure of the lumen, from the present unknowns.
        *
        * The load goes from the last one solved to the new one in increments, which are
-       * halved when Newton fails.
+       * halved when Newton fails. A solve under the load of the last one has no
+       * increments to halve: it fails at once and leaves the unknowns as they were.
        *
        * @param[in] pressure Pressure of the lumen (Pa).
        * @param[in] increments Increments of the load to start with.
@@ -381,6 +382,9 @@ namespace Copos::Aneurysm
             continue;
           }
           m_state = saved;
+          // Without a change of the load a shorter increment is the same solve.
+          if (pressure == first)
+            return report;
           step *= 0.5;
           if (step < SmallestStep)
             return report;

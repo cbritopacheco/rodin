@@ -30,6 +30,14 @@ start from the same wall. A state is refused when the reference pressure of the 
 is not the one that it balances. `run_studies.sh <bin> <meshes> <results> beat` runs
 the six.
 
+A state, computed or read, is accepted by the two goals of the protocol: the lumen
+within 0.01 D of the observed one (root mean square, D the diameter of the inlet) and
+the volume of the sac within 1 %. The search of the unloaded shape has its own
+tolerance, a thousand times tighter (`-aneurysm_preload_tolerance`). When it uses all
+its corrections above that tolerance and within the goals, the run warns with the
+numbers and goes on; when a goal is missed the run stops, says which one and whether
+the search converged, and writes no state.
+
 It writes `<results>/history_<sac>_<law>.csv` (one line per step, the columns of
 `History` in `Copos/Aneurysm/Case.h`), `energy_<sac>_<law>.csv` (every term of the
 balance below) and, every `-aneurysm_save_every` steps, the fields of the blood as
@@ -93,6 +101,8 @@ options of the wall, `-aneurysm_robin_alpha`, `-aneurysm_robin_gamma`,
 | `-aneurysm_coupling_iqn` | 1 | Quasi-Newton step after each solve of the blood (`Copos/Coupling/InterfaceQuasiNewton.h`); 0 leaves the plain iterations. `_reuse` (4) and `_columns` (40) as in the coronary programs |
 | `-aneurysm_coupling_largest_change` | 1 | The run stops when the last iteration of a step changes the wall by more than this fraction of its largest motion in a step so far |
 | `-aneurysm_outlet_profile_correction` | 1 | Divides the resistance of each outlet by the factor of its profile, see [Outlets](#outlets) |
+| `-aneurysm_preload_corrections` | 200 | Most corrections of the search of the unloaded shape of the wall. Each one is a static solve of the wall |
+| `-aneurysm_preload_tolerance` | 1e-5 | Distance to the observed lumen, root mean square over D, at which that search stops; at most 0.01, the goal of the protocol |
 
 And those of this program:
 
@@ -171,7 +181,7 @@ that must fail. The errors in brackets are the bounds.
 | `AneurysmFSI_coupling` | Slip and change fall with the iterations; the default run and the theta scheme against eight iterations (step 10) | plain: slip falls 21 times in 8 iterations; quasi-Newton: slip falls 3.7e4 times, change to 7e-4; default 1.9e-4 from 8 iterations (2e-3); theta 2.1e-5; three iterations 1.2 % (3 %) | one iteration: 96 % |
 | `AneurysmFSI_wave` | A pressure pulse in the elastic tube: compliance and inertance of the wave, from its impedance and its speed | compliance 0.90 of that of the free wall (between 0.84, held along the axis, and 1, +-5 %); inertance 1.19 of a flat profile (1 to 1.4); ratio of the speeds with a wall ten times stiffer 1.010 sqrt(10) (5 %) | the compliance of the stiffer wall: 0.088 |
 | `AneurysmFSI_tube` | Steady flow in the stiff tube against Poiseuille; outlet against the windkessel alone | flow -15.2 % (20 %), largest velocity -1.6 % (8 %), power that no term explains 2e-9; windkessel alone 6e-5 of the swing (1e-3); pressure of the blood on the outlet 0.41 % (3 %) | half the viscosity -58 %; without the viscous power 84 %; twice the compliance 8.5 %; no proximal resistance 116 %; without the factor of the profile 21 % |
-| `AneurysmFSI_laws` | N computes the preload of sac S, CY and VE read it; H against S (16 steps) | CY and VE: read, 0 corrections, file not rewritten, same elastic energy of the start to the last digit; displacement of the sac 2.7 times larger in S than in H, growth of its volume 3.8 times | a run with another reference pressure refuses the state |
+| `AneurysmFSI_laws` | N computes the preload of sac S, CY and VE read it; H against S (16 steps); a search of the unloaded shape cut at two corrections | CY and VE: read, 0 corrections, file not rewritten, same elastic energy of the start to the last digit; displacement of the sac 2.7 times larger in S than in H, growth of its volume 3.8 times; two corrections end at 1.5e-3 D, above the tolerance of the search and within the goal of 0.01 D, and the run starts | a run with another reference pressure refuses the state; without corrections the lumen is 0.042 D away and the volume of the sac 26 % off: the run stops and writes no state |
 | `AneurysmFSI_elastic` | Transport on a moving mesh; steady shear; steady Oldroyd-B flow in the stiff tube against the exact conformation (Weissenberg number 1 at the wall) | transport 1e-10; shear 2.9e-7 (1e-5); inside the tube, shear component 13.6 % (25 %) and component along the flow 15.6 % (40 %); on the wall 34 % (45 %) and 56 % (70 %), component across it 0.25 % (10 %) | transport with `u` alone 33 %; lower convected derivative 2.8; twice the relaxation time 40 % inside, 67 % on the wall |
 | `AneurysmFSI_owens` | Steady flow of Owens' blood against Carreau-Yasuda, whose viscosity it has by construction | -1.7 % (3 %) | against the Newtonian blood: -15.5 % |
 | `AneurysmFSI_limit` | Oldroyd-B with a relaxation time of a twentieth of the time step against the Newtonian blood of the sum of the viscosities (elastic tube, 20 steps, ten times the viscosities) | flow and displacement 1.9 % (3 %); energy that the stress takes +8.7 % (15 %) | Newtonian blood of the solvent: 11.5 % |
@@ -306,6 +316,17 @@ iterations.
   shape is 0.353, 0.393 and 0.413 mm for H, and 0.471, 0.508 and 0.524 mm for S, on
   `bif_h090`, `bif_h060` and a mesh of 0.4 mm. The growth of the volume of the sac
   changes by less than 0.6 %.
+- **Preload of a thinner wall.** The search of the unloaded shape corrects the whole
+  shape with one relaxation factor (Aitken). With the artery of 0.6 mm it takes 5 to 8
+  corrections. With 0.3 mm and the sac S on `meshes/anr106` it takes 112 on the coarse
+  mesh (176 s for the run of one step) and 196 on the medium one (8 minutes for the
+  search alone), near the default limit of 200. The distance does not oscillate: it
+  falls by a half every eight corrections, with the factor between 0.2 and 0.9, and
+  what is left is on the body of the sac, 2 mm from its neck. After 60 corrections the
+  lumen is 3.2e-4 D from the observed one, thirty times inside the goal, so the run of
+  a limit of 60 starts with a warning. On the medium mesh one correction with the
+  factor 2 leaves a shape on which Newton finds no equilibrium; it is halved. The sac H
+  with that artery takes 23 corrections.
 - The ventricle drives the artery and does not feel it.
 - The reference pressure is the mean of the warm-up of the ventricle unless
   `-aneurysm_reference_pressure` gives it: the phase of the acquisition is not known.

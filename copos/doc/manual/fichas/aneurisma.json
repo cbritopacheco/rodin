@@ -105,6 +105,16 @@
      "meaning": "Archivo con el estado inicial de la pared. Sin él lee `preload_<saco>.bin` de los resultados, o lo calcula y lo guarda."
     },
     {
+     "option": "-aneurysm_preload_corrections",
+     "default_value": "200",
+     "meaning": "Máximo de correcciones de la búsqueda de la forma descargada de la pared. Cada una es una solución estática de la pared."
+    },
+    {
+     "option": "-aneurysm_preload_tolerance",
+     "default_value": "1e-5",
+     "meaning": "Distancia a la luz observada, cuadrática media sobre el diámetro de la entrada, con la que esa búsqueda termina. Como mucho 0,01, que es el objetivo del protocolo."
+    },
+    {
      "option": "-aneurysm_results",
      "default_value": "`results/aneurysm`",
      "meaning": "Carpeta de los resultados."
@@ -141,6 +151,16 @@
      "symptom": "Se niega a leer el estado inicial.",
      "cause": "Se calculó con otra presión de referencia, otro material u otra malla.",
      "remedy": "Borrar ese `preload_<saco>.bin`, o dar otra carpeta de resultados."
+    },
+    {
+     "symptom": "Avisa de que la búsqueda de la forma descargada no llegó a su tolerancia.",
+     "cause": "Una pared más delgada o más blanda necesita más correcciones: con la arteria de 0,3 mm y el saco S, 112 en la malla gruesa de `anr106` y 196 en la media, en lugar de 8. El estado cumple los dos objetivos del protocolo (0,01 D y 1 % del volumen del saco) y la corrida sigue.",
+     "remedy": "Nada si basta con los objetivos; `-aneurysm_preload_corrections` da más correcciones."
+    },
+    {
+     "symptom": "Se detiene porque la precarga no cumple un objetivo.",
+     "cause": "El mensaje dice cuál, distancia o volumen del saco, y si la búsqueda llegó a su tolerancia.",
+     "remedy": "Más correcciones si no llegó. Si llegó, revisar la malla y el material: la pared no recupera la luz observada."
     },
     {
      "symptom": "Avisa de pasos que terminan por encima de la tolerancia.",

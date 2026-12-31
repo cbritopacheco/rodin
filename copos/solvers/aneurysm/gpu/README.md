@@ -35,7 +35,8 @@ The run writes into the folder of the results
 - `preload_<sac>.bin`, the state of the wall under the reference pressure. The first
   run of a sac computes and writes it; the runs of the other laws read it
   (`Copos::Aneurysm::prepareWall`). A file made for another mesh, wall or reference
-  pressure is refused;
+  pressure is refused, and so is a state that misses a goal of the protocol (0.01 D
+  and 1 % of the volume of the sac), read or computed;
 - `fields_<sac>_<law>_fluid_<step>.vtk` every `-aneurysm_save_every` steps (legacy
   VTK: velocity, pressure, displacement of the mesh, viscosity, and the trace of the
   conformation for VE).
@@ -49,8 +50,9 @@ Those of `Copos::Aneurysm::Case` (`-aneurysm_mesh`, `mesh_scale`, `outlet_count`
 `external_stiffness`, `wall_stabilization`, `wall_stabilization_across`, `wall_beta`,
 `wall_gamma`, `coupling`, `coupling_iterations`, `coupling_tolerance`, `robin_alpha`,
 `robin_gamma`, `coupling_iqn`, `coupling_iqn_reuse`, `coupling_iqn_columns`,
-`coupling_largest_change`, `outlet_profile_correction`, `preload`, `results`,
-`save_every`), which the README of the host program explains, and, with its names:
+`coupling_largest_change`, `outlet_profile_correction`, `preload`,
+`preload_corrections`, `preload_tolerance`, `results`, `save_every`), which the README
+of the host program explains, and, with its names:
 
 | Option (`-aneurysm_`) | Default | Meaning |
 |---|---|---|
@@ -111,7 +113,7 @@ seen.
 | `energy_N`, `_CY`, `_VE` | bif_h090 | 43, 28, 29 | 32 steps of the beat: every term of the balance of the blood integrated from the fields against solution times residual; windkessels; interface; whole system | identity 1e-13; defect 2.4e-10 to 3.5e-10 of the largest term (tolerance 1e-5); windkessels 2e-10; power that the blood gives the wall against that which the wall receives 1.9e-4 to 4.1e-4; the whole system loses 0.11 to 0.12 % of the work of the inlet, which is what the scheme of the wall takes | no interface power 0.15; no subgrid power 2.9e-3; no viscous power 5.9e-3; three plain iterations: whole-system remainder 19 % |
 | `wave` | tube_h080 | 35 | Pressure step of 1000 Pa, matched outlet: speed by time of flight (15 to 35 mm), compliance and inertance of the wave | see below | wall ten times stiffer: 53.7 m/s, out of the band; ratio to the nominal speed sqrt(10) + 3.8 % |
 | `elastic` | tube_h080 | 61 | VE: short relaxation time against Newtonian of the total viscosity; positive conformation; uniform conformation on a moving mesh; translation | see below | see below |
-| `preload` | bif_h090 | 12 | N computes and writes `preload_S.bin`; CY and VE read it | file byte for byte the same, same positions and elastic energy of the wall, the runs advance | reference pressure times 1.1: the run is refused |
+| `preload` | bif_h090 | 19 | N computes and writes `preload_S.bin`; CY and VE read it; a search of the unloaded shape cut at two corrections | file byte for byte the same, same positions and elastic energy of the wall, the runs advance; two corrections end at 1.5e-3 D, within the goal of 0.01 D, and the run starts | reference pressure times 1.1: the run is refused; no correction: 0.042 D and 26 % of the volume of the sac, the run stops and writes no state |
 | `AneurysmPrograms_N`, `_CY`, `_VE` | bif_h090 | 180 | This program against that of the host, see [below](#against-the-program-of-the-host) | see below | the other sac |
 
 ### Pressure wave (`wave`)

@@ -321,7 +321,9 @@ namespace Copos::Aneurysm
              << " vertices of blood, " << wall.getVertexCount()
              << " of wall, reference pressure " << reference << " Pa, preload "
              << (result.readsPreload ? "read" : "computed") << " ("
-             << result.preload.rootMeanSquare << " D from the observed lumen)" << Raise;
+             << result.preload.rootMeanSquare << " D from the observed lumen"
+             << (result.readsPreload ? "" : "; " + result.preload.describeSearch()) << ")"
+             << Raise;
       Info() << "The shell is a " << wall.describe() << Raise;
       scheme.print();
     }

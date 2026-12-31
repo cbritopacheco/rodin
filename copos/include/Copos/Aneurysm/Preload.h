@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <fstream>
 #include <map>
+#include <sstream>
 #include <string>
 
 #include "Copos/Aneurysm/ShellWall.h"
@@ -33,15 +34,41 @@ namespace Copos::Aneurysm
      */
     Real tolerance = 1.0e-5;
 
-    int iterations = 60; ///< Most corrections of the shape.
+    /**
+     * Most corrections of the shape. A wall of 0.6 mm takes 5 to 8. A thinner one
+     * answers the pressure very differently from one mode of its shape to another, and
+     * the one factor of the relaxation then serves the slowest badly: the artery of
+     * 0.3 mm with the sac S took 112 on a mesh of 2 284 vertices and 196 on one of 3 872.
+     */
+    int iterations = 200;
+
     int increments = 8; ///< Increments of the first load, and of the check.
+
+    /**
+     * Most times that a correction is halved when the wall finds no equilibrium on its
+     * shape. Zero gives the search up at the first such correction.
+     */
+    int halvings = 5;
   };
 
-  /// @brief Result of the search and of the check that loads the wall again.
+  /**
+   * @brief Result of the search and of the check that loads the wall again.
+   *
+   * The protocol of the study has two goals, and a state is accepted when it meets
+   * both, whether or not the search reached its own tolerance, which is much tighter.
+   */
   struct PreloadReport
   {
+    /// Goal of the root mean square distance to the observed lumen, over D.
+    static constexpr Real DistanceGoal = 0.01;
+
+    /// Goal of the relative error of the volume of the sac.
+    static constexpr Real VolumeGoal = 0.01;
+
     bool isConverged = false; ///< Whether the search reached its tolerance.
     int iterations = 0; ///< Corrections of the shape.
+    int shortened = 0; ///< Times that a correction was halved to find its equilibrium.
+    Real tolerance = 0; ///< Tolerance of the search, a distance over D.
     Real rootMeanSquare = 0; ///< Of the distance to the observed lumen, over D.
     Real largest = 0; ///< Largest distance to the observed lumen, over D.
     Real sacVolumeError = 0; ///< Relative error of the volume of the sac.
@@ -49,16 +76,62 @@ namespace Copos::Aneurysm
     Real sacVolume = 0; ///< Volume of the sac of the observed shape (m^3).
     Real sacGrowth = 0; ///< Volume of the sac under the load over the unloaded one.
 
+    /// @brief Whether the lumen is the observed one. @return Distance below the goal.
+    bool meetsDistanceGoal() const
+    {
+      return rootMeanSquare < DistanceGoal;
+    }
+
+    /// @brief Whether the sac has its volume back. @return Error below the goal.
+    bool meetsVolumeGoal() const
+    {
+      return std::abs(sacVolumeError) < VolumeGoal;
+    }
+
     /**
      * @brief Whether the two goals of the protocol are met.
      * @return Distance below 0.01 D and volume of the sac within one per cent.
      */
     bool isAccepted() const
     {
-      static constexpr Real DistanceGoal = 0.01;
-      static constexpr Real VolumeGoal = 0.01;
-      return isConverged && rootMeanSquare < DistanceGoal &&
-        std::abs(sacVolumeError) < VolumeGoal;
+      return meetsDistanceGoal() && meetsVolumeGoal();
+    }
+
+    /**
+     * @brief Says which goals are met, with the numbers.
+     * @return Text that follows the subject, such as "misses its goal of distance: ...".
+     */
+    std::string describeGoals() const
+    {
+      std::ostringstream out;
+      if (isAccepted())
+        out << "meets its two goals";
+      else if (meetsVolumeGoal())
+        out << "misses its goal of distance";
+      else if (meetsDistanceGoal())
+        out << "misses its goal of volume";
+      else
+        out << "misses its two goals";
+      out << ": the lumen is " << rootMeanSquare
+          << " D from the observed one, root mean square (goal " << DistanceGoal
+          << " D), and the volume of the sac is off by " << sacVolumeError << " (goal "
+          << VolumeGoal << ")";
+      return out.str();
+    }
+
+    /**
+     * @brief Says how the search ended, with its tolerance and its corrections.
+     * @return Text that states whether the search converged.
+     */
+    std::string describeSearch() const
+    {
+      std::ostringstream out;
+      out << "the search of the unloaded shape "
+          << (isConverged ? "reached" : "did not reach") << " its tolerance of "
+          << tolerance << " D in " << iterations << " corrections";
+      if (shortened > 0)
+        out << ", " << shortened << " of them halved for the wall to hold its shape";
+      return out.str();
     }
   };
 
@@ -70,10 +143,12 @@ namespace Copos::Aneurysm
    * the outer nodes stand over them at the thickness at rest. With @f$ x(X) @f$ the
    * equilibrium under the pressure, the backward displacement iteration of Sellier
    * corrects @f$ X \leftarrow X - \omega (x(X) - x_{obs}) @f$, with the relaxation of
-   * Aitken, until the lumen is the observed one. The rims stay in their planes.
+   * Aitken, until the lumen is the observed one. The rims stay in their planes. A
+   * correction on whose shape the wall finds no equilibrium is halved and tried again.
    *
    * It ends by loading the unloaded wall again from zero, which is the check: the lumen
-   * and the volume of the sac must come back.
+   * and the volume of the sac must come back. A search that uses all its corrections
+   * still ends so, and its report tells whether the goals of the protocol are met.
    *
    * @param[in,out] wall Wall built over the observed lumen; it ends at rest on the
    *                unloaded shape, with the unknowns of the pressure.
@@ -86,6 +161,7 @@ namespace Copos::Aneurysm
     const std::vector<Vector3> observed = wall.getSurface().points;
     const auto& surface = wall.getSurface();
     PreloadReport report;
+    report.tolerance = options.tolerance;
     report.sacVolume = wall.getSacVolume(observed);
 
     const auto getDistances = [&](std::vector<Vector3>& distance) {
@@ -140,17 +216,31 @@ namespace Copos::Aneurysm
       std::vector<Vector3> present(2 * count);
       for (int n = 0; n < 2 * count; ++n)
         present[n] = wall.getPosition(n);
-      for (int v = 0; v < count; ++v)
-        rest[v] -= relaxation * distance[v];
-      wall.setReference(rest);
-      Eigen::VectorXd state = wall.getState();
-      for (int n = 0; n < 2 * count; ++n)
-        state.segment<3>(ShellWall::Unknowns * n) = present[n] - wall.getReference()[n];
-      wall.setState(state);
-      if (!wall.solveStatic(options.pressure).isConverged)
+      const std::vector<Vector3> kept = rest;
+      const Eigen::VectorXd unknowns = wall.getState();
+      // A correction that is too long leaves a shape on which Newton finds no
+      // equilibrium from the present one: it is taken back and halved.
+      for (int halving = 0;; ++halving)
       {
-        throw std::runtime_error(
-          "The wall does not hold the pressure on a corrected shape.");
+        for (int v = 0; v < count; ++v)
+          rest[v] -= relaxation * distance[v];
+        wall.setReference(rest);
+        Eigen::VectorXd state = unknowns;
+        for (int n = 0; n < 2 * count; ++n)
+        {
+          state.segment<3>(ShellWall::Unknowns * n) = present[n] - wall.getReference()[n];
+        }
+        wall.setState(state);
+        if (wall.solveStatic(options.pressure).isConverged)
+          break;
+        if (halving >= options.halvings)
+        {
+          throw std::runtime_error(
+            "The wall does not hold the pressure on a corrected shape.");
+        }
+        rest = kept;
+        relaxation *= 0.5;
+        ++report.shortened;
       }
       report.iterations = it + 1;
     }

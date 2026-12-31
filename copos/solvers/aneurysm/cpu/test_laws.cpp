@@ -14,6 +14,11 @@
  * same wall. The run of the other sac has its own file. The control gives a run
  * another reference pressure with the file there: it must refuse to start, because
  * the state read balances a pressure that is not the one of the run.
+ *
+ * A state is accepted by the two goals of the protocol and not by the tolerance of the
+ * search of the unloaded shape: a search cut at two corrections must start the run.
+ * Its control is a search without corrections, which must stop the run and write no
+ * state.
  */
 #include "TestCase.h"
 
@@ -119,6 +124,44 @@ namespace Copos::Aneurysm::Test
     }
     check(
       isRefused, "G12 control: a run of another reference pressure refuses the state");
+
+    // The goals of the protocol accept a state, and not the tolerance of the search: a
+    // search of two corrections ends above it and within them, and the run starts.
+    static constexpr int ShortSearch = 2;
+    Case cut = makeCase(folders, "bif_h090", "S", "cut");
+    cut.steps = 1;
+    cut.preloadCorrections = ShortSearch;
+    const RunResult started = run(cut, BloodOptions(), makeQuiet());
+    std::printf(" search of %d corrections: %.5g D from the observed lumen\n",
+      started.preload.iterations, started.preload.rootMeanSquare);
+    check(!started.preload.isConverged && started.preload.iterations == ShortSearch &&
+        started.preload.rootMeanSquare > cut.preloadTolerance,
+      "G13 a search of two corrections ends above its tolerance",
+      started.preload.rootMeanSquare, cut.preloadTolerance);
+    check(started.preload.isAccepted() && !started.history.empty() &&
+        std::filesystem::exists(cut.results + "/preload_S.bin"),
+      "G14 within the goals of the protocol: the run starts and writes the state",
+      started.preload.rootMeanSquare, PreloadReport::DistanceGoal);
+
+    // Control: without corrections the observed shape is taken as the unloaded one.
+    // The run must stop, name the goal and the search, and write no state.
+    Case none = makeCase(folders, "bif_h090", "S", "uncorrected");
+    none.steps = 1;
+    none.preloadCorrections = 0;
+    std::string refusal;
+    try
+    {
+      run(none, BloodOptions(), makeQuiet());
+    }
+    catch (const std::runtime_error& error)
+    {
+      refusal = error.what();
+      std::printf(" control: %s\n", error.what());
+    }
+    check(refusal.find("misses its") != std::string::npos &&
+        refusal.find("did not reach its tolerance") != std::string::npos &&
+        !std::filesystem::exists(none.results + "/preload_S.bin"),
+      "G15 control: no correction misses the goals, and the state is not written");
     return Check::failures;
   }
 }

@@ -123,6 +123,16 @@ namespace Copos::Aneurysm
     bool correctsOutletProfile = true;
 
     std::string preload; ///< File of the state of the wall; empty computes it.
+
+    /// Most corrections of the search of the unloaded shape of the wall.
+    int preloadCorrections = PreloadOptions().iterations;
+
+    /**
+     * Distance to the observed lumen, over the diameter of the inlet, at which that
+     * search stops. It is not the goal of the protocol, which is PreloadReport's.
+     */
+    Real preloadTolerance = PreloadOptions().tolerance;
+
     std::string results = "results/aneurysm"; ///< Folder of the results.
     std::size_t saveEvery = 0; ///< Steps between fields written; zero writes none.
 
@@ -167,6 +177,9 @@ namespace Copos::Aneurysm
       Run::readOption(p + "coupling_largest_change", largestChange, 0.0);
       Run::readOption(p + "outlet_profile_correction", correctsOutletProfile);
       Run::readOption(p + "preload", preload);
+      Run::readOption(p + "preload_corrections", preloadCorrections, 0);
+      Run::readOption(
+        p + "preload_tolerance", preloadTolerance, 0.0, PreloadReport::DistanceGoal);
       Run::readOption(p + "results", results);
       Run::readOption(p + "save_every", saveEvery);
       wall.sac = makeSac(sac);
@@ -297,6 +310,11 @@ namespace Copos::Aneurysm
    * the same sac wrote it, or else computes it and writes it there. The reference
    * pressure is applied here once: the run starts with the blood at that pressure.
    *
+   * A state, read or computed, is accepted when it meets the two goals of the protocol
+   * (PreloadReport::isAccepted). A search that ends within them but above its own
+   * tolerance warns and the run goes on. A state that misses a goal stops the run and
+   * is not written.
+   *
    * @param[in] data Data of the run.
    * @param[in] lumen Wall of the mesh.
    * @param[in] pressure Reference pressure of the lumen (Pa).
@@ -333,23 +351,35 @@ namespace Copos::Aneurysm
       if (report.sacVolume > 0)
         report.sacVolumeError = wall.getSacVolume(wall.getLumen()) / report.sacVolume - 1;
       report.largestDisplacement = wall.getLargestDisplacement();
+      if (!report.isAccepted())
+      {
+        throw std::runtime_error("The preload " + report.describeGoals() +
+          "; its state was read from " + path + ". Remove it to compute another.");
+      }
+      return report;
     }
-    else
-    {
-      PreloadOptions options;
-      // The wall adds its own outer pressure, so the load here is that of the lumen.
-      options.pressure = pressure;
-      options.diameter = lumen.getDiameter();
-      report = recoverUnloaded(wall, options);
-      writePreload(own, wall, lumen.surface.points);
-    }
+    PreloadOptions options;
+    // The wall adds its own outer pressure, so the load here is that of the lumen.
+    options.pressure = pressure;
+    options.diameter = lumen.getDiameter();
+    options.iterations = data.preloadCorrections;
+    options.tolerance = data.preloadTolerance;
+    report = recoverUnloaded(wall, options);
     if (!report.isAccepted())
     {
-      throw std::runtime_error(
-        "The preload misses its goals: distance to the observed lumen " +
-        std::to_string(report.rootMeanSquare) + " D (goal 0.01) and volume of the sac " +
-        std::to_string(report.sacVolumeError) + " (goal 0.01).");
+      throw std::runtime_error("The preload " + report.describeGoals() + "; " +
+        report.describeSearch() +
+        (report.isConverged ? "." : ". -aneurysm_preload_corrections gives more."));
     }
+    if (!report.isConverged)
+    {
+      Rodin::Alert::Warning()
+        << "The preload " << report.describeGoals() << ", but " << report.describeSearch()
+        << ". The run goes on from that state; -aneurysm_preload_corrections gives "
+           "more corrections."
+        << Rodin::Alert::Raise;
+    }
+    writePreload(own, wall, lumen.surface.points);
     return report;
   }
 

@@ -6,11 +6,14 @@
  */
 /**
  * @file test_preload.cpp
- * @brief Checks of the unloaded shape, of its file, of the windkessel and of the
- *        traction of the start of the coupling.
+ * @brief Checks of the unloaded shape, of its file, of its acceptance by the goals of
+ *        the protocol, of a correction that the wall does not hold, of the windkessel
+ *        and of the traction of the start of the coupling.
  */
 #include <cstdio>
 #include <filesystem>
+#include <limits>
+#include <memory>
 
 #include "../atrium/gpu/Check.h"
 #include "Copos/Aneurysm/Preload.h"
@@ -25,6 +28,49 @@ using Copos::Check::larger;
 namespace
 {
   constexpr Real Pressure = 12000.0; ///< Ninety millimetres of mercury (Pa).
+
+  /**
+   * @brief Solver of the wall that gives no solution for two solves in a row.
+   *
+   * It stands for a shape on which the wall finds no equilibrium: Newton gives a solve
+   * up when new factors return a correction that is not finite. The first of the two
+   * may meet the factors kept from the solve before, and the second meets new ones.
+   */
+  class FailingSolver final : public WallLinearSolver
+  {
+    public:
+      bool factorize(const Eigen::SparseMatrix<Real>& matrix) override
+      {
+        return m_solver.factorize(matrix);
+      }
+
+      Eigen::VectorXd solve(const Eigen::VectorXd& rhs) override
+      {
+        Eigen::VectorXd solution = m_solver.solve(rhs);
+        static constexpr int Failures = 2;
+        if (m_calls >= m_first && m_calls < m_first + Failures)
+          solution.setConstant(std::numeric_limits<Real>::quiet_NaN());
+        ++m_calls;
+        return solution;
+      }
+
+      /// @brief Solves asked so far. @return Their number.
+      int getCalls() const
+      {
+        return m_calls;
+      }
+
+      /// @brief Says which solves fail. @param[in] first Number of the first one.
+      void failFrom(int first)
+      {
+        m_first = first;
+      }
+
+    private:
+      EigenWallSolver m_solver; ///< Solver that does the work.
+      int m_calls = 0; ///< Solves asked so far.
+      int m_first = std::numeric_limits<int>::max(); ///< First solve that fails.
+  };
 
   /// @brief Compliance pressure of a windkessel under a sinusoidal flow, exact.
   double getExactPressure(const WindkesselParameters& w, double start, double mean,
@@ -172,6 +218,112 @@ int main()
       largest = larger(largest, coupling.getMeshDisplacement(v).norm());
     check(largest < 1e-4 * options.diameter,
       "P3 the mesh of the blood starts unmoved (m)", largest);
+  }
+
+  // P5: a search cut short. The two goals of the protocol accept a state, and not the
+  // tolerance of the search, which is a thousand times tighter than the distance asked.
+  {
+    ShellParameters parameters;
+    parameters.sac = makeFlexibleSac();
+    const LumenSurface surface = Test::makeTube(2.0e-3, 12.0e-3, 16, 16, 0.5);
+    const auto search = [&](const PreloadOptions& options) {
+      ShellWall wall(surface, parameters);
+      return recoverUnloaded(wall, options);
+    };
+    PreloadOptions options;
+    options.pressure = Pressure;
+    const PreloadReport whole = search(options);
+    static constexpr int Short = 2;
+    options.iterations = Short;
+    const PreloadReport cut = search(options);
+    std::printf(" whole search %d corrections, %.3g D; cut at %d: %.3g D, volume %.3g\n",
+      whole.iterations, whole.rootMeanSquare, cut.iterations, cut.rootMeanSquare,
+      cut.sacVolumeError);
+    check(!cut.isConverged && cut.iterations == Short &&
+        cut.rootMeanSquare > options.tolerance,
+      "P5 two corrections end above the tolerance of the search", cut.rootMeanSquare);
+    check(cut.isAccepted(), "P5 and within the two goals: the state is accepted",
+      cut.rootMeanSquare, PreloadReport::DistanceGoal);
+    check(cut.describeGoals().starts_with("meets its two goals") &&
+        cut.describeSearch().find("did not reach its tolerance of 1e-05 D in 2") !=
+          std::string::npos,
+      "P5 its report says that the goals are met and the search is not converged");
+    std::printf(
+      "  %s, but %s\n", cut.describeGoals().c_str(), cut.describeSearch().c_str());
+
+    // The tolerance is that of the options: a looser one ends the search sooner.
+    static constexpr Real Loose = 1.0e-3;
+    options.iterations = PreloadOptions().iterations;
+    options.tolerance = Loose;
+    const PreloadReport sooner = search(options);
+    check(sooner.isConverged && sooner.iterations < whole.iterations &&
+        sooner.rootMeanSquare > whole.rootMeanSquare && sooner.rootMeanSquare < Loose,
+      "P5 a tolerance of 1e-3 D ends the search sooner, corrections", sooner.iterations,
+      whole.iterations);
+
+    // Controls: without corrections the observed shape is the one loaded, and the
+    // report names the goals that it misses; a report names the only one missed.
+    options.iterations = 0;
+    options.tolerance = PreloadOptions().tolerance;
+    const PreloadReport none = search(options);
+    std::printf(
+      "  %s; %s\n", none.describeGoals().c_str(), none.describeSearch().c_str());
+    check(!none.isAccepted() && !none.meetsDistanceGoal() && !none.isConverged,
+      "P5 control: no correction misses the goal of distance", none.rootMeanSquare,
+      PreloadReport::DistanceGoal);
+    check(none.describeGoals().starts_with("misses") &&
+        none.describeSearch().find("did not reach") != std::string::npos,
+      "P5 control: and its report says so, and that the search is not converged");
+    PreloadReport far = whole;
+    far.rootMeanSquare = 2 * PreloadReport::DistanceGoal;
+    PreloadReport swollen = whole;
+    swollen.sacVolumeError = -2 * PreloadReport::VolumeGoal;
+    check(!far.isAccepted() &&
+        far.describeGoals().starts_with("misses its goal of distance") &&
+        far.describeSearch().find("reached") != std::string::npos,
+      "P5 control: a converged search far from the lumen misses the distance alone");
+    check(!swollen.isAccepted() &&
+        swollen.describeGoals().starts_with("misses its goal of volume"),
+      "P5 control: a sac of another volume misses the volume alone");
+  }
+
+  // P6: a correction on whose shape the wall finds no equilibrium is taken back and
+  // halved. The solver fails the first solve after the load, that of the first
+  // correction, which is found by counting the solves of the load alone.
+  {
+    ShellParameters parameters;
+    parameters.sac = makeFlexibleSac();
+    const LumenSurface surface = Test::makeTube(2.0e-3, 12.0e-3, 16, 16, 0.5);
+    PreloadOptions options;
+    options.pressure = Pressure;
+    const auto counter = std::make_shared<FailingSolver>();
+    ShellWall loaded(surface, parameters);
+    loaded.setLinearSolver(counter);
+    loaded.solveStatic(Pressure, options.increments);
+    const auto search = [&](int halvings) {
+      const auto solver = std::make_shared<FailingSolver>();
+      solver->failFrom(counter->getCalls());
+      ShellWall wall(surface, parameters);
+      wall.setLinearSolver(solver);
+      options.halvings = halvings;
+      return recoverUnloaded(wall, options);
+    };
+    const PreloadReport halved = search(PreloadOptions().halvings);
+    std::printf("  %s\n", halved.describeSearch().c_str());
+    check(halved.shortened == 1,
+      "P6 the correction that the wall does not hold is halved", halved.shortened, 1);
+    check(halved.isConverged && halved.isAccepted(),
+      "P6 and the search goes on to its tolerance", halved.rootMeanSquare);
+    bool isGivenUp = false;
+    try
+    {
+      search(0);
+    }
+    catch (const std::runtime_error&)
+    {
+      isGivenUp = true;
+    }
+    check(isGivenUp, "P6 control: without the halving the search stops there");
   }
 
   // P4: the windkessel. Order one against the exact pressure, the energy of each step,
