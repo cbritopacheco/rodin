@@ -107,9 +107,10 @@ namespace Rodin::Solid
       /**
        * @brief Evaluates the tangent at the point bound to the law.
        * @param law Prepared constitutive law.
+       * @returns This object.
        */
       template <class Law>
-      void setLaw(const Law& law)
+      TangentModuli& setLaw(const Law& law)
       {
         const auto& state = law.getKinematicState();
         const auto& F = state.getDeformationGradient();
@@ -136,6 +137,7 @@ namespace Rodin::Solid
             }
           }
         }
+        return *this;
       }
 
       /**

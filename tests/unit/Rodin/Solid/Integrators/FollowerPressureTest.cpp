@@ -15,8 +15,6 @@ using namespace Rodin::Variational;
 
 TEST(Rodin_Solid_FollowerPressure, AffineLoadAndEveryTangentColumn)
 {
-  // These integrators claim P1 segment/triangle faces, so test both supported
-  // dimensions; higher-order and quadrilateral faces are outside that contract.
   for (const auto geometry : {Polytope::Type::Triangle, Polytope::Type::Tetrahedron})
   {
     SCOPED_TRACE(static_cast<int>(geometry));
@@ -140,5 +138,64 @@ TEST(Rodin_Solid_FollowerPressure, AffineLoadAndEveryTangentColumn)
       }
       pressure /= 2;
     }
+  }
+}
+
+/// @brief Checks the pressure tangent on a quadratically deformed boundary.
+TEST(Rodin_Solid_FollowerPressure, QuadraticFaceTangent)
+{
+  for (const auto geometry :
+    {Polytope::Type::Triangle, Polytope::Type::Tetrahedron, Polytope::Type::Hexahedron})
+  {
+    SCOPED_TRACE(static_cast<int>(geometry));
+    const size_t dim = Polytope::Traits(geometry).getDimension();
+    auto mesh = LocalMesh::UniformGrid(geometry, Array<size_t>::Constant(dim, 2));
+    for (size_t d = 1; d <= dim; ++d)
+    {
+      for (size_t lower = 0; lower < d; ++lower)
+        mesh.getConnectivity().compute(d, lower);
+    }
+    mesh.getConnectivity().compute(dim - 1, dim);
+    H1<2, Math::SpatialVector<Real>> space(
+      std::integral_constant<size_t, 2>{}, mesh, dim);
+    TrialFunction u(space);
+    TestFunction v(space);
+    GridFunction displacement(space);
+    displacement = [](const Point& p) {
+      auto x = p.getPhysicalCoordinates();
+      for (size_t i = 0; i < x.size(); ++i)
+        x(i) = 0.03 * x(i) * (1 - x(i));
+      return x;
+    };
+    Real pressure = 2.3;
+    Solid::FollowerPressureForce force(pressure, v, displacement);
+    Solid::FollowerPressureTangent tangent(pressure, u, v, displacement);
+    auto face = mesh.getBoundary();
+    ASSERT_TRUE(face);
+    const auto& dofs = space.getDOFs(dim - 1, face->getIndex());
+    const size_t count = static_cast<size_t>(dofs.size());
+    tangent.setPolytope(*face);
+    constexpr Real Step = 1e-6;
+    Real largest = 0;
+    for (size_t tr = 0; tr < count; ++tr)
+    {
+      const Index index = dofs[tr];
+      const Real saved = displacement[index];
+      displacement[index] = saved + Step;
+      force.setPolytope(*face);
+      Math::Vector<Real> plus(count);
+      for (size_t te = 0; te < count; ++te)
+        plus(te) = force.integrate(te);
+      displacement[index] = saved - Step;
+      force.setPolytope(*face);
+      for (size_t te = 0; te < count; ++te)
+      {
+        const Real derivative = (plus(te) - force.integrate(te)) / (2 * Step);
+        largest = std::max(largest, std::abs(derivative));
+        EXPECT_NEAR(tangent.integrate(tr, te), derivative, 1e-8);
+      }
+      displacement[index] = saved;
+    }
+    EXPECT_GT(largest, 0);
   }
 }
