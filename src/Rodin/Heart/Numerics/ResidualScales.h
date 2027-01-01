@@ -8,13 +8,13 @@
  * @file ResidualScales.h
  * @brief Row scales of the Newton residual shared by the 0D ventricular models.
  */
-#ifndef RODIN_HEART_CCMLC2014_NUMERICS_RESIDUALSCALES_H
-#define RODIN_HEART_CCMLC2014_NUMERICS_RESIDUALSCALES_H
+#ifndef RODIN_HEART_NUMERICS_RESIDUALSCALES_H
+#define RODIN_HEART_NUMERICS_RESIDUALSCALES_H
 
 #include <limits>
 #include <numbers>
 
-namespace Rodin::Heart::CCMLC2014::Numerics
+namespace Rodin::Heart::Numerics
 {
   /**
    * @brief Scales of the cavity, Windkessel and active rows.
@@ -34,9 +34,8 @@ namespace Rodin::Heart::CCMLC2014::Numerics
    * @param scales Vector of scales, sized by the caller.
    */
   template <class Variable, class Input, class DenseVector>
-  void evaluateSharedResidualScales(const Input& input,
-    typename DenseVector::Scalar stress, typename DenseVector::Scalar dt,
-    DenseVector& scales)
+  void getResidualScales(const Input& input, typename DenseVector::Scalar stress,
+    typename DenseVector::Scalar dt, DenseVector& scales)
   {
     using Scalar = typename DenseVector::Scalar;
     const auto stressOr = [&](

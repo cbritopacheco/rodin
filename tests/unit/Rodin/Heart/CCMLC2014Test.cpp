@@ -462,6 +462,8 @@ TEST(CCMLC2014Test, StepConvergesAndAdvancesTime)
   model.initialize(initial);
 
   const Real dt = 1e-3;
+  EXPECT_THROW(model.step(0), Alert::Exception);
+  EXPECT_THROW(model.step(-dt), Alert::Exception);
   const auto report = model.step(dt);
   EXPECT_TRUE(report.converged);
   EXPECT_NEAR(model.getState().t, dt, 1e-14);
@@ -1234,8 +1236,8 @@ TEST(CCMLC2014Test, StandaloneValveBranchTransitions)
 TEST(CCMLC2014Test, TimeCoefficientsAreConsistentOnVariableSteps)
 {
   using Heart::CCMLC2014::Model::TimeScheme;
-  using Heart::CCMLC2014::Numerics::getTimeCoefficients;
-  using Heart::CCMLC2014::Numerics::timeDerivative;
+  using Heart::Numerics::getTimeCoefficients;
+  using Heart::Numerics::timeDerivative;
 
   const auto q = [](Real t) { return 2.0 - 3.0 * t + 5.0 * t * t; };
   const auto dq = [](Real t) { return -3.0 + 10.0 * t; };

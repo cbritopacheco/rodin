@@ -19,6 +19,8 @@
 #include <cassert>
 #include <cmath>
 
+#include "Rodin/Alert/MemberFunctionException.h"
+#include "Rodin/Alert/Raise.h"
 #include "Rodin/Math/LinearSystem.h"
 #include "Rodin/Math/Matrix.h"
 #include "Rodin/Math/Vector.h"
@@ -211,7 +213,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
           m_solver(m_problem),
           m_newton(m_solver)
       {
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
       }
 
       /**
@@ -288,7 +290,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
       void initialize(const State& initial)
       {
         m_state = initial;
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
         m_report = {};
 
         if (initial.gamma > Scalar(0))
@@ -330,7 +332,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
           m_state.w = std::max<Scalar>(m_input.m0(m_state.ec), Scalar(0));
 
         m_history.nm1 = m_state;
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
       }
 
       /**
@@ -340,11 +342,15 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       Report step(const Scalar dt)
       {
-        assert(dt > Scalar(0));
+        if (!(dt > 0) || !std::isfinite(dt))
+        {
+          Alert::MemberFunctionException(*this, __func__)
+            << "The time step must be finite and positive." << Alert::Raise;
+        }
 
         m_history.n = m_state;
 
-        m_x = packUnknowns(m_history.n);
+        m_x = pack(m_history.n);
 
         m_problem.setCurrent(m_x);
         m_problem.setStepData(m_history, m_history.n.t + dt, dt);
@@ -362,7 +368,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
         {
           m_history.nm2 = m_history.nm1;
           m_history.nm1 = m_history.n;
-          m_state = unpackUnknownsIntoState(m_x, m_state, m_history.n.t + dt);
+          m_state = unpack(m_x, m_state, m_history.n.t + dt);
         }
 
         return m_report;
@@ -414,7 +420,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
        * @param s State whose unknowns are packed.
        * @returns Vector of the state variables in the nonlinear-system ordering.
        */
-      static DenseVector packUnknowns(const State& s)
+      static DenseVector pack(const State& s)
       {
         DenseVector x(Model::NumberOfVariables);
         x[Model::RadialDisplacement] = s.y;
@@ -436,8 +442,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
        * @returns State reconstructed from the unknown vector, base state, and supplied time.
        */
 
-      static State unpackUnknownsIntoState(
-          const DenseVector& x, const State& base, Scalar t)
+      static State unpack(const DenseVector& x, const State& base, Scalar t)
       {
         State s = base;
         s.y = x[Model::RadialDisplacement];
@@ -446,7 +451,11 @@ namespace Rodin::Heart::CCMLC2014::Solver
         s.par = x[Model::ArterialPressure];
         s.pd = x[Model::DistalPressure];
         s.ec = x[Model::FiberDeformation];
-        s.kc = normalizeActiveStiffness(x[Model::ActiveStiffness]);
+        // Clip negative roundoff only, in active-stiffness units.
+        constexpr Scalar Roundoff = Scalar(1e-14);
+        s.kc = x[Model::ActiveStiffness];
+        if (s.kc < Scalar(0) && s.kc > -Roundoff)
+          s.kc = Scalar(0);
         s.tauc = x[Model::ActiveStress];
         s.w = x[Model::LoadDependentRelaxation];
         s.gamma = std::sqrt(std::max<Scalar>(s.kc, Scalar(0)));
@@ -454,23 +463,8 @@ namespace Rodin::Heart::CCMLC2014::Solver
         s.t = t;
         return s;
       }
-      /**
-       * @brief Clips small negative active stiffness caused by roundoff.
-       * @param kc Active stiffness to normalize.
-       * @returns Zero for a negative stiffness within the roundoff tolerance; otherwise the supplied stiffness.
-       */
-
-      static Scalar normalizeActiveStiffness(Scalar kc)
-      {
-        if (kc < Scalar(0) && std::abs(kc) < NegativeStiffnessRoundoffTolerance)
-          return Scalar(0);
-        return kc;
-      }
 
     private:
-      /// @brief Absolute tolerance in active-stiffness units for clipping small negative values; heuristic.
-      static constexpr Scalar NegativeStiffnessRoundoffTolerance = Scalar(1e-14);
-
       Input m_input;
       State m_state;
       History m_history;

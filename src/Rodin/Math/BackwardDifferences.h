@@ -15,9 +15,11 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <stdexcept>
+#include <cmath>
 
-#include <Rodin/Types.h>
+#include "Rodin/Alert/MemberFunctionException.h"
+#include "Rodin/Alert/Raise.h"
+#include "Rodin/Types.h"
 
 namespace Rodin::Math
 {
@@ -61,8 +63,8 @@ namespace Rodin::Math
       {
         if (order < 1 || order > MaximumOrder)
         {
-          throw std::invalid_argument(
-            "The order of the backward differences is 1, 2 or 3.");
+          Alert::MemberFunctionException(*this, __func__)
+            << "The order must lie between 1 and " << MaximumOrder << "." << Alert::Raise;
         }
       }
 
@@ -72,11 +74,15 @@ namespace Rodin::Math
        * It can be called again with another length when a step is rejected.
        *
        * @param[in] dt Length of the step.
+       * @returns This object.
        */
-      void setStep(Real dt)
+      BackwardDifferences& setStep(Real dt)
       {
-        if (!(dt > 0))
-          throw std::invalid_argument("The time step must be positive.");
+        if (!(dt > 0) || !std::isfinite(dt))
+        {
+          Alert::MemberFunctionException(*this, __func__)
+            << "The time step must be finite and positive." << Alert::Raise;
+        }
         m_steps[0] = dt;
         const size_t order = getOrder();
         // How long before the end of the step each value was.
@@ -100,6 +106,7 @@ namespace Rodin::Math
         m_massStep = dt / mass;
         for (size_t k = 0; k < order; ++k)
           m_history[k] = m_extrapolation[k] * m_massStep / age[k];
+        return *this;
       }
 
       /// @brief Accepts the step: its value is the last known one from now on.

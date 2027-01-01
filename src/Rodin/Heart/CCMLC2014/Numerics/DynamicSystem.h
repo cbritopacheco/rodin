@@ -26,8 +26,8 @@
 #include <utility>
 
 #include "Rodin/Heart/CCMLC2014/Model/State.h"
-#include "Rodin/Heart/CCMLC2014/Numerics/ResidualScales.h"
-#include "Rodin/Heart/CCMLC2014/Numerics/TimeIntegration.h"
+#include "Rodin/Heart/Numerics/ResidualScales.h"
+#include "Rodin/Heart/Numerics/TimeIntegration.h"
 #include "Rodin/Heart/CCMLC2014/Physics/ActiveRates.h"
 #include "Rodin/Heart/CCMLC2014/Physics/Windkessel.h"
 
@@ -324,7 +324,7 @@ namespace Rodin::Heart::CCMLC2014::Numerics
       /**
        * @brief Characteristic magnitude of each residual row.
        *
-       * Completes evaluateSharedResidualScales with the kinematic equation
+       * Completes Heart::Numerics::getResidualScales with the kinematic equation
        * (reference radius over one step) and the wall momentum balance (active
        * contractility, or the series stiffness of a passive wall).
        *
@@ -342,19 +342,19 @@ namespace Rodin::Heart::CCMLC2014::Numerics
         scales.resize(Model::NumberOfVariables);
         scales[Model::RadialDisplacement] = m_input.R0 / dt;
         scales[Model::RadialVelocity] = stress;
-        evaluateSharedResidualScales<Model::Variable>(m_input, stress, dt, scales);
+        Heart::Numerics::getResidualScales<Model::Variable>(m_input, stress, dt, scales);
       }
 
     private:
       /**
        * @brief Selects the discrete time-derivative coefficients.
        * @param data Evaluation data containing the current state and time history.
-       * @returns Coefficients of Numerics::getTimeCoefficients().
+       * @returns Coefficients of Heart::Numerics::getTimeCoefficients().
        */
       template <class EvalData>
       auto getTimeCoefficients(const EvalData& data) const
       {
-        return Numerics::getTimeCoefficients(
+        return Heart::Numerics::getTimeCoefficients(
           m_input.timeScheme, data.sn.t, data.snm1.t, data.dt);
       }
       /**

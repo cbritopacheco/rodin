@@ -58,10 +58,11 @@ lumped supply and/or an external coronary model through two lagged sources:
 (delivered to the wall). `CCMLC2014` has no such hooks, so the 3D drivers
 built on it do not return the coronary inflow to the 0D circulation.
 
-Shared by both models: the BE/BDF2 formulas (`Numerics/TimeIntegration.h`,
-variable-step), the active recruitment and rates (`Physics/ActiveRates.h`) and
-the row scales of the Newton residual (`Numerics/ResidualScales.h`), which make
-the tolerances dimensionless.
+Both models use `Heart/Numerics/TimeIntegration.h` to select backward Euler
+or variable-step BDF2. `Math::BackwardDifferences` computes the weights.
+`Heart/Numerics/ResidualScales.h` supplies the common row scales that make
+Newton tolerances dimensionless. The models share active recruitment and
+rates through `CCMLC2014/Physics/ActiveRates.h`.
 
 ## Level-set toolkit
 

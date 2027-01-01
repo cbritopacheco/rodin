@@ -36,8 +36,8 @@
 #include <numbers>
 #include <utility>
 
-#include "Rodin/Heart/CCMLC2014/Numerics/ResidualScales.h"
-#include "Rodin/Heart/CCMLC2014/Numerics/TimeIntegration.h"
+#include "Rodin/Heart/Numerics/ResidualScales.h"
+#include "Rodin/Heart/Numerics/TimeIntegration.h"
 #include "Rodin/Heart/CCMLC2014/Physics/ActiveRates.h"
 #include "Rodin/Heart/CCMLC2014/Physics/Windkessel.h"
 #include "Rodin/Heart/PoroelasticSphere/Model/State.h"
@@ -47,7 +47,7 @@
 
 namespace Rodin::Heart::PoroelasticSphere::Numerics
 {
-  using CCMLC2014::Numerics::timeDerivative;
+  using Heart::Numerics::timeDerivative;
   using CCMLC2014::Physics::activeStretch;
   using CCMLC2014::Physics::evaluateActiveRates;
 
@@ -328,7 +328,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
       /**
        * @brief Characteristic magnitude of each residual row.
        *
-       * Completes CCMLC2014::Numerics::evaluateSharedResidualScales with the
+       * Completes Heart::Numerics::getResidualScales with the
        * shell equilibrium (storage pressure scale) and the blood-volume
        * balance (reference porosity over one step).
        *
@@ -344,7 +344,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
         scales[Model::RadialDisplacement] = m_input.storagePressureScale;
         scales[Model::Porosity] =
           (m_input.phi0 > Scalar(0) ? m_input.phi0 : Scalar(1)) / dt;
-        CCMLC2014::Numerics::evaluateSharedResidualScales<Model::Variable>(
+        Heart::Numerics::getResidualScales<Model::Variable>(
           m_input, m_input.storagePressureScale, dt, scales);
       }
 
@@ -356,7 +356,7 @@ namespace Rodin::Heart::PoroelasticSphere::Numerics
       template <class EvalData>
       auto getTimeCoefficients(const EvalData& data) const
       {
-        return CCMLC2014::Numerics::getTimeCoefficients(
+        return Heart::Numerics::getTimeCoefficients(
           m_input.timeScheme, data.sn.t, data.snm1.t, data.dt);
       }
 

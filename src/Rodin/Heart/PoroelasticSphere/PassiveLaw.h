@@ -148,6 +148,10 @@ namespace Rodin::Heart
     }
   };
 
+}
+
+namespace Rodin::Heart::PoroelasticSphere
+{
   /**
    * @brief CCMLC2014 reduced-invariant passive stress on the radial kinematics.
    *
@@ -166,7 +170,7 @@ namespace Rodin::Heart
    * @tparam Scalar Scalar numeric type.
    */
   template <class Scalar>
-  struct PoroelasticSpherePassiveLaw
+  struct PassiveLaw
   {
     /**
      * @brief Evaluate the radial Piola components and their tangent.

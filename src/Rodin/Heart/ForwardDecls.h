@@ -51,7 +51,7 @@ namespace Rodin::Heart
    * with the Usyk-type passive energy, the CCMLC2014 active, valve and
    * circulation laws, exponential pore storage and shear-dependent venous
    * drainage. The CCMLC2014 reduced-invariant energy remains available
-   * through HolzapfelReducedLaw / PoroelasticSpherePassiveLaw.
+   * through HolzapfelReducedLaw / PoroelasticSphere::PassiveLaw.
    *
    * @tparam PassiveEnergyLaw Passive energy law.
    * @tparam PassiveLaw Radial Piola stress operator.

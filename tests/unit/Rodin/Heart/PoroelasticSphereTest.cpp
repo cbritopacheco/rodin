@@ -22,7 +22,7 @@ namespace
 {
   using Model = Heart::PoroelasticSphereT<>;
   using PassiveLaw = Heart::UsykSpherePassiveLaw<Real>;
-  using HolzapfelLaw = Heart::PoroelasticSpherePassiveLaw<Real>;
+  using HolzapfelLaw = Heart::PoroelasticSphere::PassiveLaw<Real>;
   namespace Vars = Heart::PoroelasticSphere::Model;
 
   Model::Input makeGenericCardiacInput()
@@ -635,6 +635,8 @@ TEST(PoroelasticSphereTest, StepConvergesAndAdvancesTime)
   EXPECT_NEAR(model.getState().phi, cardiacInput.phi0, 1e-14);
 
   const Real dt = 1e-3;
+  EXPECT_THROW(model.step(0), Alert::Exception);
+  EXPECT_THROW(model.step(-dt), Alert::Exception);
   const auto report = model.step(dt);
   EXPECT_TRUE(report.converged);
   EXPECT_NEAR(model.getState().t, dt, 1e-14);

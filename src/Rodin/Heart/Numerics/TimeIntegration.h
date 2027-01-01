@@ -8,13 +8,20 @@
  * @file TimeIntegration.h
  * @brief Implicit time-derivative formulas shared by the 0D ventricular models.
  */
-#ifndef RODIN_HEART_CCMLC2014_NUMERICS_TIMEINTEGRATION_H
-#define RODIN_HEART_CCMLC2014_NUMERICS_TIMEINTEGRATION_H
+#ifndef RODIN_HEART_NUMERICS_TIMEINTEGRATION_H
+#define RODIN_HEART_NUMERICS_TIMEINTEGRATION_H
 
-#include "Rodin/Heart/CCMLC2014/Model/State.h"
+#include "Rodin/Math/BackwardDifferences.h"
 
-namespace Rodin::Heart::CCMLC2014::Numerics
+namespace Rodin::Heart::Numerics
 {
+  /// @brief Implicit time-integration scheme for the 0D state equations.
+  enum class TimeScheme
+  {
+    BackwardEuler, ///< First-order L-stable backward Euler.
+    BDF2 ///< Second-order stiffly-damped BDF2 with BE startup.
+  };
+
   /**
    * @brief Coefficients of @f$ \dot q_{n+1} = a_0 q_{n+1} + a_1 q_n + a_2 q_{n-1} @f$.
    *
@@ -58,16 +65,17 @@ namespace Rodin::Heart::CCMLC2014::Numerics
    */
   template <class Scalar>
   TimeCoefficients<Scalar> getTimeCoefficients(
-    Model::TimeScheme scheme, Scalar tn, Scalar tnm1, Scalar dt)
+    TimeScheme scheme, Scalar tn, Scalar tnm1, Scalar dt)
   {
     const Scalar dtPrevious = tn - tnm1;
-    if (scheme == Model::TimeScheme::BDF2 && dt < MaxBDF2StepRatio * dtPrevious)
-    {
-      const Scalar r = dt / dtPrevious;
-      return {(Scalar(1) + Scalar(2) * r) / ((Scalar(1) + r) * dt), -(Scalar(1) + r) / dt,
-        r * r / ((Scalar(1) + r) * dt)};
-    }
-    return {Scalar(1) / dt, -Scalar(1) / dt, Scalar(0)};
+    Math::BackwardDifferences bdf(2);
+    if (scheme == TimeScheme::BDF2 && dt < MaxBDF2StepRatio * dtPrevious)
+      bdf.setStep(dtPrevious).advance();
+    bdf.setStep(dt);
+    const Scalar current = Scalar(1) / Scalar(bdf.getMassStep());
+    const auto history = bdf.getHistory();
+    return {current, -current * Scalar(history[0]),
+      history.size() == 2 ? -current * Scalar(history[1]) : Scalar(0)};
   }
 
   /**

@@ -10,7 +10,7 @@
  */
 #include <cmath>
 #include <complex>
-#include <stdexcept>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -147,7 +147,9 @@ TEST(RodinMathBackwardDifferences, OnlyTheThirdOrderAmplifiesAnOscillation)
 
 TEST(RodinMathBackwardDifferences, WrongDataStops)
 {
-  EXPECT_THROW(BackwardDifferences(0), std::invalid_argument);
-  EXPECT_THROW(BackwardDifferences(4), std::invalid_argument);
-  EXPECT_THROW(BackwardDifferences(2).setStep(0), std::invalid_argument);
+  EXPECT_THROW(BackwardDifferences(0), Rodin::Alert::Exception);
+  EXPECT_THROW(BackwardDifferences(4), Rodin::Alert::Exception);
+  for (Real dt : {Real(0), Real(-1), std::numeric_limits<Real>::infinity(),
+         std::numeric_limits<Real>::quiet_NaN()})
+    EXPECT_THROW(BackwardDifferences(2).setStep(dt), Rodin::Alert::Exception);
 }

@@ -53,7 +53,7 @@ namespace Rodin::Heart::PoroelasticSphere::Model
   };
 
   /// @brief Implicit time-integration scheme (shared with CCMLC2014).
-  using TimeScheme = CCMLC2014::Model::TimeScheme;
+  using Heart::Numerics::TimeScheme;
 
   /// @brief Rheology of the Windkessel branch flows (shared with CCMLC2014).
   using WindkesselRheology = CCMLC2014::Model::WindkesselRheology;

@@ -21,6 +21,8 @@
 #include <cmath>
 #include <optional>
 
+#include "Rodin/Alert/MemberFunctionException.h"
+#include "Rodin/Alert/Raise.h"
 #include "Rodin/Math/LinearSystem.h"
 #include "Rodin/Math/Matrix.h"
 #include "Rodin/Math/Vector.h"
@@ -244,7 +246,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
           m_solver(m_problem),
           m_newton(m_solver)
       {
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
       }
 
       /**
@@ -327,7 +329,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
       void initialize(const State& initial)
       {
         m_state = initial;
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
         m_report = {};
 
         if (initial.phi <= Scalar(0))
@@ -370,7 +372,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         else
           m_state.w = std::max<Scalar>(m_input.m0(m_state.ec), Scalar(0));
 
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
 
         // Zero rates: both history levels equal the state, for any step size.
         m_history = {m_state, m_state, std::nullopt};
@@ -387,11 +389,15 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        */
       Report step(const Scalar dt)
       {
-        assert(dt > Scalar(0));
+        if (!(dt > 0) || !std::isfinite(dt))
+        {
+          Alert::MemberFunctionException(*this, __func__)
+            << "The time step must be finite and positive." << Alert::Raise;
+        }
 
         m_history.n = m_state;
 
-        m_x = packUnknowns(m_history.n);
+        m_x = pack(m_history.n);
 
         m_problem.setCurrent(m_x);
         m_problem.setStepData(m_history, m_history.n.t + dt, dt);
@@ -409,7 +415,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         {
           m_history.nm2 = m_history.nm1;
           m_history.nm1 = m_history.n;
-          m_state = unpackUnknownsIntoState(m_x, m_state, m_history.n.t + dt);
+          m_state = unpack(m_x, m_state, m_history.n.t + dt);
           updateExplicitQuantities();
         }
 
@@ -483,7 +489,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        * @param[in] s State to pack.
        * @return State variables in the nonlinear solver ordering.
        */
-      static DenseVector packUnknowns(const State& s)
+      static DenseVector pack(const State& s)
       {
         DenseVector x(Model::NumberOfVariables);
         x[Model::RadialDisplacement] = s.y;
@@ -504,8 +510,7 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
        * @param[in] t Time of the new state.
        * @return Updated state at the requested time.
        */
-      static State unpackUnknownsIntoState(
-        const DenseVector& x, const State& base, Scalar t)
+      static State unpack(const DenseVector& x, const State& base, Scalar t)
       {
         State s = base;
         s.y = x[Model::RadialDisplacement];
@@ -514,24 +519,17 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
         s.par = x[Model::ArterialPressure];
         s.pd = x[Model::DistalPressure];
         s.ec = x[Model::FiberDeformation];
-        s.kc = normalizeActiveStiffness(x[Model::ActiveStiffness]);
+        // Clip negative roundoff only, in active-stiffness units.
+        constexpr Scalar Roundoff = Scalar(1e-14);
+        s.kc = x[Model::ActiveStiffness];
+        if (s.kc < Scalar(0) && s.kc > -Roundoff)
+          s.kc = Scalar(0);
         s.tauc = x[Model::ActiveStress];
         s.w = x[Model::LoadDependentRelaxation];
         s.gamma = std::sqrt(std::max<Scalar>(s.kc, Scalar(0)));
         s.beta = (s.gamma > Scalar(0)) ? (s.tauc / s.gamma) : Scalar(0);
         s.t = t;
         return s;
-      }
-
-      /**
-       * @param[in] kc Active stiffness after the solve.
-       * @return Stiffness with small negative roundoff values set to zero.
-       */
-      static Scalar normalizeActiveStiffness(Scalar kc)
-      {
-        if (kc < Scalar(0) && std::abs(kc) < Scalar(1e-14))
-          return Scalar(0);
-        return kc;
       }
 
     private:
