@@ -1770,7 +1770,7 @@ namespace Rodin::Assembly
               }
 
               if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
-                !constraints.hasLift(trialFES.getDOFs(d, p)))
+                constraints.isHomogeneous(trialFES.getDOFs(d, p)))
               {
                 continue;
               }

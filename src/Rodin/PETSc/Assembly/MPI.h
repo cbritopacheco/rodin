@@ -641,7 +641,7 @@ namespace Rodin::Assembly
         // ------------------------
         // Local BFIs (owned elements only)
         // ------------------------
-        if (doMatrix || (liftBoundary && constraints.hasLift()))
+        if (doMatrix || (liftBoundary && !constraints.isHomogeneous()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -664,7 +664,7 @@ namespace Rodin::Assembly
               }
 
               if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
-                !constraints.hasLift(trialFES.getDOFs(d, idx)))
+                constraints.isHomogeneous(trialFES.getDOFs(d, idx)))
               {
                 continue;
               }
@@ -1140,7 +1140,7 @@ namespace Rodin::Assembly
         //   - global BFIs: owned test entity (rows owned), trial may be ghost
         // ------------------------
 
-        if (doMatrix || (liftBoundary && constraints.hasLift()))
+        if (doMatrix || (liftBoundary && !constraints.isHomogeneous()))
         {
           for (auto& bfi : pb.getLocalBFIs())
           {
@@ -1175,7 +1175,7 @@ namespace Rodin::Assembly
               }
 
               if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
-                !constraints.hasLift(uFES.getDOFs(d, idx), uOff))
+                constraints.isHomogeneous(uFES.getDOFs(d, idx), uOff))
               {
                 continue;
               }

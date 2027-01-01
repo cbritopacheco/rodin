@@ -28,21 +28,49 @@ TYPED_TEST(ConstraintContracts, DirichletLift)
   Assembly::ConstraintMap<Scalar> map(4);
   const std::array<Index, 2> dofs{0, 1};
   map.setFixed(0, Scalar(0));
-  EXPECT_FALSE(map.hasLift());
+  EXPECT_TRUE(map.isHomogeneous());
   map.setFixed(2, Scalar(3));
-  EXPECT_TRUE(map.hasLift());
-  EXPECT_FALSE(map.hasLift(dofs));
-  EXPECT_TRUE(map.hasLift(dofs, 2));
+  EXPECT_FALSE(map.isHomogeneous());
+  EXPECT_TRUE(map.isHomogeneous(dofs));
+  EXPECT_FALSE(map.isHomogeneous(dofs, 2));
   map.setFixed(2, Scalar(4));
   map.setFixed(1, Scalar(1));
   map.setFixed(2, Scalar(0));
-  EXPECT_FALSE(map.hasLift(dofs, 2));
-  EXPECT_TRUE(map.hasLift());
+  EXPECT_TRUE(map.isHomogeneous(dofs, 2));
+  EXPECT_FALSE(map.isHomogeneous());
   map.setFixed(1, Scalar(0));
-  EXPECT_FALSE(map.hasLift());
+  EXPECT_TRUE(map.isHomogeneous());
   map.setFixed(3, Scalar(1));
   map.reset(4);
-  EXPECT_FALSE(map.hasLift());
+  EXPECT_TRUE(map.isHomogeneous());
+}
+
+/// @brief Affine offsets propagate and cancel when identification rows are flattened.
+TYPED_TEST(ConstraintContracts, AffineHomogeneity)
+{
+  using Scalar = TypeParam;
+  using Map = Assembly::ConstraintMap<Scalar>;
+  using Entries = std::vector<typename Map::Entry>;
+  Map map(6);
+  const std::array<Index, 1> local{0};
+  map.setIdentification(1, Entries{{0, Scalar(2)}});
+  EXPECT_TRUE(map.isHomogeneous());
+  map.setIdentification(2, Entries{{1, Scalar(1)}}, Scalar(3));
+  EXPECT_FALSE(map.isHomogeneous());
+  EXPECT_FALSE(map.isHomogeneous(local, 2));
+  map.setIdentification(3, Entries{{2, Scalar(2)}}, Scalar(-6));
+  map.setIdentification(4, Entries{{2, Scalar(1)}});
+  map.finalize();
+  EXPECT_TRUE(map.isHomogeneous(local, 3));
+  EXPECT_FALSE(map.isHomogeneous(local, 4));
+  EXPECT_FALSE(map.isHomogeneous());
+  map.setFixed(0, Scalar(-1.5));
+  map.finalize();
+  EXPECT_TRUE(map.isFixed(2));
+  EXPECT_TRUE(map.isHomogeneous(local, 2));
+  EXPECT_FALSE(map.isHomogeneous(local, 1));
+  map.reset(6);
+  EXPECT_TRUE(map.isHomogeneous());
 }
 
 /// @brief Rejected constraints preserve existing fixed and identified rows.

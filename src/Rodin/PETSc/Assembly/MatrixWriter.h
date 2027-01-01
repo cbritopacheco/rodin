@@ -103,19 +103,24 @@ namespace Rodin::PETSc::Assembly
           m_values(nullptr)
       {
         PetscBool ready = PETSC_FALSE;
-        if (m_matrix)
-          check(MatAssembled(m_matrix, &ready));
+        if (!m_matrix)
+          return;
+        [[maybe_unused]] PetscErrorCode ierr = MatAssembled(m_matrix, &ready);
+        assert(ierr == PETSC_SUCCESS);
         if (ready)
         {
-          check(PetscObjectTypeCompare(
-            reinterpret_cast<PetscObject>(m_matrix), MATSEQAIJ, &ready));
+          ierr = PetscObjectTypeCompare(
+            reinterpret_cast<PetscObject>(m_matrix), MATSEQAIJ, &ready);
+          assert(ierr == PETSC_SUCCESS);
         }
         if (!ready)
           return;
-        check(MatGetRowIJ(m_matrix, 0, PETSC_FALSE, PETSC_FALSE, &m_rowCount, &m_rowBegin,
-          &m_columnOf, &ready));
+        ierr = MatGetRowIJ(m_matrix, 0, PETSC_FALSE, PETSC_FALSE, &m_rowCount,
+          &m_rowBegin, &m_columnOf, &ready);
+        assert(ierr == PETSC_SUCCESS);
         assert(ready);
-        check(MatSeqAIJGetArray(m_matrix, &m_values));
+        ierr = MatSeqAIJGetArray(m_matrix, &m_values);
+        assert(ierr == PETSC_SUCCESS);
       }
 
       /// @param[in] other Source whose internal references cannot be copied.
@@ -150,8 +155,10 @@ namespace Rodin::PETSc::Assembly
       {
         if (!isDirect())
         {
-          check(MatSetValues(m_matrix, static_cast<PetscInt>(rows.size()), rows.data(),
-            static_cast<PetscInt>(columns.size()), columns.data(), values, ADD_VALUES));
+          [[maybe_unused]] PetscErrorCode ierr =
+            MatSetValues(m_matrix, static_cast<PetscInt>(rows.size()), rows.data(),
+              static_cast<PetscInt>(columns.size()), columns.data(), values, ADD_VALUES);
+          assert(ierr == PETSC_SUCCESS);
           return;
         }
         m_columns.sort(columns);
@@ -235,13 +242,18 @@ namespace Rodin::PETSc::Assembly
       {
         if (!isDirect())
           return;
-        check(MatSeqAIJRestoreArray(m_matrix, &m_values));
+        [[maybe_unused]] PetscErrorCode ierr = MatSeqAIJRestoreArray(m_matrix, &m_values);
+        assert(ierr == PETSC_SUCCESS);
         PetscBool done = PETSC_FALSE;
-        check(MatRestoreRowIJ(m_matrix, 0, PETSC_FALSE, PETSC_FALSE, &m_rowCount,
-          &m_rowBegin, &m_columnOf, &done));
+        ierr = MatRestoreRowIJ(m_matrix, 0, PETSC_FALSE, PETSC_FALSE, &m_rowCount,
+          &m_rowBegin, &m_columnOf, &done);
+        assert(ierr == PETSC_SUCCESS);
         m_values = nullptr;
         for (const auto& [row, column, value] : m_missing)
-          check(MatSetValue(m_matrix, row, column, value, ADD_VALUES));
+        {
+          ierr = MatSetValue(m_matrix, row, column, value, ADD_VALUES);
+          assert(ierr == PETSC_SUCCESS);
+        }
         m_missing.clear();
       }
 
@@ -251,16 +263,6 @@ namespace Rodin::PETSc::Assembly
        * the place of a column is found by bisection.
        */
       static constexpr size_t LongRow = 32;
-
-      /**
-       * @brief Checks the result of a PETSc call.
-       * @param ierr Error code.
-       */
-      static void check(PetscErrorCode ierr)
-      {
-        assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
-      }
 
       ::Mat m_matrix;
 

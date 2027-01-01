@@ -79,25 +79,28 @@ namespace Rodin::PETSc::Assembly
        * @brief Sets the degrees of freedom of the test functions.
        * @param dofs Indices in the space of the test field.
        * @param offset Index in the system of the first degree of freedom of the field.
+       * @returns This object.
        */
       template <class DOFs>
-      void setRows(const DOFs& dofs, size_t offset = 0)
+      ElementMatrix& setRows(const DOFs& dofs, size_t offset = 0)
       {
         m_rowCount = expand(m_rows, dofs, offset, m_rowOf);
+        return *this;
       }
 
       /**
        * @brief Sets the degrees of freedom of the trial functions.
        * @param dofs Indices in the space of the trial field.
        * @param offset Index in the system of the first degree of freedom of the field.
+       * @returns This object.
        */
       template <class DOFs>
-      void setColumns(const DOFs& dofs, size_t offset = 0)
+      ElementMatrix& setColumns(const DOFs& dofs, size_t offset = 0)
       {
         m_columnCount = expand(m_columns, dofs, offset, m_columnOf);
         m_known.clear();
         if (!m_constraints)
-          return;
+          return *this;
         for (size_t j = 0; j < m_columnCount; ++j)
         {
           const Index column = static_cast<Index>(offset) + static_cast<Index>(dofs[j]);
@@ -109,6 +112,7 @@ namespace Rodin::PETSc::Assembly
           if (value != PetscScalar(0))
             m_known.emplace_back(j, value);
         }
+        return *this;
       }
 
       /**

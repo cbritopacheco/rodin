@@ -84,7 +84,7 @@ namespace Rodin::Assembly
         m_isIdentified.assign(size, false);
         m_identificationValues.assign(size, Scalar(0));
         m_identifiedRows.clear();
-        m_nonzeroCount = 0;
+        m_nonzeroFixed = 0;
 
         for (Index i = 0; i < static_cast<Index>(size); i++)
           m_identity[static_cast<size_t>(i)] = {i, Scalar(1)};
@@ -133,26 +133,33 @@ namespace Rodin::Assembly
       }
 
       /**
-       * @brief Tests whether the Dirichlet lift is nonzero.
-       * @returns Whether any fixed DOF has a nonzero value.
+       * @brief Tests whether the zero vector satisfies all constraints.
+       * @returns True if all fixed values and identification constants vanish.
        */
-      bool hasLift() const
+      bool isHomogeneous() const
       {
-        return m_nonzeroCount != 0;
+        return m_nonzeroFixed == 0 &&
+          std::all_of(m_identifiedRows.begin(), m_identifiedRows.end(),
+            [&](Index i) { return getIdentificationValue(i) == Scalar(0); });
       }
 
       /**
-       * @brief Tests whether some DOF of an element is fixed to a value other than zero.
+       * @brief Tests the constraint rows of an element at the zero vector.
+       *
+       * After finalize(), the constants include contributions from fixed
+       * masters and transitive identifications.
        * @param dofs Indices in the space of the field.
        * @param offset Index of the first DOF of the field.
-       * @returns Whether the Dirichlet lift is nonzero on this element.
+       * @returns True if every selected constraint has zero constant term.
        */
       template <class DOFs>
-      bool hasLift(const DOFs& dofs, size_t offset = 0) const
+      bool isHomogeneous(const DOFs& dofs, size_t offset = 0) const
       {
-        return std::any_of(dofs.begin(), dofs.end(), [&](Index local) {
+        return std::all_of(dofs.begin(), dofs.end(), [&](Index local) {
           const Index i = static_cast<Index>(offset) + local;
-          return isFixed(i) && getFixedValue(i) != Scalar(0);
+          if (isFixed(i))
+            return getFixedValue(i) == Scalar(0);
+          return getIdentificationValue(i) == Scalar(0);
         });
       }
 
@@ -207,10 +214,10 @@ namespace Rodin::Assembly
 
         auto& fixed = m_fixed[static_cast<size_t>(i)];
         if (fixed && *fixed != Scalar(0))
-          --m_nonzeroCount;
+          --m_nonzeroFixed;
         fixed = value;
         if (value != Scalar(0))
-          ++m_nonzeroCount;
+          ++m_nonzeroFixed;
       }
 
       /**
@@ -617,7 +624,7 @@ namespace Rodin::Assembly
       std::vector<bool> m_isIdentified;
       std::vector<Scalar> m_identificationValues;
       std::vector<Index> m_identifiedRows;
-      size_t m_nonzeroCount = 0;
+      size_t m_nonzeroFixed = 0;
   };
 }
 
