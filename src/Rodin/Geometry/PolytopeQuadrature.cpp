@@ -17,16 +17,7 @@ namespace Rodin::Geometry
     assign(polytope, qf);
   }
 
-  void PolytopeQuadrature::bind(std::unique_ptr<PolytopeQuadrature>& quadrature,
-    const Polytope& polytope, const QF::QuadratureFormula& qf)
-  {
-    if (quadrature)
-      quadrature->assign(polytope, qf);
-    else
-      quadrature = std::make_unique<PolytopeQuadrature>(polytope, qf);
-  }
-
-  void PolytopeQuadrature::assign(
+  PolytopeQuadrature& PolytopeQuadrature::assign(
     const Polytope& polytope, const QF::QuadratureFormula& qf)
   {
     m_qf = &qf;
@@ -37,5 +28,6 @@ namespace Rodin::Geometry
     m_ps.reserve(count);
     for (size_t qp = 0; qp < count; ++qp)
       m_ps.emplace_back(m_jacobians[qp], polytope, qf, qp, qp ? &m_ps.front() : nullptr);
+    return *this;
   }
 }

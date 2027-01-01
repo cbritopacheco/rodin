@@ -183,7 +183,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t nte = integrand.getDOFs(polytope);
 
@@ -435,7 +438,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t nte = integrand.getDOFs(polytope);
 
@@ -735,7 +741,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -1222,7 +1231,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -1662,7 +1674,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -2073,7 +2088,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -2345,7 +2363,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -2683,7 +2704,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -3062,7 +3086,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -3575,7 +3602,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -4046,7 +4076,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);
@@ -4395,7 +4428,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const H1Element<KTrial, ScalarType> trialScalarElement(geometry);
         const H1Element<KTest, ScalarType> testScalarElement(geometry);
@@ -4724,7 +4760,10 @@ namespace Rodin::Variational
         }
 
         assert(m_qf);
-        Geometry::PolytopeQuadrature::bind(m_quadrature, polytope, *m_qf);
+        if (m_quadrature)
+          m_quadrature->assign(polytope, *m_qf);
+        else
+          m_quadrature = std::make_unique<Geometry::PolytopeQuadrature>(polytope, *m_qf);
 
         const size_t ntr = lhs.getDOFs(polytope);
         const size_t nte = rhs.getDOFs(polytope);

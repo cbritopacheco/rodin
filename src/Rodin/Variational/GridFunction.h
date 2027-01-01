@@ -869,7 +869,7 @@ namespace Rodin::Variational
           const size_t d = polytope.getDimension();
           const Index i = polytope.getIndex();
 
-          const auto& cache = getEvaluationCache(d, i);
+          const auto& cache = getCache(d, i);
           const auto coefficient = [&](size_t local) -> decltype(auto) {
             return this->operator[](cache.dofs[local]);
           };
@@ -909,7 +909,7 @@ namespace Rodin::Variational
           const size_t d = polytope.getDimension();
           const Index i = polytope.getIndex();
 
-          const auto& cache = getEvaluationCache(d, i);
+          const auto& cache = getCache(d, i);
           const auto& fes = this->getFiniteElementSpace();
           const auto& element = *cache.element;
           const auto coefficient = [&](size_t local) -> decltype(auto) {
@@ -1489,7 +1489,7 @@ namespace Rodin::Variational
        * @param i Index of the evaluation entity.
        * @returns Reference to the entry of this grid function.
        */
-      const EvaluationCache& getEvaluationCache(size_t d, Index i) const
+      const EvaluationCache& getCache(size_t d, Index i) const
       {
         thread_local std::array<EvaluationCache, 8> caches;
         auto& cache = caches[m_identity % caches.size()];
