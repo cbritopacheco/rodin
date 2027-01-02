@@ -15,3 +15,6 @@ target_link_libraries(SWIFT_BackgroundFitting
 add_executable(SWIFT_InterfaceFitting InterfaceFitting.cpp)
 target_link_libraries(SWIFT_InterfaceFitting
   PRIVATE Rodin::Geometry Rodin::Solver Rodin::Variational)
+
+add_executable(SWIFT_ConormalSphere ConormalSphere.cpp)
+target_link_libraries(SWIFT_ConormalSphere PRIVATE Rodin::Geometry Rodin::QF)
