@@ -506,6 +506,28 @@ The displacement on `moved` is the background field transported to the fitted
 diagnostics. Cell-centered quality fields record centroid samples; the solver report records
   extrema over its quality witnesses.
 
+## Conormal motion on a sphere
+
+`SWIFT_ConormalSphere` fits the boundary of a tagged cap on the unit sphere
+to a new latitude, without changing the triangular mesh connectivity. It
+compares a prescribed meridional taper with a fit whose nodal direction
+is determined by squared-residual curvature and centered tangential strain.
+Both use the same Welsch objective on the cap boundary.
+
+```sh
+cmake --build build --target SWIFT_ConormalSphere
+./build/examples/Adaptation/SWIFT/SWIFT_ConormalSphere \
+  resources/examples/SurfaceEvolution/ConormalAdvection/SphereCap.medit.mesh
+```
+
+The example starts near colatitude 0.20 and fits the latitude at 0.21 radians.
+It reports maximum sampled geodesic error, fitting energy, relative area,
+relative distortion, radial orientation changes and accepted fitting updates.
+The sphere exponential map keeps the vertices on the sphere. The triangles
+remain affine; the radial orientation check does not certify global
+injectivity. This is a sequential benchmark, not a new backend for
+`SWIFT::Problem`, and does not use the volume hinge model.
+
 ## Further Documentation
 
 - [Reference witness generator](Witness/README.md): offline numerical covering
