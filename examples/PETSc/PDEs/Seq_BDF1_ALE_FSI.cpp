@@ -395,10 +395,9 @@ namespace
   static std::vector<PetscScalar> getEntries(::Vec x, const std::vector<PetscInt>& dofs)
   {
     std::vector<PetscScalar> values(dofs.size());
-    const PetscErrorCode ierr =
+    [[maybe_unused]] const PetscErrorCode ierr =
       VecGetValues(x, static_cast<PetscInt>(dofs.size()), dofs.data(), values.data());
     assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
     return values;
   }
 
@@ -407,14 +406,13 @@ namespace
     const std::vector<PetscScalar>& values, ::InsertMode mode)
   {
     assert(dofs.size() == values.size());
-    PetscErrorCode ierr = VecSetValues(
+    [[maybe_unused]] PetscErrorCode ierr = VecSetValues(
       x, static_cast<PetscInt>(dofs.size()), dofs.data(), values.data(), mode);
     assert(ierr == PETSC_SUCCESS);
     ierr = VecAssemblyBegin(x);
     assert(ierr == PETSC_SUCCESS);
     ierr = VecAssemblyEnd(x);
     assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
   }
 
   static Point pointOnVertex(const LocalMesh& mesh, Index vi)
@@ -850,10 +848,9 @@ int main(int argc, char** argv)
     const std::vector<PetscScalar> outletZeros(outletDOFs.size(), 0.0);
 
     const auto addLoad = [](auto& problem, ::Vec load) {
-      const PetscErrorCode ierr =
+      [[maybe_unused]] const PetscErrorCode ierr =
         VecAXPY(problem.getLinearSystem().getVector(), 1.0, load);
       assert(ierr == PETSC_SUCCESS);
-      (void)ierr;
     };
 
     /*

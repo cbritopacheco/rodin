@@ -230,9 +230,9 @@ namespace Rodin::PETSc::Assembly
       void addTo(::Vec vector) const
       {
         visitLoad([&](PetscInt row, PetscScalar value) {
-          const PetscErrorCode ierr = VecSetValue(vector, row, value, ADD_VALUES);
+          [[maybe_unused]] const PetscErrorCode ierr =
+            VecSetValue(vector, row, value, ADD_VALUES);
           assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
         });
       }
 
@@ -264,7 +264,7 @@ namespace Rodin::PETSc::Assembly
         MatrixWriter& matrix, ::Vec vector)
       {
         PetscInt begin, end;
-        PetscErrorCode ierr = MatGetOwnershipRange(source, &begin, &end);
+        [[maybe_unused]] PetscErrorCode ierr = MatGetOwnershipRange(source, &begin, &end);
         assert(ierr == PETSC_SUCCESS);
         for (PetscInt i = begin; i < end; ++i)
         {
@@ -280,7 +280,6 @@ namespace Rodin::PETSc::Assembly
           ierr = MatRestoreRow(source, i, &count, &columns, &values);
           assert(ierr == PETSC_SUCCESS);
         }
-        (void)ierr;
       }
 
     private:

@@ -859,9 +859,9 @@ namespace Rodin::Variational
         if (starts.empty())
           return static_cast<PetscInt>(m_trialOffsets[i]);
         PetscInt rb = 0, re = 0;
-        const PetscErrorCode ierr = VecGetOwnershipRange(field, &rb, &re);
+        [[maybe_unused]] const PetscErrorCode ierr =
+          VecGetOwnershipRange(field, &rb, &re);
         assert(ierr == PETSC_SUCCESS);
-        (void)ierr;
         return starts[i] - rb;
       }
 

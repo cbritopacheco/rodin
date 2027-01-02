@@ -79,11 +79,10 @@ namespace Rodin::PETSc::Assembly
       {
         for (const auto& thread : threads)
         {
-          const PetscErrorCode ierr =
+          [[maybe_unused]] const PetscErrorCode ierr =
             VecSetValues(vector, static_cast<PetscInt>(thread.m_rows.size()),
               thread.m_rows.data(), thread.m_values.data(), ADD_VALUES);
           assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
         }
       }
 

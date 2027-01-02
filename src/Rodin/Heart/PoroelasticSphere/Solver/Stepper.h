@@ -111,9 +111,8 @@ namespace Rodin::Heart::PoroelasticSphere::Solver
            * @param[in] body Unused because the ventricular equations are fixed.
            * @return This problem with its original body unchanged.
            */
-          Parent& operator=(const ProblemBodyType& body) override
+          Parent& operator=([[maybe_unused]] const ProblemBodyType& body) override
           {
-            static_cast<void>(body);
             return *this;
           }
 

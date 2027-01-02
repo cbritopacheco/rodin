@@ -50,7 +50,8 @@ namespace Rodin::PETSc::Assembly
     const FieldLayout& columnOf = {})
   {
     PetscInt begin, end;
-    PetscErrorCode ierr = doMatrix ? MatGetOwnershipRange(matrix, &begin, &end)
+    [[maybe_unused]] PetscErrorCode ierr = doMatrix
+      ? MatGetOwnershipRange(matrix, &begin, &end)
                                    : VecGetOwnershipRange(vector, &begin, &end);
     assert(ierr == PETSC_SUCCESS);
 
@@ -148,7 +149,6 @@ namespace Rodin::PETSc::Assembly
     assert(ierr == PETSC_SUCCESS);
     ierr = VecDestroy(&fixed);
     assert(ierr == PETSC_SUCCESS);
-    (void)ierr;
   }
 }
 

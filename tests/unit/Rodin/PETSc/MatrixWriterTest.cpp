@@ -110,12 +110,10 @@ namespace
   }
 
   /// @brief Assembles a problem of two fields and returns a copy of its operator.
-  ::Mat assembleStokes(const LocalMesh& mesh, int threads, int times)
+  ::Mat assembleStokes(const LocalMesh& mesh, [[maybe_unused]] int threads, int times)
   {
 #ifdef RODIN_USE_OPENMP
     omp_set_num_threads(threads);
-#else
-    (void)threads;
 #endif
     H1 velocitySpace(std::integral_constant<size_t, 2>{}, mesh, mesh.getSpaceDimension());
     P1<PetscScalar> pressureSpace(mesh);

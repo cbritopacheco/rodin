@@ -59,8 +59,8 @@ namespace Rodin::Geometry
       return;
 
     if (jacobian.rows() == jacobian.cols())
-      (void)first->getJacobianInverse();
-    (void)first->getDistortion();
+      first->getJacobianInverse();
+    first->getDistortion();
     m_jacobianInverse = first->m_jacobianInverse;
     m_jacobianDeterminant = first->m_jacobianDeterminant;
     m_distortion = first->m_distortion;
