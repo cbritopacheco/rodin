@@ -1,0 +1,3 @@
+<p>Device BiCGSTAB with a Jacobi preconditioner.</p>
+<p>A P1 reaction-diffusion system \(\int_\Omega \nabla u\cdot\nabla v + uv\,dx = \int_\Omega f v\,dx\) on a tetrahedral grid is assembled once, before timing. Each iteration solves it from a zero guess, including the inversion of the diagonal and the certification of the true residual.</p>
+<p>The iteration count and the true relative residual are reported: they must be unchanged between two versions of the solver whose times are compared. A case fails when a solve does not converge.</p>

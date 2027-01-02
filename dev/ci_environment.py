@@ -432,6 +432,11 @@ def prepare(requested, archives, state, *, mirrors=MIRRORS, snapshot=None, for_b
     # --installed traversal omits new intermediate dependencies. Combine both
     # views until the explicit plan stops growing; never remove pins or accept
     # a solver version that conflicts with an earlier signed candidate.
+    # Live jobs can retain already satisfied image dependencies if forcing
+    # their upgrades would break an unrelated package on the runner. Shared
+    # bundles must always reproduce the full closure on other machines.
+    expand_installed = True
+    transaction = None
     while True:
         if systemd:
             selected = {name.removesuffix(':' + architecture) for name in versions}
@@ -441,17 +446,32 @@ def prepare(requested, archives, state, *, mirrors=MIRRORS, snapshot=None, for_b
                 # an upgrade or downgrade of any single systemd library.
                 versions.update(candidates(sorted(companions), options))
         pinned = [name + '=' + version for name, version in sorted(versions.items())]
-        simulation = apt(['--simulate', '--no-remove', 'install', *pinned], options,
-                         archives, INDEX_TIMEOUT, capture=True)
+        try:
+            simulation = apt(['--simulate', '--no-remove', 'install', *pinned], options,
+                             archives, INDEX_TIMEOUT, capture=True)
+        except subprocess.CalledProcessError as error:
+            if error.stdout:
+                print(error.stdout, flush=True)
+            if (error.returncode != 100 or not expand_installed or transaction is None
+                    or for_bundle or any(o.startswith('APT::Snapshot=') for o in options)):
+                raise
+            print('APT rejected upgrades of satisfied dependencies. Rechecking the exact '
+                  'live transaction against the runner image.', flush=True)
+            versions = transaction
+            expand_installed = False
+            continue
         resolved = dict(versions)
         for name, version in re.findall(r'^Inst (\S+)(?: \[[^\]]+\])? \((\S+)', simulation, re.M):
             if name in resolved and resolved[name] != version:
                 raise ValueError('Conflicting resolved version for ' + name)
             resolved[name] = version
         roots = [name + '=' + version for name, version in sorted(resolved.items())]
-        missing = sorted(set(installed_dependencies(roots, options)) - resolved.keys())
-        if missing:
-            resolved.update(candidates(missing, options))
+        if expand_installed:
+            missing = sorted(set(installed_dependencies(roots, options)) - resolved.keys())
+            if missing:
+                if transaction is None:
+                    transaction = resolved.copy()
+                resolved.update(candidates(missing, options))
         if resolved == versions:
             break
         versions = resolved

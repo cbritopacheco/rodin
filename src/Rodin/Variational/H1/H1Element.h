@@ -147,6 +147,9 @@ namespace Rodin::Variational
     public:
       static_assert(K > 0, "Family order K must be greater than 0.");
 
+      /// @brief Largest number of degrees of freedom among the geometries, that of the hexahedron.
+      static constexpr size_t MaxCount = (K + 1) * (K + 1) * (K + 1);
+
       /// @brief Basis values and derivatives tabulated on the reference element.
       using Tabulation = ReferenceTabulation<Scalar>;
 
@@ -398,14 +401,14 @@ namespace Rodin::Variational
       {
         assert(quadratureIndex < formula.getSize());
         const size_t count = getCount();
-        const auto first = coefficient(size_t(0));
-        out = first * getTabulation(formula).getBasis(quadratureIndex, 0);
+        // A coefficient callback can evict reference tables. Borrow after all of them.
+        std::array<std::decay_t<decltype(coefficient(size_t(0)))>, MaxCount> values;
+        for (size_t local = 0; local < count; ++local)
+          values[local] = coefficient(local);
+        const Tabulation& table = getTabulation(formula);
+        out = values[0] * table.getBasis(quadratureIndex, 0);
         for (size_t local = 1; local < count; ++local)
-        {
-          // A coefficient callback can evict reference tables. Borrow after it.
-          const auto value = coefficient(local);
-          out += value * getTabulation(formula).getBasis(quadratureIndex, local);
-        }
+          out += values[local] * table.getBasis(quadratureIndex, local);
       }
 
       /**
@@ -1442,14 +1445,19 @@ namespace Rodin::Variational
           return;
         const H1Element<K, ScalarType> scalar(this->getGeometry());
         assert(quadratureIndex < formula.getSize());
-        for (size_t basis = 0; basis < scalar.getCount(); ++basis)
+        // A coefficient callback can evict reference tables. Borrow after all of them.
+        std::array<std::decay_t<decltype(coefficient(size_t(0)))>,
+          H1Element<K, ScalarType>::MaxCount * RODIN_MAXIMAL_SPACE_DIMENSION>
+          values;
+        const size_t count = scalar.getCount();
+        for (size_t local = 0; local < count * m_vdim; ++local)
+          values[local] = coefficient(local);
+        const auto& table = scalar.getTabulation(formula);
+        for (size_t basis = 0; basis < count; ++basis)
         {
+          const auto phi = table.getBasis(quadratureIndex, basis);
           for (size_t component = 0; component < m_vdim; ++component)
-          {
-            const auto value = coefficient(basis * m_vdim + component);
-            out(component) +=
-              value * scalar.getTabulation(formula).getBasis(quadratureIndex, basis);
-          }
+            out(component) += values[basis * m_vdim + component] * phi;
         }
       }
 

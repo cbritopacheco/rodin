@@ -1,8 +1,16 @@
+/*
+ *          Copyright Carlos BRITO PACHECO 2021 - 2026.
+ * Distributed under the Boost Software License, Version 1.0.
+ *       (See accompanying file LICENSE or copy at
+ *          https://www.boost.org/LICENSE_1_0.txt)
+ */
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
+#include <type_traits>
 
 #include "Rodin/Heart/CCMLC2014.h"
 #include "Rodin/Heart/CCMLC2014/Numerics/DynamicSystem.h"
@@ -454,6 +462,8 @@ TEST(CCMLC2014Test, StepConvergesAndAdvancesTime)
   model.initialize(initial);
 
   const Real dt = 1e-3;
+  EXPECT_THROW(model.step(0), Alert::Exception);
+  EXPECT_THROW(model.step(-dt), Alert::Exception);
   const auto report = model.step(dt);
   EXPECT_TRUE(report.converged);
   EXPECT_NEAR(model.getState().t, dt, 1e-14);
@@ -951,22 +961,130 @@ TEST(CCMLC2014Test, CrossBranchFlowAndNewtonianLimit)
   EXPECT_NEAR(zero.second / conductance, 1, 1e-12);
 }
 
-/// @brief Checks both Quemada pressure regimes and the near-zero linear fallback.
+/// @brief Checks that a vanishing pressure drop gives Poiseuille's law with the viscosity at rest, silently.
+TEST(CCMLC2014Test, VanishingDropReachesTheNewtonianLimit)
+{
+  using namespace Heart::CCMLC2014::Physics::Rheology;
+  Model::Input input;
+  input.mu_0 = 0.05;
+  input.mu_Inf = 0.004;
+  input.lambda = 3;
+  input.n = 0.6;
+  input.yasuda = 1.2;
+  constexpr Real length = 0.1;
+  constexpr Real radius = 0.004;
+  const Real conductance =
+    std::numbers::pi_v<Real> * std::pow(radius, 4) / (8 * input.mu_0 * length);
+  // The wall shear rate, R dp / (2 L mu_0), is 8e-13 1/s.
+  constexpr Real pressure = 2e-12;
+  ::testing::internal::CaptureStderr();
+  for (const auto& [flow, derivative] :
+    {Cross::flowLaw(pressure, length, radius, 1e8, input),
+      CarreauYasuda::flowLaw(pressure, length, radius, 1e8, input)})
+  {
+    EXPECT_NEAR(flow / (conductance * pressure), 1, 1e-12);
+    EXPECT_NEAR(derivative / conductance, 1, 1e-12);
+  }
+  EXPECT_EQ(::testing::internal::GetCapturedStderr(), "");
+}
+
+namespace
+{
+  /**
+   * @brief Flow of a Quemada fluid through a tube, integrated over the stress.
+   *
+   * With @f$ s = \sqrt{\tau / (\mu_{pl} \dot\gamma_c)} @f$ the law inverts to
+   * @f$ \dot\gamma = \dot\gamma_c x^2 @f$, where @f$ x @f$ is the positive root of
+   * @f$ x^2 + (1 - b s) x - a s = 0 @f$, @f$ a = 1 - k_0 \phi / 2 @f$ and
+   * @f$ b = 1 - k_\infty \phi / 2 @f$. The flow is
+   * @f$ (\pi R^3 / \tau_w^3) \int_0^{\tau_w} \tau^2 \dot\gamma \, d\tau @f$, and
+   * @f$ \tau = \tau_w t^2 @f$ makes the integrand smooth.
+   *
+   * @param input Model input parameters.
+   * @param tauW Wall shear stress.
+   * @param radius Tube radius.
+   * @return Flow.
+   */
+  Real quemadaTubeFlow(const Model::Input& input, Real tauW, Real radius)
+  {
+    constexpr int intervals = 2000;
+    const Real a = 1 - input.k_0 * input.phi_quemada / 2;
+    const Real b = 1 - input.k_Inf * input.phi_quemada / 2;
+    const Real sW = std::sqrt(tauW / (input.mu_plasma * input.gamma_c));
+    auto integrand = [&](Real t) {
+      const Real s = sW * t;
+      const Real x = (b * s - 1 + std::sqrt((b * s - 1) * (b * s - 1) + 4 * a * s)) / 2;
+      return 2 * std::pow(t, 5) * input.gamma_c * x * x;
+    };
+    Real sum = integrand(1);
+    for (int i = 1; i < intervals; ++i)
+      sum += ((i % 2 == 1) ? 4 : 2) * integrand(static_cast<Real>(i) / intervals);
+    return std::numbers::pi_v<Real> * std::pow(radius, 3) * sum / (3 * intervals);
+  }
+
+  /// @brief Quemada parameters below the packing limit of both coefficients.
+  Model::Input quemadaInput()
+  {
+    Model::Input input;
+    input.k_0 = 3.5;
+    input.k_Inf = 2;
+    input.phi_quemada = 0.45;
+    input.gamma_c = 10;
+    input.mu_plasma = 0.0012;
+    // The law takes the plasma viscosity. This one must not enter.
+    input.mu_Inf = 0.004;
+    return input;
+  }
+}
+
+/// @brief Checks the Quemada derivative at a small and a large pressure drop.
 TEST(CCMLC2014Test, QuemadaBranchFlowDerivativeAcrossPressureRegimes)
 {
   using Law = Heart::CCMLC2014::Physics::Rheology::Quemada;
-  Model::Input input;
-  input.k_0 = 3.5;
-  input.k_Inf = 2;
-  input.phi_quemada = 0.45;
-  input.gamma_c = 10;
-  input.mu_plasma = 0.0012;
-  input.mu_Inf = 0.004;
-  checkBranchFlowDerivative<Law>(input, 0.1);
-  checkBranchFlowDerivative<Law>(input, 1000);
-  const auto zero = Law::flowLaw(0, 0.1, 0.004, 1e8, input);
+  checkBranchFlowDerivative<Law>(quemadaInput(), 0.1);
+  checkBranchFlowDerivative<Law>(quemadaInput(), 1000);
+}
+
+/// @brief Checks the Quemada flow against the integral over the stress, over five decades.
+TEST(CCMLC2014Test, QuemadaBranchFlowMatchesTheStressIntegral)
+{
+  using Law = Heart::CCMLC2014::Physics::Rheology::Quemada;
+  const Model::Input input = quemadaInput();
+  constexpr Real length = 0.1;
+  constexpr Real radius = 0.004;
+  for (Real tauW = 1e-3; tauW < 200; tauW *= 2)
+  {
+    const Real flow =
+      Law::flowLaw(2 * length * tauW / radius, length, radius, 1e8, input).first;
+    EXPECT_NEAR(flow / quemadaTubeFlow(input, tauW, radius), 1, 1e-7) << tauW;
+  }
+}
+
+/// @brief Checks the Newtonian limits of the Quemada law and its fallback above the packing limit.
+TEST(CCMLC2014Test, QuemadaBranchFlowLimits)
+{
+  using Law = Heart::CCMLC2014::Physics::Rheology::Quemada;
+  constexpr Real length = 0.1;
+  constexpr Real radius = 0.004;
+  constexpr Real resistance = 1e8;
+  constexpr Real pressure = 1000;
+  const Real plasma = std::numbers::pi_v<Real> * std::pow(radius, 4) / (8 * length);
+
+  Model::Input input = quemadaInput();
+  const Real rest = 1 - input.k_0 * input.phi_quemada / 2;
+  const auto zero = Law::flowLaw(0, length, radius, resistance, input);
   EXPECT_EQ(zero.first, 0);
-  EXPECT_EQ(zero.second, 1e-8);
+  EXPECT_NEAR(zero.second * input.mu_plasma / (plasma * rest * rest), 1, 1e-12);
+
+  input.phi_quemada = 0;
+  const auto dilute = Law::flowLaw(pressure, length, radius, resistance, input);
+  EXPECT_NEAR(dilute.first * input.mu_plasma / (plasma * pressure), 1, 1e-7);
+  EXPECT_NEAR(dilute.second * input.mu_plasma / plasma, 1, 1e-7);
+
+  input.phi_quemada = 0.6;
+  const auto packed = Law::flowLaw(pressure, length, radius, resistance, input);
+  EXPECT_DOUBLE_EQ(packed.first, pressure / resistance);
+  EXPECT_DOUBLE_EQ(packed.second, 1 / resistance);
 }
 
 namespace
@@ -1110,6 +1228,268 @@ TEST(CCMLC2014Test, StandaloneValveBranchTransitions)
       model.evaluate(minus);
       EXPECT_NEAR((plus.cavityFluxCur - minus.cavityFluxCur) / (2 * Step),
         data.dCavityFluxCur_dPar, 1e-9);
+    }
+  }
+}
+
+/// @brief Verifies the variable-step time coefficients are exact for quadratics, reduce to the uniform formula and start with backward Euler.
+TEST(CCMLC2014Test, TimeCoefficientsAreConsistentOnVariableSteps)
+{
+  using Heart::CCMLC2014::Model::TimeScheme;
+  using Heart::Numerics::getTimeCoefficients;
+  using Heart::Numerics::timeDerivative;
+
+  const auto q = [](Real t) { return 2.0 - 3.0 * t + 5.0 * t * t; };
+  const auto dq = [](Real t) { return -3.0 + 10.0 * t; };
+  const Real tnm1 = 0.3, tn = 0.4;
+  for (const Real dt : {0.02, 0.05, 0.1, 0.15, 0.19})
+  {
+    const auto tc = getTimeCoefficients(TimeScheme::BDF2, tn, tnm1, dt);
+    EXPECT_NEAR(timeDerivative(q(tn + dt), q(tn), q(tnm1), tc), dq(tn + dt), 1e-12)
+      << "dt = " << dt;
+  }
+
+  const Real dt = tn - tnm1;
+  const auto uniform = getTimeCoefficients(TimeScheme::BDF2, tn, tnm1, dt);
+  EXPECT_NEAR(uniform.current * dt, 1.5, 1e-14);
+  EXPECT_NEAR(uniform.previous * dt, -2.0, 1e-14);
+  EXPECT_NEAR(uniform.previousPrevious * dt, 0.5, 1e-14);
+
+  // Start-up, too large a step ratio, and the explicit choice.
+  for (const auto& tc : {getTimeCoefficients(TimeScheme::BDF2, tn, tn, dt),
+         getTimeCoefficients(TimeScheme::BDF2, tn, tnm1, 3.0 * dt),
+         getTimeCoefficients(TimeScheme::BackwardEuler, tn, tnm1, dt)})
+  {
+    EXPECT_EQ(tc.previousPrevious, 0.0);
+    EXPECT_EQ(tc.previous, -tc.current);
+  }
+}
+
+/// @brief Verifies the trajectory stays second-order accurate when the time step changes.
+TEST(CCMLC2014Test, VariableStepTrajectoryIsSecondOrder)
+{
+  // Smooth activation: a jump at t = 0 delays the asymptotic range.
+  auto cardiacInput = makeGenericCardiacInput();
+  cardiacInput.u = [](Real t) { return 25.0 * std::pow(std::sin(20.0 * t), 2); };
+  const Real T = 0.08;
+  const auto integrate = [&](Real dt, Real variation) {
+    Model model(cardiacInput);
+    Model::State initial;
+    initial.pv = cardiacInput.pAt(0.0) - 100.0;
+    initial.par = 11000.0;
+    initial.pd = 10000.0;
+    model.initialize(initial);
+    const int pairs = static_cast<int>(std::lround(T / (2.0 * dt)));
+    for (int i = 0; i < pairs; ++i)
+    {
+      EXPECT_TRUE(model.step(dt * (1.0 + variation)).converged);
+      EXPECT_TRUE(model.step(dt * (1.0 - variation)).converged);
+    }
+    EXPECT_NEAR(model.getState().t, T, 1e-12);
+    return model.getState();
+  };
+
+  // Reducing the step by 4 divides a second-order error by 16.
+  const auto reference = integrate(2e-5, 0.0);
+  const auto coarse = integrate(5e-4, 0.25);
+  const auto fine = integrate(1.25e-4, 0.25);
+  EXPECT_GT(std::abs(coarse.y - reference.y), 10.0 * std::abs(fine.y - reference.y));
+  EXPECT_GT(std::abs(coarse.pv - reference.pv), 10.0 * std::abs(fine.pv - reference.pv));
+}
+
+/// @brief Verifies the stepper keeps its own copy of the input.
+TEST(CCMLC2014Test, StepperOwnsItsInput)
+{
+  auto cardiacInput = makeGenericCardiacInput();
+  Model reference(cardiacInput);
+  Model modified(cardiacInput);
+  Model::State initial;
+  initial.par = 11000.0;
+  initial.pd = 10000.0;
+  reference.initialize(initial);
+  modified.initialize(initial);
+
+  EXPECT_TRUE(reference.step(1e-3).converged);
+  cardiacInput.Cp *= 0.5;
+  cardiacInput.pAt = [](Real) { return 5.0e3; };
+  EXPECT_TRUE(modified.step(1e-3).converged);
+  EXPECT_EQ(modified.getState().par, reference.getState().par);
+  EXPECT_EQ(modified.getState().pv, reference.getState().pv);
+}
+
+namespace
+{
+  // Summary of the last simulated cycle.
+  struct CycleSummary
+  {
+    Real strokeVolume = 0.0;
+    Real endDiastolicVolume = 0.0;
+    Real maxPv = -1e9;
+    Real meanPar = 0.0;
+  };
+
+  CycleSummary summarizeCycle(const Model::Input& cardiacInput)
+  {
+    constexpr Real Period = 0.85;
+    constexpr int StepsPerCycle = 425;
+    constexpr int Cycles = 3;
+
+    Model model(cardiacInput);
+    model.setMaxIterations(200)
+      .setAbsoluteTolerance(1e-8)
+      .setRelativeTolerance(1e-8)
+      .setStepTolerance(1e-10);
+    model.initialize(makeExampleInitialState(cardiacInput));
+
+    CycleSummary summary;
+    Real minV = 1e9, maxV = 0.0;
+    for (int step = 0; step < Cycles * StepsPerCycle; ++step)
+    {
+      const auto report = model.step(Period / StepsPerCycle);
+      EXPECT_TRUE(report.converged) << "step " << step;
+      if (!report.converged)
+        break;
+      if (step < (Cycles - 1) * StepsPerCycle)
+        continue;
+      const auto& s = model.getState();
+      const Real V =
+        4.0 / 3.0 * std::numbers::pi_v<Real> * std::pow(cardiacInput.R0 + s.y, 3);
+      minV = std::min(minV, V);
+      maxV = std::max(maxV, V);
+      summary.maxPv = std::max(summary.maxPv, s.pv);
+      summary.meanPar += s.par / StepsPerCycle;
+    }
+    summary.strokeVolume = maxV - minV;
+    summary.endDiastolicVolume = maxV;
+    return summary;
+  }
+}
+
+/// @brief Verifies the direction of the response to each physiological parameter.
+TEST(CCMLC2014Test, ParameterVariationsFollowPhysiology)
+{
+  const auto baseInput = makeExampleCardiacInput();
+  const auto base = summarizeCycle(baseInput);
+  const auto vary = [&](auto&& change) {
+    auto cardiacInput = baseInput;
+    change(cardiacInput);
+    return summarizeCycle(cardiacInput);
+  };
+
+  // Aortic stenosis: afterload rises, ejection falls.
+  const auto stenosis = vary([](auto& in) { in.Kar *= 0.005; });
+  EXPECT_GT(stenosis.maxPv, base.maxPv);
+  EXPECT_LT(stenosis.strokeVolume, base.strokeVolume);
+
+  // Systemic resistance: pressure rises, ejection falls.
+  const auto hypertension = vary([](auto& in) { in.distalLength *= 2.0; });
+  EXPECT_GT(hypertension.meanPar, base.meanPar);
+  EXPECT_LT(hypertension.strokeVolume, base.strokeVolume);
+
+  // Contractility.
+  const auto inotropy = vary([](auto& in) {
+    in.k0 *= 1.5;
+    in.sigma0 *= 1.5;
+  });
+  EXPECT_GT(inotropy.maxPv, base.maxPv);
+  EXPECT_GT(inotropy.strokeVolume, base.strokeVolume);
+
+  // Preload (Frank-Starling).
+  const auto preload = vary(
+    [](auto& in) { in.pAt = [](Real t) { return 1.5 * exampleAtrialPressure(t); }; });
+  EXPECT_GT(preload.endDiastolicVolume, base.endDiastolicVolume);
+  EXPECT_GT(preload.strokeVolume, base.strokeVolume);
+
+  // Passive stiffness limits filling.
+  const auto stiff = vary([](auto& in) {
+    auto parameters = in.passiveEnergy.getParameters();
+    parameters.C0 *= 2.0;
+    parameters.C2 *= 2.0;
+    in.passiveEnergy = std::decay_t<decltype(in.passiveEnergy)>(parameters);
+  });
+  EXPECT_LT(stiff.endDiastolicVolume, base.endDiastolicVolume);
+}
+
+/// @brief Verifies that every accepted step with the default tolerances satisfies the blood-volume balances.
+TEST(CCMLC2014Test, DefaultTolerancesEnforceFlowBalances)
+{
+  const auto cardiacInput = makeExampleCardiacInput();
+  Heart::CCMLC2014::Numerics::DynamicSystem<PassiveLaw, Model::Input> sys(cardiacInput);
+  Model model(cardiacInput);
+  model.initialize(makeExampleInitialState(cardiacInput));
+
+  const Real dt = 1e-3;
+  Real worst = 0.0;
+  for (int step = 0; step < 1700; ++step)
+  {
+    const auto sn = model.getState();
+    const auto snm1 = model.getHistory().nm1;
+    ASSERT_TRUE(model.step(dt).converged) << "step " << step;
+
+    Model::EvalData data;
+    Model::DenseVector residual;
+    sys.buildEvalData(model.getUnknowns(), sn, snm1, sn.t + dt, dt, data);
+    sys.evaluateResidual(data, residual);
+    worst = std::max({worst, std::abs(residual[CCMLC2014Vars::VentricularPressure]),
+      std::abs(residual[CCMLC2014Vars::ArterialPressure]),
+      std::abs(residual[CCMLC2014Vars::DistalPressure])});
+  }
+  // The aortic flow peaks near 1e-4 m^3/s.
+  EXPECT_LT(worst, 1e-10);
+}
+
+/// @brief Verifies every scaled row of the Jacobian against central differences, for both time schemes.
+TEST(CCMLC2014Test, EveryScaledJacobianRowMatchesFiniteDifference)
+{
+  auto cardiacInput = makeGenericCardiacInput();
+  const auto x = makeCandidateState();
+  const auto sn = makeCurrentState();
+  const auto snm1 = makePreviousState(sn);
+  const Real dt = 1e-3, t = sn.t + dt;
+
+  // Reference magnitude of each unknown, in the order of the unknown vector.
+  const std::array<Real, CCMLC2014Vars::NumberOfVariables> reference{{cardiacInput.R0,
+    0.1, 1e4, 1e4, 1e4, 1.0, cardiacInput.k0, cardiacInput.sigma0, 1.0}};
+
+  using CCMLC2014Vars::TimeScheme;
+  for (const auto scheme : {TimeScheme::BackwardEuler, TimeScheme::BDF2})
+  {
+    cardiacInput.timeScheme = scheme;
+    Heart::CCMLC2014::Numerics::DynamicSystem<PassiveLaw, Model::Input> sys(cardiacInput);
+    const auto residual = [&](const Model::DenseVector& unknowns) {
+      Model::EvalData data;
+      Model::DenseVector r;
+      sys.buildEvalData(unknowns, sn, snm1, t, dt, data);
+      sys.evaluateResidual(data, r);
+      return r;
+    };
+
+    Model::EvalData data;
+    Model::DenseMatrix analytical;
+    sys.buildEvalData(x, sn, snm1, t, dt, data);
+    sys.evaluateJacobian(data, analytical, dt);
+    Model::DenseMatrix differences(analytical.rows(), analytical.cols());
+
+    // The rows have different units: each one is compared with its own largest
+    // scaled entry, since a global norm only sees the active equations.
+    constexpr Real RelativeStep = 1e-5;
+    for (Index j = 0; j < CCMLC2014Vars::NumberOfVariables; ++j)
+    {
+      auto plus = x, minus = x;
+      plus[j] += RelativeStep * reference[j];
+      minus[j] -= RelativeStep * reference[j];
+      differences.col(j) = (residual(plus) - residual(minus)) / (2.0 * RelativeStep);
+      analytical.col(j) *= reference[j];
+    }
+    for (Index i = 0; i < CCMLC2014Vars::NumberOfVariables; ++i)
+    {
+      const Real scale = analytical.row(i).cwiseAbs().maxCoeff();
+      ASSERT_GT(scale, 0.0);
+      for (Index j = 0; j < CCMLC2014Vars::NumberOfVariables; ++j)
+      {
+        EXPECT_NEAR(analytical(i, j) / scale, differences(i, j) / scale, 1e-6)
+          << "row " << i << " col " << j;
+      }
     }
   }
 }

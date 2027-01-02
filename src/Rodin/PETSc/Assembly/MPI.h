@@ -31,7 +31,9 @@
 
 #include "Rodin/Assembly/AssemblyBase.h"
 #include "Rodin/PETSc/Assembly/ConstraintMap.h"
+#include "Rodin/PETSc/Assembly/ElementMatrix.h"
 #include "Rodin/PETSc/Assembly/FieldLayout.h"
+#include "Rodin/PETSc/Assembly/ImposeConstraints.h"
 #include "Rodin/Alert/MemberFunctionException.h"
 #include "Rodin/Alert/Raise.h"
 #include "Rodin/MPI/Assembly.h"
@@ -44,6 +46,7 @@
 
 #include "Rodin/PETSc/Math/LinearSystem.h"
 #include "Rodin/PETSc/Assembly/MatrixSetup.h"
+#include "Rodin/PETSc/Assembly/MatrixWriter.h"
 #include "Rodin/PETSc/Assembly/VectorSetup.h"
 
 namespace Rodin::Assembly
@@ -99,31 +102,25 @@ namespace Rodin::Assembly
         MPIIteration seq(mesh, input.getRegion());
         auto kernel = input.getKernel();
         Math::Matrix<PetscScalar> local;
-        IndexVector rows;
+        PETSc::Assembly::ElementMatrix element;
+        PETSc::Assembly::MatrixWriter writer(out);
         for (auto it = seq.getIterator(); it; ++it)
         {
           const size_t d = it->getDimension();
           const Index i = it->getIndex();
           if (!shard.isOwned(d, i))
             continue;
-          const auto& testDOFs = testFES.getDOFs(d, i);
-          rows.assign(testDOFs.begin(), testDOFs.end());
-          const auto& cols = trialFES.getDOFs(d, i);
+          element.setRows(testFES.getDOFs(d, i));
+          element.setColumns(trialFES.getDOFs(d, i));
           const auto attribute = it->getAttribute();
           if (attributes.empty() || (attribute && attributes.count(*attribute)))
             kernel.compute(local, *it);
           else
-            local.setZero(rows.size(), cols.size());
-          for (Index r = 0; r < static_cast<Index>(rows.size()); ++r)
-          {
-            for (Index c = 0; c < static_cast<Index>(cols.size()); ++c)
-            {
-              ierr = MatSetValue(out, static_cast<PetscInt>(rows[r]),
-                static_cast<PetscInt>(cols[c]), local(r, c), ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-            }
-          }
+            local.setZero(element.getRowCount(), element.getColumnCount());
+          element.evaluate([&](size_t r, size_t c) { return local(r, c); });
+          element.addTo(writer);
         }
+        writer.close();
         ierr = MatAssemblyBegin(out, MAT_FINAL_ASSEMBLY);
         assert(ierr == PETSC_SUCCESS);
         ierr = MatAssemblyEnd(out, MAT_FINAL_ASSEMBLY);
@@ -325,7 +322,8 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        IndexVector rows;
+        PETSc::Assembly::ElementMatrix element;
+        PETSc::Assembly::MatrixWriter writer(res);
         for (auto& bfi : input.getLocalBFIs())
         {
           const auto& attrs = bfi.getAttributes();
@@ -346,24 +344,12 @@ namespace Rodin::Assembly
             }
 
             bfi.setPolytope(*it);
-            const auto& testDOFs = bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
-                                                           : testFES.getDOFs(d, idx);
-            rows.assign(testDOFs.begin(), testDOFs.end());
-            const auto& cols = bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
-                                                        : trialFES.getDOFs(d, idx);
-
-            for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-            {
-              const PetscInt r = static_cast<PetscInt>(rows[i]);
-              for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-              {
-                const PetscInt c = static_cast<PetscInt>(cols[j]);
-                const PetscScalar v = bfi.integrate(j, i);
-                ierr = MatSetValue(res, r, c, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
+            element.setRows(bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
+                                                    : testFES.getDOFs(d, idx));
+            element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
+                                                        : trialFES.getDOFs(d, idx));
+            element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+            element.addTo(writer);
           }
         }
 
@@ -387,8 +373,7 @@ namespace Rodin::Assembly
               if (!attribute || !testAttrs.count(*attribute))
                 continue;
             }
-            // Preserve test indices across scratch-buffer reuse by the trial lookup.
-            const auto rows = testFES.getDOFs(testDimension, testIndex);
+            element.setRows(testFES.getDOFs(testDimension, testIndex));
             for (auto trial = trialSequence.getIterator(); trial; ++trial)
             {
               const size_t trialDimension = trial->getDimension();
@@ -399,23 +384,15 @@ namespace Rodin::Assembly
                 if (!attribute || !trialAttrs.count(*attribute))
                   continue;
               }
-              const auto& cols = trialFES.getDOFs(trialDimension, trialIndex);
+              element.setColumns(trialFES.getDOFs(trialDimension, trialIndex));
               bfi.setPolytope(*trial, *test);
-              for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-              {
-                const PetscInt row = static_cast<PetscInt>(rows[i]);
-                for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-                {
-                  const PetscInt col = static_cast<PetscInt>(cols[j]);
-                  ierr = MatSetValue(res, row, col, bfi.integrate(j, i), ADD_VALUES);
-                  assert(ierr == PETSC_SUCCESS);
-                  (void)ierr;
-                }
-              }
+              element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+              element.addTo(writer);
             }
           }
         }
 
+        writer.close();
         ierr = MatAssemblyBegin(res, MAT_FINAL_ASSEMBLY);
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
@@ -571,59 +548,31 @@ namespace Rodin::Assembly
 
         bool hasIdentifications = false;
         PETSc::Assembly::ConstraintMap constraints(std::max(globalRows, globalCols));
-        using DBCBaseType = Variational::DirichletBCBase<PetscScalar>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
+        using IdentifiedDOFs =
+          typename Variational::DirichletBCBase<PetscScalar>::IdentifiedDOFs;
         for (auto& dbc : pb.getDBCs())
         {
           if (dbc.getOperand().getUUID() != u.getUUID())
             continue;
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  constraints.setFixed(
-                    static_cast<Index>(local), static_cast<PetscScalar>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                hasIdentifications = true;
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  std::vector<typename ConstraintMap<PetscScalar>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(masters.size()));
-                  for (Index k = 0; k < static_cast<Index>(masters.size()); k++)
-                  {
-                    entries.push_back({static_cast<Index>(masters[k]),
-                      static_cast<PetscScalar>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const PetscScalar value = valueIt == affineValues.end()
-                    ? PetscScalar(0)
-                    : static_cast<PetscScalar>(valueIt->second);
-                  constraints.setIdentification(
-                    static_cast<Index>(slave), entries, value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(dbc);
+          hasIdentifications =
+            hasIdentifications || std::holds_alternative<IdentifiedDOFs>(dbc.getDOFs());
+        }
+        for (auto& pbc : pb.getPBCs())
+        {
+          if (pbc.getOperand().getUUID() != u.getUUID())
+            continue;
+          pbc.assemble();
+          constraints.add(pbc);
+          hasIdentifications = true;
         }
         if (hasIdentifications || liftBoundary)
           constraints.finalize(axb.getCommunicator());
 
         if (mode != AssemblyMode::Full)
         {
-          const int localIdentifications =
-            constraints.getIdentifiedRows().empty() ? 0 : 1;
+          int localIdentifications = constraints.getIdentifiedRows().empty() ? 0 : 1;
           int globalIdentifications = 0;
           const int reduceError = MPI_Allreduce(&localIdentifications,
             &globalIdentifications, 1, MPI_INT, MPI_MAX, axb.getCommunicator());
@@ -632,7 +581,7 @@ namespace Rodin::Assembly
           if (globalIdentifications)
           {
             Alert::MemberFunctionException(*this, __func__)
-              << "Targeted assembly is not implemented for identification DirichletBCs."
+              << "Targeted assembly is not implemented for identified DOFs."
               << Alert::Raise;
           }
         }
@@ -673,49 +622,8 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        auto matrix_entry = [&](Index row, Index col, PetscScalar val) {
-          if (!doMatrix)
-          {
-            if (!constraints.isFixed(row) && constraints.isFixed(col))
-            {
-              const PetscScalar shift = -val * constraints.getFixedValue(col);
-              ierr = VecSetValue(b, static_cast<PetscInt>(row), shift, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-            }
-            return;
-          }
-          const PetscScalar colValue = constraints.isIdentified(col)
-            ? constraints.getIdentificationValue(col)
-            : PetscScalar(0);
-          for (const auto& r : constraints.expand(row))
-          {
-            const PetscInt I = static_cast<PetscInt>(r.index);
-            if (colValue != PetscScalar(0))
-            {
-              const PetscScalar rhsShift = -Math::conj(r.coefficient) * val * colValue;
-              if (doVector)
-              {
-                ierr = VecSetValue(b, I, rhsShift, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
-            if (doMatrix)
-            {
-              for (const auto& c : constraints.expand(col))
-              {
-                const PetscInt J = static_cast<PetscInt>(c.index);
-                const PetscScalar v = Math::conj(r.coefficient) * val * c.coefficient;
-                // Insert unconditionally. PETSc decides whether zero-valued
-                // insertions affect the pattern according to its current
-                // matrix options.
-                ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
-          }
-        };
+        PETSc::Assembly::ElementMatrix element(constraints, doMatrix);
+        PETSc::Assembly::MatrixWriter writer(doMatrix ? A : nullptr);
 
         auto vector_entry = [&](Index row, PetscScalar val) {
           if (val == PetscScalar(0))
@@ -733,9 +641,8 @@ namespace Rodin::Assembly
         // ------------------------
         // Local BFIs (owned elements only)
         // ------------------------
-        if (doMatrix || liftBoundary)
+        if (doMatrix || (liftBoundary && !constraints.isHomogeneous()))
         {
-          IndexVector rowsDOF;
           for (auto& bfi : pb.getLocalBFIs())
           {
             const auto& attrs = bfi.getAttributes();
@@ -756,36 +663,19 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells)
+              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
+                constraints.isHomogeneous(trialFES.getDOFs(d, idx)))
               {
-                const auto& boundaryDOFs = trialFES.getDOFs(d, idx);
-                const bool affected =
-                  std::any_of(boundaryDOFs.begin(), boundaryDOFs.end(), [&](Index local) {
-                    const Index column = local;
-                    return constraints.isFixed(column) &&
-                      constraints.getFixedValue(column) != PetscScalar(0);
-                  });
-                if (!affected)
-                  continue;
+                continue;
               }
               bfi.setPolytope(*it);
 
-              const auto& testDOFs = bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
-                                                             : testFES.getDOFs(d, idx);
-              rowsDOF.assign(testDOFs.begin(), testDOFs.end());
-              const auto& colsDOF = bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
-                                                             : trialFES.getDOFs(d, idx);
-
-              for (Index i = 0; i < static_cast<Index>(rowsDOF.size()); ++i)
-              {
-                const PetscInt I = rowsDOF[i];
-                for (Index j = 0; j < static_cast<Index>(colsDOF.size()); ++j)
-                {
-                  const PetscInt J = colsDOF[j];
-                  const PetscScalar val = bfi.integrate(j, i);
-                  matrix_entry(I, J, val);
-                }
-              }
+              element.setRows(bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices()
+                                                      : testFES.getDOFs(d, idx));
+              element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
+                                                          : trialFES.getDOFs(d, idx));
+              element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+              element.addTo(writer, b);
             }
           }
 
@@ -817,8 +707,7 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              // Preserve test indices: getDOFs may reuse scratch storage on the next call.
-              const auto rowsDOF = testFES.getDOFs(td, tidx);
+              element.setRows(testFES.getDOFs(td, tidx));
 
               for (auto trIt = trialseq.getIterator(); trIt; ++trIt)
               {
@@ -834,20 +723,10 @@ namespace Rodin::Assembly
 
                 // NOTE: do NOT skip ghost trial entities here: they still contribute to
                 // owned test rows, producing off-process columns in MatSetValue.
-                const auto& colsDOF = trialFES.getDOFs(rd, ridx);
-
+                element.setColumns(trialFES.getDOFs(rd, ridx));
                 bfi.setPolytope(*trIt, *teIt);
-
-                for (Index i = 0; i < static_cast<Index>(rowsDOF.size()); ++i)
-                {
-                  const PetscInt I = rowsDOF[i];
-                  for (Index j = 0; j < static_cast<Index>(colsDOF.size()); ++j)
-                  {
-                    const PetscInt J = colsDOF[j];
-                    const PetscScalar val = bfi.integrate(j, i);
-                    matrix_entry(I, J, val);
-                  }
-                }
+                element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+                element.addTo(writer, b);
               }
             }
           }
@@ -855,31 +734,14 @@ namespace Rodin::Assembly
           // Preassembled bilinear forms
           for (auto& bf : pb.getBFs())
           {
-            const auto& op = bf.getOperator();
-            PetscInt opStart, opEnd;
-            ierr = MatGetOwnershipRange(op, &opStart, &opEnd);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            for (PetscInt i = opStart; i < opEnd; ++i)
-            {
-              PetscInt nc;
-              const PetscInt* cols;
-              const PetscScalar* vals;
-              ierr = MatGetRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              for (PetscInt j = 0; j < nc; ++j)
-                matrix_entry(static_cast<Index>(i), static_cast<Index>(cols[j]), vals[j]);
-              ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
+            element.addOperator(bf.getOperator(), 0, 0, writer, b);
           }
         }
 
         // Assemble A
         if (doMatrix)
         {
+          writer.close();
           ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
           assert(ierr == PETSC_SUCCESS);
           (void)ierr;
@@ -890,7 +752,7 @@ namespace Rodin::Assembly
 
         // ------------------------
         // Linear forms (owned elements only)
-        // Convention: matches your sequential single-variable version: b += -LF
+        // Convention: b -= LF
         // ------------------------
         if (doVector)
         {
@@ -963,168 +825,7 @@ namespace Rodin::Assembly
           (void)ierr;
         }
 
-        if (doMatrix)
-        {
-          std::vector<PetscInt> rowsToZero;
-          for (const Index gs : constraints.getIdentifiedRows())
-          {
-            if (rbegin <= gs && gs < rend)
-              rowsToZero.push_back(static_cast<PetscInt>(gs));
-          }
-
-          // MatZeroRows bumps the matrix's nonzero-state counter even when it
-          // is handed zero rows. PETSc's PCSetUp compares that counter against
-          // the one the preconditioner last factored and, on any increase,
-          // reports DIFFERENT_NONZERO_PATTERN, forcing external direct solvers
-          // (e.g. MUMPS) to redo their symbolic analysis. Across the reused
-          // LinearSystem of a time-stepping or multi-RHS solve, that repeats
-          // the expensive ordering on every reassembly. The pattern is fixed
-          // here (MatrixSetup only zeroes and refills), so the call is a pure
-          // no-op when no rank has an identified row to zero; skip it then.
-          // The emptiness test is itself collective, hence the reduction.
-          PetscInt localIdentRows = static_cast<PetscInt>(rowsToZero.size());
-          PetscInt globalIdentRows = 0;
-          // Raw MPI_Allreduce, not MPIU_Allreduce: on PETSc 3.19 the latter is a
-          // statement macro that injects a return, so it cannot be assigned to
-          // ierr in this void function (it builds on 3.22, fails CI on 3.19).
-          const int identReduceErr = MPI_Allreduce(&localIdentRows, &globalIdentRows, 1,
-            MPIU_INT, MPI_SUM, PetscObjectComm(reinterpret_cast<PetscObject>(A)));
-          assert(identReduceErr == MPI_SUCCESS);
-          (void)identReduceErr;
-
-          if (globalIdentRows > 0)
-          {
-            ierr = MatZeroRows(A, static_cast<PetscInt>(rowsToZero.size()),
-              rowsToZero.empty() ? nullptr : rowsToZero.data(), 0.0, nullptr, nullptr);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            for (const Index gs : constraints.getIdentifiedRows())
-            {
-              if (!(rbegin <= gs && gs < rend))
-                continue;
-              const PetscInt I = static_cast<PetscInt>(gs);
-              const PetscScalar one = 1.0;
-              ierr = MatSetValue(A, I, I, one, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              for (const auto& e : constraints.expand(gs))
-              {
-                const PetscInt J = static_cast<PetscInt>(e.index);
-                const PetscScalar v = -e.coefficient;
-                ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-              const PetscScalar rhs = constraints.getIdentificationValue(gs);
-              if (doVector)
-              {
-                ierr = VecSetValue(b, I, rhs, INSERT_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
-
-            ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = MatAssemblyEnd(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            if (doVector)
-            {
-              ierr = VecAssemblyBegin(b);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = VecAssemblyEnd(b);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-          }
-        }
-
-        std::vector<PetscInt> bcIdx;
-        std::vector<PetscScalar> bcVals;
-        for (Index i = rbegin; i < rend; i++)
-        {
-          if (constraints.isFixed(i))
-          {
-            bcIdx.push_back(static_cast<PetscInt>(i));
-            bcVals.push_back(constraints.getFixedValue(i));
-          }
-        }
-
-        // See the identified-row reduction above: MatZeroRows /
-        // MatZeroRowsColumns must not run with a globally empty index set, or
-        // they bump the nonzero-state counter for nothing and defeat
-        // factorization reuse.
-        PetscInt localBcRows = static_cast<PetscInt>(bcIdx.size());
-        PetscInt globalBcRows = 0;
-        // Raw MPI_Allreduce, not MPIU_Allreduce: see the identified-row reduction.
-        const int bcReduceErr = MPI_Allreduce(&localBcRows, &globalBcRows, 1, MPIU_INT,
-          MPI_SUM, PetscObjectComm(reinterpret_cast<PetscObject>(A)));
-        assert(bcReduceErr == MPI_SUCCESS);
-        (void)bcReduceErr;
-
-        {
-          if (mode == AssemblyMode::Full)
-          {
-            if (globalBcRows > 0)
-            {
-              Vec bcVec;
-              ierr = VecDuplicate(b, &bcVec);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = VecZeroEntries(bcVec);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = VecSetValues(bcVec, static_cast<PetscInt>(bcIdx.size()),
-                bcIdx.empty() ? nullptr : bcIdx.data(),
-                bcVals.empty() ? nullptr : bcVals.data(), INSERT_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = VecAssemblyBegin(bcVec);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = VecAssemblyEnd(bcVec);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = MatZeroRowsColumns(A, static_cast<PetscInt>(bcIdx.size()),
-                bcIdx.empty() ? nullptr : bcIdx.data(), 1.0, bcVec, b);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = VecDestroy(&bcVec);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-          }
-          else if (mode == AssemblyMode::LHS)
-          {
-            if (globalBcRows > 0)
-            {
-              ierr = MatZeroRowsColumns(A, static_cast<PetscInt>(bcIdx.size()),
-                bcIdx.empty() ? nullptr : bcIdx.data(), 1.0, nullptr, nullptr);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-          }
-          else
-          {
-            ierr = VecSetValues(b, static_cast<PetscInt>(bcIdx.size()),
-              bcIdx.empty() ? nullptr : bcIdx.data(),
-              bcVals.empty() ? nullptr : bcVals.data(), INSERT_VALUES);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyBegin(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-        }
-
-        (void)ierr;
+        PETSc::Assembly::imposeConstraints(constraints, A, b, doMatrix, doVector);
       }
 
     public:
@@ -1271,15 +972,10 @@ namespace Rodin::Assembly
 
         const auto& shard = mesh.getShard();
 
-        // Ownership range for the *global* test vector (assembled rows)
-        // Here we assume "ownership range" refers to the assembled global test numbering (with offsets applied),
-        // hence we use input.getTotalTestSize() and distribute it by PETSc using Vec/Mat layout already set by caller,
-        // OR you keep FES-based ownership and accept that blocks can be owned by different ranks.
-        // In your code base you already have FES.getOwnershipRange for each field; we follow that and let PETSc handle.
-        //
-        // Layout: localRows/localCols computed as sum of owned sizes per block.
+        // Each process owns the rows of its degrees of freedom, field after field (see
+        // FieldLayout).
 
-        // Helpers (same as your sequential)
+        // Helpers
         const auto findTrialBlock = [&](const auto& uuid) -> size_t {
           auto it = trialUUIDMap.left.find(uuid);
           assert(it != trialUUIDMap.left.end());
@@ -1348,68 +1044,31 @@ namespace Rodin::Assembly
 
         bool hasIdentifications = false;
         PETSc::Assembly::ConstraintMap constraints(std::max(nrows, ncols));
-        using DBCBaseType = Variational::DirichletBCBase<PetscScalar>;
-        using ValueDOFsType = typename DBCBaseType::ValueDOFs;
-        using IdentDOFsType = typename DBCBaseType::IdentifiedDOFs;
-
+        using IdentifiedDOFs =
+          typename Variational::DirichletBCBase<PetscScalar>::IdentifiedDOFs;
         for (auto& dbc : pb.getDBCs())
         {
-          const auto uUUID = dbc.getOperand().getUUID();
-          const size_t uBlock = findTrialBlock(uUUID);
-          const size_t uOff = trialOffsets[uBlock];
-
+          const size_t offset = trialOffsets[findTrialBlock(dbc.getOperand().getUUID())];
+          const auto master = dbc.getValueUUID();
           dbc.assemble();
-          std::visit(
-            [&](auto&& dofs) {
-              using T = std::decay_t<decltype(dofs)>;
-              if constexpr (std::is_same_v<T, ValueDOFsType>)
-              {
-                for (const auto& [local, value] : dofs)
-                {
-                  constraints.setFixed(
-                    static_cast<Index>(uOff + static_cast<size_t>(local)),
-                    static_cast<PetscScalar>(value));
-                }
-              }
-              else if constexpr (std::is_same_v<T, IdentDOFsType>)
-              {
-                hasIdentifications = true;
-                const auto vUUIDOpt = dbc.getValueUUID();
-                assert(vUUIDOpt);
-                const size_t vBlock = findTrialBlock(*vUUIDOpt);
-                const size_t vOff = trialOffsets[vBlock];
-                const auto& affineValues = dbc.getIdentificationValues();
-                for (const auto& [slave, pair] : dofs)
-                {
-                  const auto& masters = pair.first;
-                  const auto& coeffs = pair.second;
-                  std::vector<typename ConstraintMap<PetscScalar>::Entry> entries;
-                  entries.reserve(static_cast<size_t>(masters.size()));
-                  for (Index k = 0; k < static_cast<Index>(masters.size()); k++)
-                  {
-                    entries.push_back(
-                      {static_cast<Index>(vOff + static_cast<size_t>(masters[k])),
-                        static_cast<PetscScalar>(coeffs[k])});
-                  }
-                  const auto valueIt = affineValues.find(slave);
-                  const PetscScalar value = valueIt == affineValues.end()
-                    ? PetscScalar(0)
-                    : static_cast<PetscScalar>(valueIt->second);
-                  constraints.setIdentification(
-                    static_cast<Index>(uOff + static_cast<size_t>(slave)), entries,
-                    value);
-                }
-              }
-            },
-            dbc.getDOFs());
+          constraints.add(
+            dbc, offset, master ? trialOffsets[findTrialBlock(*master)] : offset);
+          hasIdentifications =
+            hasIdentifications || std::holds_alternative<IdentifiedDOFs>(dbc.getDOFs());
+        }
+        for (auto& pbc : pb.getPBCs())
+        {
+          const size_t offset = trialOffsets[findTrialBlock(pbc.getOperand().getUUID())];
+          pbc.assemble();
+          constraints.add(pbc, offset);
+          hasIdentifications = true;
         }
         if (hasIdentifications || liftBoundary)
           constraints.finalize(axb.getCommunicator());
 
         if (mode != AssemblyMode::Full)
         {
-          const int localIdentifications =
-            constraints.getIdentifiedRows().empty() ? 0 : 1;
+          int localIdentifications = constraints.getIdentifiedRows().empty() ? 0 : 1;
           int globalIdentifications = 0;
           const int reduceError = MPI_Allreduce(&localIdentifications,
             &globalIdentifications, 1, MPI_INT, MPI_MAX, axb.getCommunicator());
@@ -1418,7 +1077,7 @@ namespace Rodin::Assembly
           if (globalIdentifications)
           {
             Alert::MemberFunctionException(*this, __func__)
-              << "Targeted assembly is not implemented for identification DirichletBCs."
+              << "Targeted assembly is not implemented for identified DOFs."
               << Alert::Raise;
           }
         }
@@ -1458,55 +1117,8 @@ namespace Rodin::Assembly
         assert(ierr == PETSC_SUCCESS);
         (void)ierr;
 
-        auto ownsTrialGlobal = [&](Index g) -> bool {
-          bool owned = false;
-          us.iapply([&](size_t i, const auto& uref) {
-            size_t begin, end;
-            uref.get().getFiniteElementSpace().getOwnershipRange(begin, end);
-            const size_t off = trialOffsets[i];
-            if (off + begin <= g && g < off + end)
-              owned = true;
-          });
-          return owned;
-        };
-
-        auto matrix_entry = [&](Index row, Index col, PetscScalar val) {
-          if (!doMatrix)
-          {
-            if (!constraints.isFixed(row) && constraints.isFixed(col))
-            {
-              const PetscScalar shift = -val * constraints.getFixedValue(col);
-              ierr = VecSetValue(b, rowOf(static_cast<PetscInt>(row)), shift, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-            }
-            return;
-          }
-          const PetscScalar colValue = constraints.isIdentified(col)
-            ? constraints.getIdentificationValue(col)
-            : PetscScalar(0);
-          for (const auto& r : constraints.expand(row))
-          {
-            const PetscInt I = rowOf(static_cast<PetscInt>(r.index));
-            if (colValue != PetscScalar(0))
-            {
-              const PetscScalar rhsShift = -Math::conj(r.coefficient) * val * colValue;
-              ierr = VecSetValue(b, I, rhsShift, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-            for (const auto& c : constraints.expand(col))
-            {
-              const PetscInt J = colOf(static_cast<PetscInt>(c.index));
-              const PetscScalar v = Math::conj(r.coefficient) * val * c.coefficient;
-              // Insert unconditionally. PETSc decides whether zero-valued
-              // insertions affect the pattern according to its current
-              // matrix options.
-              ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-          }
-        };
+        PETSc::Assembly::ElementMatrix element(constraints, doMatrix, rowOf, colOf);
+        PETSc::Assembly::MatrixWriter writer(doMatrix ? A : nullptr);
 
         auto vector_entry = [&](Index row, PetscScalar val) {
           if (val == PetscScalar(0))
@@ -1524,13 +1136,12 @@ namespace Rodin::Assembly
         // ------------------------
         // Assemble bilinear terms into A
         // - For each integrator, only assemble contributions associated to an owned "assembly entity":
-        //   - local BFIs: owned cell/facet/etc (same as your MPI Mat/BFI specialization)
+        //   - local BFIs: owned cell/facet/etc
         //   - global BFIs: owned test entity (rows owned), trial may be ghost
         // ------------------------
 
-        if (doMatrix || liftBoundary)
+        if (doMatrix || (liftBoundary && !constraints.isHomogeneous()))
         {
-          IndexVector rows;
           for (auto& bfi : pb.getLocalBFIs())
           {
             const auto uUUID = bfi.getTrialFunction().getUUID();
@@ -1563,36 +1174,21 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells)
+              if (!doMatrix && bfi.getRegion() == Geometry::Region::Cells &&
+                constraints.isHomogeneous(uFES.getDOFs(d, idx), uOff))
               {
-                const auto& boundaryDOFs = uFES.getDOFs(d, idx);
-                const bool affected =
-                  std::any_of(boundaryDOFs.begin(), boundaryDOFs.end(), [&](Index local) {
-                    const Index column = static_cast<Index>(uOff) + local;
-                    return constraints.isFixed(column) &&
-                      constraints.getFixedValue(column) != PetscScalar(0);
-                  });
-                if (!affected)
-                  continue;
+                continue;
               }
               bfi.setPolytope(*it);
 
-              const auto& testDOFs =
-                bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices() : vFES.getDOFs(d, idx);
-              rows.assign(testDOFs.begin(), testDOFs.end());
-              const auto& cols = bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
-                                                          : uFES.getDOFs(d, idx);
-
-              for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-              {
-                const PetscInt I = vOff + rows[i];
-                for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-                {
-                  const PetscInt J = uOff + cols[j];
-                  const PetscScalar val = bfi.integrate(j, i);
-                  matrix_entry(I, J, val);
-                }
-              }
+              element.setRows(
+                bfi.getTestDOFIndices() ? *bfi.getTestDOFIndices() : vFES.getDOFs(d, idx),
+                vOff);
+              element.setColumns(bfi.getTrialDOFIndices() ? *bfi.getTrialDOFIndices()
+                                                          : uFES.getDOFs(d, idx),
+                uOff);
+              element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+              element.addTo(writer, b);
             }
           }
 
@@ -1631,7 +1227,7 @@ namespace Rodin::Assembly
                   continue;
               }
 
-              const auto rows = vFES.getDOFs(td, tidx);
+              element.setRows(vFES.getDOFs(td, tidx), vOff);
 
               for (auto trIt = trialseq.getIterator(); trIt; ++trIt)
               {
@@ -1646,20 +1242,10 @@ namespace Rodin::Assembly
                 }
 
                 // do not skip ghost trial entity: off-proc columns are fine
-                const auto& cols = uFES.getDOFs(rd, ridx);
-
+                element.setColumns(uFES.getDOFs(rd, ridx), uOff);
                 bfi.setPolytope(*trIt, *teIt);
-
-                for (Index i = 0; i < static_cast<Index>(rows.size()); ++i)
-                {
-                  const PetscInt I = vOff + rows[i];
-                  for (Index j = 0; j < static_cast<Index>(cols.size()); ++j)
-                  {
-                    const PetscInt J = uOff + cols[j];
-                    const PetscScalar val = bfi.integrate(j, i);
-                    matrix_entry(I, J, val);
-                  }
-                }
+                element.evaluate([&](size_t i, size_t j) { return bfi.integrate(j, i); });
+                element.addTo(writer, b);
               }
             }
           }
@@ -1676,34 +1262,13 @@ namespace Rodin::Assembly
             const size_t uOff = trialOffsets[uBlock];
             const size_t vOff = testOffsets[vBlock];
 
-            const auto& op = bf.getOperator();
-            PetscInt rStart, rEnd;
-            ierr = MatGetOwnershipRange(op, &rStart, &rEnd);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            for (PetscInt i = rStart; i < rEnd; ++i)
-            {
-              PetscInt nc;
-              const PetscInt* cols;
-              const PetscScalar* vals;
-              ierr = MatGetRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              for (PetscInt j = 0; j < nc; ++j)
-              {
-                matrix_entry(static_cast<Index>(vOff) + static_cast<Index>(i),
-                  static_cast<Index>(uOff) + static_cast<Index>(cols[j]), vals[j]);
-              }
-              ierr = MatRestoreRow(op, i, &nc, &cols, &vals);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
+            element.addOperator(bf.getOperator(), vOff, uOff, writer, b);
           }
 
           // Assemble A
           if (doMatrix)
           {
+            writer.close();
             ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
             assert(ierr == PETSC_SUCCESS);
             (void)ierr;
@@ -1796,166 +1361,8 @@ namespace Rodin::Assembly
           (void)ierr;
         }
 
-        if (doMatrix)
-        {
-          std::vector<PetscInt> rowsToZero;
-          for (const Index gs : constraints.getIdentifiedRows())
-          {
-            if (ownsTrialGlobal(gs))
-              rowsToZero.push_back(rowOf(static_cast<PetscInt>(gs)));
-          }
-
-          // MatZeroRows bumps the matrix's nonzero-state counter even when it
-          // is handed zero rows. PETSc's PCSetUp compares that counter against
-          // the one the preconditioner last factored and, on any increase,
-          // reports DIFFERENT_NONZERO_PATTERN, forcing external direct solvers
-          // (e.g. MUMPS) to redo their symbolic analysis. Across the reused
-          // LinearSystem of a time-stepping or multi-RHS solve, that repeats
-          // the expensive ordering on every reassembly. The pattern is fixed
-          // here (MatrixSetup only zeroes and refills), so the call is a pure
-          // no-op when no rank has an identified row to zero; skip it then.
-          // The emptiness test is itself collective, hence the reduction.
-          PetscInt localIdentRows = static_cast<PetscInt>(rowsToZero.size());
-          PetscInt globalIdentRows = 0;
-          // Raw MPI_Allreduce, not MPIU_Allreduce: on PETSc 3.19 the latter is a
-          // statement macro that injects a return, so it cannot be assigned to
-          // ierr in this void function (it builds on 3.22, fails CI on 3.19).
-          const int identReduceErr = MPI_Allreduce(&localIdentRows, &globalIdentRows, 1,
-            MPIU_INT, MPI_SUM, PetscObjectComm(reinterpret_cast<PetscObject>(A)));
-          assert(identReduceErr == MPI_SUCCESS);
-          (void)identReduceErr;
-
-          if (globalIdentRows > 0)
-          {
-            ierr = MatZeroRows(A, static_cast<PetscInt>(rowsToZero.size()),
-              rowsToZero.empty() ? nullptr : rowsToZero.data(), 0.0, nullptr, nullptr);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-
-            for (const Index gs : constraints.getIdentifiedRows())
-            {
-              if (!ownsTrialGlobal(gs))
-                continue;
-              const PetscInt I = rowOf(static_cast<PetscInt>(gs));
-              const PetscScalar one = 1.0;
-              ierr = MatSetValue(A, I, colOf(static_cast<PetscInt>(gs)), one, ADD_VALUES);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              for (const auto& e : constraints.expand(gs))
-              {
-                const PetscInt J = colOf(static_cast<PetscInt>(e.index));
-                const PetscScalar v = -e.coefficient;
-                ierr = MatSetValue(A, I, J, v, ADD_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-              const PetscScalar rhs = constraints.getIdentificationValue(gs);
-              if (doVector)
-              {
-                ierr = VecSetValue(b, I, rhs, INSERT_VALUES);
-                assert(ierr == PETSC_SUCCESS);
-                (void)ierr;
-              }
-            }
-
-            ierr = MatAssemblyBegin(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = MatAssemblyEnd(A, MAT_FINAL_ASSEMBLY);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            if (doVector)
-            {
-              ierr = VecAssemblyBegin(b);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-              ierr = VecAssemblyEnd(b);
-              assert(ierr == PETSC_SUCCESS);
-              (void)ierr;
-            }
-          }
-        }
-
-        std::vector<PetscInt> bcIdx;
-        std::vector<PetscScalar> bcVals;
-        for (Index i = 0; i < constraints.size(); i++)
-        {
-          if (constraints.isFixed(i) && ownsTrialGlobal(i))
-          {
-            bcIdx.push_back(rowOf(static_cast<PetscInt>(i)));
-            bcVals.push_back(constraints.getFixedValue(i));
-          }
-        }
-
-        // See the identified-row reduction above: MatZeroRows /
-        // MatZeroRowsColumns must not run with a globally empty index set, or
-        // they bump the nonzero-state counter for nothing and defeat
-        // factorization reuse.
-        PetscInt localBcRows = static_cast<PetscInt>(bcIdx.size());
-        PetscInt globalBcRows = 0;
-        // Raw MPI_Allreduce, not MPIU_Allreduce: see the identified-row reduction.
-        const int bcReduceErr = MPI_Allreduce(&localBcRows, &globalBcRows, 1, MPIU_INT,
-          MPI_SUM, PetscObjectComm(reinterpret_cast<PetscObject>(A)));
-        assert(bcReduceErr == MPI_SUCCESS);
-        (void)bcReduceErr;
-
-        if (mode == AssemblyMode::Full)
-        {
-          if (globalBcRows > 0)
-          {
-            Vec bcVec;
-            ierr = VecDuplicate(b, &bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecZeroEntries(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecSetValues(bcVec, static_cast<PetscInt>(bcIdx.size()),
-              bcIdx.empty() ? nullptr : bcIdx.data(),
-              bcVals.empty() ? nullptr : bcVals.data(), INSERT_VALUES);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyBegin(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecAssemblyEnd(bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = MatZeroRowsColumns(A, static_cast<PetscInt>(bcIdx.size()),
-              bcIdx.empty() ? nullptr : bcIdx.data(), 1.0, bcVec, b);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-            ierr = VecDestroy(&bcVec);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-        }
-        else if (mode == AssemblyMode::LHS)
-        {
-          if (globalBcRows > 0)
-          {
-            ierr = MatZeroRowsColumns(A, static_cast<PetscInt>(bcIdx.size()),
-              bcIdx.empty() ? nullptr : bcIdx.data(), 1.0, nullptr, nullptr);
-            assert(ierr == PETSC_SUCCESS);
-            (void)ierr;
-          }
-        }
-        else
-        {
-          ierr = VecSetValues(b, static_cast<PetscInt>(bcIdx.size()),
-            bcIdx.empty() ? nullptr : bcIdx.data(),
-            bcVals.empty() ? nullptr : bcVals.data(), INSERT_VALUES);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
-          ierr = VecAssemblyBegin(b);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
-          ierr = VecAssemblyEnd(b);
-          assert(ierr == PETSC_SUCCESS);
-          (void)ierr;
-        }
-
-        (void)ierr;
+        PETSc::Assembly::imposeConstraints(
+          constraints, A, b, doMatrix, doVector, rowOf, colOf);
       }
 
     public:

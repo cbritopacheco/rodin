@@ -6,7 +6,7 @@
  */
 /**
  * @file
- * @brief Exact matrix-valued H1 basis binding and reference-association checks.
+ * @brief Exact vector- and matrix-valued H1 basis binding and reference-association checks.
  */
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -18,6 +18,40 @@
 
 namespace Rodin::Tests::Unit
 {
+  /// @brief Rebinding vector bases changes only the active component of each function.
+  TEST(H1VectorShapeFunctionTest, RebindsSamplesAndEntities)
+  {
+    using namespace Geometry;
+    using namespace Variational;
+    auto mesh = Convergence::UniformGrid(Polytope::Type::Triangle).makeMesh(2);
+    mesh.getConnectivity().compute(1, 0);
+    mesh.getConnectivity().compute(2, 1);
+    mesh.getConnectivity().compute(1, 2);
+    H1<2, Math::SpatialVector<Real>> space(std::integral_constant<size_t, 2>{}, mesh, 2);
+    TrialFunction u(space);
+    auto& shape = u.getDerived();
+    const auto check = [&](const Polytope& entity) {
+      const auto& fe = space.getFiniteElement(entity.getDimension(), entity.getIndex());
+      const auto& formula = QF::QuadratureFormula::get(size_t{4}, entity.getGeometry());
+      const PolytopeQuadrature samples(entity, formula);
+      shape.setPolytope(entity);
+      for (size_t q = 0; q < samples.getSize(); ++q)
+      {
+        const IntegrationPoint ip(samples, q);
+        shape.setIntegrationPoint(ip);
+        for (size_t a = 0; a < fe.getCount(); ++a)
+        {
+          const auto expected = fe.getBasis(a)(formula.getPoint(q));
+          for (size_t c = 0; c < 2; ++c)
+            EXPECT_NEAR(shape.getBasis(a)(c), expected(c), 1e-14);
+        }
+      }
+    };
+    check(*mesh.getCell());
+    check(*mesh.getBoundary());
+    check(*mesh.getCell());
+  }
+
   /**
    * @brief Checks matrix component bases without using a cached-table oracle.
    *

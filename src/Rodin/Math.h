@@ -33,6 +33,7 @@
 #include "Math/Rad.h"
 #include "Math/Deg.h"
 #include "Math/LinearSystem.h"
+#include "Math/BackwardDifferences.h"
 #include "Math/RootFinding/NewtonRaphson.h"
 #include "Math/RungeKutta/RK2.h"
 #include "Math/RungeKutta/RK4.h"

@@ -594,6 +594,37 @@ class EnvironmentTest(unittest.TestCase):
         self.assertIn(f'systemd-sysv={version}', apt.call_args.args[0])
         self.assertIn('--no-remove', apt.call_args.args[0])
 
+    def test_live_conflict_revalidates_requested_and_solver_pins(self):
+        conflict = subprocess.CalledProcessError(100, 'apt-get', output='unmet dependencies')
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(environment, 'sources', return_value=[]), \
+                patch.object(environment, 'installed_dependencies', return_value=['runtime']), \
+                patch.object(environment, 'candidates', side_effect=[{'app': '1'}, {'runtime': '3'}]), \
+                patch.object(environment.subprocess, 'check_output', return_value='amd64\n'), \
+                patch.object(environment, 'apt', side_effect=[
+                    None, 'Inst lib (2 Ubuntu [amd64])\n', conflict, '']) as apt:
+            root = Path(tmp)
+            plan = environment.prepare(['app=1'], root / 'cache', root / 'state')
+        self.assertEqual(plan['versions'], {'app': '1', 'lib': '2'})
+        self.assertIn('runtime=3', apt.call_args_list[2].args[0])
+        self.assertEqual(apt.call_args.args[0],
+                         ['--simulate', '--no-remove', 'install', 'app=1', 'lib=2'])
+
+    def test_bundle_and_snapshot_conflicts_never_relax_the_plan(self):
+        for bundle, options in [(True, []), (False, ['-o', 'APT::Snapshot=20261201T000000Z'])]:
+            with self.subTest(bundle=bundle), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(environment, 'sources', return_value=options), \
+                    patch.object(environment, 'installed_systemd_packages', return_value=set()), \
+                    patch.object(environment, 'installed_dependencies', return_value=['runtime']), \
+                    patch.object(environment, 'candidates', side_effect=[{'app': '1'}, {'runtime': '3'}]), \
+                    patch.object(environment.subprocess, 'check_output', return_value='amd64\n'), \
+                    patch.object(environment, 'apt', side_effect=[
+                        None, '', subprocess.CalledProcessError(100, 'apt-get')]):
+                root = Path(tmp)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    environment.prepare(['app'], root / 'cache', root / 'state', for_bundle=bundle)
+                self.assertFalse((root / 'state/plan.json').exists())
+
     def test_conflicting_solver_versions_fail_before_plan_is_saved(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(environment, 'sources', return_value=[]), \

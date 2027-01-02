@@ -14,12 +14,20 @@ namespace Rodin::Geometry
     const Polytope& polytope, const QF::QuadratureFormula& qf)
     : m_qf(&qf)
   {
-    std::vector<Math::SpatialMatrix<Real>> jacobians;
-    polytope.getTransformation().jacobian(jacobians, qf);
-    const size_t count = jacobians.size();
+    assign(polytope, qf);
+  }
+
+  PolytopeQuadrature& PolytopeQuadrature::assign(
+    const Polytope& polytope, const QF::QuadratureFormula& qf)
+  {
+    m_qf = &qf;
+    polytope.getTransformation().jacobian(m_jacobians, qf);
+    const size_t count = m_jacobians.size();
     assert(count == qf.getSize());
+    m_ps.clear();
     m_ps.reserve(count);
     for (size_t qp = 0; qp < count; ++qp)
-      m_ps.emplace_back(jacobians[qp], polytope, qf, qp);
+      m_ps.emplace_back(m_jacobians[qp], polytope, qf, qp, qp ? &m_ps.front() : nullptr);
+    return *this;
   }
 }

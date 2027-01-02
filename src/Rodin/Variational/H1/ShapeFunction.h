@@ -458,14 +458,18 @@ namespace Rodin::Variational
 
         if (!qf || !(m_cache.key == key))
         {
-          m_cache.key = key;
-
-          // Scalar tabulation
           const H1Element<K, ScalarType> feScalar(geom);
           const size_t ndofScalar = feScalar.getCount();
           const size_t ndof = ndofScalar * vdim;
 
-          m_cache.basis.resize(ndof);
+          // Only the component along the basis vector changes between samples.
+          if (m_cache.basis.size() != ndof || m_cache.key.vdim != vdim)
+          {
+            RangeType zero;
+            zero.resize(vdim);
+            zero.setZero();
+            m_cache.basis.assign(ndof, zero);
+          }
 
           const auto* tab = qf ? &feScalar.getTabulation(*qf) : nullptr;
           const auto& rc = p.getReferenceCoordinates();
@@ -478,14 +482,9 @@ namespace Rodin::Variational
               : node                  ? ScalarType(a == *node)
                                       : feScalar.getBasis(a)(rc);
             for (size_t c = 0; c < vdim; ++c)
-            {
-              RangeType v;
-              v.resize(vdim);
-              v.setZero();
-              v.coeffRef(c) = val;
-              m_cache.basis[a * vdim + c] = std::move(v);
-            }
+              m_cache.basis[a * vdim + c].coeffRef(c) = val;
           }
+          m_cache.key = key;
         }
 
         return *this;

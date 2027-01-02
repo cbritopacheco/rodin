@@ -47,6 +47,23 @@ with reduced invariants and first/second derivatives). Pairs with the
 Solid active law for lumped-parameter studies (examples/Heart,
 examples/Models).
 
+`PoroelasticSphere` — 0D solid-incompressible poroelastic shell with the
+same active/valve/Windkessel laws and stepper interface as `CCMLC2014`.
+Mid-surface displacement `y` and uniform Lagrangian porosity `Φ` are
+unknowns; `λ_r λ_θ² = 1 − φ₀ + Φ` and the closure `σ_rr = −p_v/2` give the
+multiplier `λ̄` explicitly (`Physics/WallStress.h`), hence the pore pressure
+`p̃ = p_P(Φ) − λ̄`. The porosity balance `V_w0 Φ̇ = Q_ar − Q_ven` is fed by a
+lumped supply and/or an external coronary model through two lagged sources:
+`qArterialExternal` (drawn from the proximal node) and `qPerfusionExternal`
+(delivered to the wall). `CCMLC2014` has no such hooks, so the 3D drivers
+built on it do not return the coronary inflow to the 0D circulation.
+
+Both models use `Heart/Numerics/TimeIntegration.h` to select backward Euler
+or variable-step BDF2. `Math::BackwardDifferences` computes the weights.
+`Heart/Numerics/ResidualScales.h` supplies the common row scales that make
+Newton tolerances dimensionless. The models share active recruitment and
+rates through `CCMLC2014/Physics/ActiveRates.h`.
+
 ## Level-set toolkit
 
 - **Distance/** — distance/redistancing models behind a common `Base`:

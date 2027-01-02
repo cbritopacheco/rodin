@@ -106,9 +106,10 @@ namespace Rodin::Geometry
    * bulk call and places each matrix in its point's existing owned cache.
    * Parametric transformations can therefore reuse reference derivatives
    * without retaining mapped geometry for previously traversed cells. Physical
-   * coordinates and derived inverse, determinant and distortion remain lazy.
-   * No point borrows a formula or element table. Temporary Jacobian storage
-   * and retained points are both bounded by the current formula's size.
+   * coordinates remain lazy. Equal Jacobians can reuse the first sample’s
+   * inverse, determinant and distortion.
+   * No point borrows a formula or element table. The Jacobian storage and
+   * the retained points are both bounded by the current formula's size.
    */
   class PolytopeQuadrature
   {
@@ -127,6 +128,16 @@ namespace Rodin::Geometry
        * @param[in] qf Reference quadrature formula
        */
       PolytopeQuadrature(const Polytope& polytope, const QF::QuadratureFormula& qf);
+
+      /**
+       * @brief Replaces the mapped points, reusing the allocated storage.
+       * References to the previous points are invalidated.
+       * @param polytope Concrete mesh polytope.
+       * @param qf Reference quadrature formula.
+       * @returns This quadrature.
+       */
+      PolytopeQuadrature& assign(
+        const Polytope& polytope, const QF::QuadratureFormula& qf);
 
       /**
        * @brief Gets the reference quadrature formula used to build this object.
@@ -167,7 +178,8 @@ namespace Rodin::Geometry
     private:
       const QF::QuadratureFormula* m_qf; ///< Source quadrature formula
 
-      std::vector<Point> m_ps;                         ///< Mapped quadrature points
+      std::vector<Math::SpatialMatrix<Real>> m_jacobians; ///< Working storage of assign()
+      std::vector<Point> m_ps; ///< Mapped quadrature points
   };
 
   /**

@@ -65,7 +65,7 @@ rodin_discover_tests(RodinKokkosVariationalConstraintTest
   DISCOVERY_MODE PRE_TEST PROPERTIES LABELS unit TIMEOUT 120)
 
 add_executable(RodinKokkosVariationalInternalVirtualWorkTest InternalVirtualWorkTest.cpp
-  ../Main.cpp)
+  InternalVirtualWorkTangentTest.cpp ../Main.cpp)
 target_link_libraries(RodinKokkosVariationalInternalVirtualWorkTest PRIVATE
   GTest::gtest Rodin::Kokkos Rodin::Variational Rodin::Assembly Rodin::Solver)
 rodin_discover_tests(RodinKokkosVariationalInternalVirtualWorkTest

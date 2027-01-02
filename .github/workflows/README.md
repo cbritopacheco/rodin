@@ -84,6 +84,10 @@ seeded by every selected package, including new packages. This reaches libraries
 behind not-yet-installed intermediates such as MPI → hwloc → libudev. The pinned
 plan grows until stable, retaining earlier exact versions and rejecting solver
 conflicts. It excludes recommendations and unused alternative providers.
+If forcing upgrades of already satisfied dependencies breaks the live runner's
+package set, a standalone job rechecks the original exact transaction with
+removals forbidden. It retains every requested and solver-selected version.
+Shared bundles and snapshot jobs still require the full expanded plan.
 Candidate policies are read in bounded batches, and the complete plan is logged.
 Archive keys include the expanded plan. The shared-build runtime checksum check
 remains mandatory: a repository change between jobs still fails closed instead

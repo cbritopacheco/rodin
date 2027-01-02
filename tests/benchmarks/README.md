@@ -30,6 +30,7 @@ tests/benchmarks/
 │   ├── Solver/                Fixed-system solves and preconditioning
 │   ├── Location/              Spatial search
 │   ├── IO/                    Mesh input
+│   ├── Kokkos/                Device kernels and solvers, with RODIN_USE_KOKKOS
 │   ├── MPI/                   Distributed module specializations
 │   └── PETSc/                 PETSc module specializations
 └── Stokes/

@@ -7,11 +7,16 @@ Distributed under the Boost Software License, Version 1.0.
 
 set(RodinHeart_HEADERS
   ForwardDecls.h
+  Numerics/TimeIntegration.h
+  Numerics/ResidualScales.h
   CCMLC2014.h
   CCMLC2014/CCMLC2014.h
   CCMLC2014/PassiveEnergy.h
   CCMLC2014/HolzapfelReducedLaw.h
   CCMLC2014/PassiveLaw.h
+  PoroelasticSphere.h
+  PoroelasticSphere/PoroelasticSphere.h
+  PoroelasticSphere/PassiveLaw.h
 )
 
 add_library(RodinHeart INTERFACE)

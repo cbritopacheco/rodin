@@ -11,32 +11,18 @@
 #include <Rodin/Solver/SparseLU.h>
 #include <Rodin/Kokkos/Solver.h>
 
-#include "Common.h"
+#include "InternalVirtualWork.h"
 
 namespace Rodin::Tests::Unit
 {
   using namespace Rodin::Variational;
-
-  constexpr std::integral_constant<size_t, 2> Quadratic{};
-
-  constexpr std::integral_constant<size_t, 3> Cubic{};
-
-  /**
-   * @brief Sets a small displacement, keeping the deformation invertible.
-   * @param data Coefficients.
-   */
-  template <class Data>
-  void fillDisplacement(Data& data)
-  {
-    for (Index i = 0; i < static_cast<Index>(data.size()); ++i)
-      data.coeffRef(i) = Real(0.005) * std::sin(Real(0.7) * i);
-  }
 
   /// @brief Material views are parameter snapshots suitable for kernel capture.
   TEST(Kokkos_Variational_InternalVirtualWork, MaterialViewParameters)
   {
     static_assert(
       std::is_trivially_copyable_v<Kokkos::View<Solid::SaintVenantKirchhoff>>);
+    static_assert(std::is_trivially_copyable_v<Kokkos::View<Solid::NeoHookean>>);
     static_assert(std::is_trivially_copyable_v<Kokkos::View<Solid::Yeoh>>);
     static_assert(std::is_trivially_copyable_v<Kokkos::View<Solid::MooneyRivlin>>);
     std::optional<Solid::Yeoh> law(
@@ -71,28 +57,6 @@ namespace Rodin::Tests::Unit
     divw.setQuadratureOrder(quadratureOrder);
     expectSameForm(hu, hv, hivw.Tangent(hu, hv), du, dv, divw.Tangent(du, dv));
     expectSameLinearForm(hv, hivw.Residual(hv), dv, divw.Residual(dv));
-  }
-
-  /// @brief Device laws, the Neo-Hookean one first.
-  template <class F>
-  void visitLaws(const F& f)
-  {
-    {
-      SCOPED_TRACE("Neo-Hookean");
-      f(Solid::NeoHookean(Real(1.2), Real(0.8)));
-    }
-    {
-      SCOPED_TRACE("Saint Venant-Kirchhoff");
-      f(Solid::SaintVenantKirchhoff(Real(1.2), Real(0.8)));
-    }
-    {
-      SCOPED_TRACE("Mooney-Rivlin");
-      f(Solid::MooneyRivlin(Real(0.3), Real(0.1), Real(2.5)));
-    }
-    {
-      SCOPED_TRACE("Yeoh");
-      f(Solid::Yeoh(Real(0.4), Real(0.2), Real(0.1), Real(2.5)));
-    }
   }
 
   /// @brief Forms on vector P1 and quadratic spaces match the host.

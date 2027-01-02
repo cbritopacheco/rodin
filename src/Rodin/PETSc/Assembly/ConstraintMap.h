@@ -39,8 +39,9 @@ namespace Rodin::PETSc::Assembly
    * The native @ref Rodin::Assembly::ConstraintMap then resolves transitive
    * dependencies, propagates affine offsets and rejects cycles. Every rank
    * receives the same graph, including ranks with no locally constrained DOFs.
-   * Assemblers invoke this collective only for identification conditions;
-   * ordinary value-prescribing boundaries retain their existing communication.
+   * An assembler of a full system needs this collective only for identification
+   * conditions. One that assembles only the right-hand side needs it also for
+   * prescribed values, which it subtracts from the load.
    */
   class ConstraintMap final : public Rodin::Assembly::ConstraintMap<PetscScalar>
   {

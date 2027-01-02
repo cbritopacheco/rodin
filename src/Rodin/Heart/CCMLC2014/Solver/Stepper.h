@@ -19,6 +19,8 @@
 #include <cassert>
 #include <cmath>
 
+#include "Rodin/Alert/MemberFunctionException.h"
+#include "Rodin/Alert/Raise.h"
 #include "Rodin/Math/LinearSystem.h"
 #include "Rodin/Math/Matrix.h"
 #include "Rodin/Math/Vector.h"
@@ -84,7 +86,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
           /**
            * @brief Constructs the problem adapter from model inputs.
-           * @param in Model input parameters.
+           * @param in Model input parameters (must outlive the problem).
            */
           explicit Problem(const Input& in)
             : m_dynamicSystem(in)
@@ -107,6 +109,11 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
           /**
            * @brief Assembles the dense linear system for one step.
+           *
+           * The rows are divided by
+           * Numerics::DynamicSystem::evaluateResidualScales, so the Newton
+           * residual norm and its tolerances are dimensionless.
+           *
            * @returns Reference to this object after the operation.
            */
           Problem& assemble() override
@@ -125,6 +132,10 @@ namespace Rodin::Heart::CCMLC2014::Solver
             m_dynamicSystem.evaluateResidual(evalData, rightHandSide);
             rightHandSide = -rightHandSide;
             m_dynamicSystem.evaluateJacobian(evalData, operatorMatrix, m_dt);
+
+            m_dynamicSystem.evaluateResidualScales(m_dt, m_scales);
+            rightHandSide.array() /= m_scales.array();
+            operatorMatrix.array().colwise() /= m_scales.array();
             return *this;
           }
 
@@ -180,6 +191,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
           Numerics::DynamicSystem<PassiveLaw, Input> m_dynamicSystem;
           DenseVector* m_xCurrent = nullptr;
           DenseLinearSystem m_system;
+          DenseVector m_scales;
 
           History m_history;
           Scalar m_time = 0.0;
@@ -188,22 +200,41 @@ namespace Rodin::Heart::CCMLC2014::Solver
 
       /**
        * @brief Constructs a stepper from model input parameters.
-       * @param input Model input parameters.
+       *
+       * The setters below change the Newton solver. Until they are called it
+       * keeps its own defaults: an absolute tolerance of 1e-12, a relative one
+       * of 1e-8, no step test, 100 iterations and no damping.
+       *
+       * @param input Model input parameters (copied).
        */
       explicit StepperT(const Input& input)
-        : m_input(input), m_problem(input), m_solver(m_problem), m_newton(m_solver)
+        : m_input(input),
+          m_problem(m_input),
+          m_solver(m_problem),
+          m_newton(m_solver)
       {
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
       }
 
       /**
+       * @brief Not copyable: the problem and solvers refer to their owner.
+       * @param[in] other Source whose internal references cannot be copied.
+       */
+      StepperT(const StepperT& other) = delete;
+
+      /**
+       * @brief Not copyable: the problem and solvers refer to their owner.
+       * @param[in] other Source whose internal references cannot be copied.
+       */
+      StepperT& operator=(const StepperT& other) = delete;
+
+      /**
        * @brief Sets the Newton absolute residual tolerance.
-       * @param atol Absolute tolerance.
+       * @param atol Absolute tolerance (dimensionless, see Problem::assemble).
        * @return Reference to this stepper.
        */
       StepperT& setAbsoluteTolerance(const Scalar atol)
       {
-        m_atol = atol;
         m_newton.setAbsoluteTolerance(atol);
         return *this;
       }
@@ -215,7 +246,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setRelativeTolerance(const Scalar rtol)
       {
-        m_rtol = rtol;
         m_newton.setRelativeTolerance(rtol);
         return *this;
       }
@@ -227,7 +257,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setStepTolerance(const Scalar stol)
       {
-        m_stol = stol;
         m_newton.setStepTolerance(stol);
         return *this;
       }
@@ -239,7 +268,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setMaxIterations(const size_t maxIt)
       {
-        m_maxIt = maxIt;
         m_newton.setMaxIterations(maxIt);
         return *this;
       }
@@ -251,7 +279,6 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       StepperT& setDampingFactor(const Scalar alpha)
       {
-        m_damping = alpha;
         m_newton.setDampingFactor(alpha);
         return *this;
       }
@@ -263,7 +290,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
       void initialize(const State& initial)
       {
         m_state = initial;
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
         m_report = {};
 
         if (initial.gamma > Scalar(0))
@@ -305,7 +332,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
           m_state.w = std::max<Scalar>(m_input.m0(m_state.ec), Scalar(0));
 
         m_history.nm1 = m_state;
-        m_x = packUnknowns(m_state);
+        m_x = pack(m_state);
       }
 
       /**
@@ -315,11 +342,15 @@ namespace Rodin::Heart::CCMLC2014::Solver
        */
       Report step(const Scalar dt)
       {
-        assert(dt > Scalar(0));
+        if (!(dt > 0) || !std::isfinite(dt))
+        {
+          Alert::MemberFunctionException(*this, __func__)
+            << "The time step must be finite and positive." << Alert::Raise;
+        }
 
         m_history.n = m_state;
 
-        m_x = packUnknowns(m_history.n);
+        m_x = pack(m_history.n);
 
         m_problem.setCurrent(m_x);
         m_problem.setStepData(m_history, m_history.n.t + dt, dt);
@@ -337,7 +368,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
         {
           m_history.nm2 = m_history.nm1;
           m_history.nm1 = m_history.n;
-          m_state = unpackUnknownsIntoState(m_x, m_state, m_history.n.t + dt);
+          m_state = unpack(m_x, m_state, m_history.n.t + dt);
         }
 
         return m_report;
@@ -389,7 +420,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
        * @param s State whose unknowns are packed.
        * @returns Vector of the state variables in the nonlinear-system ordering.
        */
-      static DenseVector packUnknowns(const State& s)
+      static DenseVector pack(const State& s)
       {
         DenseVector x(Model::NumberOfVariables);
         x[Model::RadialDisplacement] = s.y;
@@ -411,8 +442,7 @@ namespace Rodin::Heart::CCMLC2014::Solver
        * @returns State reconstructed from the unknown vector, base state, and supplied time.
        */
 
-      static State unpackUnknownsIntoState(
-          const DenseVector& x, const State& base, Scalar t)
+      static State unpack(const DenseVector& x, const State& base, Scalar t)
       {
         State s = base;
         s.y = x[Model::RadialDisplacement];
@@ -421,7 +451,11 @@ namespace Rodin::Heart::CCMLC2014::Solver
         s.par = x[Model::ArterialPressure];
         s.pd = x[Model::DistalPressure];
         s.ec = x[Model::FiberDeformation];
-        s.kc = normalizeActiveStiffness(x[Model::ActiveStiffness]);
+        // Clip negative roundoff only, in active-stiffness units.
+        constexpr Scalar Roundoff = Scalar(1e-14);
+        s.kc = x[Model::ActiveStiffness];
+        if (s.kc < Scalar(0) && s.kc > -Roundoff)
+          s.kc = Scalar(0);
         s.tauc = x[Model::ActiveStress];
         s.w = x[Model::LoadDependentRelaxation];
         s.gamma = std::sqrt(std::max<Scalar>(s.kc, Scalar(0)));
@@ -429,40 +463,11 @@ namespace Rodin::Heart::CCMLC2014::Solver
         s.t = t;
         return s;
       }
-      /**
-       * @brief Clips small negative active stiffness caused by roundoff.
-       * @param kc Active stiffness to normalize.
-       * @returns Zero for a negative stiffness within the roundoff tolerance; otherwise the supplied stiffness.
-       */
-
-      static Scalar normalizeActiveStiffness(Scalar kc)
-      {
-        if (kc < Scalar(0) && std::abs(kc) < NegativeStiffnessRoundoffTolerance)
-          return Scalar(0);
-        return kc;
-      }
 
     private:
-      /// @brief Absolute tolerance in active-stiffness units for clipping small negative values; heuristic.
-      static constexpr Scalar NegativeStiffnessRoundoffTolerance = Scalar(1e-14);
-      /// @brief Absolute Newton residual-norm tolerance; depends on the model residual scaling.
-      static constexpr Scalar DefaultAbsoluteTolerance = Scalar(1e-10);
-      /// @brief Dimensionless Newton residual tolerance relative to the initial residual.
-      static constexpr Scalar DefaultRelativeTolerance = Scalar(1e-10);
-      /// @brief Newton correction-norm stopping tolerance in the unknown-vector scaling.
-      static constexpr Scalar DefaultStepTolerance = Scalar(1e-12);
-      /// @brief Newton work budget per time step; not a convergence guarantee.
-      static constexpr size_t DefaultMaxIterations = 50;
-
       Input m_input;
       State m_state;
       History m_history;
-
-      Scalar m_atol = DefaultAbsoluteTolerance;
-      Scalar m_rtol = DefaultRelativeTolerance;
-      Scalar m_stol = DefaultStepTolerance;
-      size_t m_maxIt = DefaultMaxIterations;
-      Scalar m_damping = Scalar(1.0);
 
       Report m_report;
       DenseVector m_x;

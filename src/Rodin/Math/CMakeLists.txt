@@ -21,6 +21,7 @@ set(RodinMath_HEADERS
   Rad.h
   Deg.h
   LinearSystem.h
+  BackwardDifferences.h
   RootFinding/NewtonRaphson.h
   RungeKutta/RK2.h
   RungeKutta/RK4.h

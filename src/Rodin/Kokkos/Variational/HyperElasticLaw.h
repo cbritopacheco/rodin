@@ -27,6 +27,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "Rodin/Solid/Constitutive/MooneyRivlin.h"
+#include "Rodin/Solid/Constitutive/NeoHookean.h"
 #include "Rodin/Solid/Constitutive/SaintVenantKirchhoff.h"
 #include "Rodin/Solid/Constitutive/Yeoh.h"
 
@@ -57,6 +58,55 @@ namespace Rodin::Kokkos::Variational
   {
     return (J * ElasticityStride + k) * ElasticityStride + L;
   }
+
+  /**
+   * @brief Neo-Hookean kinematics at a displacement gradient.
+   *
+   * Holds @f$ F = I + H @f$, @f$ F^{-1} @f$ and @f$ \ln J @f$, as
+   * Solid::KinematicState does on the host.
+   */
+  struct NeoHookeanPoint
+  {
+    /// @param h Displacement gradient @f$ H @f$, a square matrix.
+    KOKKOS_INLINE_FUNCTION explicit NeoHookeanPoint(const Geometry::Matrix& h)
+      : F(h),
+        Finv(h.rows(), h.cols())
+    {
+      KOKKOS_ASSERT(h.rows() == h.cols());
+      for (Index i = 0; i < F.rows(); ++i)
+        F(i, i) += 1;
+      const Real J = F.determinant();
+      KOKKOS_ASSERT(J > 0);
+      Finv = F.inverse();
+      logJ = ::Kokkos::log(J);
+    }
+
+    /**
+     * @param g Device vector of the space dimension.
+     * @return @f$ F^{-T} g @f$.
+     */
+    KOKKOS_INLINE_FUNCTION Geometry::Vector pullBack(const Geometry::Vector& g) const
+    {
+      Geometry::Vector result(g.size());
+      for (Index s = 0; s < g.size(); ++s)
+      {
+        Real v = 0;
+        for (Index k = 0; k < g.size(); ++k)
+          v += Finv(k, s) * g(k);
+        result(s) = v;
+      }
+      return result;
+    }
+
+    /// @brief Deformation gradient @f$ F @f$.
+    Geometry::Matrix F;
+
+    /// @brief Inverse @f$ F^{-1} @f$.
+    Geometry::Matrix Finv;
+
+    /// @brief Logarithm of @f$ J = \det F @f$.
+    Real logJ = 0;
+  };
 
   /**
    * @brief Kinematics of the isochoric invariants.
@@ -159,6 +209,65 @@ namespace Rodin::Kokkos::Variational
 
 namespace Rodin::Kokkos
 {
+  /**
+   * @brief Device Neo-Hookean law.
+   *
+   * The stress is @f$ P = \mu F + (\lambda \ln J - \mu) F^{-T} @f$ and
+   * @f[
+   *   \mathbb{A}_{iJkL} = \mu \delta_{ik} \delta_{JL}
+   *   + \lambda F^{-T}_{iJ} F^{-T}_{kL}
+   *   + (\mu - \lambda \ln J) F^{-T}_{iL} F^{-T}_{kJ},
+   * @f]
+   * as Solid::NeoHookean. The tangent kernels contract this tensor with the
+   * basis gradients in closed form, so the view has no getElasticity().
+   */
+  template <>
+  struct View<::Rodin::Solid::NeoHookean>
+  {
+    /**
+     * @brief Copies material parameters; later host changes require a new view.
+     * @param law Host constitutive law supplying the material parameters.
+     */
+    explicit View(const ::Rodin::Solid::NeoHookean& law)
+      : lambda(law.getLameFirstParameter()),
+        mu(law.getShearModulus())
+    {}
+
+    /// @brief Kinematics at a quadrature point.
+    using Point = Variational::NeoHookeanPoint;
+
+    /**
+     * @param h Displacement gradient @f$ H @f$, a square matrix.
+     * @return Kinematics at @f$ F = I + H @f$.
+     */
+    KOKKOS_INLINE_FUNCTION Point getPoint(const Geometry::Matrix& h) const
+    {
+      return Point(h);
+    }
+
+    /**
+     * @param p Kinematics.
+     * @param[out] P First Piola-Kirchhoff stress.
+     */
+    KOKKOS_INLINE_FUNCTION void getStress(const Point& p, Geometry::Matrix& P) const
+    {
+      const Index d = p.F.rows();
+      const Real scale = lambda * p.logJ - mu;
+      P = Geometry::Matrix(d, d);
+      for (Index i = 0; i < d; ++i)
+      {
+        for (Index j = 0; j < d; ++j)
+          P(i, j) = mu * p.F(i, j) + scale * p.Finv(j, i);
+      }
+    }
+
+    /// @brief First Lamé parameter @f$ \lambda @f$.
+    Real lambda;
+
+    /// @brief Shear modulus @f$ \mu @f$.
+    Real mu;
+  };
+
   /**
    * @brief Device Saint Venant-Kirchhoff law.
    *

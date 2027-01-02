@@ -42,7 +42,8 @@ namespace Rodin::Geometry
   }
 
   PointBase::PointBase(const Math::SpatialMatrix<Real>& jacobian,
-    const Polytope& polytope, const QF::QuadratureFormula& qf, size_t qp)
+    const Polytope& polytope, const QF::QuadratureFormula& qf, size_t qp,
+    const PointBase* first)
     : m_polytope(polytope),
       m_pc(std::in_place_type<Optional<ReferenceSample>>, std::in_place, qf, qp),
       m_jacobian(jacobian)
@@ -51,6 +52,18 @@ namespace Rodin::Geometry
     assert(
       static_cast<size_t>(jacobian.rows()) == polytope.getMesh().getSpaceDimension());
     assert(static_cast<size_t>(jacobian.cols()) == polytope.getDimension());
+
+    if (!first || !first->m_jacobian || jacobian.rows() != first->m_jacobian->rows() ||
+      jacobian.cols() != first->m_jacobian->cols() ||
+      jacobian.getData() != first->m_jacobian->getData())
+      return;
+
+    if (jacobian.rows() == jacobian.cols())
+      first->getJacobianInverse();
+    first->getDistortion();
+    m_jacobianInverse = first->m_jacobianInverse;
+    m_jacobianDeterminant = first->m_jacobianDeterminant;
+    m_distortion = first->m_distortion;
   }
 
   bool PointBase::operator<(const PointBase& p) const
@@ -388,8 +401,8 @@ namespace Rodin::Geometry
   {}
 
   Point::Point(const Math::SpatialMatrix<Real>& jacobian, const Polytope& polytope,
-    const QF::QuadratureFormula& qf, size_t qp)
-    : PointBase(jacobian, polytope, qf, qp),
+    const QF::QuadratureFormula& qf, size_t qp, const Point* first)
+    : PointBase(jacobian, polytope, qf, qp, first),
       m_rc(qf.getPoint(qp))
   {}
 
